@@ -30,6 +30,9 @@ export default function Vida({ vidaInicial, characterId, aoErro, somenteLeitura 
   const [vida, setVida] = useState<Vida>(vidaInicial);
   const [qtd, setQtd] = useState("");
   const [motivo, setMotivo] = useState("");
+  const [naturezaDanoEspecial, setNaturezaDanoEspecial] = useState<
+    "" | "fogo" | "luz_solar" | "consagrado" | "sobrenatural"
+  >("");
   const [ocupado, setOcupado] = useState(false);
   const [historicoExpandido, setHistoricoExpandido] = useState(false);
   const [vitMotivo, setVitMotivo] = useState("");
@@ -46,6 +49,8 @@ export default function Vida({ vidaInicial, characterId, aoErro, somenteLeitura 
   // ainda reporte permissão (a rota também rejeitaria com 403).
   const podeEditarHp = !somenteLeitura && vida.podeEditarHp === true;
   const podeEditarVitalidade = !somenteLeitura && vida.podeEditarVitalidade === true;
+  const podeGerenciarTorpor = !somenteLeitura && vida.podeGerenciarTorpor === true;
+  const podeClassificarDanoEspecial = !somenteLeitura && vida.podeClassificarDanoEspecial === true;
 
   const agir = async (acao: "dano" | "recuperar" | "ajuste") => {
     const quantidade = Number(qtd);
@@ -55,11 +60,33 @@ export default function Vida({ vidaInicial, characterId, aoErro, somenteLeitura 
     }
     setOcupado(true);
     try {
-      const r = await api.alterarHp(characterId, { acao, quantidade, motivo: motivo || undefined });
+      const r = await api.alterarHp(characterId, {
+        acao, quantidade, motivo: motivo || undefined,
+        ...(acao === "dano" && podeClassificarDanoEspecial && naturezaDanoEspecial
+          ? { naturezaDanoEspecial } : {}),
+      });
       setVida((v) => (v ? { ...v, hp: r.hp, ...(r.vitalidade ? { vitalidade: r.vitalidade } : {}) } : v));
-      setQtd(""); setMotivo("");
+      setQtd(""); setMotivo(""); setNaturezaDanoEspecial("");
     } catch (e) {
       aoErro?.(e instanceof Error ? e.message : "Erro ao alterar HP");
+    } finally {
+      setOcupado(false);
+    }
+  };
+
+  const alterarPresencaCaixao = async (acao: "colocar" | "retirar") => {
+    if (!podeGerenciarTorpor || ocupado) return;
+    setOcupado(true);
+    try {
+      const r = await api.alterarTorporVampiro(characterId, acao);
+      setVida((v) => (v ? {
+        ...v,
+        torporDentroCaixao: r.dentroCaixao,
+        podeClassificarDanoEspecial: r.dentroCaixao,
+      } : v));
+      setNaturezaDanoEspecial("");
+    } catch (e) {
+      aoErro?.(e instanceof Error ? e.message : "Erro ao alterar torpor");
     } finally {
       setOcupado(false);
     }
@@ -96,10 +123,54 @@ export default function Vida({ vidaInicial, characterId, aoErro, somenteLeitura 
             <div className="hp-acoes">
               <input type="number" min="0" step="1" placeholder="Quantidade" value={qtd} onChange={(e) => setQtd(e.target.value)} />
               <input type="text" placeholder="Motivo (opcional)" value={motivo} onChange={(e) => setMotivo(e.target.value)} />
+              {podeClassificarDanoEspecial && (
+                <label>
+                  <span>Origem do dano especial</span>
+                  <select
+                    aria-label="Origem do dano especial"
+                    value={naturezaDanoEspecial}
+                    onChange={(e) => setNaturezaDanoEspecial(e.target.value as typeof naturezaDanoEspecial)}
+                    disabled={ocupado}
+                  >
+                    <option value="">Dano comum (bloqueado no torpor)</option>
+                    <option value="fogo">Fogo</option>
+                    <option value="luz_solar">Luz solar</option>
+                    <option value="consagrado">Arma ou item consagrado</option>
+                    <option value="sobrenatural">Poder ou ataque sobrenatural</option>
+                  </select>
+                </label>
+              )}
               <div className="linha">
                 <button type="button" className="mini perigo" disabled={ocupado} onClick={() => void agir("dano")}>Dano</button>
-                <button type="button" className="mini" disabled={ocupado} onClick={() => void agir("recuperar")}>Recuperar</button>
-                <button type="button" className="mini secundario" disabled={ocupado} onClick={() => void agir("ajuste")}>Ajuste ±</button>
+                {vida.torporDentroCaixao !== true && (
+                  <>
+                    <button type="button" className="mini" disabled={ocupado} onClick={() => void agir("recuperar")}>Recuperar</button>
+                    <button type="button" className="mini secundario" disabled={ocupado} onClick={() => void agir("ajuste")}>Ajuste ±</button>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+          {podeGerenciarTorpor && (
+            <div className="hp-acoes">
+              <p>{vida.torporDentroCaixao ? "Dentro do próprio caixão — em torpor." : "Fora do caixão — sem contagem de torpor."}</p>
+              <div className="linha">
+                <button
+                  type="button"
+                  className="mini"
+                  disabled={ocupado || vida.torporDentroCaixao === true}
+                  onClick={() => void alterarPresencaCaixao("colocar")}
+                >
+                  Colocar no próprio caixão
+                </button>
+                <button
+                  type="button"
+                  className="mini secundario"
+                  disabled={ocupado || vida.torporDentroCaixao !== true}
+                  onClick={() => void alterarPresencaCaixao("retirar")}
+                >
+                  Retirar do caixão
+                </button>
               </div>
             </div>
           )}

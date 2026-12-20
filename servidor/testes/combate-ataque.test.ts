@@ -89,6 +89,40 @@ describe("tipoArmaDoCadastro", () => {
   });
 });
 
+describe("combate — origem de dano especial", () => {
+  it("só aceita origem especial declarada na definição canônica do Acervo", () => {
+    const regrasEspeciais = {
+      ...regrasBase,
+      elementos: new Map([
+        ...regrasBase.elementos,
+        ["item:tocha", {
+          id: "e3", ruleSetId: "rs1", kind: "item", key: "tocha",
+          name: "Tocha consagrada", category: "Armas",
+          definition: {
+            combate: {
+              tipo: "arma_branca",
+              danoMaximo: 12,
+              danoDado: 6,
+              naturezaDanoEspecial: "consagrado",
+            },
+          },
+        }],
+      ]),
+    } as unknown as FichaCombatente["regras"];
+    const confiavel = armaDeCadastro(
+      { regra: { kind: "item", key: "tocha" }, combate: { tipo: "arma_branca", danoMaximo: 12 } },
+      "arma_branca", "Tocha consagrada", regrasEspeciais,
+    );
+    assert.equal(confiavel.naturezaDanoEspecial, "consagrado");
+
+    const metadadoLivre = armaDeCadastro({
+      combate: { tipo: "arma_branca", danoMaximo: 12, naturezaDanoEspecial: "sobrenatural" },
+    }, "arma_branca", "arma inventada", regrasEspeciais);
+    assert.equal(metadadoLivre.naturezaDanoEspecial, null,
+      "JSON livre no inventário não concede uma exceção ao torpor");
+  });
+});
+
 describe("resolverAtaque — reação de defesa 1x por rodada", () => {
   it("rola Esquiva quando defesaPermitida está habilitada", () => {
     const r = resolverAtaque({
@@ -123,6 +157,72 @@ describe("resolverAtaque — reação de defesa 1x por rodada", () => {
   });
 });
 
+
+describe("resolverAtaque — alvo Vampiro em torpor", () => {
+  const estadoTorpor = {
+    progenitorCharacterId: null,
+    geracao: 1,
+    caixaoInventoryEntryId: "caixao-cain-ou-vampiro",
+    caixaoDestruidoEm: null,
+    caixaoDestruidoPor: null,
+    torporDentroCaixao: true,
+    torporInicioMundoMs: 100,
+  };
+
+  const ataque = (naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural") =>
+    resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3, cor: 3 }),
+      defensor: combatente({
+        esq: 5,
+        nat: "Vampiro",
+        __vampiro: estadoTorpor,
+      }),
+      especieAlvo: "V",
+      arma: {
+        tipo: "arma_branca", lados: 20, danoMaximo: 20,
+        naturezaDanoEspecial: naturezaDanoEspecial ?? null,
+      },
+      defesaPermitida: false,
+      alvoEmTorpor: true,
+      sortearPool: (n) => Array.from({ length: n }, () => 8),
+      sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 9),
+    });
+
+  it("dano comum continua bloqueado pela imunidade de espécie", () => {
+    const r = ataque();
+    assert.equal(r.imunidade, true);
+    assert.equal(r.dano?.final, 0);
+    assert.equal(r.defesa.teste, null);
+  });
+
+  it("as quatro fontes especiais atravessam a imunidade durante torpor", () => {
+    for (const natureza of ["fogo", "luz_solar", "consagrado", "sobrenatural"] as const) {
+      const r = ataque(natureza);
+      assert.equal(r.imunidade, false, natureza);
+      assert.equal(r.dano?.final, 9, natureza);
+      assert.equal(r.defesa.teste, null, "alvo em torpor não esquiva");
+      assert.equal(r.defesa.motivo, "alvo_em_torpor_imovel");
+    }
+  });
+
+  it("não amplia a exceção especial para Vampiros fora do torpor", () => {
+    const r = resolverAtaque({
+      atacante: combatente({ ab: 3, luta: 3, cor: 3 }),
+      defensor: combatente({ esq: 0 }),
+      especieAlvo: "V",
+      arma: {
+        tipo: "arma_branca", lados: 20, danoMaximo: 20,
+        naturezaDanoEspecial: "fogo",
+      },
+      defesaPermitida: false,
+      alvoEmTorpor: false,
+      sortearPool: (n) => Array.from({ length: n }, () => 8),
+      sortearDados: (_lados, quantidade) => Array.from({ length: quantidade }, () => 9),
+    });
+    assert.equal(r.imunidade, true);
+    assert.equal(r.dano?.final, 0);
+  });
+});
 
 describe("resolverAtaque — prata contra Vampiros e Lobisomens (C3)", () => {
   const ataque = (especieAlvo: "V" | "L", material: string | null) => resolverAtaque({

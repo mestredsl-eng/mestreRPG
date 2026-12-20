@@ -368,8 +368,17 @@ export const api = {
     requisicao<{ pontos: ResultadoPontos; validacao?: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[] } | null }>(`/characters/${charId}/pontos-previa`, { method: "POST", body: JSON.stringify({ dados }) }),
   atualizarPersonagem: (charId: string, dados: { name?: string; data?: Record<string, unknown>; status?: string; overrides?: Record<string, unknown>; ignorarPontos?: boolean; baseUpdatedAt?: string }) =>
     requisicao<PersonagemDetalhe>(`/characters/${charId}`, { method: "PATCH", body: JSON.stringify(dados) }),
-  alterarHp: (charId: string, dados: { acao: "dano" | "recuperar" | "ajuste"; quantidade?: number; motivo?: string }) =>
+  alterarHp: (charId: string, dados: {
+    acao: "dano" | "recuperar" | "ajuste";
+    quantidade?: number;
+    motivo?: string;
+    naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural";
+  }) =>
     requisicao<{ ok: boolean; hp: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["hp"]; vitalidade?: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["vitalidade"]; ferimento?: { de: number; para: number } }>(`/characters/${charId}/hp`, { method: "POST", body: JSON.stringify(dados) }),
+  alterarTorporVampiro: (charId: string, acao: "colocar" | "retirar") =>
+    requisicao<{ ok: boolean; dentroCaixao: boolean; inicioMundoMs: number | null; alterado: boolean }>(
+      `/characters/${charId}/vampiro/torpor`, { method: "POST", body: JSON.stringify({ acao }) },
+    ),
   alterarVitalidade: (charId: string, nivel: number, motivo?: string) =>
     requisicao<{ ok: boolean; vitalidade: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["vitalidade"] }>(`/characters/${charId}/vitalidade`, { method: "POST", body: JSON.stringify({ nivel, motivo }) }),
   /** Bônus individual de pontos — somente mestre. */
@@ -1325,6 +1334,10 @@ export interface FichaRenderizada {
     vitalidade: { nivel: number; nome: string; penalidadeDados: number; bloqueiaAcoes: boolean; niveis: { indice: number; nome: string; penalidadeDados: number; bloqueiaAcoes: boolean }[]; alteradoEm: string | null; alteradoPor: string | null; historico: { em: string; nivelAnterior: number; nivelNovo: number; motivo: string | null; autorNome: string | null; origem?: string | null }[] } | null;
     podeEditarHp: boolean;
     podeEditarVitalidade: boolean;
+    /** Controles e estado do torpor são projetados apenas ao Mestre. */
+    podeGerenciarTorpor?: boolean;
+    torporDentroCaixao?: boolean;
+    podeClassificarDanoEspecial?: boolean;
   } | null;
   /** Bônus individual de pontos concedido pelo mestre (__pontos). */
   pontosBonus?: { bonus: number; selado: boolean; historico?: { em: string; quantidade: number; motivo: string; autorNome: string | null }[] };

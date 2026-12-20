@@ -18,6 +18,7 @@ import { resolverAcaoD10, type FaixaResultadoD10, type SortearPoolD10 } from "./
 import { todosCampos, type EstruturaFicha } from "./ficha.js";
 import type { RegrasCampanha } from "./regras.js";
 import type { CategoriaMorte } from "./mortes.js";
+import type { NaturezaDanoEspecial } from "./vampiros.js";
 import { bonusTestesLobisomem } from "./mortes.js";
 
 // ---------- Campos da ficha ----------
@@ -92,6 +93,8 @@ export interface ArmaCombate {
   danoMaximo?: number;
   /** material 'prata' fere V/L (estrutura C3 —classificação aqui) */
   material?: string | null;
+  /** Origem especial declarada na definição canônica do Acervo. */
+  naturezaDanoEspecial?: NaturezaDanoEspecial | null;
   rotulo?: string | null;
 }
 
@@ -147,15 +150,34 @@ export function tipoArmaDoCadastro(
 /** Interpreta o cadastro do item (data JSON do equipment/inventory
  *  entry). Chaves canônicas: `danoMaximo` (obrigatório p/ arma),
  *  `danoDado` (lados, default 20), `material` ('prata' etc.). */
-export function armaDeCadastro(data: unknown, tipo: TipoArmaCombate, rotulo?: string | null): ArmaCombate {
+export function armaDeCadastro(
+  data: unknown,
+  tipo: TipoArmaCombate,
+  rotulo?: string | null,
+  regras?: RegrasCampanha | null,
+): ArmaCombate {
   const d = (typeof data === "object" && data !== null ? data : {}) as Record<string, unknown>;
   const combate = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
   const ladosBruto = combate.danoDado ?? combate.dadoLados;
   const lados = typeof ladosBruto === "number" && LADOS_VALIDOS.has(ladosBruto) ? ladosBruto : 20;
   const danoMaximo = typeof combate.danoMaximo === "number" && combate.danoMaximo > 0 ? combate.danoMaximo : undefined;
+
+  // Propriedade especial vem da definição canônica referenciada no ruleset,
+  // nunca de JSON livre do inventário nem de campo enviado pelo cliente.
+  const referencia = (typeof d.regra === "object" && d.regra !== null ? d.regra : null) as Record<string, unknown> | null;
+  const definicao = referencia?.kind === "item" && typeof referencia.key === "string"
+    ? regras?.elementos.get(`item:${referencia.key}`)?.definition as Record<string, unknown> | undefined
+    : undefined;
+  const definicaoCombate = (typeof definicao?.combate === "object" && definicao.combate !== null
+    ? definicao.combate : definicao) as Record<string, unknown> | undefined;
+  const especial = definicaoCombate?.naturezaDanoEspecial;
+  const naturezaDanoEspecial: NaturezaDanoEspecial | null =
+    especial === "fogo" || especial === "luz_solar" || especial === "consagrado" || especial === "sobrenatural"
+      ? especial : null;
+
   // Nesta fatia C3, material livre no cadastro da arma não concede
   // exceção à imunidade V/L. A exceção vem apenas da munição canônica.
-  return { tipo, lados, danoMaximo, material: null, rotulo: rotulo ?? null };
+  return { tipo, lados, danoMaximo, material: null, naturezaDanoEspecial, rotulo: rotulo ?? null };
 }
 
 /** Desarmado: dano derivado de Força — `fator` pontos de dano
@@ -267,6 +289,8 @@ export interface DeclaracaoCenaCombate {
   linhaDeVisao: boolean;
   cobertura: "nenhuma" | "parcial" | "total";
   ajusteDados?: number;
+  /** Exposição/efeito especial declarado pelo Mestre e assinado na cena. */
+  naturezaDanoEspecial?: NaturezaDanoEspecial;
   motivo: string;
 }
 
@@ -281,6 +305,8 @@ export interface OpcoesAtaque {
   protecaoAlvo?: readonly { quantidade: number; lados: number }[];
   /** Q3=B: defesa gratuita 1× por rodada por alvo; false pula Esquiva. */
   defesaPermitida?: boolean;
+  /** Alvo está em torpor validado: imune a esquiva, mas vulnerável aos quatro danos especiais. */
+  alvoEmTorpor?: boolean;
   cena?: DeclaracaoCenaCombate;
   sortearPool?: SortearPoolD10;
   sortearDados?: SortearDados;
@@ -358,12 +384,22 @@ export function resolverAtaque(o: OpcoesAtaque): ResultadoAtaque {
   const alvoVouL = o.especieAlvo === "V" || o.especieAlvo === "L";
   const materialPrata = typeof armaEfetiva.material === "string"
     && armaEfetiva.material.trim().toLowerCase() === "prata";
-  const imunidade = alvoVouL && !materialPrata;
+  const origemEspecial = armaEfetiva.naturezaDanoEspecial ?? o.cena?.naturezaDanoEspecial ?? null;
+  const danoEspecialContraTorpor = o.alvoEmTorpor === true
+    && (origemEspecial === "fogo" || origemEspecial === "luz_solar"
+      || origemEspecial === "consagrado" || origemEspecial === "sobrenatural");
+  // A imunidade geral V/L continua valendo fora do torpor. Durante torpor,
+  // as quatro fontes expressamente aprovadas atravessam essa imunidade.
+  const imunidade = alvoVouL && !materialPrata && !danoEspecialContraTorpor;
 
   // ---- Defesa do alvo (Q3=B: reação gratuita 1×/rodada) ----
   let defesa: ResultadoAtaque["defesa"];
   if (o.defesaPermitida === false) {
-    defesa = { teste: null, esquivou: false, motivo: "reacao_ja_usada" };
+    defesa = {
+      teste: null,
+      esquivou: false,
+      motivo: o.alvoEmTorpor ? "alvo_em_torpor_imovel" : "reacao_ja_usada",
+    };
   } else {
     const { pool: poolDef, generico } = poolDefesa(o.defensor);
     const tDef = testeEtapa("Esquiva", "Esquiva", "esquiva", poolDef + bonusDefensor, minimo, sortearPool);
