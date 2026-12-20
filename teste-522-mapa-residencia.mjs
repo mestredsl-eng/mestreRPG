@@ -6,17 +6,17 @@ import {
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-mapa-residencia");
-const BANCO = \`\${DIR}/mestre-rpg.db\`;
+const BANCO = `${DIR}/mestre-rpg.db`;
 const PORTA = await portaLivre();
-const BASE = \`http://127.0.0.1:\${PORTA}\`;
+const BASE = `http://127.0.0.1:${PORTA}`;
 let proc;
 
 try {
   await prepararBanco(BANCO);
   proc = subirServidor(PORTA, {
     banco: BANCO,
-    arquivos: \`\${DIR}/arquivos\`,
-    backups: \`\${DIR}/backups\`,
+    arquivos: `${DIR}/arquivos`,
+    backups: `${DIR}/backups`,
   });
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO, {
@@ -33,15 +33,15 @@ try {
   const agora = Date.now();
   const db = abrirDb(BANCO);
   try {
-    const inserir = db.prepare(\`INSERT INTO world_places
+    const inserir = db.prepare(`INSERT INTO world_places
       (id,campaign_id,nome,tipo,acesso,acesso_regra,pos_x,pos_y,mapa_file_id,data,arquivado,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)\`);
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`);
     inserir.run(origemId,c.campId,"Praça Inicial","poi","livre",null,null,null,null,"{}",0,agora,agora);
     inserir.run(ancoraId,c.campId,"Esquina da Residência","poi","livre",null,null,null,null,"{}",0,agora,agora);
     inserir.run(isoladoId,c.campId,"Local Isolado","poi","livre",null,null,null,null,"{}",0,agora,agora);
-    db.prepare(\`INSERT INTO world_routes
+    db.prepare(`INSERT INTO world_routes
       (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,geometria,arquivado,created_at,updated_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)\`).run(
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`).run(
         crypto.randomUUID(),c.campId,origemId,ancoraId,"rua","bidirecional","livre","publica","[]",0,agora,agora,
       );
     db.prepare("UPDATE characters SET current_place_id=? WHERE id=?").run(origemId,personagemId);
@@ -66,12 +66,12 @@ try {
     osmCategory: "house",
   };
 
-  const invalida = await req(BASE,"GET",\`/campaigns/\${c.campId}/geocodificar?q=x\`,{cookie:c.cookieMestre});
+  const invalida = await req(BASE,"GET",`/campaigns/${c.campId}/geocodificar?q=x`,{cookie:c.cookieMestre});
   assert.equal(invalida.status,400,"consulta curta não deve atingir provedor");
-  const geoJogador = await req(BASE,"GET",\`/campaigns/\${c.campId}/geocodificar?q=Brasília\`,{cookie:jogador.cookie});
+  const geoJogador = await req(BASE,"GET",`/campaigns/${c.campId}/geocodificar?q=Brasília`,{cookie:jogador.cookie});
   assert.equal(geoJogador.status,403,"jogador não pode consultar diretamente geocodificador administrativo");
 
-  const definir = await req(BASE,"PUT",\`/campaigns/\${c.campId}/personagens/\${personagemId}/residencia\`,{
+  const definir = await req(BASE,"PUT",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{
     cookie:c.cookieMestre,body:homePayload,
   });
   assert.equal(definir.status,200,JSON.stringify(definir.json));
@@ -79,23 +79,23 @@ try {
   assert.equal(definir.json.residencia.anchorPlaceName,"Esquina da Residência");
   assert.equal(definir.json.residencia.etapaFinal,"aproximada");
 
-  const lerJogador = await req(BASE,"GET",\`/campaigns/\${c.campId}/personagens/\${personagemId}/residencia\`,{cookie:jogador.cookie});
+  const lerJogador = await req(BASE,"GET",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{cookie:jogador.cookie});
   assert.equal(lerJogador.status,200,JSON.stringify(lerJogador.json));
   assert.equal(lerJogador.json.residencia.displayName,homePayload.displayName);
 
-  const alterarJogador = await req(BASE,"PUT",\`/campaigns/\${c.campId}/personagens/\${personagemId}/residencia\`,{
+  const alterarJogador = await req(BASE,"PUT",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{
     cookie:jogador.cookie,body:homePayload,
   });
   assert.equal(alterarJogador.status,403,"somente Mestre define ou altera residência");
 
-  const semRota = await req(BASE,"POST",\`/campaigns/\${c.campId}/personagens/\${personagemId}/deslocamento\`,{
+  const semRota = await req(BASE,"POST",`/campaigns/${c.campId}/personagens/${personagemId}/deslocamento`,{
     cookie:jogador.cookie,
     body:{toPlaceId:isoladoId,modo:"caminhada",requestId:crypto.randomUUID(),contexto:{finalidade:"voltar_para_casa"}},
   });
   assert.equal(semRota.status,409,"não pode inventar caminho até endereço sem conexão");
   assert.equal(semRota.json.erro,"caminho_inexistente");
 
-  const voltar = await req(BASE,"POST",\`/campaigns/\${c.campId}/personagens/\${personagemId}/deslocamento\`,{
+  const voltar = await req(BASE,"POST",`/campaigns/${c.campId}/personagens/${personagemId}/deslocamento`,{
     cookie:jogador.cookie,
     body:{toPlaceId:lerJogador.json.residencia.anchorPlaceId,modo:"caminhada",requestId:crypto.randomUUID(),contexto:{finalidade:"voltar_para_casa"}},
   });
@@ -114,10 +114,10 @@ try {
     finally { w.close(); }
   })(),1);
 
-  const remover=await req(BASE,"DELETE",\`/campaigns/\${c.campId}/personagens/\${personagemId}/residencia\`,{cookie:c.cookieMestre});
+  const remover=await req(BASE,"DELETE",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{cookie:c.cookieMestre});
   assert.equal(remover.status,200);
   assert.equal(remover.json.removida,true);
-  const semResidencia=await req(BASE,"GET",\`/campaigns/\${c.campId}/personagens/\${personagemId}/residencia\`,{cookie:jogador.cookie});
+  const semResidencia=await req(BASE,"GET",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{cookie:jogador.cookie});
   assert.equal(semResidencia.status,200);
   assert.equal(semResidencia.json.residencia,null);
 

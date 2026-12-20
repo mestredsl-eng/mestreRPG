@@ -95,7 +95,7 @@ export function criarGeocodificadorNominatim(opcoes: OpcoesGeocodificador = {}) 
 
   return {
     async buscar(consulta: string): Promise<ResultadoGeocodificacao[]> {
-      const q = consulta.trim().replace(/\\s+/g, " ");
+      const q = consulta.trim().replace(/\s+/g, " ");
       if (q.length < 3 || q.length > 160) {
         throw new GeocodificadorError("consulta_invalida", "Informe uma localização entre 3 e 160 caracteres.");
       }

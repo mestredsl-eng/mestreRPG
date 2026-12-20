@@ -1602,7 +1602,7 @@ navRouter.put("/personagens/:characterId/residencia", requirePapel("mestre"), as
   const b = parsed.data;
   const agora = Date.now();
   const id = randomUUID();
-  db.$client.prepare(\`
+  db.$client.prepare(`
     INSERT INTO character_residences
       (id,campaign_id,character_id,anchor_place_id,display_name,city,country,lat,lon,
        osm_type,osm_id,osm_class,osm_category,created_by,created_at,updated_at)
@@ -1612,7 +1612,7 @@ navRouter.put("/personagens/:characterId/residencia", requirePapel("mestre"), as
       city=excluded.city, country=excluded.country, lat=excluded.lat, lon=excluded.lon,
       osm_type=excluded.osm_type, osm_id=excluded.osm_id, osm_class=excluded.osm_class,
       osm_category=excluded.osm_category, created_by=excluded.created_by, updated_at=excluded.updated_at
-  \`).run(
+  `).run(
     id,cid,characterId,b.anchorPlaceId,b.displayName,b.city ?? null,b.country ?? null,
     b.lat,b.lon,b.osmType,b.osmId,b.osmClass ?? null,b.osmCategory ?? null,
     req.usuario!.id,agora,agora,
