@@ -1592,13 +1592,14 @@ navRouter.put("/personagens/:characterId/residencia", requirePapel("mestre"), as
   const personagem = await carregarPersonagem(cid, characterId);
   if (!personagem) return erro(res, 404, "personagem_inexistente");
   const anchor = await db.select({
-    id: worldPlaces.id, nome: worldPlaces.nome, arquivado: worldPlaces.arquivado,
+    id: worldPlaces.id, nome: worldPlaces.nome, acesso: worldPlaces.acesso, arquivado: worldPlaces.arquivado,
   }).from(worldPlaces).where(and(
     eq(worldPlaces.id, parsed.data.anchorPlaceId),
     eq(worldPlaces.campaignId, cid),
   )).get();
   if (!anchor) return erro(res, 404, "ponto_de_acesso_inexistente");
   if (anchor.arquivado) return erro(res, 409, "ponto_de_acesso_arquivado");
+  if (anchor.acesso !== "livre") return erro(res, 409, "ponto_de_acesso_nao_publico");
   const b = parsed.data;
   const agora = Date.now();
   const id = randomUUID();

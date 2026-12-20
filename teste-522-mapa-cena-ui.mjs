@@ -801,13 +801,6 @@ try {
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
-  await seletorReferencia.selectOption(personagemJogador);
-  await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
-  t("Mestre recebe controles para pesquisar endereço e ponto de acesso",
-    await pageMestre.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 1
-      && await pageMestre.getByLabel("Buscar endereço, bairro ou ponto público").count() === 1
-      && (await pageMestre.locator(".mapa-cena-residencia").innerText()).includes("OpenStreetMap"));
-
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
   const opcaoNpcOculto = seletorReferencia.locator(`option[value="${npcSecreto}"]`);
@@ -823,6 +816,12 @@ try {
       .find((el) => el.textContent?.includes("Carregar mais personagens"));
     return !!select && select.options.length > 1 && !!botao && !botao.disabled;
   }, null, { timeout: 15000 });
+  await seletorReferencia.selectOption(personagemJogador);
+  await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
+  t("Mestre recebe controles para pesquisar endereço e ponto de acesso",
+    await pageMestre.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 1
+      && await pageMestre.getByLabel("Buscar endereço, bairro ou ponto público").count() === 1
+      && (await pageMestre.locator(".mapa-cena-residencia").innerText()).includes("OpenStreetMap"));
   for (let pagina = 0; pagina < 200 && await opcaoNpcOculto.count() === 0; pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
     if (await carregarMais.count() === 0) break;
