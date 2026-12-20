@@ -33,9 +33,30 @@ async function login(page, username, password) {
 async function selecionarOpcaoDisponivel(page, rotulo, valor) {
   const seletor = page.getByLabel(rotulo);
   await seletor.waitFor({ state: "visible", timeout: 15000 });
-  await seletor.locator(`option[value="${valor}"]`)
-    .waitFor({ state: "attached", timeout: 20000 });
-  await seletor.selectOption(valor);
+  const botaoMais = rotulo.startsWith("Local")
+    ? page.getByRole("button", { name: "Carregar mais locais", exact: true })
+    : page.getByRole("button", { name: "Carregar mais personagens", exact: true });
+
+  for (let pagina = 0; pagina < 200; pagina++) {
+    const opcao = seletor.locator(`option[value="${valor}"]`);
+    if (await opcao.count()) {
+      await seletor.selectOption(valor);
+      return;
+    }
+    await botaoMais.waitFor({ state: "visible", timeout: 20000 });
+    const opcoesAntes = await seletor.locator("option").count();
+    await botaoMais.click();
+    await page.waitForFunction(({ rotulo, quantidadeAntes, valor }) => {
+      const label = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.trim().startsWith(rotulo));
+      const select = label?.querySelector("select");
+      return !!select && (
+        [...select.options].some((option) => option.value === valor)
+        || select.options.length > quantidadeAntes
+      );
+    }, { rotulo, quantidadeAntes: opcoesAntes, valor }, { timeout: 20000 });
+  }
+  throw new Error(`Opção ${valor} não encontrada após paginar ${rotulo}.`);
 }
 
 async function abrirUber(page, nomePersonagem) {
