@@ -196,7 +196,7 @@ export interface EventoSangue {
   usoId?: string;
   /** Proveniência auditável do crédito de alimentação, quando conhecida. */
   doadorCharacterId?: string;
-  categoriaDoador?: "H" | "MH" | "L";
+  categoriaDoador?: "H" | "MH" | "L" | "OUTRO";
 }
 
 /** Entrada do ledger de idempotência — schema discriminado por
@@ -214,7 +214,7 @@ export interface UsoSangue {
   quantidade?: number;
   /** Somente recuperação por alimentação: origem validada no servidor. */
   doadorCharacterId?: string;
-  categoriaDoador?: "H" | "MH" | "L";
+  categoriaDoador?: "H" | "MH" | "L" | "OUTRO";
   /** Somente prefixo ajustar: — delta aplicado (fingerprint de
    *  payload: requestId reaproveitado com delta/motivo divergente
    *  é rejeitado como `uso_conflito`, nunca replay silencioso). */
@@ -227,7 +227,7 @@ export interface UsoSangue {
 export interface FonteCreditoSangue {
   tipo: "alimentacao";
   doadorCharacterId: string;
-  categoriaDoador: "H" | "MH" | "L";
+  categoriaDoador: "H" | "MH" | "L" | "OUTRO";
 }
 
 /** Lote interno de saldo: créditos antigos/sem prova são desconhecidos. */
@@ -235,7 +235,7 @@ export type FonteSaldoSangue =
   | {
       origem: "alimentacao";
       doadorCharacterId: string;
-      categoriaDoador: "H" | "MH" | "L";
+      categoriaDoador: "H" | "MH" | "L" | "OUTRO";
       quantidade: number;
       restante: number;
       em: string;
@@ -314,7 +314,7 @@ export function usoSangueValido(chave: string, valor: unknown): boolean {
   if (q === null || q <= 0) return false;
   if (u.doadorCharacterId !== undefined || u.categoriaDoador !== undefined) {
     if (typeof u.doadorCharacterId !== "string" || !UUID_RE.test(u.doadorCharacterId)) return false;
-    if (u.categoriaDoador !== "H" && u.categoriaDoador !== "MH" && u.categoriaDoador !== "L") return false;
+    if (u.categoriaDoador !== "H" && u.categoriaDoador !== "MH" && u.categoriaDoador !== "L" && u.categoriaDoador !== "OUTRO") return false;
   }
   return true;
 }
@@ -338,7 +338,7 @@ function eventoSangueValido(e: unknown): boolean {
   if (num(ev.quantidade) === null || num(ev.saldoResultante) === null) return false;
   if (ev.doadorCharacterId !== undefined || ev.categoriaDoador !== undefined) {
     if (typeof ev.doadorCharacterId !== "string" || !UUID_RE.test(ev.doadorCharacterId)) return false;
-    if (ev.categoriaDoador !== "H" && ev.categoriaDoador !== "MH" && ev.categoriaDoador !== "L") return false;
+    if (ev.categoriaDoador !== "H" && ev.categoriaDoador !== "MH" && ev.categoriaDoador !== "L" && ev.categoriaDoador !== "OUTRO") return false;
   }
   return true;
 }
@@ -574,7 +574,7 @@ function fonteSaldoValida(v: unknown): v is FonteSaldoSangue {
   return fonte.origem === "alimentacao"
     && typeof fonte.doadorCharacterId === "string"
     && UUID_RE.test(fonte.doadorCharacterId)
-    && (fonte.categoriaDoador === "H" || fonte.categoriaDoador === "MH" || fonte.categoriaDoador === "L");
+    && (fonte.categoriaDoador === "H" || fonte.categoriaDoador === "MH" || fonte.categoriaDoador === "L" || fonte.categoriaDoador === "OUTRO");
 }
 
 function fontesSaldoValidas(fontes: unknown[], saldo: number): boolean {
@@ -589,7 +589,7 @@ function fontesSaldoValidas(fontes: unknown[], saldo: number): boolean {
 
 function fonteElegivelDespertar(fonte: FonteSaldoSangue): boolean {
   return fonte.origem === "alimentacao"
-    && (fonte.categoriaDoador === "H" || fonte.categoriaDoador === "MH" || fonte.categoriaDoador === "L");
+    && (fonte.categoriaDoador === "H" || fonte.categoriaDoador === "MH" || fonte.categoriaDoador === "L" || fonte.categoriaDoador === "OUTRO");
 }
 
 /** Saldo armazenado sem lotes é legado/desconhecido e nunca prova doador permitido. */
@@ -834,7 +834,7 @@ function aplicarDeltaComEstado(
   if (saldoNegativo < 0) return { ok: false, codigo: "saldo_insuficiente", saldo: estado.saldo };
   if (ctx.fonteCredito && (ctx.fonteCredito.tipo !== "alimentacao"
     || !UUID_RE.test(ctx.fonteCredito.doadorCharacterId)
-    || !["H", "MH", "L"].includes(ctx.fonteCredito.categoriaDoador))) {
+    || !["H", "MH", "L", "OUTRO"].includes(ctx.fonteCredito.categoriaDoador))) {
     return { ok: false, codigo: "uso_invalido", motivo: "proveniência de sangue inválida" };
   }
   const fontesNovas = atualizarFontesSangue(
