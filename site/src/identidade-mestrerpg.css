@@ -230,7 +230,7 @@ main.container {
 /* Superfícies: planos de profundidade e iluminação editorial */
 .cartao {
   position: relative;
-  overflow: clip;
+  /* Mantém menus, popovers e conteúdo flutuante visíveis. */
   border: 1px solid var(--mrpg-line);
   border-radius: var(--mrpg-radius-panel);
   background:
@@ -407,15 +407,15 @@ textarea {
   color: var(--mrpg-paper);
 }
 
-:where(input, select, textarea):hover:not(:disabled) {
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):hover:not(:disabled) {
   border-color: rgba(184, 92, 105, .56);
 }
 
-:where(input, select, textarea)::placeholder {
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea)::placeholder {
   color: #a99da7;
 }
 
-:where(input, select, textarea):focus-visible {
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), select, textarea):focus-visible {
   border-color: var(--mrpg-accent-light);
   box-shadow: 0 0 0 3px rgba(141, 61, 75, .16);
 }
