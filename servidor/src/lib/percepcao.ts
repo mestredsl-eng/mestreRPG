@@ -33,7 +33,7 @@
 //  - projeção carrega somente campos seguros — nunca `data`
 //    interno, necessidades, dinheiro ou segredos. A filtragem por
 //    papel é decisão do consumidor, não desta lib.
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { characters, employments, sheetVersions, worldPlaces } from "../db/schema.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
@@ -340,11 +340,22 @@ export function entidadesVisiveisNaTx(
     .filter((r): r is LugarRow => !!r)
     .map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, posX: p.posX, posY: p.posY }));
 
-  // Ocupantes são paginados no banco para que uma cena com milhares de NPCs
-  // não carregue/renderize todos em uma requisição. O cursor é um offset
-  // numérico: não expõe IDs de personagens privados que sejam filtrados abaixo.
+  // Filtra a visibilidade antes do LIMIT/OFFSET. Aplicar a regra somente
+  // depois da paginação permitiria inferir a existência de NPCs privados
+  // pelo cursor, mesmo sem revelar seus IDs ou dados.
   const limitePersonagens = Math.min(Math.max(op.limitePersonagens ?? 50, 1), 100);
   const cursorPersonagens = Math.min(Math.max(op.cursorPersonagens ?? 0, 0), 1_000_000);
+  const npcPublicoNaConsulta = sql`
+    CASE
+      WHEN json_valid(${characters.data}) = 1
+        THEN json_extract(${characters.data}, '$.__npcVisivel.visivel')
+      ELSE NULL
+    END = 1
+  `;
+  const ocupantePublicoNaConsulta = or(
+    eq(characters.isNpc, false),
+    and(eq(characters.isNpc, true), npcPublicoNaConsulta),
+  );
   const linhasPagina = alcanceArr.length === 0 ? [] : tx.select({
     id: characters.id, name: characters.name, isNpc: characters.isNpc,
     status: characters.status, currentPlaceId: characters.currentPlaceId,
@@ -352,6 +363,9 @@ export function entidadesVisiveisNaTx(
   }).from(characters).where(and(
     eq(characters.campaignId, e.campaignId),
     inArray(characters.currentPlaceId, alcanceArr),
+    inArray(characters.status, [...STATUS_PERCEPTIVEIS]),
+    sql`${characters.id} <> ${eu.id}`,
+    ocupantePublicoNaConsulta,
   )).orderBy(asc(characters.id))
     .limit(limitePersonagens + 1)
     .offset(cursorPersonagens)

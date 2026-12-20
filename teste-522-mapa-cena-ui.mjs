@@ -400,6 +400,30 @@ try {
       && !idsPaginaOcupantes1.some((id) => idsPaginaOcupantes2.includes(id))
       && dadosOcupantes2.proximoCursorPersonagens === null,
     JSON.stringify({ cursorOcupantes, pagina2: idsPaginaOcupantes2.length, next: dadosOcupantes2.proximoCursorPersonagens }));
+  // O cursor não pode denunciar NPC privado quando ele é o único outro
+  // registro no local; a regra de visibilidade deve valer antes da paginação.
+  const dbCursorPrivacidade = abrirDb(BANCO);
+  try {
+    dbCursorPrivacidade.prepare("update characters set current_place_id=? where id=?")
+      .run(lugarIsolado, personagemJogador);
+    const respostaCursorPrivacidade = await fetch(
+      `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}&cursorPersonagens=0&limitePersonagens=1`,
+      { headers: { cookie: jogador.cookie } },
+    );
+    const dadosCursorPrivacidade = await respostaCursorPrivacidade.json();
+    t("cursor não denuncia NPC privado fora da projeção",
+      respostaCursorPrivacidade.status === 200
+        && dadosCursorPrivacidade.proprio?.id === personagemJogador
+        && (dadosCursorPrivacidade.npcs ?? []).length === 0
+        && (dadosCursorPrivacidade.jogadores ?? []).length === 0
+        && dadosCursorPrivacidade.proximoCursorPersonagens === null,
+      JSON.stringify({ status: respostaCursorPrivacidade.status, next: dadosCursorPrivacidade.proximoCursorPersonagens }));
+  } finally {
+    dbCursorPrivacidade.prepare("update characters set current_place_id=? where id=?")
+      .run(lugarA, personagemJogador);
+    dbCursorPrivacidade.close();
+  }
+
   const npcProjetado = dadosJogador.npcs?.find((x) => x.id === npcVisivel);
   t("projeção expõe apenas o trecho atual observável da viagem",
     npcProjetado?.deslocamento?.estado === "em_transito"
