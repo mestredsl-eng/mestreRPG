@@ -194,3 +194,60 @@ As sementes não são aventuras prontas nem cânone. Desenvolver somente após e
 - Não misturar esta frente narrativa com a PR #600 do mapa da cena.
 - Antes de editar o repositório, indicar branch, arquivos afetados e objetivo.
 - Em ações de publicação, preservar trabalho existente, usar commits normais e nunca fazer force-push ou merge sem autorização explícita.
+
+
+## Protocolo ampliado de pesquisa de edições e fontes
+
+### Separação obrigatória das linhas
+
+Nunca tratar os seguintes títulos como se fossem a mesma edição ou o mesmo sistema:
+
+- **Vampire: The Masquerade (1991, 1ª edição; 1992, 2ª edição; 1998, Revised; V20, 20th Anniversary, 2011; V5, 2018):** edições do jogo sobre personagens vampiros. As regras, o cenário e a cronologia podem diferir.
+- **The Hunters Hunted (1992):** suplemento clássico para crônicas de caçadores mortais dentro de Vampire. Não presumir que as regras sejam as de V5.
+- **The Hunters Hunted II (2013):** suplemento associado à linha V20/20th Anniversary. A editora o descreve como uma retomada do título clássico, com sistemas para jogar caçadores, cooperação/táticas de equipe, Numina e organizações de caça. Não transportar seus números para V5 sem conversão consciente.
+- **Hunter: The Reckoning 5th Edition (2022):** linha de RPG própria, com protagonistas caçadores, criação de personagem, ameaças sobrenaturais e organizações rivais. Não é uma edição de Vampire e não deve ser confundida com The Hunters Hunted II.
+- **Second Inquisition (V5):** suplemento de antagonistas para crônicas de Vampire V5; não é livro-base de jogo de caçadores.
+
+### Fonte primária já disponibilizada pelo usuário
+
+O projeto possui um PDF do **Vampiro: A Máscara — Manual Básico, 5ª edição**, em português, com 434 páginas PDF. É a fonte primária obrigatória para qualquer análise V5 até que outra edição seja explicitamente escolhida.
+
+Usar a paginação impressa no rodapé do livro nas notas de pesquisa, não confundir com a página física do arquivo PDF. Mapa de leitura do exemplar:
+
+- pp. 33–46: conceitos, interpretação e visão geral.
+- pp. 47–62: sociedade dos Membros e estruturas sociais.
+- pp. 115–132: regras básicas e resolução.
+- pp. 133–154: criação de personagens, coterie e mapa de relacionamentos.
+- pp. 155–178: características, crenças, Convicções/Pilares e tipos de predador.
+- pp. 195–200: criação de coterie.
+- pp. 201–243: vampiros, Fome, sangue, alimentação, Humanidade e efeitos do Sangue.
+- pp. 289–305: sistemas avançados, cenas, modos e conflitos.
+- pp. 317–336: cidades, espaços urbanos e investigação.
+- pp. 337–359: planejamento/condução de crônicas e cenas.
+- pp. 360–365: Segunda Inquisição em crônicas.
+- pp. 366–367: Caçadores Caçados, com exemplos de equipes humanas.
+- pp. 370 em diante: antagonistas e recursos de Narrador.
+
+A referência deve registrar o número da página impressa e o assunto usado. Se uma página não foi lida, não afirmar que seu conteúdo foi analisado.
+
+### Princípios de design extraídos para estudo — V5
+
+As notas abaixo são interpretações de design do exemplar, não transcrição de regras:
+
+1. **Fome como motor de cena:** a Fome cria pressão entre necessidade, escolha de presa, risco, autocontrole e exposição. Não reduzi-la a uma barra de combustível; observar as opções de ritmo e acompanhamento que o livro apresenta para jogos com mais ou menos rolagens.
+2. **Tipo de Predador como hábito, não destino:** a escolha de alimentação expressa uma rotina e uma relação com o mundo mortal; não precisa determinar todo ato futuro do personagem. Em cenário original, criar arquétipos de alimentação próprios sem reproduzir a lista de V5.
+3. **Humanidade, Convicções e Pilares como vínculos:** a degradação moral deve afetar laços, decisões e identidade. Pilares precisam ser pessoas ou relações que geram consequências no mundo, não apenas pontuação.
+4. **Mapa de relacionamentos como estrutura de campanha:** personagens, criadores, aliados, rivais, contatos, dependentes e figuras mortais devem ter ligações que geram situações, favores e conflitos.
+5. **Investigação urbana como trabalho:** registros, arquivos, hospitais, cadastros, contatos, observação de rua e documentos podem ser fontes de pistas. Usar redundância de pistas e custos de tempo/risco; nunca exigir um único teste para a informação indispensável.
+6. **Caçadores como redes humanas heterogêneas:** equipes podem ter crenças, processos, especialidades, autoridade, incentivos e limitações. A burocracia, o segredo, a rivalidade institucional, erros e conflitos internos podem afetar a ameaça.
+7. **Segunda Inquisição como escolha de estrutura dramática:** pode estar no centro do enredo, à espreita, como espelho simbólico do poder vampírico, como predador persistente ou como resultado de imprudência. Não precisa ser sempre uma força onipotente.
+8. **Cenas com começo concreto e final aberto:** iniciar com situação específica e deixar que decisões dos personagens alterem a sequência e o resultado das cenas.
+
+### Protocolo de citação e integridade
+
+- Em pesquisa interna, anotar título, edição, editora, data conhecida, página impressa e qual conclusão de design foi extraída.
+- Citar editoras/detentores oficiais para disponibilidade e descrição de produtos; usar bibliografia secundária apenas para dados históricos quando não houver fonte oficial encontrada.
+- Marcar disponibilidade digital como **confirmada atualmente**, **documentada historicamente, disponibilidade atual não confirmada** ou **não localizada**. Nunca chamar uma cópia de “oficial” sem confirmar o vendedor/licença.
+- Não buscar, baixar ou distribuir scans não autorizados. Procurar PDFs compráveis, previews oficiais, SRDs/licenças e artigos públicos. O usuário pode fornecer outros exemplares que possui.
+- Não republicar conteúdo de livros: fazer síntese analítica, notas de página e material original; nunca transcrever regras inteiras, aventuras, tabelas, fichas ou capítulos.
+- Para cada ideia usada no MestreRPG, separar: referência publicada, análise de design, proposta própria e decisão ainda não tomada.
