@@ -20,6 +20,7 @@ import { materializarSimulacaoNpcNaTx, type TelemetriaSimulacaoNpc } from "../li
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
+import { materializarIncendiosNaTx } from "../lib/incendios.js";
 import { materializarLicencasNaTx } from "../lib/licencas.js";
 import { materializarEmprestimosNaTx } from "../lib/bancos.js";
 import { materializarEleicoesNaTx } from "../lib/eleicoes.js";
@@ -459,6 +460,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           entidadeId: call.id, antes: null,
           depois: { status: call.status, tipo: call.tipo, placeId: call.placeId },
         }));
+      // RESGATE-5: fogo, fumaça, calor e gases evoluem em passos do relógio
+      // apenas nos locais/perfis e conexões físicas configurados pelo Mestre.
+      materializarIncendiosNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
       // C-V1 (#411, adjudicação TG 7362279760): chamada 'medica'
       // resolvida gera prontuário na mesma tx — idempotente por
       // requestId; backfill lazy cobre históricas.
