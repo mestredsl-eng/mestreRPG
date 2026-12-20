@@ -649,10 +649,11 @@ export function transporteNpcValidoNaTx(
     const dadosVeiculo = (veiculo.data ?? {}) as Record<string, unknown>;
     const proprietarioVeiculo = veiculo.ownerType === "personagem" ? veiculo.ownerId : veiculo.characterId;
     const custoVeiculo = dadosVeiculo.custo_por_km_cents;
+    const tipoVeiculo = (veiculo.kind ?? "").trim().toLocaleLowerCase();
     const kmEstimado = typeof viagem.kmEstimado === "number" ? viagem.kmEstimado : null;
     if (proprietarioVeiculo !== driverId || veiculo.ownership === "compartilhado"
       || locatarioAtualNaTx(veiculo) !== null || locacaoVigenteNaTx(tx, campaignId, veiculo.id)
-      || dadosVeiculo.estacionamento || (veiculo.kind !== "carro" && veiculo.kind !== "moto")
+      || dadosVeiculo.estacionamento || (tipoVeiculo !== "carro" && tipoVeiculo !== "moto")
       || (custoVeiculo !== undefined && (typeof custoVeiculo !== "number"
         || !Number.isSafeInteger(custoVeiculo) || custoVeiculo < 0 || custoVeiculo > 0))
       || kmEstimado === null || fuelLevelNaTx(veiculo) < kmEstimado * consumoPorKmNaTx(veiculo)) return false;
