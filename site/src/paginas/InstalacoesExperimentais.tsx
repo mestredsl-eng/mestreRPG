@@ -43,7 +43,7 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
     setCarregando(true);
     setErro(null);
     try {
-      const [lista, fs, ps] = await Promise.all([
+      const [lista, fs, ps, cs] = await Promise.all([
         requisicao<{ instalacoes: Instalacao[] }>(campaignId, "instalacoes-experimentais"),
         requisicao<{ faccoes: Faccao[] }>(campaignId, "faccoes?limite=100"),
         requisicao<{ propriedades: Propriedade[] }>(campaignId, "properties"),
@@ -52,7 +52,7 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
       setInstalacoes(lista.instalacoes);
       setFaccoes(fs.faccoes.filter((f) => f.status === "ativa"));
       setPropriedades(ps.propriedades);
-      setPersonagens(ps.personagens.filter((p) => p.status === "aprovada" || p.status === "reaberta"));
+      setPersonagens(cs.personagens.filter((p) => p.status === "aprovada" || p.status === "reaberta"));
       const novosDetalhes = await Promise.all(lista.instalacoes.map(async (item) => {
         const detalhe = await requisicao<Detalhe>(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/visao`);
         return [item.id, detalhe] as const;
