@@ -882,7 +882,22 @@ try {
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
-  await pageMestre.getByLabel("Personagem de referência").selectOption(personagemJogador);
+  const seletorImagemFalha = pageMestre.getByLabel("Personagem de referência");
+  for (let pagina = 0; pagina < 10
+    && await seletorImagemFalha.locator(`option[value="${personagemJogador}"]`).count() === 0;
+    pagina++) {
+    const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
+    if (await carregarMais.count() === 0) break;
+    const opcoesAntes = await seletorImagemFalha.locator("option").count();
+    await carregarMais.click();
+    await pageMestre.waitForFunction(({ id, quantidadeAntes }) => {
+      const select = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+      return !!select && ([...select.options].some((opcao) => opcao.value === id)
+        || select.options.length > quantidadeAntes);
+    }, { id: personagemJogador, quantidadeAntes: opcoesAntes }, { timeout: 15000 });
+  }
+  await seletorImagemFalha.selectOption(personagemJogador);
   await pageMestre.getByLabel("Imagem do mapa").selectOption(arquivoMapaSelecionado);
   await pageMestre.getByText(/Imagem de mapa indisponível/).waitFor({ timeout: 10000 });
   t("imagem ausente impede renderização de rotas, lugares, personagens e pistas",
