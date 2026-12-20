@@ -39,7 +39,7 @@ const MAX_ARESTAS_POR_NO = 256;
 /** Retorna somente IDs de mapas que o solicitante ainda pode abrir.
  *  Ausência de mapa é válida; mapa privado, pendente ou com destinatários
  *  revogados falha fechado para jogadores. */
-function mapasVisiveisNaTx(
+export function mapasVisiveisNaTx(
   tx: Tx,
   campaignId: string,
   fileIds: string[],
