@@ -853,6 +853,12 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/consumir", requirePapel("me
           eq(fireStationVehicles.status, "operacional"),
         )).get();
         if (!viatura) falhar(409, "viatura_indisponivel");
+        const despachoAtivo = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationVehicleId, viatura.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (despachoAtivo) falhar(409, "recurso_viatura_em_operacao");
       }
       const saldoAntes = stock.quantidade;
       const saldoDepois = roundQuantity(saldoAntes - d.quantidade);
@@ -945,6 +951,12 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("
           inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
         )).get();
         if (!vinculo) falhar(422, "viatura_destino_nao_vinculada");
+        const destinoEmOperacao = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationVehicleId, vinculo.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (destinoEmOperacao) falhar(409, "viatura_destino_em_operacao");
       }
       if (origem.vehicleId) {
         const vinculoOrigem = tx.select({ id: fireStationVehicles.id }).from(fireStationVehicles).where(and(
@@ -954,6 +966,12 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("
           inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
         )).get();
         if (!vinculoOrigem) falhar(409, "viatura_origem_desvinculada");
+        const origemEmOperacao = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationVehicleId, vinculoOrigem.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (origemEmOperacao) falhar(409, "viatura_origem_em_operacao");
       }
       const saldoOrigemAntes = origem.quantidade;
       const saldoOrigemDepois = roundQuantity(saldoOrigemAntes - d.quantidade);
