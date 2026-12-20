@@ -38,6 +38,15 @@ function setSangue(charId, sangue) {
     w.prepare("update characters set data=? where id=?").run(JSON.stringify(data), charId);
   } finally { w.close(); }
 }
+function tornarNpcPublico(charId) {
+  const w = db();
+  try {
+    const row = w.prepare("select data from characters where id=?").get(charId);
+    const data = JSON.parse(row?.data || "{}");
+    data.__npcVisivel = { visivel: true };
+    w.prepare("update characters set data=? where id=?").run(JSON.stringify(data), charId);
+  } finally { w.close(); }
+}
 function setSangueConfig(campId, sangue) {
   const w = db();
   try {
@@ -230,9 +239,9 @@ try {
   // — o limite default da campanha é 1.
   setPoderesLimite(CID, 10);
 
-  const criarPersonagem = async (cookie, name, data) => {
+  const criarPersonagem = async (cookie, name, data, isNpc = false) => {
     const { status, json } = await req(BASE, "POST", `/campaigns/${CID}/characters`, {
-      cookie, body: { name, templateVersionId: vid, data },
+      cookie, body: { name, templateVersionId: vid, data, ...(isNpc ? { isNpc: true } : {}) },
     });
     const id = json?.personagem?.id ?? json?.id;
     if (status !== 201 || !id) {
@@ -247,9 +256,14 @@ try {
   setSangue(CHAR, { saldo: 5, capacidade: 10, usos: {}, historico: [] });
   const CHAR2 = await criarPersonagem(J2, "Outro Ações", { cap: 8, nat: "Vampiro", poderes: [] });
   setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
-  const CHARV = await criarPersonagem(J1, "Vampiro Fonte Proibida", {
+  const CHARV = await criarPersonagem(M, "Vampiro Fonte Proibida", {
     cap: 8, nat: "Vampiro", poderes: [],
-  });
+  }, true);
+  tornarNpcPublico(CHARV);
+  const CHARH = await criarPersonagem(M, "Humano Fonte Permitida", {
+    cap: 8, nat: "Meta humano", poderes: [],
+  }, true);
+  tornarNpcPublico(CHARH);
   // Personagem do PRÓPRIO mestre — dono real para a corrida de posse
   const CHARM = await criarPersonagem(M, "Ficha do Mestre", {
     cap: 10, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 1 }],
@@ -344,16 +358,16 @@ try {
     await page.waitForFunction(() => /Doador inválido/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
     t("UI. servidor rejeita outro Vampiro como doador", saldoDe(CHAR2) === 4);
 
-    await busca.fill("Herói Ações");
+    await busca.fill("Humano Fonte Permitida");
     await painel.getByRole("button", { name: "Buscar doador" }).click();
     await selecionar.waitFor();
-    await selecionar.selectOption(CHAR);
+    await selecionar.selectOption(CHARH);
     await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
     await page.waitForFunction(() => /Recuperação realizada/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
     t("UI. doador não vampírico selecionado credita saldo", saldoDe(CHAR2) === 7);
     const ledger = ledgerSangueDe(CHAR2);
     t("UI. ledger preserva ID e categoria do doador", ledger?.fontes?.some?.((fonte) =>
-      fonte.origem === "alimentacao" && fonte.doadorCharacterId === CHAR && fonte.categoriaDoador === "MH" && fonte.restante === 3) === true);
+      fonte.origem === "alimentacao" && fonte.doadorCharacterId === CHARH && fonte.categoriaDoador === "MH" && fonte.restante === 3) === true);
     await ctx.close();
   }
 
