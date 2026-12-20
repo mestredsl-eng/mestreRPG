@@ -143,7 +143,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     void carregarPersonagens(undefined, false, minhaGeracao);
   }, [carregarPersonagens]);
 
-  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
+  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado", "mapa:atualizado"], (evento, payload) => {
     if (evento === "campanha:restaurada") {
       if (!payload || typeof payload !== "object"
         || !("campaignId" in payload) || payload.campaignId !== campaignId) return;

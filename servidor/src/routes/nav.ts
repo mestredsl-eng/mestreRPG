@@ -16,6 +16,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { emitirCampanha } from "../lib/io.js";
 import { postUtilidadeStatus } from "./territorios.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
@@ -350,6 +351,7 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
     return erro(res, 409, "lugar_conflito");
   }
   const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.status(201).json({ lugar: lugarMestre(lugar!) });
 });
 
@@ -607,6 +609,7 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
     });
   });
   const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, atual.id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ lugar: lugarMestre(lugar!) });
 });
 
@@ -626,6 +629,7 @@ navRouter.post("/lugares/:id/arquivar", requirePapel("mestre"), async (req, res)
     });
   });
   const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, atual.id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ lugar: lugarMestre(lugar!) });
 });
 
@@ -822,6 +826,7 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
         tipo: resultado.caminho.tipo,
         sentido: resultado.caminho.sentido,
       }, { campaignId: cid });
+      emitirCampanha(cid, "mapa:atualizado", {});
     }
     res.status(resultado.replay ? 200 : 201).json({
       caminho: caminhoMestre(resultado.caminho),
@@ -869,6 +874,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
       arquivado: true,
     }, { campaignId: cid });
     const atualizado = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
+    emitirCampanha(cid, "mapa:atualizado", {});
     return res.json({ caminho: caminhoMestre(atualizado!) });
   }
   const dadosNovo = {
@@ -902,6 +908,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     depois: { origemPlaceId: novo.origemPlaceId, destinoPlaceId: novo.destinoPlaceId },
   }, { campaignId: cid });
   const caminho = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ caminho: caminhoMestre(caminho!) });
 });
 
@@ -917,6 +924,7 @@ navRouter.post("/caminhos/:id/arquivar", requirePapel("mestre"), async (req, res
         .where(and(eq(worldRoutes.id, atual.id), eq(worldRoutes.campaignId, cid))).run();
     });
     await audit(req, "nav.caminho_arquivar", { id: atual.id }, { campaignId: cid });
+      emitirCampanha(cid, "mapa:atualizado", {});
   }
   const caminho = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
   res.json({ caminho: caminhoMestre(caminho!) });

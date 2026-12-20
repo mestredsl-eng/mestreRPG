@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, encerrarServidor, limparDir,
+  criarCenario, abrirDb, encerrarServidor, limparDir, req,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-mapa-cena-ui");
@@ -530,9 +530,28 @@ try {
       && !(await pageJogador.locator("body").innerText()).includes("Finalidade: trabalho")
       && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado")
       && !(await pageJogador.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR"));
-  t("jogador não recebe coordenadas inventadas quando os lugares não têm mapa",
-    await pageJogador.getByText(/Nenhuma imagem vinculada a esta cena/).count() === 1
-      && await pageJogador.getByText(/sem posição neste mapa/).count() > 0);
+  await pageJogador.getByText(/Nenhuma imagem vinculada a esta cena|Imagem de mapa indisponível/)
+    .waitFor({ timeout: 7000 });
+  const resumoMapaSemImagem = await pageJogador.locator(".mapa-cena-layout").innerText();
+  t("jogador não recebe coordenadas inventadas quando a cena não tem imagem utilizável",
+    await pageJogador.getByText(/Nenhuma imagem vinculada a esta cena|Imagem de mapa indisponível/).count() === 1
+      && await pageJogador.getByText(/sem posição neste mapa/).count() > 0
+      && await pageJogador.locator(".mapa-cena-ponto").count() === 0,
+    resumoMapaSemImagem);
+  const marcadorTempoReal = await req(BASE, "POST", `/campaigns/${c.campId}/mapa/marcadores`, {
+    cookie: c.cookieMestre,
+    body: {
+      tipo: "pista", titulo: "Pista sincronizada sem recarregar",
+      descricao: "Marcador criado após o jogador abrir a cena.",
+      placeId: lugarB, visibilidade: "descoberta", descobertoPor: [personagemJogador],
+    },
+  });
+  t("Mestre cria marcador de cena pela API", marcadorTempoReal.status === 201,
+    JSON.stringify(marcadorTempoReal.json));
+  await pageJogador.getByText("Pista sincronizada sem recarregar", { exact: true })
+    .waitFor({ timeout: 7000 });
+  t("mapa do jogador recebe marcador atualizado por Socket.IO sem refresh manual",
+    await pageJogador.getByText("Pista sincronizada sem recarregar", { exact: true }).count() === 1);
   t("sem erros de página para jogador", errosJogador.length === 0, errosJogador.join(" | "));
   await ctxJogador.close();
 
