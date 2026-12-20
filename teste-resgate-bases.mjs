@@ -553,6 +553,13 @@ try {
     incendio2.status === 201 && incendio2.json?.chamada?.status === "aberto" &&
     !incendio2.json?.chamada?.despachadoParaId,
     JSON.stringify(incendio2.json).slice(0, 300));
+  const call2Data = callIncendio2
+    ? sql1("select data from emergency_calls where id=?", callIncendio2)
+    : null;
+  t("relatos duplicados no mesmo foco são correlacionados à mesma ocorrência física",
+    !!incidenteFisico1 && !!call2Data &&
+    JSON.parse(call2Data.data).fire_incident_id === incidenteFisico1.id,
+    JSON.stringify(call2Data));
 
   const consumoDuranteDespacho = await R("POST",
     "/resgate/bases/" + baseB + "/recursos/" + stockAguaIncendio + "/consumir", {
