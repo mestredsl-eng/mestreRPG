@@ -240,11 +240,13 @@ export default function Corridas({ campaignId, souMestre }: Props) {
     try {
       const pagina = await api.corridasLugares(campaignId, undefined, termo);
       if (!montado.current || geracao !== geracaoCarregamento.current) return;
-      setLugares(pagina.lugares);
+      setLugares((atuais) => {
+        const porId = new Map(atuais.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of pagina.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
       setCursorLugares(pagina.nextCursor);
       setBuscaLugarAtiva(termo);
-      setOrigemId("");
-      setDestinoId("");
     } catch (e) {
       if (montado.current && geracao === geracaoCarregamento.current) {
         setErro(e instanceof Error ? e.message : "Não foi possível buscar locais.");
