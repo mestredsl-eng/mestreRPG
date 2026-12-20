@@ -108,6 +108,17 @@ try {
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
 
+    // População maior que a primeira página: os dois alvos reais ficam
+    // depois de 100 NPCs filler na ordenação keyset, para a busca UI provar
+    // que consulta o servidor em toda a campanha e não só filtra memória.
+    for (let i = 0; i < 105; i++) {
+      inserirNpc.run(
+        `0-filler-${String(i).padStart(3, "0")}`,
+        c.campId, c.membMestre, null, `NPC Filler ${i}`,
+        JSON.stringify({}), "{}", "aprovada", 1, null, agora, agora,
+      );
+    }
+
     const inserirRota = db.prepare(`insert into world_routes
       (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
        geometria,arquivado,created_at,updated_at)
@@ -193,20 +204,32 @@ try {
       && dadosPopulacaoPrimeira.npcs[0]?.id !== dadosPopulacaoSegunda.npcs[0]?.id
       && dadosPopulacaoSegunda.temMais === false);
   const populacaoCompleta = await fetch(
-    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100`,
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent("NPC Visível da Cena")}`,
     { headers: { cookie: c.cookieMestre } },
   );
   const dadosPopulacaoCompleta = await populacaoCompleta.json();
-  t("projeção global inclui NPCs e posições canônicas sem vazar ficha",
+  t("projeção global pesquisa e inclui NPC fora da primeira página sem vazar ficha",
     populacaoCompleta.status === 200
-      && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcVisivel
-        && x.lugarAtual?.id === lugarB
-        && x.deslocamento?.proximaParada?.id === lugarC
-        && x.deslocamento?.destino?.id === lugarIsolado)
-      && dadosPopulacaoCompleta.npcs?.some((x) => x.id === npcSecreto && x.lugarAtual?.id === lugarIsolado)
+      && dadosPopulacaoCompleta.npcs?.length === 1
+      && dadosPopulacaoCompleta.npcs[0]?.id === npcVisivel
+      && dadosPopulacaoCompleta.npcs[0]?.lugarAtual?.id === lugarB
+      && dadosPopulacaoCompleta.npcs[0]?.deslocamento?.proximaParada?.id === lugarC
+      && dadosPopulacaoCompleta.npcs[0]?.deslocamento?.destino?.id === lugarIsolado
       && !JSON.stringify(dadosPopulacaoCompleta).includes("SEGREDO-NAO-PODE-VAZAR")
-      && !JSON.stringify(dadosPopulacaoCompleta).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
       && !JSON.stringify(dadosPopulacaoCompleta).includes("LOCAL-ULTRA-PRIVADO"));
+
+  const populacaoNpcSecreto = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent("NPC Oculto do Mestre")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosNpcSecreto = await populacaoNpcSecreto.json();
+  t("projeção global também alcança NPC oculto fora da primeira página sem vazar ficha",
+    populacaoNpcSecreto.status === 200
+      && dadosNpcSecreto.npcs?.length === 1
+      && dadosNpcSecreto.npcs[0]?.id === npcSecreto
+      && dadosNpcSecreto.npcs[0]?.lugarAtual?.id === lugarIsolado
+      && !JSON.stringify(dadosNpcSecreto).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
+      && !JSON.stringify(dadosNpcSecreto).includes("LOCAL-ULTRA-PRIVADO"));
 
   const buscaAtividadeNpc = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("Expediente Global")}`,
@@ -342,13 +365,25 @@ try {
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageMestre.getByRole("heading", { name: "Visão mundial — população NPC" }).waitFor({ timeout: 15000 });
-  t("Mestre vê painel mundial com NPCs além da cena de referência",
-    await pageMestre.getByText("NPC Visível da Cena", { exact: true }).count() > 0
-      && await pageMestre.getByText("NPC Oculto do Mestre", { exact: true }).count() > 0);
-  t("Mestre recebe atividade e situação de localização dos NPCs",
-    await pageMestre.getByText(/Sem localização registrada|Praça da Cena|Beco Vizinho|Lugar Isolado/).count() > 0
-      && await pageMestre.getByText(/Em trânsito|Aguardando transporte\/ETA/).count() > 0);
   const painelPopulacao = pageMestre.locator(".mapa-populacao");
+  t("Mestre recebe primeira página populosa sem carregar todos os NPCs",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 100
+      && await painelPopulacao.getByText("NPC Visível da Cena", { exact: true }).count() === 0
+      && await painelPopulacao.getByText("NPC Oculto do Mestre", { exact: true }).count() === 0);
+
+  const buscaGlobalMestre = painelPopulacao.getByLabel("Buscar em toda a população NPC");
+  await buscaGlobalMestre.fill("NPC Visível da Cena");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Visível da Cena");
+  }, null, { timeout: 10000 });
+  t("Mestre encontra NPC que não estava na primeira página pela busca do servidor",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Visível da Cena");
+  t("Mestre recebe atividade e situação de localização do NPC pesquisado",
+    await painelPopulacao.getByText(/Em trânsito/).count() > 0
+      && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0);
   await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Visível da Cena" }).click();
   // setState é assíncrono; aguarde o painel antes das asserções imediatas de count().
   await painelPopulacao.getByRole("heading", { name: "NPC Visível da Cena", exact: true })
@@ -377,7 +412,7 @@ try {
     return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
       && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Oculto do Mestre");
   }, null, { timeout: 10000 });
-  t("busca global localiza NPC pelo nome no servidor, sem paginar o restante da campanha",
+  t("busca global localiza NPC fora da primeira página pelo nome no servidor",
     await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
       && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Oculto do Mestre");
 
