@@ -75,6 +75,23 @@ try {
   const empOpId = empOp.json?.id;
   const contaOp = empOpId ? (await R("POST", `/companies/${empOpId}/contas`, { cookie: mestre, body: { type: "corrente", name: "Operacao", balanceReais: 0 } })).json?.id : null;
 
+  // Um empregado cuja membership foi removida também deixa de ser elegível.
+  const usuarioRemovidoId = crypto.randomUUID();
+  const membershipRemovidaId = crypto.randomUUID();
+  const npcMembershipRemovidaId = crypto.randomUUID();
+  exec("insert into users (id,username,display_name,password_hash,is_admin,status,created_at,updated_at) values (?,?,?,?,0,'ativo',?,?)",
+    usuarioRemovidoId, `npc_retirado_${usuarioRemovidoId.slice(0,8)}`, "Operador removido", "x", agora, agora);
+  exec("insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,'jogador','ativo',?,?,?)",
+    membershipRemovidaId, campId, usuarioRemovidoId, agora, agora, agora);
+  exec("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    npcMembershipRemovidaId, campId, membershipRemovidaId, null, "Socorrista sem membership", "{}", "{}", "aprovada", 1, agora - 40000, agora - 40000);
+  const admMembershipRemovida = empOpId ? await R("POST", `/companies/${empOpId}/employees`, {
+    cookie: mestre, body: { characterId: npcMembershipRemovidaId, cargo: "socorrista" },
+  }) : { status: 0 };
+  const empregoMembershipRemovida = sql1("select id from employments where company_id=? and character_id=?", empOpId, npcMembershipRemovidaId);
+  if (empregoMembershipRemovida?.id) exec("update employments set created_at=? where id=?", agora - 40000, empregoMembershipRemovida.id);
+  exec("update memberships set status='removido' where id=?", membershipRemovidaId);
+
   // Candidatos inválidos são deliberadamente mais antigos que o socorrista
   // saudável: o despacho não pode escolher ficha arquivada nem NPC morto.
   const npcArquivadoId = crypto.randomUUID();
@@ -108,7 +125,8 @@ try {
   }) : { status: 0 };
   t("setup completo: candidatos inválidos + socorrista elegível",
     !!charV && !!lugId && !!empOpId && !!contaOp && adm.status < 300
-      && admArquivado.status < 300 && admMorto.status < 300
+      && admArquivado.status < 300 && admMorto.status < 300 && admMembershipRemovida.status < 300
+      && sql1("select status from memberships where id=?", membershipRemovidaId)?.status === "removido"
       && sql1("select status from characters where id=?", npcArquivadoId)?.status === "arquivado"
       && JSON.parse(sql1("select data from characters where id=?", npcMortoId)?.data ?? "{}").__morte?.length === 1,
     `lug=${lugId} op=${empOpId} contaOp=${contaOp} adm=${adm.status} arquivado=${admArquivado.status} morto=${admMorto.status}`);
