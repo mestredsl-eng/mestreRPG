@@ -260,7 +260,9 @@ function caminhoPublico(r: typeof worldRoutes.$inferSelect, mapaOk: boolean) {
     destinoPlaceId: r.destinoPlaceId,
     tipo: r.tipo,
     sentido: r.sentido,
-    geometria: r.geometria,
+    // Coordenadas são relativas à imagem: jogador sem mapa autorizado
+    // não deve receber geometria órfã que não pode posicionar/renderizar.
+    geometria: mapaOk ? r.geometria : [],
     ...(mapaOk && r.mapaFileId ? { mapaFileId: r.mapaFileId } : {}),
   };
 }
