@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type Faccao = { id: string; name: string; status: string };
-type Propriedade = { id: string; name?: string; nome?: string; type?: string; status?: string };
+type Propriedade = { id: string; tipo?: string; status?: string };
 type Instalacao = {
   id: string; codename: string; purpose: string; category: string | null;
   status: "configurada" | "ativa" | "suspensa" | "encerrada";
@@ -105,7 +105,7 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
             <label>Imóvel registrado
               <select required value={form.propertyId} onChange={(e) => setForm((v) => ({ ...v, propertyId: e.target.value }))}>
                 <option value="">Selecione…</option>
-                {propriedades.map((p) => <option key={p.id} value={p.id}>{p.name ?? p.nome ?? p.id}</option>)}
+                {propriedades.map((p) => <option key={p.id} value={p.id}>{p.tipo ?? p.id}</option>)}
               </select>
             </label>
             <label>Codinome
