@@ -192,8 +192,6 @@ export interface ParamsRecuperacaoSangue extends ContextoAtor {
   capacidadeMax?: number | null;
   /** Fonte criada pelo servidor após resolver o doador real na transação. */
   fonteCredito?: FonteCreditoSangue | null;
-  /** O runtime ativa esta exigência para impedir alimentação sem doador verificável. */
-  exigirProvenienciaAlimentacao?: boolean;
 }
 
 /** Recuperação por natureza — decide a ação SOMENTE pelo mapeamento
@@ -231,7 +229,12 @@ export function recuperarSangue(
   if (acao !== "descansar" && acao !== "alimentar") {
     return erro("natureza_sem_acao", { motivo: nat.rotulo ?? undefined });
   }
-  if (acao === "alimentar" && params.exigirProvenienciaAlimentacao === true && !params.fonteCredito) {
+  if (acao === "alimentar" && (!params.fonteCredito
+    || params.fonteCredito.tipo !== "alimentacao"
+    || !UUID_RE.test(params.fonteCredito.doadorCharacterId)
+    || (params.fonteCredito.categoriaDoador !== "H"
+      && params.fonteCredito.categoriaDoador !== "MH"
+      && params.fonteCredito.categoriaDoador !== "L"))) {
     return erro("doador_invalido", { motivo: "alimentação exige doador não vampírico validado" });
   }
   const rec = config.recuperacaoSangue;
