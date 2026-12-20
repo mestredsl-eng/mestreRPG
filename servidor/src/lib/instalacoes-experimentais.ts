@@ -144,7 +144,7 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
     }).from(experimentalInstallationStaff).innerJoin(characters,eq(characters.id,experimentalInstallationStaff.characterId))
       .where(and(eq(experimentalInstallationStaff.campaignId,ctx.campaignId),
         eq(experimentalInstallationStaff.installationId,ctx.installationId),
-        eq(experimentalInstallationStaff.status,"ativo"))).all();
+        ...(mestre?[]:[eq(experimentalInstallationStaff.status,"ativo")]))).all();
   }
   if(mestre){
     view.tarefas=tx.select().from(experimentalInstallationTasks).where(and(
