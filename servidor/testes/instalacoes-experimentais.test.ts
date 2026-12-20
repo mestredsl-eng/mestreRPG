@@ -49,7 +49,7 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   db.insert(schema.factionKnowledge).values({id:"fk",campaignId:"c1",factionId:"f",key:"protocolo",label:"Protocolo",content:"Conteúdo restrito",accessScope:"concedida",status:"ativo",createdAt:now,updatedAt:now}).run();
   db.insert(schema.factionAccessGrants).values({id:"fag",campaignId:"c1",factionId:"f",factionMemberId:"fm",targetType:"existencia",targetId:"__existencia__",status:"ativa",grantedAt:now,createdAt:now}).run();
   db.insert(schema.factionEvidence).values({id:"fe",campaignId:"c1",factionId:"f",knowledgeId:"fk",sourceType:"manual",summary:"Registro de evidência",confidence:"certeza",recordedAt:now}).run();
-  db.insert(schema.properties).values({id:"prop",campaignId:"c1",tipo:"comercial",descricao:"Prédio",companyId:"co",status:"disponivel",createdAt:now,updatedAt:now}).run();
+  db.insert(schema.properties).values({id:"prop",campaignId:"c1",tipo:"comercial",descricao:"Prédio",companyId:"co",status:"disponivel",worldPlaceId:"place-1",territoryId:"territory-1",enderecoLivre:"Rua Secreta",occupantCharacterId:"npc",createdAt:now,updatedAt:now}).run();
   db.insert(schema.vehicles).values({id:"v",campaignId:"c1",name:"Van existente",kind:"carro",ownerType:"empresa",ownerId:"co",ownership:"propriedade",data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.inventoryEntries).values({id:"inv",characterId:"npc",name:"Maleta",quantity:1,data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.experimentalInstallations).values({
@@ -94,7 +94,7 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.deepEqual(pacoteEstado.experimentalInstallations?.map(x=>x.id),["lab"]);
   assert.deepEqual(pacoteEstado.experimentalInstallationStaff?.map(x=>x.id).sort(),["sn","sp","spdraft"]);
   assert.deepEqual(pacoteEstado.experimentalInstallationTasks?.map(x=>x.id),["task"]);
-  assert.deepEqual(pacoteEstado.experimentalInstallationAccess?.map(x=>x.id).sort(),["exist-draft","exist-grant","task-grant"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallationAccess?.map(x=>x.id).sort(),["task-grant"]);
   assert.deepEqual(pacoteEstado.experimentalInstallationAssets?.map(x=>x.id),["asset"]);
   assert.deepEqual(pacoteEstado.experimentalInstallationSubjects?.map(x=>x.id),["subject-link"]);
   const {restaurarEstado}=await import("../src/lib/restaurar.js");
@@ -115,6 +115,15 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
     "imóvel ligado a instalação entra no conjunto protegido");
   assert.equal(visibilidadeSemLocalizacao.visiblePropertyIds.has("prop"),false,
     "titular sem grant de localização não descobre imóvel compartimentado");
+  const {projetarPropriedade}=await import("../src/routes/properties.js");
+  const propriedadeFixture=db.select().from(schema.properties).where(eq(schema.properties.id,"prop")).get()!;
+  const projecaoOculta=projetarPropriedade(propriedadeFixture,true,true,true);
+  assert.equal(projecaoOculta.enderecoLivre,null,"sem grant, o endereço não aparece");
+  assert.equal(projecaoOculta.worldPlaceId,null,"IDs cartográficos não aparecem na projeção compartimentada");
+  assert.equal(projecaoOculta.territoryId,null);
+  assert.equal(projecaoOculta.occupantCharacterId,null,"ocupantes não são liberados pelo grant de localização");
+  const projecaoMestre=projetarPropriedade(propriedadeFixture,true,false,false);
+  assert.equal(projecaoMestre.worldPlaceId,"place-1","Mestre mantém acesso administrativo completo");
   const view=(role:"mestre"|"jogador",membershipId:string,characterId?:string)=>
    db.transaction(tx=>projetarInstalacaoNaTx(tx,{campaignId:"c1",installationId:"lab",membershipId,role,characterId}));
   assert.equal(view("jogador","mp","pc"),null,"sem grant de existência não há descoberta");
@@ -167,6 +176,12 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   }));
   assert.equal(visibilidadeComLocalizacao.visiblePropertyIds.has("prop"),true,
     "grant ativo de localização libera o imóvel apenas ao personagem autorizado");
+  const projecaoComLocalizacao=projetarPropriedade(propriedadeFixture,true,false,true);
+  assert.equal(projecaoComLocalizacao.enderecoLivre,"Rua Secreta","grant libera o endereço ao observador autorizado");
+  assert.equal(projecaoComLocalizacao.worldPlaceId,null,"grant textual não libera IDs cartográficos");
+  assert.equal(projecaoComLocalizacao.territoryId,null);
+  assert.equal(projecaoComLocalizacao.descricao,null,"descrição do imóvel não amplia o escopo de localização");
+  assert.equal(projecaoComLocalizacao.occupantCharacterId,null);
   assert.equal((more.localizacao as Record<string,unknown>).enderecoLivre,null);
   assert.equal("id" in (more.localizacao as Record<string,unknown>),false,
     "grant de endereço não revela ID interno de imóvel");
