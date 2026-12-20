@@ -7,7 +7,16 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
 import { eq } from "drizzle-orm";
-import { instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx } from "../src/lib/instalacoes-experimentais.js";
+import { hashPayloadInstalacao,instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx } from "../src/lib/instalacoes-experimentais.js";
+
+test("EXP-1 isola idempotência de equipe e tarefa por instalação",()=>{
+ const payload={requestId:"repetido",title:"Inspecionar",instructions:"Conferir material"};
+ const primeira=hashPayloadInstalacao("instalacao-a","mestre",payload);
+ const repeticao=hashPayloadInstalacao("instalacao-a","mestre",payload);
+ const outraInstalacao=hashPayloadInstalacao("instalacao-b","mestre",payload);
+ assert.equal(primeira,repeticao,"mesma instalação, ator e payload preservam replay idempotente");
+ assert.notEqual(primeira,outraInstalacao,"o mesmo requestId/payload em outra instalação não pode ser replay da primeira");
+});
 
 test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",async()=>{
  const dir=mkdtempSync(join(tmpdir(),"mestre-exp1-"));
