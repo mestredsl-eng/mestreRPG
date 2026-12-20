@@ -179,7 +179,7 @@ faccoesRouter.post("/:factionId/membros",requirePapel("mestre"),(req,res)=>{
     requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success) return erro(res,400,"dados_invalidos");
-  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
+  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,factionId:req.params.factionId,...d});
   const r=db.transaction(tx=>{
     if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [f]=tx.select({id:factions.id}).from(factions).where(and(
@@ -261,7 +261,7 @@ faccoesRouter.post("/:factionId/conhecimentos",requirePapel("mestre"),(req,res)=
     requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success) return erro(res,400,"dados_invalidos");
-  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
+  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,factionId:req.params.factionId,...d});
   const r=db.transaction(tx=>{
     if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [f]=tx.select({id:factions.id}).from(factions).where(and(
@@ -306,9 +306,13 @@ faccoesRouter.post("/:factionId/acessos",requirePapel("mestre"),(req,res)=>{
   }).safeParse(req.body??{});
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req),d=parsed.data,targetId=d.targetType==="existencia"?CHAVE_CONHECIMENTO_EXISTENCIA:d.knowledgeId!;
-  const payloadHash=hash({actor:m.id,...d,targetId});
+  const payloadHash=hash({actor:m.id,factionId:req.params.factionId,...d,targetId});
   const r=db.transaction(tx=>{
     if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
+    const [faccao]=tx.select({id:factions.id}).from(factions).where(and(
+      eq(factions.id,req.params.factionId),eq(factions.campaignId,cid(req)),eq(factions.status,"ativa"),
+    )).limit(1).all();
+    if(!faccao) return {status:404,codigo:"faccao_nao_encontrada"};
     const [member]=tx.select().from(factionMembers).where(and(
       eq(factionMembers.id,d.factionMemberId),eq(factionMembers.campaignId,cid(req)),
       eq(factionMembers.factionId,req.params.factionId),eq(factionMembers.status,"ativo"),
@@ -377,7 +381,7 @@ faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
     requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success) return erro(res,400,"dados_invalidos");
-  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,...d});
+  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,factionId:req.params.factionId,...d});
   const r=db.transaction(tx=>{
     if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
     const [knowledge]=tx.select({id:factionKnowledge.id}).from(factionKnowledge).where(and(
