@@ -29,6 +29,7 @@ import {
 import { carregarRegrasSincrono, extrairEscolhas } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import { ehVampiroNaTx } from "../lib/vampiros.js";
+import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { agendarAutosave } from "../lib/autosave.js";
 import {
   resolverCapacidadeSangue,
@@ -489,6 +490,17 @@ function socketSangue(io: SocketIOServer) {
             || !["aprovada", "reaberta"].includes(doador.status)
             || !doador.templateVersionId) {
             return { ok: false as const, codigo: "doador_invalido" };
+          }
+          // O ID não pode funcionar como atalho para fichas privadas.
+          // Jogador pode usar ficha própria ou NPC publicamente exposto;
+          // mestre pode selecionar qualquer ficha que já consiga ver.
+          if (papelTx !== "mestre") {
+            const [donoDoador] = tx.select({ userId: memberships.userId })
+              .from(memberships).where(eq(memberships.id, doador.membershipId)).limit(1).all();
+            const donoEhOAtor = donoDoador?.userId === ctx.usuario.id;
+            if (!donoEhOAtor && !npcExpostoPublicamente(doador)) {
+              return { ok: false as const, codigo: "doador_invalido" };
+            }
           }
           const [versaoDoador] = tx.select({ structure: sheetVersions.structure })
             .from(sheetVersions).where(eq(sheetVersions.id, doador.templateVersionId))
