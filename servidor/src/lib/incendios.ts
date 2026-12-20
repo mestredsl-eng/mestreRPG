@@ -161,17 +161,20 @@ export function definirEstadoIncendioNaTx(
       )).get();
   if (!incidente) return;
 
-  const fimMundoMs = status === "extinto" || status === "encerrado"
+  // Uma contenção/resolução administrativa posterior não reabre nem
+  // rebaixa um incêndio que já foi efetivamente extinto por rescaldo.
+  const statusFinal = incidente.status === "extinto" && status === "contido"
+    ? "extinto" : status;
+  const fimMundoMs = statusFinal === "extinto" || statusFinal === "encerrado"
     ? (incidente.fimMundoMs ?? mundoMs)
     : null;
   const data = (incidente.data ?? {}) as Record<string, unknown>;
   tx.update(fireIncidents).set({
-    status,
+    status: statusFinal,
     fimMundoMs,
     data: {
       ...data,
-      ultimaTransicao: { status, mundoMs, motivo },
-    },
+      ultimaTransicao: { status: statusFinal, mundoMs, motivo },
     updatedAt: new Date(),
   }).where(eq(fireIncidents.id, incidente.id)).run();
 }
