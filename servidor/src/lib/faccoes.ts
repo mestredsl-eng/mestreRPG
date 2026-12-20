@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import type { Tx } from "./titularidade.js";
 import { characters, factionAccessGrants, factionEvidence, factionKnowledge, factionMembers, factions, memberships } from "../db/schema.js";
 
