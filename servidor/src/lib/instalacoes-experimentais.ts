@@ -28,6 +28,14 @@ export function mestreAtivoInstalacaoNaTx(tx:Tx,ref:ReferenciaMembershipInstalac
   return membershipAtivaInstalacaoNaTx(tx,ref)?.role==="mestre";
 }
 
+/** Escritas de jogador só ocorrem enquanto a instalação está ativa. */
+export function instalacaoAtivaNaTx(tx:Tx,campaignId:string,installationId:string):boolean {
+  const [installation]=tx.select({status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
+    eq(experimentalInstallations.id,installationId),eq(experimentalInstallations.campaignId,campaignId),
+  )).limit(1).all();
+  return installation?.status==="ativa";
+}
+
 /** Somente personagens aprovados/reabertos e não-NPCs podem agir pela conta de jogador. */
 export function personagemJogavelNaTx(
   tx:Tx,campaignId:string,membershipId:string,characterId:string,
