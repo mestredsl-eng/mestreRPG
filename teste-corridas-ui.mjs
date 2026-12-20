@@ -152,6 +152,22 @@ try {
   t("lugares de origem/destino com coordenadas criados", origem.status === 201 && destino.status === 201 && !!origemId && !!destinoId,
     JSON.stringify([origem.json, destino.json]).slice(0, 220));
 
+  // A projeção pública só libera coordenadas relativas a um mapa que o
+  // passageiro também pode abrir. O teste vincula os locais a um mapa público.
+  {
+    const db = abrirDb(BANCO);
+    const mapaPublicoId = crypto.randomUUID();
+    const agora = Date.now();
+    try {
+      db.prepare("insert into files (id,campaign_id,file_name,uploaded_by,status,visibility,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+        .run(mapaPublicoId, campId, "Mapa público de homologação.png", c.adminId, "aprovado", "publica", agora, agora);
+      db.prepare("update world_places set mapa_file_id=? where campaign_id=? and id in (?,?)")
+        .run(mapaPublicoId, campId, origemId, destinoId);
+    } finally {
+      db.close();
+    }
+  }
+
   // Veículo do motorista-jogador.
   const veiculo = await req(BASE, "POST", `/characters/${motorista}/veiculos`, {
     cookie: jogadores.motorista.cookie,
