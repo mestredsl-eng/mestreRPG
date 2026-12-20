@@ -120,7 +120,7 @@ try {
   let r = await novoChamado({ tipo: "medica", descricao: "Dor no peito", cobrar_cidadao: true, requestId: "cv2-sm-chamado1" });
   t("create → 201", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
   const call1 = cidCall(r);
-  t("status despachado + NPC atribuído", r.json?.chamada?.status === "despachado" && r.json?.chamada?.despachadoParaId === npcId,
+  t("despacho ignora NPC arquivado e morto e escolhe o socorrista elegível", r.json?.chamada?.status === "despachado" && r.json?.chamada?.despachadoParaId === npcId,
     JSON.stringify(r.json?.chamada).slice(0, 250));
   t("custo snapshot medica=1500", r.json?.chamada?.custoCents === 1500, `custo=${r.json?.chamada?.custoCents}`);
   // replay idempotente
