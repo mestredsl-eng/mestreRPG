@@ -76,6 +76,7 @@ try {
   const arquivoMapaSelecionadoNegado = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
   const markerNaoDescoberto = crypto.randomUUID();
+  const markerMapaPrivado = crypto.randomUUID();
   const agora = Date.now();
   const db = abrirDb(BANCO);
   try {
@@ -315,6 +316,11 @@ try {
       "Esta evidência ainda não foi descoberta.", lugarB, null, null,
       "descoberta", JSON.stringify([]), 0, agora, agora,
     );
+    inserirMarcador.run(
+      markerMapaPrivado, c.campId, "pista", "Pista em Mapa Privado",
+      "O conteúdo é público, mas a posição depende de imagem privada.",
+      lugarMapaPrivado, 0.44, 0.55, "publica", JSON.stringify([]), 0, agora, agora,
+    );
   } finally {
     db.close();
   }
@@ -521,6 +527,11 @@ try {
       && lugarComMapaPrivadoJogador.mapaFileId === undefined
       && lugarComMapaPrivadoJogador.posX === null
       && lugarComMapaPrivadoJogador.posY === null);
+  const marcadorMapaPrivadoJogador = dadosJogador.marcadores?.find((x) => x.id === markerMapaPrivado);
+  t("pista pública em lugar com mapa privado não expõe coordenadas da imagem",
+    !!marcadorMapaPrivadoJogador
+      && marcadorMapaPrivadoJogador.posX === null
+      && marcadorMapaPrivadoJogador.posY === null);
   const idsPaginaOcupantes1 = [...(dadosJogador.npcs ?? []), ...(dadosJogador.jogadores ?? [])].map((x) => x.id);
   const cursorOcupantes = dadosJogador.proximoCursorPersonagens;
   const paginaOcupantes2 = await fetch(
@@ -650,6 +661,9 @@ try {
     lugarComMapaPrivadoMestre?.mapaFileId === arquivoMapaPrivado
       && lugarComMapaPrivadoMestre?.posX === 0.31
       && lugarComMapaPrivadoMestre?.posY === 0.42);
+  const marcadorMapaPrivadoMestre = dadosMestreCena.marcadores?.find((x) => x.id === markerMapaPrivado);
+  t("Mestre preserva posição da pista no mapa privado",
+    marcadorMapaPrivadoMestre?.posX === 0.44 && marcadorMapaPrivadoMestre?.posY === 0.55);
   const npcPrivadoMestre = dadosMestreCena.npcs?.find((x) => x.id === npcPrivadoNaCena);
   const npcRotaRestritaMestre = dadosMestreCena.npcs?.find((x) => x.id === npcRotaRestrita);
   const npcMapaPrivadoMestre = dadosMestreCena.npcs?.find((x) => x.id === npcMapaPrivado);
