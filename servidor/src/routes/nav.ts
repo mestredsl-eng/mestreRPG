@@ -182,7 +182,8 @@ function lugarPublico(l: Lugar, mapaOk: boolean) {
     id: l.id, nome: l.nome, tipo: l.tipo, placeTypeId: l.placeTypeId,
     territoryId: l.territoryId, parentId: l.parentId,
     acesso: l.acesso, acessoRegra: l.acessoRegra,
-    posX: l.posX, posY: l.posY,
+    // Coordenadas são relativas à imagem e não podem sobreviver à ACL dela.
+    posX: mapaOk ? l.posX : null, posY: mapaOk ? l.posY : null,
     createdAt: l.createdAt,
   };
   if (mapaOk && l.mapaFileId) out.mapaFileId = l.mapaFileId;
@@ -194,6 +195,8 @@ function lugarMestre(l: Lugar, mapaOk = true) {
     ...lugarPublico(l, mapaOk),
     organId: l.organId,
     shopId: l.shopId,
+    // Mestre mantém coordenadas órfãs para poder reparar/vincular o mapa.
+    posX: l.posX, posY: l.posY,
     ...(mapaOk ? { mapaFileId: l.mapaFileId } : {}),
     data: l.data,
     arquivado: l.arquivado,
