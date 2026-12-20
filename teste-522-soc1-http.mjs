@@ -20,7 +20,7 @@ try {
   await prepararBanco(BANCO);
   const porta = await portaLivre();
   const base = `http://127.0.0.1:${porta}`;
-  proc = subirServidor(porta, { banco: BANCO, arquivos: ARQ, backups: BKS });
+  proc = subirServidor(porta, { banco: BANCO, arquivos: ARQ, backups: BKS, env: { MESTRE_STATE_DIR: `${DIR}/state` } });
   proc.stderr.on("data", (d) => process.stderr.write(d));
   await esperarSaudavel(base, proc);
 
