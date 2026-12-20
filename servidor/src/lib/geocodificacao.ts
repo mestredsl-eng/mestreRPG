@@ -148,10 +148,13 @@ export function criarGeocodificadorNominatim(opcoes: OpcoesGeocodificador = {}) 
           .filter((item): item is ResultadoGeocodificacao => item !== null);
         const valor = normalizados.map((item) => ({ ...item }));
         if (cacheTtlMs > 0) {
-          cache.set(chave, { expiresAt: now() + cacheTtlMs, value: valor });
+          cache.set(chave, {
+            expiresAt: now() + cacheTtlMs,
+            value: valor.map((item) => ({ ...item })),
+          });
           while (cache.size > maxCacheEntries) cache.delete(cache.keys().next().value!);
         }
-        return valor;
+        return valor.map((item) => ({ ...item }));
       };
 
       const trabalho = fila.then(executar);
