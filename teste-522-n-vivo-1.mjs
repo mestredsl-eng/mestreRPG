@@ -1259,7 +1259,8 @@ try {
   const saldoRevogacaoDepois = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
   t("R-1 emprego revogado invalida viagem, cancela corrida e não cobra/teleporta",
     vinculoRevogado.status < 300 && viagemRevogacaoInicio?.modoTransporte === "app_transporte"
-      && r.status === 200 && viagemRevogacaoFim?.status === "cancelada"
+      && r.status === 200 && viagemRevogacaoFim?.status === "em_transito"
+      && viagemRevogacaoFim?.modoTransporte === "caminhada" && !viagemRevogacaoFim?.rideId
       && localRevogacaoPassageiro === placeA && localRevogacaoMotorista === placeA
       && statusRevogacao === "cancelada_pelo_motorista"
       && saldoRevogacaoDepois === saldoRevogacaoAntes,
