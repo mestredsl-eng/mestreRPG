@@ -9,6 +9,7 @@ on:
       - feat/resgate-3-frota-recursos
       - feat/resgate-4-despacho-bombeiros
       - feat/resgate-5-fogo-fumaca
+      - feat/resgate-6-combate-conter-operacoes
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
