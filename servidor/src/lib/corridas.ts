@@ -130,8 +130,14 @@ export function motoristasNpcDisponiveisNaTx(
   for (const r of rows) {
     if (excetoCharacterId && r.character.id === excetoCharacterId) continue;
     if (origemPlaceId && r.character.currentPlaceId !== origemPlaceId) continue;
-    // Elegibilidade de motorista exige ficha ativa e sem epoch de morte vigente.
-    if (morteVigente((r.character.data ?? {}) as Record<string, unknown>) !== null) continue;
+    // Elegibilidade de motorista exige ficha ativa, viva e sem outra
+    // viagem cotidiana pendente/em trânsito. Uma ficha que já está se
+    // deslocando não pode ser escalada para uma segunda viagem simultânea.
+    const dadosMotorista = (r.character.data ?? {}) as Record<string, unknown>;
+    if (morteVigente(dadosMotorista) !== null) continue;
+    const viagemMotorista = dadosMotorista.__viagem;
+    if (viagemMotorista && typeof viagemMotorista === "object"
+      && ["pendente", "em_transito"].includes(String((viagemMotorista as Record<string, unknown>).status))) continue;
     const ocupada = tx.select({ id: rideRequests.id }).from(rideRequests)
       .where(and(
         eq(rideRequests.campaignId, campaignId),
