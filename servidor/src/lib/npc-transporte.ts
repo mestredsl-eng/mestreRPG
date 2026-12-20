@@ -635,10 +635,12 @@ export function transporteNpcValidoNaTx(
     const placeIds = Array.isArray(viagem.placeIds) ? viagem.placeIds : [];
     const passo = typeof viagem.passo === "number" && Number.isSafeInteger(viagem.passo) ? viagem.passo : 0;
     const localEsperado = typeof placeIds[passo] === "string" ? placeIds[passo] : null;
+    const origemEsperada = typeof placeIds[0] === "string" ? placeIds[0] : null;
     const dadosCorrida = (ride?.data ?? {}) as Record<string, unknown>;
-    if (!ride || ride.status !== "em_andamento" || ride.destinoPlaceId !== viagem.destinoPlaceId
+    if (!ride || ride.status !== "em_andamento" || ride.origemPlaceId !== origemEsperada
+      || ride.destinoPlaceId !== viagem.destinoPlaceId
       || !driverId || ride.motoristaCharacterId !== driverId || !localEsperado
-      || dadosCorrida.veiculo_id !== vehicleId) return false;
+      || dadosCorrida.veiculo_id !== vehicleId || dadosCorrida.viagemId !== tripId) return false;
     const plataforma = plataformaNaTx(tx, campaignId);
     if (typeof plataforma === "string" || plataforma.company.id !== ride.plataformaCompanyId) return false;
     return motoristasNpcDisponiveisNaTx(
