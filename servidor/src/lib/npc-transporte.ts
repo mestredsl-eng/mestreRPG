@@ -656,7 +656,8 @@ export function transporteNpcValidoNaTx(
       || dadosVeiculo.estacionamento || (tipoVeiculo !== "carro" && tipoVeiculo !== "moto")
       || (custoVeiculo !== undefined && (typeof custoVeiculo !== "number"
         || !Number.isSafeInteger(custoVeiculo) || custoVeiculo < 0 || custoVeiculo > 0))
-      || kmEstimado === null || fuelLevelNaTx(veiculo) < kmEstimado * consumoPorKmNaTx(veiculo)) return false;
+      || kmEstimado === null || !Number.isFinite(kmEstimado) || kmEstimado <= 0
+      || fuelLevelNaTx(veiculo) < kmEstimado * consumoPorKmNaTx(veiculo)) return false;
     const plataforma = plataformaNaTx(tx, campaignId);
     if (typeof plataforma === "string" || plataforma.company.id !== ride.plataformaCompanyId) return false;
     return motoristasNpcDisponiveisNaTx(
