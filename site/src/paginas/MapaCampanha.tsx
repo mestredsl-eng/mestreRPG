@@ -253,7 +253,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       if (ativo) setErroResidencia(e instanceof Error ? e.message : "Não foi possível carregar a residência.");
     });
     return () => { ativo = false; };
-  }, [campaignId, personagemId, atualizacao]); = async () => {
+  }, [campaignId, personagemId, atualizacao]);
+
+  const buscarEnderecoResidencia = async () => {
     setGeocodificando(true);
     setErroResidencia(null);
     setMensagemResidencia(null);
