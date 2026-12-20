@@ -3057,6 +3057,31 @@ export const fireHazards = sqliteTable("fire_hazards", {
   check("fire_hazards_level_range", sql`nivel BETWEEN 1 AND 5`),
 ]);
 
+export const fireOperations = sqliteTable("fire_operations", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  fireIncidentId: text("fire_incident_id").notNull().references(() => fireIncidents.id, { onDelete: "cascade" }),
+  dispatchId: text("dispatch_id").notNull().references(() => fireDispatches.id, { onDelete: "restrict" }),
+  placeId: text("place_id").notNull().references(() => worldPlaces.id, { onDelete: "restrict" }),
+  actorId: text("actor_id").notNull().references(() => users.id, { onDelete: "restrict" }),
+  acao: text("acao").notNull(), // combater|resfriar|ventilar|buscar|isolar|conter|rescaldo
+  resultado: text("resultado").notNull(), // sucesso|parcial|falha|impossivel
+  motivo: text("motivo").notNull(),
+  waterStockId: text("water_stock_id").references(() => fireStationStocks.id, { onDelete: "restrict" }),
+  waterLitros: real("water_litros").notNull().default(0),
+  crewCharacterIds: text("crew_character_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  mundoMs: integer("mundo_ms").notNull(),
+  requestId: text("request_id").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("fire_operations_request_idx").on(t.campaignId, t.requestId),
+  index("fire_operations_incident_created_idx").on(t.campaignId, t.fireIncidentId, t.createdAt, t.id),
+  index("fire_operations_dispatch_created_idx").on(t.campaignId, t.dispatchId, t.createdAt, t.id),
+  check("fire_operations_water_nonnegative", sql`water_litros >= 0`),
+]);
+
 export const transitRoutes = sqliteTable("transit_routes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
