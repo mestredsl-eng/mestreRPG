@@ -1013,11 +1013,19 @@ export const api = {
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
   // Projeção completa da cena por personagem — o servidor aplica alcance e ACL.
-  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number; visaoMestre?: boolean } = {}) => {
+  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: {
+    cursorMarcadores?: string;
+    limiteMarcadores?: number;
+    cursorPersonagens?: string;
+    limitePersonagens?: number;
+    visaoMestre?: boolean;
+  } = {}) => {
     const params = new URLSearchParams({ personagem: characterId });
-    if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    if (opcoes.cursorMarcadores) params.set("cursorMarcadores", opcoes.cursorMarcadores);
+    if (opcoes.cursorPersonagens !== undefined) params.set("cursorPersonagens", opcoes.cursorPersonagens);
     if (opcoes.visaoMestre) params.set("visao", "mestre");
-    params.set("limiteMarcadores", String(opcoes.limite ?? 100));
+    params.set("limiteMarcadores", String(opcoes.limiteMarcadores ?? 100));
+    params.set("limitePersonagens", String(opcoes.limitePersonagens ?? 50));
     return requisicao<MapaCenaPersonagem>(`/campaigns/${cid}/mapa?${params.toString()}`);
   },
   // Compatibilidade do editor: mantém o retorno de marcadores da projeção de habitante.
@@ -2679,6 +2687,7 @@ export interface MapaCenaPersonagem {
   proprio: PersonagemMapaVisivel | null;
   marcadores: MarcadorCenaMapa[];
   proximoCursorMarcadores: string | null;
+  proximoCursorPersonagens: string | null;
   fase?: unknown;
   visao: "mestre" | "habitante";
 }

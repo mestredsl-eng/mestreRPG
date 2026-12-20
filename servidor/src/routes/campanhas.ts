@@ -45,6 +45,11 @@ campanhasRouter.use(requireAuth);
 
 const STATUS = ["preparacao", "andamento", "pausada", "concluida", "arquivada"] as const;
 
+const paginaMapaCenaSchema = paginaMarcadoresSchema.extend({
+  cursorPersonagens: z.coerce.number().int().min(0).max(1_000_000).default(0),
+  limitePersonagens: z.coerce.number().int().min(1).max(100).default(50),
+});
+
 const criarSchema = z.object({
   name: z.string().min(2).max(120),
   description: z.string().max(4000).optional(),
@@ -259,8 +264,8 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   const cid = req.params.campaignId;
   const personagemId = typeof req.query.personagem === "string" ? req.query.personagem : null;
   if (!personagemId) { res.status(400).json({ erro: "personagem_obrigatorio" }); return; }
-  const pagina = paginaMarcadoresSchema.safeParse(req.query);
-  if (!pagina.success) { res.status(400).json({ erro: "paginacao_marcadores_invalida" }); return; }
+  const pagina = paginaMapaCenaSchema.safeParse(req.query);
+  if (!pagina.success) { res.status(400).json({ erro: "paginacao_mapa_cena_invalida" }); return; }
 
   // Membership, titularidade da ficha e projeção são avaliadas no mesmo
   // snapshot SQLite. Rebaixamento/bloqueio concorrente não pode ocorrer
@@ -305,6 +310,8 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
       opcoes: {
         ...(visaoMestre ? { visaoMestre: true } : {}),
         membershipIds: [req.usuario!.id, membership.id],
+        cursorPersonagens: pagina.data.cursorPersonagens,
+        limitePersonagens: pagina.data.limitePersonagens,
       },
     });
     if (!proj) return { ok: false as const, status: 404, erro: "Personagem não perceptível" };

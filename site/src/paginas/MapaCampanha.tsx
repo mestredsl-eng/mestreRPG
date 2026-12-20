@@ -71,6 +71,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
   const [cursorCaminhos, setCursorCaminhos] = useState<string | null>(null);
   const [cursorMarcadores, setCursorMarcadores] = useState<string | null>(null);
+  const [cursorOcupantes, setCursorOcupantes] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
@@ -160,6 +161,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       setLugares([]);
       setCaminhos([]);
       setCursorMarcadores(null);
+      setCursorOcupantes(null);
       setCursorCaminhos(null);
       return;
     }
@@ -174,7 +176,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setMapaId(null);
     void (async () => {
       const resposta = await api.mapaCenaPersonagem(campaignId, personagemId, {
-        limite: 100,
+        limiteMarcadores: 100,
+        limitePersonagens: 50,
         visaoMestre: souMestre,
       });
       const idsLugares = [...new Set(resposta.alcance)];
@@ -194,6 +197,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       if (!ativo || minhaGeracao !== geracao.current) return;
       setProjecao(resposta);
       setCursorMarcadores(resposta.proximoCursorMarcadores);
+      setCursorOcupantes(resposta.proximoCursorPersonagens);
       setLugares(lugaresComMapa);
       setCaminhos(paginaCaminhos.caminhos);
       setCursorCaminhos(paginaCaminhos.nextCursor ?? null);
@@ -274,6 +278,38 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     return ponto ? [{ marcador: m, ponto }] : [];
   });
 
+  const carregarMaisOcupantes = async () => {
+    const characterId = personagemId;
+    const requestGeneration = geracao.current;
+    const cursor = cursorOcupantes;
+    if (!characterId || !cursor || carregandoMais) return;
+    setCarregandoMais(true);
+    setErro(null);
+    try {
+      const pagina = await api.mapaCenaPersonagem(campaignId, characterId, {
+        cursorPersonagens: cursor,
+        limitePersonagens: 50,
+        limiteMarcadores: 1,
+        visaoMestre: souMestre,
+      });
+      if (requestGeneration !== geracao.current || characterId !== personagemId) return;
+      setProjecao((anterior) => anterior ? {
+        ...anterior,
+        npcs: [...anterior.npcs, ...pagina.npcs.filter((p) =>
+          !anterior.npcs.some((existente) => existente.id === p.id))],
+        jogadores: [...anterior.jogadores, ...pagina.jogadores.filter((p) =>
+          !anterior.jogadores.some((existente) => existente.id === p.id))],
+      } : anterior);
+      setCursorOcupantes(pagina.proximoCursorPersonagens);
+    } catch (e) {
+      if (requestGeneration === geracao.current && characterId === personagemId) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais personagens da cena.");
+      }
+    } finally {
+      if (requestGeneration === geracao.current) setCarregandoMais(false);
+    }
+  };
+
   const carregarMaisMarcadores = async () => {
     const characterId = personagemId;
     const requestGeneration = geracao.current;
@@ -283,8 +319,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setErro(null);
     try {
       const pagina = await api.mapaCenaPersonagem(campaignId, characterId, {
-        cursor,
-        limite: 100,
+        cursorMarcadores: cursor,
+        limiteMarcadores: 100,
+        limitePersonagens: 1,
         visaoMestre: souMestre,
       });
       if (requestGeneration !== geracao.current || characterId !== personagemId) return;
@@ -338,11 +375,11 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     return ponto ? [{ personagem: p, ponto }] : [];
   });
 
-  const caminhosNaCena = caminhos.filter((caminho) =>
+  const caminhosNaCena = mapaId ? caminhos.filter((caminho) =>
     alcance.has(caminho.origemPlaceId) && alcance.has(caminho.destinoPlaceId)
-      && (caminho.mapaFileId ?? null) === mapaId
+      && caminho.mapaFileId === mapaId
       && Array.isArray(caminho.geometria) && caminho.geometria.length >= 2,
-  );
+  ) : [];
 
   const detalheSelecionado = useMemo(() => {
     if (!selecao) return null;
@@ -556,6 +593,12 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                   <small>{p.papel === "npc" ? "NPC" : "Jogador"}{p.deslocamento?.estado === "em_transito" ? " · em trânsito" : p.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}{p.deslocamento?.modoTransporte ? ` · ${ROTULO_MODO_TRANSPORTE[p.deslocamento.modoTransporte] ?? p.deslocamento.modoTransporte}` : ""}{p.placeId && !coordenadaLugar(lugarPorId.get(p.placeId), mapaId) ? " · sem posição neste mapa" : ""}</small>
                 </button>
               ))}
+              {cursorOcupantes && (
+                <button type="button" className="mini secundario" disabled={carregandoMais}
+                  onClick={() => void carregarMaisOcupantes()}>
+                  {carregandoMais ? "Carregando…" : "Carregar mais ocupantes"}
+                </button>
+              )}
               <h4>Pistas conhecidas</h4>
               {marcadoresNaCena.length === 0 && <p className="meta">Nenhuma pista autorizada nesta cena.</p>}
               {marcadoresNaCena.map((m) => (

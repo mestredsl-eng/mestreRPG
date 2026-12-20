@@ -33,7 +33,7 @@
 //  - projeção carrega somente campos seguros — nunca `data`
 //    interno, necessidades, dinheiro ou segredos. A filtragem por
 //    papel é decisão do consumidor, não desta lib.
-import { and, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import { characters, employments, sheetVersions, worldPlaces } from "../db/schema.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
@@ -134,6 +134,8 @@ export interface ProjecaoVisivel {
   npcs: Omit<PersonagemVisivel, "self">[];
   jogadores: Omit<PersonagemVisivel, "self">[];
   proprio: PersonagemVisivel | null;
+  /** Cursor numérico opaco (offset) para carregar os próximos ocupantes da cena. */
+  proximoCursorPersonagens: string | null;
 }
 
 export interface OpcoesPercepcao {
@@ -145,6 +147,9 @@ export interface OpcoesPercepcao {
   especiesConhecidas?: ReadonlySet<string>;
   /** Usuário e membership do observador, para ACL de mapas das rotas. */
   membershipIds?: string[];
+  /** Paginação limitada dos ocupantes; cursor é offset de linhas candidatas, não um ID. */
+  cursorPersonagens?: number;
+  limitePersonagens?: number;
 }
 
 interface LinhaPersonagem {
@@ -335,15 +340,24 @@ export function entidadesVisiveisNaTx(
     .filter((r): r is LugarRow => !!r)
     .map((p) => ({ id: p.id, nome: p.nome, tipo: p.tipo, posX: p.posX, posY: p.posY }));
 
-  // Ocupantes nos lugares EFETIVAMENTE visíveis (pós-gate).
-  const linhas = alcanceArr.length === 0 ? [] : tx.select({
+  // Ocupantes são paginados no banco para que uma cena com milhares de NPCs
+  // não carregue/renderize todos em uma requisição. O cursor é um offset
+  // numérico: não expõe IDs de personagens privados que sejam filtrados abaixo.
+  const limitePersonagens = Math.min(Math.max(op.limitePersonagens ?? 50, 1), 100);
+  const cursorPersonagens = Math.min(Math.max(op.cursorPersonagens ?? 0, 0), 1_000_000);
+  const linhasPagina = alcanceArr.length === 0 ? [] : tx.select({
     id: characters.id, name: characters.name, isNpc: characters.isNpc,
     status: characters.status, currentPlaceId: characters.currentPlaceId,
     templateVersionId: characters.templateVersionId, data: characters.data,
   }).from(characters).where(and(
     eq(characters.campaignId, e.campaignId),
     inArray(characters.currentPlaceId, alcanceArr),
-  )).all() as unknown as LinhaPersonagem[];
+  )).orderBy(asc(characters.id))
+    .limit(limitePersonagens + 1)
+    .offset(cursorPersonagens)
+    .all() as unknown as LinhaPersonagem[];
+  const temMaisPersonagens = linhasPagina.length > limitePersonagens;
+  const linhas = linhasPagina.slice(0, limitePersonagens);
 
   const ativos = linhas.filter((l) =>
     STATUS_PERCEPTIVEIS.includes(l.status as never)
@@ -437,6 +451,9 @@ export function entidadesVisiveisNaTx(
     npcs: visiveis.filter((v) => v.papel === "npc" && !v.self).map(semSelf),
     jogadores: visiveis.filter((v) => v.papel === "jogador" && !v.self).map(semSelf),
     proprio,
+    proximoCursorPersonagens: temMaisPersonagens
+      ? String(cursorPersonagens + limitePersonagens)
+      : null,
   };
 }
 

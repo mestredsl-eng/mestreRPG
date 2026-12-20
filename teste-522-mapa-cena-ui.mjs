@@ -172,6 +172,16 @@ try {
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
 
+    // Ocupantes adicionais para homologar paginação sem truncar uma cena densa.
+    for (let i = 1; i <= 60; i++) {
+      const id = `ffffffff-ffff-4fff-8fff-${String(i).padStart(12, "0")}`;
+      inserirNpc.run(
+        id, c.campId, c.membMestre, null, `NPC de Lote ${String(i).padStart(2, "0")}`,
+        JSON.stringify({ __npcVisivel: { visivel: true } }),
+        "{}", "aprovada", 1, lugarB, agora + i, agora + i,
+      );
+    }
+
     const inserirRota = db.prepare(`insert into world_routes
       (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
        geometria,arquivado,created_at,updated_at)
@@ -366,7 +376,7 @@ try {
 
   // Antes da UI: confirma o contrato do servidor que a tela consome.
   const projJogador = await fetch(
-    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}`,
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}&cursorPersonagens=0&limitePersonagens=50`,
     { headers: { cookie: jogador.cookie } },
   );
   const dadosJogador = await projJogador.json();
@@ -376,6 +386,20 @@ try {
     && !dadosJogador.npcs?.some((x) => x.id === npcSecreto)
     && !dadosJogador.npcs?.some((x) => x.id === npcPrivadoNaCena),
   JSON.stringify({ status: projJogador.status, npcs: dadosJogador.npcs?.map((x) => x.nome) }));
+  const idsPaginaOcupantes1 = [...(dadosJogador.npcs ?? []), ...(dadosJogador.jogadores ?? [])].map((x) => x.id);
+  const cursorOcupantes = dadosJogador.proximoCursorPersonagens;
+  const paginaOcupantes2 = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}&cursorPersonagens=${encodeURIComponent(cursorOcupantes ?? "")}&limitePersonagens=50`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  const dadosOcupantes2 = await paginaOcupantes2.json();
+  const idsPaginaOcupantes2 = [...(dadosOcupantes2.npcs ?? []), ...(dadosOcupantes2.jogadores ?? [])].map((x) => x.id);
+  t("API pagina ocupantes sem revelar IDs filtrados e sem duplicar personagens",
+    cursorOcupantes === "50" && paginaOcupantes2.status === 200
+      && idsPaginaOcupantes2.includes("ffffffff-ffff-4fff-8fff-000000000060")
+      && !idsPaginaOcupantes1.some((id) => idsPaginaOcupantes2.includes(id))
+      && dadosOcupantes2.proximoCursorPersonagens === null,
+    JSON.stringify({ cursorOcupantes, pagina2: idsPaginaOcupantes2.length, next: dadosOcupantes2.proximoCursorPersonagens }));
   const npcProjetado = dadosJogador.npcs?.find((x) => x.id === npcVisivel);
   t("projeção expõe apenas o trecho atual observável da viagem",
     npcProjetado?.deslocamento?.estado === "em_transito"
@@ -552,6 +576,12 @@ try {
     .waitFor({ timeout: 7000 });
   t("mapa do jogador recebe marcador atualizado por Socket.IO sem refresh manual",
     await pageJogador.getByText("Pista sincronizada sem recarregar", { exact: true }).count() === 1);
+  t("jogador recebe controle para paginar ocupantes da cena",
+    await pageJogador.getByRole("button", { name: "Carregar mais ocupantes", exact: true }).count() === 1);
+  await pageJogador.getByRole("button", { name: "Carregar mais ocupantes", exact: true }).click();
+  await pageJogador.getByText("NPC de Lote 60", { exact: true }).waitFor({ timeout: 7000 });
+  t("jogador recebe ocupantes além da primeira página sem duplicação",
+    await pageJogador.getByText("NPC de Lote 60", { exact: true }).count() === 1);
   t("sem erros de página para jogador", errosJogador.length === 0, errosJogador.join(" | "));
   await ctxJogador.close();
 
@@ -570,6 +600,8 @@ try {
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
+  await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" })
+    .waitFor({ timeout: 10000 });
   t("Mestre consegue escolher NPC sem divulgação pública",
     await seletorReferencia.locator("option", { hasText: "NPC Oculto do Mestre" }).count() === 1);
   await seletorReferencia.selectOption(npcSecreto);
@@ -577,6 +609,65 @@ try {
   t("Mestre pode usar NPC oculto como referência da cena",
     await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).count() === 1);
   t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
+  // Regressão real: geometria de caminho sem mapa associado nunca pode
+  // aparecer sobre o painel vazio (mapaId=null).
+  const campanhaSemMapaResp = await req(BASE, "POST", "/campaigns", {
+    cookie: c.cookieMestre,
+    body: { name: "Campanha Cena Sem Mapa" },
+  });
+  t("criar campanha isolada para regressão de geometria sem imagem",
+    campanhaSemMapaResp.status === 201, JSON.stringify(campanhaSemMapaResp.json));
+  const campanhaSemMapaId = campanhaSemMapaResp.json?.campanha?.id;
+  if (!campanhaSemMapaId) throw new Error("Campanha sem mapa não foi criada.");
+  const dbSemMapa = abrirDb(BANCO);
+  const lugarSemMapaA = crypto.randomUUID();
+  const lugarSemMapaB = crypto.randomUUID();
+  const personagemSemMapa = crypto.randomUUID();
+  const rotaSemMapa = crypto.randomUUID();
+  const membroSemMapa = dbSemMapa.prepare(
+    "select id from memberships where campaign_id=? and user_id=? and status='ativo'"
+  ).get(campanhaSemMapaId, c.adminId)?.id;
+  if (!membroSemMapa) throw new Error("Membership Mestre da campanha sem mapa não encontrada.");
+  try {
+    const inserirLugarSemMapa = dbSemMapa.prepare(`insert into world_places
+      (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
+      values (?,?,?,'poi','livre',?,0,?,?)`);
+    inserirLugarSemMapa.run(lugarSemMapaA, campanhaSemMapaId, "Entrada sem mapa",
+      JSON.stringify({ vizinhos: [lugarSemMapaB] }), agora, agora);
+    inserirLugarSemMapa.run(lugarSemMapaB, campanhaSemMapaId, "Sala sem mapa",
+      JSON.stringify({ vizinhos: [] }), agora, agora);
+    dbSemMapa.prepare(`insert into characters
+      (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
+       current_place_id,created_at,updated_at)
+      values (?,?,?,NULL,?,'{}','{}','aprovada',1,?,?,?)`)
+      .run(personagemSemMapa, campanhaSemMapaId, membroSemMapa, "NPC Referência Sem Mapa",
+        lugarSemMapaA, agora, agora);
+    dbSemMapa.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,'bidirecional','livre','publica',?,0,?,?)`)
+      .run(rotaSemMapa, campanhaSemMapaId, lugarSemMapaA, lugarSemMapaB, "rua",
+        JSON.stringify([{ x: 0.1, y: 0.1 }, { x: 0.9, y: 0.9 }]), agora, agora);
+  } finally {
+    dbSemMapa.close();
+  }
+  const caminhoSemMapaApi = await req(BASE, "GET", `/campaigns/${campanhaSemMapaId}/caminhos`, {
+    cookie: c.cookieMestre,
+  });
+  t("API mantém caminho com geometria sem imagem para a visão administrativa",
+    caminhoSemMapaApi.status === 200
+      && caminhoSemMapaApi.json?.caminhos?.some((x) => x.id === rotaSemMapa
+        && x.mapaFileId == null && x.geometria?.length === 2));
+
+  await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
+  await pageMestre.locator(".cartao-campanha", { hasText: "Campanha Cena Sem Mapa" }).first().click();
+  await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageMestre.getByText(/Nenhuma imagem vinculada a esta cena/).waitFor({ timeout: 10000 });
+  t("geometria sem mapa associado não é renderizada sem imagem selecionada",
+    await pageMestre.locator(".mapa-cena-svg").count() === 0
+      && await pageMestre.getByText(/Nenhuma imagem vinculada a esta cena/).count() === 1);
   await ctxMestre.close();
 } finally {
   if (browser) await browser.close().catch(() => {});
