@@ -585,10 +585,10 @@ export function transporteNpcValidoNaTx(
   if (typeof modo !== "string") return false;
   const tripId = typeof viagem.tripId === "string" ? viagem.tripId : null;
   const vehicleId = typeof viagem.vehicleId === "string" ? viagem.vehicleId : null;
+  const vehicle = vehicleId ? tx.select().from(vehicles).where(and(
+    eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
+  )).get() : null;
   if (vehicleId) {
-    const vehicle = tx.select().from(vehicles).where(and(
-      eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
-    )).get();
     const reserva = ((vehicle?.data ?? {}) as Record<string, unknown>).npc_viagem_ativa;
     if (!reserva || typeof reserva !== "object"
       || (reserva as { characterId?: unknown; tripId?: unknown }).characterId !== characterId
