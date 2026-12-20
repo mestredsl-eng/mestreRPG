@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, employments, fireStationCrew, fireStations,
@@ -258,22 +258,10 @@ resgateRouter.patch("/bases/:baseId", requirePapel("mestre"), (req, res) => {
         const recursosEmViaturas = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
           eq(fireStationStocks.campaignId, campaignId),
           eq(fireStationStocks.stationId, base.id),
+          isNotNull(fireStationStocks.vehicleId),
         )).all();
-        const stocksEmVeiculos = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
-          eq(fireStationStocks.campaignId, campaignId),
-          eq(fireStationStocks.stationId, base.id),
-        )).all();
-        if (stocksEmVeiculos.some((r) => r.quantidade > 0)) {
-          const comVeiculo = tx.select({ quantidade: fireStationStocks.quantidade }).from(fireStationStocks).where(and(
-            eq(fireStationStocks.campaignId, campaignId),
-            eq(fireStationStocks.stationId, base.id),
-            inArray(fireStationStocks.vehicleId, tx.select({ id: fireStationVehicles.vehicleId }).from(fireStationVehicles).where(and(
-              eq(fireStationVehicles.campaignId, campaignId),
-              eq(fireStationVehicles.stationId, base.id),
-              inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
-            ))),
-          )).all();
-          if (comVeiculo.some((r) => r.quantidade > 0)) falhar(409, "base_com_recursos_em_viaturas");
+        if (recursosEmViaturas.some((r) => r.quantidade > 0)) {
+          falhar(409, "base_com_recursos_em_viaturas");
         }
         const fimMundoMs = mundoAgoraNaTx(tx, campaignId);
         tx.update(fireStationCrew).set({
@@ -288,7 +276,7 @@ resgateRouter.patch("/bases/:baseId", requirePapel("mestre"), (req, res) => {
         }).where(and(
           eq(fireStationVehicles.campaignId, campaignId),
           eq(fireStationVehicles.stationId, base.id),
-          eq(fireStationVehicles.status, "operacional"),
+          inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
         )).run();
       }
       auditar(tx, req, campaignId, "resgate.base.alterada", {
@@ -613,14 +601,13 @@ resgateRouter.post("/bases/:baseId/viaturas", requirePapel("mestre"), (req, res)
       if (locacaoVigenteNaTx(tx, campaignId, vehicle.id) || locatarioAtualNaTx(vehicle)) {
         falhar(409, "veiculo_locado");
       }
-      const ocupada = tx.select({ id: fireStationVehicles.id }).from(fireStationVehicles).where(and(
-        eq(fireStationVehicles.campaignId, campaignId),
-        eq(fireStationVehicles.vehicleId, vehicle.id),
-      )).get();
-      if (ocupada && ocupada.id) {
-        const atual = tx.select({ status: fireStationVehicles.status }).from(fireStationVehicles)
-          .where(eq(fireStationVehicles.id, ocupada.id)).get();
-        if (atual?.status !== "desvinculada") falhar(409, "veiculo_ja_vinculado_a_uma_base");
+      const ocupada = tx.select({ id: fireStationVehicles.id, status: fireStationVehicles.status })
+        .from(fireStationVehicles).where(and(
+          eq(fireStationVehicles.campaignId, campaignId),
+          eq(fireStationVehicles.vehicleId, vehicle.id),
+        )).get();
+      if (ocupada && ocupada.status !== "desvinculada") {
+        falhar(409, "veiculo_ja_vinculado_a_uma_base");
       }
 
       tx.insert(fireStationVehicles).values({
@@ -856,7 +843,147 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/consumir", requirePapel("me
       });
       return { stock: atualizado[0], replay: false };
     });
-    res.status(out.replay ? 200 : 200).json({ recurso: out.stock, replay: out.replay });
+    res.status(200).json({ recurso: out.stock, replay: out.replay });
+  } catch (e) {
+    responderFalha(res, e);
+  }
+});
+
+
+const transferirRecursoSchema = z.object({
+  quantidade: quantidadeSchema,
+  destinoVehicleId: z.string().trim().min(1).max(200).optional(),
+  motivo: z.string().trim().min(1).max(300),
+  requestId: z.string().trim().min(8).max(80),
+}).strict();
+
+resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("mestre"), (req, res) => {
+  const parsed = transferirRecursoSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  const actorId = req.usuario!.id;
+  const requestOut = "resgate3-transfer-" + d.requestId + "-out";
+  const requestIn = "resgate3-transfer-" + d.requestId + "-in";
+  const hashBase = { stockId: req.params.stockId, ...d };
+  const hashOut = hashPayload(actorId, { ...hashBase, lado: "saida" });
+  const hashIn = hashPayload(actorId, { ...hashBase, lado: "entrada" });
+  const agora = new Date();
+
+  try {
+    const out = db.transaction((tx) => {
+      const base = baseNaTx(tx, campaignId, req.params.baseId);
+      if (base.status === "extinto") falhar(409, "base_extinta");
+      const movOut = tx.select().from(fireStationResourceMovements).where(and(
+        eq(fireStationResourceMovements.campaignId, campaignId),
+        eq(fireStationResourceMovements.requestId, requestOut),
+      )).get();
+      const movIn = tx.select().from(fireStationResourceMovements).where(and(
+        eq(fireStationResourceMovements.campaignId, campaignId),
+        eq(fireStationResourceMovements.requestId, requestIn),
+      )).get();
+      if (movOut || movIn) {
+        if (!movOut || !movIn || movOut.payloadHash !== hashOut || movIn.payloadHash !== hashIn) {
+          falhar(409, "request_divergente");
+        }
+        const origem = tx.select().from(fireStationStocks).where(eq(fireStationStocks.id, movOut.stockId)).get();
+        const destino = tx.select().from(fireStationStocks).where(eq(fireStationStocks.id, movIn.stockId)).get();
+        if (!origem || !destino) falhar(409, "estoque_indisponivel");
+        return { origem, destino, replay: true };
+      }
+
+      const origem = tx.select().from(fireStationStocks).where(and(
+        eq(fireStationStocks.id, req.params.stockId),
+        eq(fireStationStocks.campaignId, campaignId),
+        eq(fireStationStocks.stationId, base.id),
+      )).get();
+      if (!origem) falhar(404, "recurso_inexistente");
+      const scopeDestino = d.destinoVehicleId ?? "base";
+      if (scopeDestino === origem.scopeKey) falhar(409, "origem_destino_iguais");
+      if (d.destinoVehicleId) {
+        const vinculo = tx.select().from(fireStationVehicles).where(and(
+          eq(fireStationVehicles.campaignId, campaignId),
+          eq(fireStationVehicles.stationId, base.id),
+          eq(fireStationVehicles.vehicleId, d.destinoVehicleId),
+          inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
+        )).get();
+        if (!vinculo) falhar(422, "viatura_destino_nao_vinculada");
+      }
+      if (origem.vehicleId) {
+        const vinculoOrigem = tx.select({ id: fireStationVehicles.id }).from(fireStationVehicles).where(and(
+          eq(fireStationVehicles.campaignId, campaignId),
+          eq(fireStationVehicles.stationId, base.id),
+          eq(fireStationVehicles.vehicleId, origem.vehicleId),
+          inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
+        )).get();
+        if (!vinculoOrigem) falhar(409, "viatura_origem_desvinculada");
+      }
+      const saldoOrigemAntes = origem.quantidade;
+      const saldoOrigemDepois = roundQuantity(saldoOrigemAntes - d.quantidade);
+      if (saldoOrigemDepois < 0) falhar(422, "recurso_insuficiente");
+
+      let destino = tx.select().from(fireStationStocks).where(and(
+        eq(fireStationStocks.campaignId, campaignId),
+        eq(fireStationStocks.stationId, base.id),
+        eq(fireStationStocks.scopeKey, scopeDestino),
+        eq(fireStationStocks.codigo, origem.codigo),
+      )).get();
+      if (destino && (destino.nome !== origem.nome || destino.unidade !== origem.unidade)) {
+        falhar(409, "configuracao_recurso_divergente");
+      }
+      const saldoDestinoAntes = destino?.quantidade ?? 0;
+      const saldoDestinoDepois = roundQuantity(saldoDestinoAntes + d.quantidade);
+      const destinoId = destino?.id ?? randomUUID();
+
+      const updOrigem = tx.update(fireStationStocks).set({
+        quantidade: saldoOrigemDepois, updatedAt: agora,
+      }).where(and(
+        eq(fireStationStocks.id, origem.id),
+        gte(fireStationStocks.quantidade, d.quantidade),
+      )).returning().all();
+      if (updOrigem.length !== 1) falhar(422, "recurso_insuficiente");
+
+      if (destino) {
+        tx.update(fireStationStocks).set({
+          quantidade: saldoDestinoDepois, updatedAt: agora,
+        }).where(eq(fireStationStocks.id, destino.id)).run();
+      } else {
+        tx.insert(fireStationStocks).values({
+          id: destinoId, campaignId, stationId: base.id,
+          vehicleId: d.destinoVehicleId ?? null, scopeKey: scopeDestino,
+          codigo: origem.codigo, nome: origem.nome, unidade: origem.unidade,
+          quantidade: saldoDestinoDepois, data: {}, createdAt: agora, updatedAt: agora,
+        }).run();
+      }
+
+      tx.insert(fireStationResourceMovements).values([
+        {
+          id: randomUUID(), campaignId, stationId: base.id, stockId: origem.id,
+          actorId, tipo: "transferencia_saida", quantidade: d.quantidade,
+          saldoAntes: saldoOrigemAntes, saldoDepois: saldoOrigemDepois,
+          motivo: d.motivo, requestId: requestOut, payloadHash: hashOut, createdAt: agora,
+        },
+        {
+          id: randomUUID(), campaignId, stationId: base.id, stockId: destinoId,
+          actorId, tipo: "transferencia_entrada", quantidade: d.quantidade,
+          saldoAntes: saldoDestinoAntes, saldoDepois: saldoDestinoDepois,
+          motivo: d.motivo, requestId: requestIn, payloadHash: hashIn, createdAt: agora,
+        },
+      ]).run();
+
+      auditar(tx, req, campaignId, "resgate.recurso.transferencia", {
+        baseId: base.id, codigo: origem.codigo,
+        origemStockId: origem.id, destinoStockId: destinoId,
+        quantidade: d.quantidade, unidade: origem.unidade,
+        scopeOrigem: origem.scopeKey, scopeDestino,
+      });
+      destino = tx.select().from(fireStationStocks).where(eq(fireStationStocks.id, destinoId)).get()!;
+      const origemAtual = tx.select().from(fireStationStocks).where(eq(fireStationStocks.id, origem.id)).get()!;
+      return { origem: origemAtual, destino, replay: false };
+    });
+    res.status(out.replay ? 200 : 201).json({
+      origem: out.origem, destino: out.destino, replay: out.replay,
+    });
   } catch (e) {
     responderFalha(res, e);
   }
