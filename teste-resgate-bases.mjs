@@ -793,7 +793,7 @@ try {
   t("auditoria registra criação, alterações e designação",
     sql("select action from audit_logs where campaign_id=? and action like 'resgate.%'", campId).length >= 4);
 
-  console.log("\nRESGATE-4 (inclui RESGATE-2/3): " + pass + " passaram, " + fail + " falharam");
+  console.log("\nRESGATE-5 (inclui RESGATE-2/3/4): " + pass + " passaram, " + fail + " falharam");
   if (fail) process.exitCode = 1;
 } finally {
   await encerrarServidor(proc);
