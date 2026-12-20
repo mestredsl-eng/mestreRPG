@@ -42,6 +42,18 @@ async function criarVampiro(c, nome) {
   assert.equal(r.status, 201, `criar ${nome}: ${JSON.stringify(r.json)}`);
   return r.json.personagem.id;
 }
+async function criarDoadorHumano(c, nome) {
+  const r = await req(BASE, "POST", `/campaigns/${c.campId}/characters`, {
+    cookie: c.cookieMestre,
+    body: {
+      name: nome,
+      templateVersionId: c.templateVersionId,
+      data: { for: 5, cap: 0, nat: "Humano" },
+    },
+  });
+  assert.equal(r.status, 201, `criar doador ${nome}: ${JSON.stringify(r.json)}`);
+  return r.json.personagem.id;
+}
 async function criarCaixao(c, characterId, nome) {
   const r = await req(BASE, "POST", `/characters/${characterId}/inventario`, {
     cookie: c.cookieMestre,
@@ -660,8 +672,8 @@ try {
     `entrada no caixão com HP positivo: ${JSON.stringify(colocarVinteCinco.json)}`);
   assert.equal(dados(vampiroVinteCinco).__vampiro.torporDentroCaixao, true);
 
-  // Outro vampiro chega a HP 0 antes de entrar; sem sangue armazenado,
-  // o prazo vencido não pode despertá-lo nem inventar saldo.
+  // Outro vampiro chega a HP 0 antes de entrar. Saldo legado sem origem
+  // comprovada não pode satisfazer a exceção de despertar.
   const vampiroSemSangue = await criarVampiro(c, "Vampiro aguarda sangue armazenado");
   const caixaoSemSangue = await criarCaixao(c, vampiroSemSangue, "Caixão aguarda sangue");
   assert.equal((await vincular(c, vampiroSemSangue, caixaoSemSangue)).status, 201);
@@ -692,13 +704,28 @@ try {
   assert.equal(estadoAguardandoSangue.__vampiro.torporDentroCaixao, true,
     "HP 0 sem sangue mantém o vampiro no torpor após o prazo");
   assert.equal(estadoAguardandoSangue.__vampiro.torporInicioMundoMs !== null, true);
-  assert.equal(estadoAguardandoSangue.__sangue, undefined,
-    "o sistema não cria sangue para forçar o despertar");
+  assert.equal(estadoAguardandoSangue.__sangue?.saldo, 1,
+    "saldo legado continua armazenado, mas não prova origem");
+  assert.equal(estadoAguardandoSangue.__sangue?.fontes, undefined,
+    "ledger legado não recebe proveniência fabricada");
 
-  // O sangue armazenado existente no ledger é consumido uma única vez;
-  // a próxima materialização acorda com 1 HP.
+  // Sangue armazenado de criatura não vampírica com origem preservada é
+  // válido; o despertar consome uma única unidade do lote comprovado.
+  const doadorDespertar = await criarDoadorHumano(c, "Humano doador do despertar");
   const fichaComSangueArmazenado = dados(vampiroSemSangue);
-  fichaComSangueArmazenado.__sangue = { saldo: 1, usos: {}, historico: [] };
+  fichaComSangueArmazenado.__sangue = {
+    saldo: 1,
+    usos: {},
+    historico: [],
+    fontes: [{
+      origem: "alimentacao",
+      doadorCharacterId: doadorDespertar,
+      categoriaDoador: "H",
+      quantidade: 1,
+      restante: 1,
+      em: new Date().toISOString(),
+    }],
+  };
   dbRun("update characters set data=? where id=?",
     JSON.stringify(fichaComSangueArmazenado), vampiroSemSangue);
   const avancarAposSangue = await req(BASE, "POST",
@@ -711,7 +738,9 @@ try {
   const estadoDespertadoComSangue = dados(vampiroSemSangue);
   assert.equal(estadoDespertadoComSangue.__hp.atual, 1);
   assert.equal(estadoDespertadoComSangue.__sangue.saldo, 0,
-    "exatamente 1 ponto de sangue armazenado é debitado");
+    "exatamente 1 ponto de sangue comprovado é debitado");
+  assert.equal(estadoDespertadoComSangue.__sangue.fontes.length, 0,
+    "o lote do doador fica totalmente consumido");
   assert.equal(estadoDespertadoComSangue.__vampiro.torporDentroCaixao, false);
   assert.equal(estadoDespertadoComSangue.__vampiro.torporInicioMundoMs, null);
 
