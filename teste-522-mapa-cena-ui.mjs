@@ -907,7 +907,17 @@ try {
   await seletorImagemFalha.locator(`option[value="${personagemJogador}"]`)
     .waitFor({ state: "attached", timeout: 15000 });
   await seletorImagemFalha.selectOption(personagemJogador);
-  await pageMestre.getByLabel("Imagem do mapa").selectOption(arquivoMapaSelecionado);
+  const seletorMapaFalha = pageMestre.getByLabel("Imagem do mapa");
+  // A projeção da cena e os detalhes dos lugares são carregados após a
+  // seleção do personagem; aguarde a opção autorizada antes de selecionar.
+  await pageMestre.waitForFunction((id) => {
+    const select = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.trim().startsWith("Imagem do mapa"))
+      ?.querySelector("select");
+    return !!select && !select.disabled
+      && [...select.options].some((opcao) => opcao.value === id);
+  }, arquivoMapaSelecionado, { timeout: 15000 });
+  await seletorMapaFalha.selectOption(arquivoMapaSelecionado);
   await pageMestre.getByText(/Imagem de mapa indisponível/).waitFor({ timeout: 10000 });
   t("imagem ausente impede renderização de rotas, lugares, personagens e pistas",
     await pageMestre.locator(".mapa-cena-svg").count() === 0
