@@ -342,7 +342,14 @@ function aplicarViagemTrabalhoNaTx(
     cancelarViagemNaTx(tx, campaignId, characterId, dados, v, motivo, mundoMs, sequencia);
     const [fresh] = tx.select({ data: characters.data }).from(characters)
       .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).limit(1).all();
-    return { dados: dadosPersonagem(fresh?.data ?? dados), placeId: placeIdAtual, evento: null };
+    // Não iniciar outro modo de transporte nem consumir necessidades
+    // no mesmo tick em que um recurso da viagem foi invalidado. A nova
+    // seleção/fallback fica para o próximo avanço do mundo.
+    return {
+      dados: dadosPersonagem(fresh?.data ?? dados),
+      placeId: placeIdAtual,
+      evento: { acao: "ocioso", motivo: "viagem_cancelada_replanejamento_no_proximo_avanco" },
+    };
   };
   if (!finalidade || !destino || !placeIds || !routeIds || (!pendente && inicio === null)
       || placeIds.length < 2 || routeIds.length !== placeIds.length - 1
