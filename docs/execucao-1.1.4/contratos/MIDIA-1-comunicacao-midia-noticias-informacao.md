@@ -390,3 +390,65 @@ O sistema de mídia precisa simular produção, distribuição, recepção e imp
 11. O Mestre consegue editar a verdade do mundo e controlar revelações sem vazar segredo.
 12. Testes cobrem fluxo de pauta, concorrência de profissional, queda de sinal, entrega parcial, viralização, privacidade, source protection, correção, publicidade, correio e restore.
 
+
+
+## Auditoria do que já existe no produto — 2026-12-20
+
+Esta seção separa capacidades existentes de lacunas reais. A existência de uma tabela ou rota não significa que todo o requisito MIDIA-1 esteja concluído.
+
+### Capacidades existentes que devem ser reutilizadas
+
+- **Contas e comunicação privada:** `internet_accounts` mantém contas vinculadas a personagens; `internet_contacts` controla contatos/bloqueios; `internet_conversations`, `internet_participantes` e `internet_messages` sustentam conversas e mensagens privadas. As rotas ficam em `servidor/src/routes/internet.ts`, com checagem de titularidade/participação, paginação e fronteira de campanha. Não criar outro sistema de DM.
+- **Perfis e publicações:** `internet_publicacoes` já distingue notícia, post de perfil, anúncio e classificado, com autoria, visibilidade, estado e horário. As rotas de escrita/leitura ficam em `internet-escrita.ts` e `internet-publica.ts`; perfis, patrocínios e transmissões ao vivo possuem módulos/rotas próprios. Ampliar esses domínios sem duplicar feed, identidade, moderação ou ledger.
+- **Sites e páginas:** `internet_sites` e `internet_pages` representam sites e páginas por campanha, com estado e versão. Não tratar página como uma nova rede social ou como edição impressa.
+- **Pauta e publicação jornalística por NPC:** `npc_pautas`, `npc-pautas.ts` e `routes/npc-pautas.ts` já implementam estados `aberta → em_apuracao → pronta → publicada` (ou `descartada`), transição com CAS, auditoria, deduplicação e teto de três coberturas por evento-fonte. A atribuição atual é iniciada explicitamente pelo Mestre; NPC não se autoatribui pauta nesta fatia.
+- **Gate profissional:** `jornalista.ts` resolve a profissão `jornalista` pelo ruleset/estrutura publicada da ficha; não aceitar profissão declarada pelo cliente nem texto livre como autorização.
+- **Fonte e proveniência editorial:** `internet-fontes.ts` resolve fontes dentro da transação e limita a composição aos campos públicos permitidos. No pipeline editorial atual, a fonte factual suportada é `civil_registry_event` confirmado e público. Uma publicação não pode servir como prova factual de outra publicação.
+- **Publicação NPC:** `internet-npc.ts` valida personagem NPC aprovado/reaberto, profissão ou vínculo institucional aplicável, fonte tipada, correção sem ciclo, idempotência e auditoria na mesma transação. O NPC não recebe conta/sessão humana.
+- **Memória individual:** `npc_memoria` e `npc-memoria.ts` guardam fonte, canal, confiança e instante de aquisição, com deduplicação. A implementação atual recusa fontes restritas/privadas; não é autorização para tornar qualquer notícia conhecida por toda a população.
+- **Órgãos públicos:** `public_organs` e `org_members` representam órgãos públicos e seus ocupantes/cargos. O campo `tipo` é voltado a prefeitura, polícia, justiça, saúde, educação, banco e outros órgãos institucionais. Não usar essas tabelas como se já fossem cadastro genérico de jornais privados, emissoras, gráficas ou agências.
+- **Patrocínio:** existe fluxo próprio em `internet-patrocinios.ts` com contrato, conta financeira, estado e liquidação. A evolução de anúncios deve integrar esse fluxo/ledger, não movimentar saldo diretamente nem presumir entrega de campanha.
+- **Evidência de homologação:** `teste-editorial-pautas.mjs` cobre o pipeline editorial público de evento civil → pauta NPC → publicação com fonte tipada → memória; os testes de Internet cobrem contas, contatos, mensagens, publicações e visibilidade. Esses testes são base de regressão, não prova de que rádio, TV, impressão ou correios já existam.
+
+### Lacunas confirmadas que não devem ser anunciadas como prontas
+
+- Não foi localizado um domínio genérico de organizações de mídia com proprietário, departamentos editoriais, veículos, canais, contratos, equipe e instalações.
+- A pauta NPC existente não possui agenda editorial autônoma, reunião de redação, atribuição por disponibilidade/escala ou concorrência entre equipes; sua criação atual é controlada pelo Mestre.
+- O resolver editorial de fontes está limitado a eventos civis públicos. Entrevistas, fontes humanas, documentos, imagens, gravações e registros autorizados ainda precisam de um modelo verificável de proveniência e permissões.
+- A memória atual não representa entrega individual de uma publicação a cada NPC. Uma notícia pública não pode ser usada como atalho para atualizar o conhecimento de todos.
+- Não foi localizado o ciclo operacional de edição impressa, tiragem, gráfica, insumos, estoque de exemplares, banca, assinatura física e entrega por rota.
+- Não foi localizado o ciclo operacional de emissoras de rádio/TV com grade, frequência/canal, equipe, equipamento, cobertura territorial e interrupção de sinal. A rota de transmissão ao vivo existente não equivale a esse domínio completo.
+- Telefonia, SMS e correios com filas, rotas, cobertura, tentativas e comprovante de entrega ainda não formam um sistema integrado descrito neste contrato.
+- Métricas existentes de publicação, visualização ou patrocínio não devem ser confundidas com alcance potencial, entrega comprovada, leitura, audiência ao vivo ou conhecimento efetivo do receptor.
+
+## Decomposição obrigatória em entregas funcionais
+
+MIDIA-1 continua sendo o contrato-mãe. Cada entrega abaixo deve ser uma PR funcional pequena, com seu próprio contrato de execução, testes temporários e gates de privacidade. Não transformar esta PR documental em um pacote de código de grande porte e não criar uma tabela paralela quando houver domínio existente adequado.
+
+| Fatia funcional proposta | Escopo fechado | Reuso e dependências |
+|---|---|---|
+| **MIDIA-2 — Organizações e veículos** | Cadastro/gestão de empresa de mídia, veículo, proprietário, linha editorial, canais, instalações conhecidas, operação e vínculo de profissionais; permissões Mestre e auditoria. | Reutilizar NPCs/personagens, empresas, finanças, estabelecimentos e lugares. Definir entidade de mídia própria ou extensão genérica após auditoria; não reutilizar `public_organs` como empresa privada. |
+| **MIDIA-3 — Redação e produção editorial** | Departamentos, profissionais, cargos, escalas, pauta, reunião, responsável, prazo, fila e estados editoriais; impedir dupla alocação incompatível de profissional/equipe. | Estender `npc_pautas` e `jornalista.ts`; preservar CAS, dedupe, gates e autoria. A atribuição automática só considera disponibilidade e conhecimento plausível do NPC. |
+| **MIDIA-4 — Fontes, entrevistas e investigação** | Entrevistas, testemunhas, documentos, imagens, gravações, autorização de uso, fonte identificada/anônima/confidencial, evidência, contestação e cadeia de custódia editorial. | Estender `internet_publicacao_fontes` e `internet-fontes.ts` com tipos tipados e resolvers NaTx; ACL separada para identidade confidencial. Não expor segredo policial, dado privado nem fonte por projeção pública. |
+| **MIDIA-5 — Distribuição e conhecimento individual** | Entrega por veículo/canal/território/tempo, destinatários ou grupos elegíveis, confirmação de recebimento/leitura quando aplicável, correção aos receptores do original e memória/belief individual. | Reutilizar `internet_publicacoes`, `npc_memoria`, timeline, eventos e notificações. Outbox/entrega idempotente; não atualizar toda a população nem inferir leitura a partir de publicação. |
+| **MIDIA-6 — Rádio, TV, podcasts e streaming** | Grade, programas, episódios, convidados, estúdio/equipe/equipamento, transmissões ao vivo, sinal, cobertura regional, gravação e interrupções. | Integrar `internet-live`, patrocínio, energia, infraestrutura e relógio do mundo. Cobertura usa dado cadastrado/configurado; não criar frequência, antena ou alcance fictício. |
+| **MIDIA-7 — Imprensa, gráficas e distribuição física** | Edições, fechamento, tiragem, insumos, máquinas, capacidade, fila, estoque, bancas, assinantes, entregadores, rotas, devoluções e arquivo histórico. | Integrar estabelecimentos, trabalho, estoque, finanças, transporte, lugares e rotas. Débito/receita/estoque atômicos e lotes idempotentes; não presumir entrega em toda residência. |
+| **MIDIA-8 — Redes, grupos e moderação** | Completar interações, grupos, comentários, reações, denúncia, bloqueio, moderação, feed e preferências/algoritmo individual. | Estender contas, contatos, conversas, publicações e denúncia existentes. Mensagem privada permanece fora do feed público; recomendação não altera verdade nem permissões. |
+| **MIDIA-9 — Telefonia, SMS e correios** | Chamadas, SMS, caixas de entrada, postagem, triagem, transporte, tentativa, entrega, recusa e devolução, com custo, cobertura e atraso. | Reutilizar personagens, terminais/contas, transporte, endereços, finanças e notificações; distinguir canal independente de Internet quando aplicável. |
+| **MIDIA-10 — Publicidade e classificados** | Campanhas, orçamento, contratos, veiculação, entrega estimada/comprovada, público-alvo, validade, resultado, anúncio fraudulento e reclamações. | Reutilizar `internet_publicacoes`, `internet-patrocinios.ts`, `internet-live`, ledger financeiro, lojas/estoque e moderação. Não duplicar contratos nem pagar por alcance não comprovado. |
+| **MIDIA-11 — Mestre, mapa e auditoria integrada** | Painel para controlar veículos, programação, notícias, rumores, fontes protegidas, cobertura, distribuição e conhecimento; visualizações territoriais apenas quando houver localização e cobertura persistidas. | Reutilizar mapa, territórios, timeline, permissões e auditoria. Toda intervenção manual registra autor, instante do mundo, motivo e estado anterior; não altera a árvore territorial da campanha. |
+
+### Ordem de execução e critérios de entrada
+
+1. MIDIA-2 e MIDIA-3 estabelecem quem produz informação e em qual organização. MIDIA-4 depende desses vínculos editoriais, mas sua proteção de dados deve ser especificada antes de aceitar documentos ou fontes confidenciais.
+2. MIDIA-5 depende de publicação/fonte tipada e define entrega, recepção e conhecimento individual; nenhuma integração de NPC pode pular essa etapa.
+3. MIDIA-6 e MIDIA-7 são canais distintos e podem avançar em paralelo após a definição de organizações, equipe, custos e cobertura.
+4. MIDIA-8 amplia os domínios sociais já existentes; não recriar contas, contatos, conversas, mensagens ou publicações.
+5. MIDIA-9 implementa canais de telecomunicação/correio que não podem depender indevidamente de Internet.
+6. MIDIA-10 integra monetização somente depois de existir entrega/veiculação mensurável. MIDIA-11 fecha a operação do Mestre e a projeção cartográfica depois que os dados territoriais estiverem persistidos.
+
+Cada PR funcional deve incluir: migração reversível quando necessária; autorização por campanha e ator; isolamento cross-campaign; validação server-side e fail-closed; transações para mudanças financeiras/estoque; idempotência e concorrência; projeções sem vazamento; testes unitários, HTTP e UI quando aplicável; restore/import; SQLite temporário/descartável. Não usar o banco real da campanha nos testes.
+
+### Regra de conclusão do contrato
+
+A documentação MIDIA-1 pode ser revisada independentemente, mas a funcionalidade só pode ser anunciada como concluída depois que cada fatia aplicável estiver implementada, homologada no SHA exato e integrada sem duplicar os domínios existentes. Um check verde de documentação não é evidência de implementação. Manter o estado de cada fatia como **não iniciada**, **em execução**, **homologação** ou **concluída**, sempre com PR/commit/teste verificável.
