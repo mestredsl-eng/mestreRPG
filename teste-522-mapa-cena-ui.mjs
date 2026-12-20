@@ -204,16 +204,25 @@ try {
     { headers: { cookie: c.cookieMestre } },
   );
   const dadosPopulacaoSegunda = await populacaoSegunda.json();
+  const populacaoTerceira = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1&cursor=${encodeURIComponent(dadosPopulacaoSegunda.proximoCursor ?? "")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoTerceira = await populacaoTerceira.json();
   t("Mestre consulta população NPC sem personagem de referência",
     populacaoPrimeira.status === 200
       && dadosPopulacaoPrimeira.npcs?.length === 1
       && dadosPopulacaoPrimeira.temMais === true
       && !!dadosPopulacaoPrimeira.proximoCursor);
-  t("população usa paginação keyset sem repetir NPC",
+  t("população usa paginação keyset sem repetir NPC em páginas sucessivas",
     populacaoSegunda.status === 200
+      && populacaoTerceira.status === 200
       && dadosPopulacaoSegunda.npcs?.length === 1
+      && dadosPopulacaoTerceira.npcs?.length === 1
       && dadosPopulacaoPrimeira.npcs[0]?.id !== dadosPopulacaoSegunda.npcs[0]?.id
-      && dadosPopulacaoSegunda.temMais === false);
+      && dadosPopulacaoPrimeira.npcs[0]?.id !== dadosPopulacaoTerceira.npcs[0]?.id
+      && dadosPopulacaoSegunda.npcs[0]?.id !== dadosPopulacaoTerceira.npcs[0]?.id
+      && dadosPopulacaoTerceira.temMais === true);
   const populacaoCompleta = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent("NPC Visível da Cena")}`,
     { headers: { cookie: c.cookieMestre } },
@@ -377,6 +386,9 @@ try {
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageMestre.getByRole("heading", { name: "Visão mundial — população NPC" }).waitFor({ timeout: 15000 });
   const painelPopulacao = pageMestre.locator(".mapa-populacao");
+  await pageMestre.waitForFunction(() =>
+    document.querySelectorAll(".mapa-populacao .mapa-populacao-npc-btn").length === 100,
+  null, { timeout: 15000 });
   t("Mestre recebe primeira página populosa sem carregar todos os NPCs",
     await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 100
       && await painelPopulacao.getByText("NPC Visível da Cena", { exact: true }).count() === 0
