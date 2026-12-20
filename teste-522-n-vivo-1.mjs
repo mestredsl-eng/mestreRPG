@@ -1232,6 +1232,11 @@ try {
       saldoAntes: saldoPassageiroAntesConclusao, saldoDepois: saldoPassageiroFim }));
 
   sec("R — app revalida emprego do motorista e cancela sem cobrar");
+  // Isola a elegibilidade para garantir que o app selecione exatamente o motorista
+  // cuja relação será revogada; motoristas antigos da própria suíte não podem
+  // mascarar a regressão escolhendo outra pessoa.
+  if (appCompanyId) exec("update employments set status='desligado' where campaign_id=? and company_id=? and status='ativo'",
+    cid, appCompanyId);
   const driverRevogado = novoChar("Motorista NPC — vínculo revogado", { place: placeA });
   criarContaNpc(driverRevogado, "Conta motorista revogado", 0);
   const vehicleRevogado = criarVeiculoNpc(driverRevogado, "Carro motorista revogado");
@@ -1247,6 +1252,8 @@ try {
   r = await avanca("nv5-app-revogacao-inicio");
   const viagemRevogacaoInicio = lerDados(passengerRevogado).__viagem;
   const corridaRevogacaoId = viagemRevogacaoInicio?.rideId ?? null;
+  const motoristaEfetivoRevogacao = corridaRevogacaoId
+    ? q1("select motorista_character_id id from ride_requests where id=?", corridaRevogacaoId)?.id : null;
   const saldoRevogacaoAntes = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
   if (corridaRevogacaoId) exec("update employments set status='desligado' where campaign_id=? and character_id=? and company_id=?",
     cid, driverRevogado, appCompanyId);
@@ -1259,18 +1266,24 @@ try {
   const saldoRevogacaoDepois = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
   t("R-1 emprego revogado invalida viagem, cancela corrida e não cobra/teleporta",
     vinculoRevogado.status < 300 && viagemRevogacaoInicio?.modoTransporte === "app_transporte"
+      && viagemRevogacaoInicio?.driverId === driverRevogado
+      && motoristaEfetivoRevogacao === driverRevogado
       && r.status === 200 && viagemRevogacaoFim?.status === "em_transito"
       && viagemRevogacaoFim?.modoTransporte === "caminhada" && !viagemRevogacaoFim?.rideId
       && localRevogacaoPassageiro === placeA && localRevogacaoMotorista === placeA
       && statusRevogacao === "cancelada_pelo_motorista"
       && saldoRevogacaoDepois === saldoRevogacaoAntes,
     JSON.stringify({ status: r.status, viagem: viagemRevogacaoFim, passageiro: localRevogacaoPassageiro,
-      motorista: localRevogacaoMotorista, corrida: statusRevogacao,
+      motorista: localRevogacaoMotorista, motoristaEsperado: driverRevogado,
+      motoristaEfetivo: motoristaEfetivoRevogacao, corrida: statusRevogacao,
       saldoAntes: saldoRevogacaoAntes, saldoDepois: saldoRevogacaoDepois, vehicleRevogado }));
 
 
   sec("R2 — app cancela quando motorista é arquivado ou morre durante a viagem");
   const prepararCorridaComMotorista = async (nome) => {
+    // Cada caso começa com um único motorista elegível na plataforma.
+    if (appCompanyId) exec("update employments set status='desligado' where campaign_id=? and company_id=? and status='ativo'",
+      cid, appCompanyId);
     const driver = novoChar(nome, { place: placeA });
     criarContaNpc(driver, "Conta " + nome, 0);
     criarVeiculoNpc(driver, "Veículo " + nome);
@@ -1364,29 +1377,35 @@ try {
   const outroPassageiroPublico = passageiroComAssento === passengerPublico ? passengerPublico2 : passengerPublico;
   const viagemComAssento = lerDados(passageiroComAssento);
   const contaPagadoraReservaId = bookingPublico?.conta_pagadora_id ?? null;
-  const debitoReserva = contaPagadoraReservaId && viagemComAssento.__viagem?.tripId
-    ? q1("select balance_before_cents antes,balance_after_cents depois from money_transactions where account_id=? and request_id=?",
-        contaPagadoraReservaId, "npc-transit:" + passageiroComAssento + ":" + viagemComAssento.__viagem.tripId + ":out")
+  const requestDebitoReserva = viagemComAssento.__viagem?.tripId
+    ? "npc-transit:" + passageiroComAssento + ":" + viagemComAssento.__viagem.tripId + ":out" : null;
+  const debitoReserva = requestDebitoReserva
+    ? q1("select account_id,amount_cents, balance_before_cents antes,balance_after_cents depois from money_transactions where request_id=?",
+        requestDebitoReserva)
     : null;
+  const contaPagadoraEfetiva = debitoReserva?.account_id ?? contaPagadoraReservaId;
   const saldoComAssentoAntes = debitoReserva?.antes ?? null;
-  const saldoPublicoReservado = contaPagadoraReservaId
-    ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraReservaId)?.b
+  const saldoPublicoReservado = contaPagadoraEfetiva
+    ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraEfetiva)?.b
     : null;
   t("S-1 capacidade 1 limita dois NPCs a uma reserva; assento debita tarifa canônica",
     r.status === 200 && !!bookingPublicoId && viagemComAssento.__viagem?.modoTransporte === "transporte_publico"
       && viagemComAssento.__viagem?.bookingId === bookingPublicoId
       && lerDados(outroPassageiroPublico).__viagem?.modoTransporte !== "transporte_publico"
-      && !!debitoReserva && debitoReserva.depois === saldoComAssentoAntes - 250
+      && !!debitoReserva && debitoReserva.amount_cents === -250
+      && debitoReserva.depois === saldoComAssentoAntes - 250
+      && bookingPublico?.conta_pagadora_id === debitoReserva.account_id
       && saldoPublicoReservado === debitoReserva.depois,
     JSON.stringify({ status: r.status, booking: bookingPublico,
       viagem: viagemComAssento.__viagem, outro: lerDados(outroPassageiroPublico).__viagem,
+      requestId: requestDebitoReserva, transacao: debitoReserva,
       saldoAntes: saldoComAssentoAntes, saldoReservado: saldoPublicoReservado }));
   exec("update transit_routes set horarios_mundo_ms=? where id=?", JSON.stringify([]), rotaPublicaId);
   r = await avanca("nv5-publico-estorno", 1);
   const viagemPublicaCancelada = lerDados(passageiroComAssento).__viagem;
   const statusBookingPublico = q1("select status from bookings where id=?", bookingPublicoId)?.status;
-  const saldoPublicoEstornado = contaPagadoraReservaId
-    ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraReservaId)?.b
+  const saldoPublicoEstornado = contaPagadoraEfetiva
+    ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraEfetiva)?.b
     : null;
   t("S-2 agenda removida cancela viagem e estorna reserva integralmente",
     r.status === 200 && viagemPublicaCancelada?.status === "pendente"
