@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash,randomUUID } from "node:crypto";
 import { Router,type Request,type Response } from "express";
 import { and,eq } from "drizzle-orm";
 import { z } from "zod";
@@ -30,7 +30,7 @@ const membroAtivoNaTx=(tx:Tx,req:Request)=>membershipAtivaInstalacaoNaTx(tx,refe
 const mestreAtualNaTx=(tx:Tx,req:Request)=>mestreAtivoInstalacaoNaTx(tx,referenciaMembership(req));
 const semMestre=()=>({status:403,codigo:"mestre_nao_ativo"} as const);
 const semMembro=()=>({status:403,codigo:"membership_inativa"} as const);
-const hash=(v:unknown)=>JSON.stringify(v);
+const hash=(v:unknown)=>createHash("sha256").update(JSON.stringify(v)).digest("hex");
 function erro(res:Response,status:number,codigo:string){return res.status(status).json({erro:codigo});}
 function audit(tx:Tx,req:Request,action:string,detail:Record<string,unknown>){
   tx.insert(auditLogs).values({id:randomUUID(),actorId:actorId(req),campaignId:cid(req),guildId:null,action,detail,createdAt:new Date()}).run();
