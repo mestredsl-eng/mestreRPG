@@ -18,7 +18,7 @@ import { audit } from "../lib/audit.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { emitirCampanha } from "../lib/io.js";
 import { postUtilidadeStatus } from "./territorios.js";
-import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
+import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx, filtroMapaVisivelNaTxSql } from "../lib/caminhos.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 import {
   lerEstadoVampiro, lerMarcadorCaixaoVampirico, retirarVampiroDoCaixao,
@@ -789,38 +789,9 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
       eq(worldRoutes.visibilidade, "publica"),
       inArray(worldRoutes.origemPlaceId, alcance),
       inArray(worldRoutes.destinoPlaceId, alcance),
-      // ACL do arquivo de mapa precisa ser aplicada ANTES de LIMIT/OFFSET.
-      // Filtrar depois da paginação cria páginas vazias e permite inferir
-      // quantas rotas apontam para mapas privados ou não compartilhados.
-      or(
-        isNull(worldRoutes.mapaFileId),
-        sql`EXISTS (
-          SELECT 1
-          FROM files AS mapa_acl
-          WHERE mapa_acl.id = ${worldRoutes.mapaFileId}
-            AND mapa_acl.campaign_id = ${cid}
-            AND mapa_acl.status = 'aprovado'
-            AND (
-              mapa_acl.visibility = 'publica'
-              OR (
-                mapa_acl.visibility = 'selecionada'
-                AND EXISTS (
-                  SELECT 1
-                  FROM json_each(
-                    CASE
-                      WHEN json_valid(mapa_acl.recipients) = 1
-                        AND json_type(mapa_acl.recipients) = 'array'
-                      THEN mapa_acl.recipients
-                      ELSE '[]'
-                    END
-                  ) AS destinatario
-                  WHERE destinatario.type = 'text'
-                    AND destinatario.value IN (${req.usuario!.id}, ${membership.id})
-                )
-              )
-            )
-        )`,
-      ),
+      // A mesma ACL do motor BFS entra antes de LIMIT/OFFSET, impedindo
+      // que mapas privados consumam páginas ou revelem quantidade pelo cursor.
+      filtroMapaVisivelNaTxSql(cid, [req.usuario!.id, membership.id]),
     )).orderBy(asc(worldRoutes.id)).limit(limite + 1).offset(offsetJogador).all();
     const temMais = pagina.length > limite;
     const rows = pagina.slice(0, limite);
