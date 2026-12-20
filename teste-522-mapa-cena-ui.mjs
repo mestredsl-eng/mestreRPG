@@ -44,6 +44,8 @@ try {
   const npcPrivadoNaCena = crypto.randomUUID();
   const npcRotaRestrita = crypto.randomUUID();
   const npcMapaPrivado = crypto.randomUUID();
+  const npcMapaSelecionado = crypto.randomUUID();
+  const npcMapaSelecionadoNegado = crypto.randomUUID();
   const lugarA = crypto.randomUUID();
   const lugarB = crypto.randomUUID();
   const lugarC = crypto.randomUUID();
@@ -52,11 +54,15 @@ try {
   const rotaCD = crypto.randomUUID();
   const rotaRestritaBC = crypto.randomUUID();
   const rotaMapaPrivadoBC = crypto.randomUUID();
+  const rotaMapaSelecionadoBC = crypto.randomUUID();
+  const rotaMapaSelecionadoNegadoBC = crypto.randomUUID();
   const rotaCampanhaCruzada = crypto.randomUUID();
   const npcRotaCampanhaCruzada = crypto.randomUUID();
   const rotaMapaCampanhaCruzada = crypto.randomUUID();
   const npcMapaCampanhaCruzada = crypto.randomUUID();
   const arquivoMapaPrivado = crypto.randomUUID();
+  const arquivoMapaSelecionado = crypto.randomUUID();
+  const arquivoMapaSelecionadoNegado = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
   const markerNaoDescoberto = crypto.randomUUID();
   const agora = Date.now();
@@ -129,6 +135,28 @@ try {
       "{}", "aprovada", 1, lugarB, agora, agora,
     );
     inserirNpc.run(
+      npcMapaSelecionado, c.campId, c.membMestre, null, "NPC em Mapa Selecionado",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        __viagem: {
+          status: "em_transito", placeIds: [lugarB, lugarC], routeIds: [rotaMapaSelecionadoBC],
+          passo: 0, modoTransporte: "transporte_publico",
+        },
+      }),
+      "{}", "aprovada", 1, lugarB, agora, agora,
+    );
+    inserirNpc.run(
+      npcMapaSelecionadoNegado, c.campId, c.membMestre, null, "NPC em Mapa Selecionado sem Acesso",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        __viagem: {
+          status: "em_transito", placeIds: [lugarB, lugarC], routeIds: [rotaMapaSelecionadoNegadoBC],
+          passo: 0, modoTransporte: "veiculo_alugado",
+        },
+      }),
+      "{}", "aprovada", 1, lugarB, agora, agora,
+    );
+    inserirNpc.run(
       npcSecreto, c.campId, c.membMestre, null, "NPC Oculto do Mestre",
       JSON.stringify({
         segredoInterno: "OUTRO-SEGREDO-NAO-PODE-VAZAR",
@@ -166,6 +194,30 @@ try {
       values (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
       .run(rotaMapaPrivadoBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
         "livre", "publica", arquivoMapaPrivado, JSON.stringify([]), 0, agora, agora);
+    const inserirArquivoSelecionado = db.prepare(`insert into files
+      (id,campaign_id,folder_path,display_name,status,file_name,uploaded_by,visibility,
+       recipients,created_at,updated_at)
+      values (?,?,'/',?,'aprovado',?,?, 'selecionada',?,?,?)`);
+    inserirArquivoSelecionado.run(
+      arquivoMapaSelecionado, c.campId, "Mapa selecionado permitido", "mapa-selecionado.png",
+      c.adminId, JSON.stringify([jogador.membershipId]), agora, agora,
+    );
+    inserirArquivoSelecionado.run(
+      arquivoMapaSelecionadoNegado, c.campId, "Mapa selecionado sem acesso", "mapa-selecionado-negado.png",
+      c.adminId, JSON.stringify(["membership-de-outro-jogador"]), agora, agora,
+    );
+    db.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       mapa_file_id,geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(rotaMapaSelecionadoBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
+        "livre", "publica", arquivoMapaSelecionado, JSON.stringify([]), 0, agora, agora);
+    db.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       mapa_file_id,geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(rotaMapaSelecionadoNegadoBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
+        "livre", "publica", arquivoMapaSelecionadoNegado, JSON.stringify([]), 0, agora, agora);
 
     const inserirMarcador = db.prepare(`insert into map_markers
       (id,campaign_id,tipo,titulo,descricao,place_id,pos_x,pos_y,visibilidade,
@@ -335,6 +387,8 @@ try {
       && npcProjetado.deslocamento.finalidade === null);
   const npcRotaRestritaProjetado = dadosJogador.npcs?.find((x) => x.id === npcRotaRestrita);
   const npcMapaPrivadoProjetado = dadosJogador.npcs?.find((x) => x.id === npcMapaPrivado);
+  const npcMapaSelecionadoProjetado = dadosJogador.npcs?.find((x) => x.id === npcMapaSelecionado);
+  const npcMapaSelecionadoNegadoProjetado = dadosJogador.npcs?.find((x) => x.id === npcMapaSelecionadoNegado);
   t("jogador não recebe ID, endpoints ou modalidade de rota restrita",
     npcRotaRestritaProjetado?.deslocamento?.estado === "em_transito"
       && npcRotaRestritaProjetado.deslocamento.routeId === null
@@ -347,6 +401,13 @@ try {
       && npcMapaPrivadoProjetado.deslocamento.modoTransporte === null
       && npcMapaPrivadoProjetado.deslocamento.origemTrechoPlaceId === null
       && npcMapaPrivadoProjetado.deslocamento.destinoTrechoPlaceId === null);
+  t("jogador autorizado recebe rota com mapa selecionado",
+    npcMapaSelecionadoProjetado?.deslocamento?.routeId === rotaMapaSelecionadoBC
+      && npcMapaSelecionadoProjetado.deslocamento.modoTransporte === "transporte_publico");
+  t("jogador sem destinatário não recebe rota com mapa selecionado",
+    npcMapaSelecionadoNegadoProjetado?.deslocamento?.estado === "em_transito"
+      && npcMapaSelecionadoNegadoProjetado.deslocamento.routeId === null
+      && npcMapaSelecionadoNegadoProjetado.deslocamento.modoTransporte === null);
   t("API do jogador não revela objetivo final nem finalidade da viagem",
     !JSON.stringify(dadosJogador).includes(lugarIsolado)
       && !JSON.stringify(dadosJogador).includes("trabalho"));
