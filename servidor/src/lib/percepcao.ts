@@ -34,13 +34,13 @@
 //    interno, necessidades, dinheiro ou segredos. A filtragem por
 //    papel é decisão do consumidor, não desta lib.
 import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
-import { characters, employments, files, sheetVersions, worldPlaces } from "../db/schema.js";
+import { characters, employments, sheetVersions, worldPlaces } from "../db/schema.js";
 import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
 import { carregarRegrasSincrono } from "./regras.js";
 import { morteVigente } from "./morte.js";
 import { npcExpostoPublicamente } from "./npc-visibility.js";
-import { trechosAutorizadosNaTx, type TrechoParaAutorizacao } from "./caminhos.js";
+import { mapasVisiveisNaTx, trechosAutorizadosNaTx, type TrechoParaAutorizacao } from "./caminhos.js";
 import type { Tx } from "./titularidade.js";
 
 /** Status que participa do mundo perceptível — mesmo critério de
@@ -340,27 +340,9 @@ export function entidadesVisiveisNaTx(
   const mapaIds = [...new Set(alcanceArr
     .map((id) => porId.get(id)?.mapaFileId)
     .filter((id): id is string => typeof id === "string" && id.length > 0))];
-  const mapasVisiveis = new Set<string>();
-  if (visaoMestre) {
-    for (const id of mapaIds) mapasVisiveis.add(id);
-  } else if (mapaIds.length > 0) {
-    const arquivos = tx.select({
-      id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients,
-    }).from(files).where(and(
-      eq(files.campaignId, e.campaignId),
-      inArray(files.id, mapaIds),
-    )).all();
-    const membershipIds = new Set(op.membershipIds ?? []);
-    for (const arquivo of arquivos) {
-      if (arquivo.status !== "aprovado") continue;
-      if (arquivo.visibility === "publica"
-        || (arquivo.visibility === "selecionada"
-          && Array.isArray(arquivo.recipients)
-          && arquivo.recipients.some((id) => typeof id === "string" && membershipIds.has(id)))) {
-        mapasVisiveis.add(arquivo.id);
-      }
-    }
-  }
+  const mapasVisiveis = visaoMestre
+    ? new Set(mapaIds)
+    : mapasVisiveisNaTx(tx, e.campaignId, mapaIds, op.membershipIds ?? []);
   const lugares = alcanceArr
     .map((id) => porId.get(id))
     .filter((r): r is LugarRow => !!r)
