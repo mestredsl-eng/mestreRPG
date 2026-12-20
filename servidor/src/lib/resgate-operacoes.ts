@@ -232,6 +232,14 @@ export function executarOperacaoIncendioNaTx(tx: Tx, input: OperacaoIncendioInpu
       novoStatus = "contido";
     } else if (input.acao === "rescaldo" && input.resultado === "sucesso") {
       novoStatus = "extinto";
+      // fire_hazards é estado atual, não arquivo de eventos: a ação
+      // de rescaldo limpa os focos de chama; fumaça/calor/gases remanescentes
+      // permanecem registrados para a etapa própria de dispersão.
+      tx.delete(fireHazards).where(and(
+        eq(fireHazards.campaignId, input.campaignId),
+        eq(fireHazards.fireIncidentId, incidente.id),
+        eq(fireHazards.tipo, "fogo"),
+      )).run();
     }
   }
 
