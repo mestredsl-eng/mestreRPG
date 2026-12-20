@@ -462,10 +462,21 @@ try {
       },
     },
   );
+  const idPedidoBfs = movimentoBfsComMapasPrivados.json?.deslocamento?.id;
+  const dbBfs = abrirDb(BANCO);
+  let rotaBfsPublicaPersistida = false;
+  try {
+    const pedido = idPedidoBfs
+      ? dbBfs.prepare("select data from travel_requests where id=?").get(idPedidoBfs)
+      : null;
+    const dadosPedido = typeof pedido?.data === "string" ? JSON.parse(pedido.data) : pedido?.data;
+    rotaBfsPublicaPersistida = dadosPedido?.caminhoFisico?.routeIds?.includes(rotaBfsPublica) === true;
+  } finally {
+    dbBfs.close();
+  }
   t("BFS encontra caminho público mesmo com 257 arestas privadas no mesmo nó",
-    movimentoBfsComMapasPrivados.status === 201
-      && movimentoBfsComMapasPrivados.json?.deslocamento?.data?.caminhoFisico?.routeIds?.includes(rotaBfsPublica),
-    JSON.stringify({ status: movimentoBfsComMapasPrivados.status, body: movimentoBfsComMapasPrivados.json }));
+    movimentoBfsComMapasPrivados.status === 201 && rotaBfsPublicaPersistida,
+    JSON.stringify({ status: movimentoBfsComMapasPrivados.status, body: movimentoBfsComMapasPrivados.json, rotaBfsPublicaPersistida }));
   const lugarDeOutraCampanha = await fetch(
     `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[1].placeId}`,
     { headers: { cookie: jogador.cookie } },
