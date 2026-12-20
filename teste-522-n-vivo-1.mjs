@@ -1468,6 +1468,59 @@ try {
       && dadosVeiculoFim.fuel_level < 1 && !dadosVeiculoFim.npc_viagem_ativa,
     JSON.stringify({ status: r.status, viagem: lerDados(passengerVeiculo).__viagem, veiculo: dadosVeiculoFim }));
 
+  sec("T-6 — recurso do veículo próprio é revalidado durante o trajeto");
+  const passengerSemCombustivel = novoChar("NPC — veículo perde combustível em trânsito", {
+    place: placeA,
+    dataExtra: {
+      ...dadosHumano({ fome: 0, hidratacao: 0, sanitario: 0 }),
+      __viagem: {
+        status: "pendente", finalidade: "sanitario",
+        destinoPlaceId: destinoViagemPausada,
+        placeIds: [placeA, destinoViagemPausada],
+        routeIds: [rotaViagemPausada], passo: 0,
+      },
+    },
+  });
+  const vehicleSemCombustivel = criarVeiculoNpc(
+    passengerSemCombustivel, "Carro perde combustível durante a viagem",
+    { velocidade_media_kmh: 0.5, fuel_level: 1, consumo_por_km: 0.1 },
+  );
+  const settingsCombustivelRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsCombustivel = typeof settingsCombustivelRaw === "string"
+    ? JSON.parse(settingsCombustivelRaw) : (settingsCombustivelRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsCombustivel, npcSimBudget: 256,
+    transporte: { ...(settingsCombustivel.transporte ?? {}), velocidade_caminhada_kmh: null },
+    npcSimulacao: { ...(settingsCombustivel.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-veiculo-sem-combustivel-inicio");
+  const viagemCombustivelInicio = lerDados(passengerSemCombustivel).__viagem;
+  t("T-6a viagem própria inicia com reserva e combustível suficiente",
+    r.status === 200 && viagemCombustivelInicio?.status === "em_transito"
+      && viagemCombustivelInicio?.modoTransporte === "veiculo_proprio"
+      && viagemCombustivelInicio?.vehicleId === vehicleSemCombustivel,
+    JSON.stringify({ status: r.status, viagem: viagemCombustivelInicio }));
+  const dadosVeiculoSemCombustivel = JSON.parse(
+    q1("select data from vehicles where id=?", vehicleSemCombustivel)?.data ?? "{}",
+  );
+  exec("update vehicles set data=? where id=?", JSON.stringify({
+    ...dadosVeiculoSemCombustivel, fuel_level: 0,
+  }), vehicleSemCombustivel);
+  r = await avanca("nv5-veiculo-sem-combustivel-cancelar");
+  const viagemCombustivelFim = lerDados(passengerSemCombustivel).__viagem;
+  const dadosVeiculoCombustivelFim = JSON.parse(
+    q1("select data from vehicles where id=?", vehicleSemCombustivel)?.data ?? "{}",
+  );
+  t("T-6b perda de combustível cancela viagem, libera reserva e não move o NPC",
+    r.status === 200
+      && viagemCombustivelFim?.status === "cancelada"
+      && viagemCombustivelFim?.motivo === "recurso_transporte_indisponivel"
+      && q1("select current_place_id p from characters where id=?", passengerSemCombustivel)?.p === placeA
+      && dadosVeiculoCombustivelFim.fuel_level === 0
+      && !dadosVeiculoCombustivelFim.npc_viagem_ativa,
+    JSON.stringify({ status: r.status, viagem: viagemCombustivelFim,
+      veiculo: dadosVeiculoCombustivelFim }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
