@@ -240,6 +240,9 @@ try {
   setSangue(CHAR, { saldo: 5, capacidade: 10, usos: {}, historico: [] });
   const CHAR2 = await criarPersonagem(J2, "Outro Ações", { cap: 8, nat: "Vampiro", poderes: [] });
   setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
+  const CHARV = await criarPersonagem(J1, "Vampiro Fonte Proibida", {
+    cap: 8, nat: "Vampiro", poderes: [],
+  });
   // Personagem do PRÓPRIO mestre — dono real para a corrida de posse
   const CHARM = await criarPersonagem(M, "Ficha do Mestre", {
     cap: 10, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 1 }],
@@ -314,6 +317,36 @@ try {
     await page.waitForTimeout(500);
     t("UI. após Descansar saldo=7", (await saldoNaTela(page)) === 7, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
     t("UI. confirmação 'Recuperação realizada'", /realizada/i.test(await painel.innerText()));
+    await ctx.close();
+  }
+
+  // ---------- 1a. Vampiro: doador escolhido na UI é validado pelo servidor ----------
+  sec("UI. vampiro — origem do sangue");
+  {
+    const { ctx, page } = await novaPagina(J2);
+    await abrirFicha(page, "Outro Ações");
+    const painel = page.locator(".painel-sangue-leitura");
+    const busca = painel.getByRole("searchbox", { name: "Buscar criatura doadora" });
+    const selecionar = painel.getByRole("combobox", { name: "Selecionar criatura doadora" });
+
+    await busca.fill("Vampiro Fonte Proibida");
+    await painel.getByRole("button", { name: "Buscar doador" }).click();
+    await selecionar.waitFor();
+    await selecionar.selectOption(CHARV);
+    await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
+    await page.waitForFunction(() => /Doador inválido/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
+    t("UI. servidor rejeita outro Vampiro como doador", saldoDe(CHAR2) === 4);
+
+    await busca.fill("Herói Ações");
+    await painel.getByRole("button", { name: "Buscar doador" }).click();
+    await selecionar.waitFor();
+    await selecionar.selectOption(CHAR);
+    await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
+    await page.waitForFunction(() => /Recuperação realizada/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
+    t("UI. doador não vampírico selecionado credita saldo", saldoDe(CHAR2) === 7);
+    const ledger = JSON.parse(db().prepare("select data from characters where id=?").get(CHAR2).data || "{}").__sangue;
+    t("UI. ledger preserva ID e categoria do doador", ledger?.fontes?.some?.((fonte) =>
+      fonte.origem === "alimentacao" && fonte.doadorCharacterId === CHAR && fonte.categoriaDoador === "MH" && fonte.restante === 3) === true);
     await ctx.close();
   }
 
