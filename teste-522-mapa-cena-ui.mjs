@@ -870,6 +870,25 @@ try {
   t("geometria sem mapa associado não é renderizada sem imagem selecionada",
     await pageMestre.locator(".mapa-cena-svg").count() === 0
       && await pageMestre.getByText(/Nenhuma imagem vinculada a esta cena/).count() === 1);
+
+  // Mesmo com um ID de arquivo associado, falha ao carregar a imagem deve
+  // impedir qualquer camada espacial sobre o placeholder vazio.
+  const padraoImagemMapa = `**/campaigns/${c.campId}/arquivos/${arquivoMapaSelecionado}*`;
+  await pageMestre.route(padraoImagemMapa, (route) => route.fulfill({
+    status: 404, contentType: "text/plain", body: "imagem ausente",
+  }));
+  await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
+  await pageMestre.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
+  await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageMestre.getByLabel("Personagem de referência").selectOption(personagemJogador);
+  await pageMestre.getByLabel("Imagem do mapa").selectOption(arquivoMapaSelecionado);
+  await pageMestre.getByText(/Imagem de mapa indisponível/).waitFor({ timeout: 10000 });
+  t("imagem ausente impede renderização de rotas, lugares, personagens e pistas",
+    await pageMestre.locator(".mapa-cena-svg").count() === 0
+      && await pageMestre.locator(".mapa-cena-ponto").count() === 0);
+  await pageMestre.unroute(padraoImagemMapa);
   await ctxMestre.close();
 } finally {
   if (browser) await browser.close().catch(() => {});
