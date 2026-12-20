@@ -188,6 +188,8 @@ try {
   await selecionarOpcaoDisponivel(pageP, "Personagem passageiro", passageiro);
   await selecionarOpcaoDisponivel(pageP, "Local de partida", origemId, "Origem Uber UI");
   await selecionarOpcaoDisponivel(pageP, "Destino", destinoId, "Destino Uber UI");
+  t("buscar destino preserva a partida já selecionada",
+    await pageP.getByLabel("Local de partida").inputValue() === origemId);
   await pageP.getByRole("button", { name: "Solicitar Uber", exact: true }).click();
   const cardP = pageP.locator(".corrida-card").first();
   await cardP.getByText("Procurando motorista", { exact: true }).waitFor({ timeout: 15000 });
