@@ -10,6 +10,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import type { Tx } from "../lib/folha.js";
 
 const db = getDb();
 export const resgateRouter = Router({ mergeParams: true });
@@ -94,7 +95,7 @@ function baseJson(b: typeof fireStations.$inferSelect) {
   };
 }
 function auditar(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Tx,
   req: Request,
   campaignId: string,
   action: string,
