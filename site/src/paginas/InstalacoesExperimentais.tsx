@@ -2,6 +2,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type Faccao = { id: string; name: string; status: string };
 type Propriedade = { id: string; tipo?: string; status?: string };
+type Personagem = { id: string; name: string; status: string; isNpc: boolean };
+type Staff = { id: string; characterId: string; characterName: string; functionKey: string | null; status: string };
+type Task = { id: string; title: string; instructions: string; status: string; priority: number; assignedStaffId: string | null };
+type Grant = { id: string; staffId: string; scope: string; targetId: string; status: string; reason: string | null };
+type Detalhe = { equipe?: Staff[]; tarefas?: Task[]; acessos?: Grant[] };
 type Instalacao = {
   id: string; codename: string; purpose: string; category: string | null;
   status: "configurada" | "ativa" | "suspensa" | "encerrada";
@@ -24,6 +29,11 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
   const [instalacoes, setInstalacoes] = useState<Instalacao[]>([]);
   const [faccoes, setFaccoes] = useState<Faccao[]>([]);
   const [propriedades, setPropriedades] = useState<Propriedade[]>([]);
+  const [personagens, setPersonagens] = useState<Personagem[]>([]);
+  const [detalhes, setDetalhes] = useState<Record<string, Detalhe>>({});
+  const [novoMembro, setNovoMembro] = useState<Record<string, { characterId: string; functionKey: string }>>({});
+  const [novaTarefa, setNovaTarefa] = useState<Record<string, { title: string; instructions: string; assignedStaffId: string }>>({});
+  const [novoAcesso, setNovoAcesso] = useState<Record<string, { staffId: string; scope: string; targetId: string }>>({});
   const [form, setForm] = useState({ factionId: "", propertyId: "", codename: "", purpose: "", category: "", secrecy: "restrita" });
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
@@ -37,10 +47,17 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
         requisicao<{ instalacoes: Instalacao[] }>(campaignId, "instalacoes-experimentais"),
         requisicao<{ faccoes: Faccao[] }>(campaignId, "faccoes?limite=100"),
         requisicao<{ propriedades: Propriedade[] }>(campaignId, "properties"),
+        requisicao<{ personagens: Personagem[] }>(campaignId, "characters?limite=100"),
       ]);
       setInstalacoes(lista.instalacoes);
       setFaccoes(fs.faccoes.filter((f) => f.status === "ativa"));
       setPropriedades(ps.propriedades);
+      setPersonagens(ps.personagens.filter((p) => p.status === "aprovada" || p.status === "reaberta"));
+      const novosDetalhes = await Promise.all(lista.instalacoes.map(async (item) => {
+        const detalhe = await requisicao<Detalhe>(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/visao`);
+        return [item.id, detalhe] as const;
+      }));
+      setDetalhes(Object.fromEntries(novosDetalhes));
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Falha ao carregar instalações");
     } finally {
@@ -71,6 +88,61 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
     } finally {
       setSalvando(false);
     }
+  };
+
+  const adicionarMembro = async (item: Instalacao) => {
+    const form = novoMembro[item.id];
+    if (!form?.characterId) return;
+    setErro(null);
+    try {
+      await requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/equipe`, {
+        method: "POST", body: JSON.stringify({ characterId: form.characterId, functionKey: form.functionKey.trim() || null, requestId: crypto.randomUUID() }),
+      });
+      setNovoMembro((v) => ({ ...v, [item.id]: { characterId: "", functionKey: "" } }));
+      await carregar();
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao adicionar equipe"); }
+  };
+
+  const criarTarefa = async (item: Instalacao) => {
+    const form = novaTarefa[item.id];
+    if (!form?.title.trim() || !form.instructions.trim()) return;
+    setErro(null);
+    try {
+      await requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/tarefas`, {
+        method: "POST", body: JSON.stringify({ title: form.title.trim(), instructions: form.instructions.trim(), assignedStaffId: form.assignedStaffId || null, requestId: crypto.randomUUID() }),
+      });
+      setNovaTarefa((v) => ({ ...v, [item.id]: { title: "", instructions: "", assignedStaffId: "" } }));
+      await carregar();
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao criar tarefa"); }
+  };
+
+  const concederAcesso = async (item: Instalacao) => {
+    const form = novoAcesso[item.id];
+    if (!form?.staffId) return;
+    setErro(null);
+    try {
+      await requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/acessos`, {
+        method: "POST", body: JSON.stringify({ staffId: form.staffId, scope: form.scope, ...(form.scope === "existencia" ? { targetId: "__existencia__" } : form.scope === "tarefa" ? { targetId: form.targetId || "__all__" } : { targetId: "__all__" } }),
+      });
+      setNovoAcesso((v) => ({ ...v, [item.id]: { ...form, targetId: "" } }));
+      await carregar();
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao conceder acesso"); }
+  };
+
+  const revogarAcesso = async (item: Instalacao, grantId: string) => {
+    setErro(null);
+    try {
+      await requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/acessos/${encodeURIComponent(grantId)}/revogar`, { method: "POST", body: JSON.stringify({ reason: "Revogado pelo painel do Mestre" }) });
+      await carregar();
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao revogar acesso"); }
+  };
+
+  const alterarStatusEquipe = async (item: Instalacao, staffId: string, status: string) => {
+    setErro(null);
+    try {
+      await requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/equipe/${encodeURIComponent(staffId)}`, { method: "PATCH", body: JSON.stringify({ status }) });
+      await carregar();
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao alterar equipe"); }
   };
 
   const alterarStatus = async (item: Instalacao, status: string) => {
@@ -146,6 +218,35 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
                   {item.status === "suspensa" && <button className="mini" type="button" onClick={() => void alterarStatus(item, "ativa")}>Reativar</button>}
                   {item.status !== "encerrada" && <button className="mini perigo" type="button" onClick={() => void alterarStatus(item, "encerrada")}>Encerrar</button>}
                 </div>
+                <details className="detalhes-instalacao">
+                  <summary>Equipe, tarefas e permissões</summary>
+                  <div className="formulario">
+                    <h4>Equipe ativa</h4>
+                    {(detalhes[item.id]?.equipe ?? []).map((staff) => <div className="linha-entre" key={staff.id}>
+                      <span>{staff.characterName} · {staff.functionKey || "Sem função"}</span>
+                      <button className="mini perigo" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "suspenso")}>Suspender</button>
+                    </div>)}
+                    <div className="grade-2">
+                      <label>Personagem<select value={novoMembro[item.id]?.characterId ?? ""} onChange={(e) => setNovoMembro((v) => ({ ...v, [item.id]: { characterId: e.target.value, functionKey: v[item.id]?.functionKey ?? "" } }))}><option value="">Selecione…</option>{personagens.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}</select></label>
+                      <label>Função<input value={novoMembro[item.id]?.functionKey ?? ""} maxLength={80} onChange={(e) => setNovoMembro((v) => ({ ...v, [item.id]: { characterId: v[item.id]?.characterId ?? "", functionKey: e.target.value } }))} /></label>
+                    </div>
+                    <button type="button" className="mini" disabled={!novoMembro[item.id]?.characterId} onClick={() => void adicionarMembro(item)}>Adicionar à equipe</button>
+                    <h4>Tarefas</h4>
+                    {(detalhes[item.id]?.tarefas ?? []).map((task) => <p key={task.id}>{task.title} · {task.status} · prioridade {task.priority}</p>)}
+                    <label>Título<input maxLength={160} value={novaTarefa[item.id]?.title ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: e.target.value, instructions: v[item.id]?.instructions ?? "", assignedStaffId: v[item.id]?.assignedStaffId ?? "" } }))} /></label>
+                    <label>Instruções<textarea rows={2} maxLength={4000} value={novaTarefa[item.id]?.instructions ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: v[item.id]?.title ?? "", instructions: e.target.value, assignedStaffId: v[item.id]?.assignedStaffId ?? "" } }))} /></label>
+                    <label>Responsável<select value={novaTarefa[item.id]?.assignedStaffId ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: v[item.id]?.title ?? "", instructions: v[item.id]?.instructions ?? "", assignedStaffId: e.target.value } }))}><option value="">Sem responsável</option>{(detalhes[item.id]?.equipe ?? []).map((staff) => <option key={staff.id} value={staff.id}>{staff.characterName}</option>)}</select></label>
+                    <button type="button" className="mini" disabled={!novaTarefa[item.id]?.title.trim() || !novaTarefa[item.id]?.instructions.trim()} onClick={() => void criarTarefa(item)}>Criar tarefa</button>
+                    <h4>Concessões de acesso</h4>
+                    {(detalhes[item.id]?.acessos ?? []).map((grant) => <div className="linha-entre" key={grant.id}><span>{grant.scope} · {grant.targetId} · {grant.status}</span>{grant.status === "ativa" && <button type="button" className="mini perigo" onClick={() => void revogarAcesso(item, grant.id)}>Revogar</button>}</div>)}
+                    <div className="grade-2">
+                      <label>Membro da equipe<select value={novoAcesso[item.id]?.staffId ?? ""} onChange={(e) => setNovoAcesso((v) => ({ ...v, [item.id]: { staffId: e.target.value, scope: v[item.id]?.scope ?? "existencia", targetId: v[item.id]?.targetId ?? "" } }))}><option value="">Selecione…</option>{(detalhes[item.id]?.equipe ?? []).map((staff) => <option key={staff.id} value={staff.id}>{staff.characterName}</option>)}</select></label>
+                      <label>Escopo<select value={novoAcesso[item.id]?.scope ?? "existencia"} onChange={(e) => setNovoAcesso((v) => ({ ...v, [item.id]: { staffId: v[item.id]?.staffId ?? "", scope: e.target.value, targetId: v[item.id]?.targetId ?? "" } }))}>{["existencia","localizacao","tarefa","equipe","recursos","finalidade","sujeitos"].map((scope) => <option key={scope} value={scope}>{scope}</option>)}</select></label>
+                    </div>
+                    {novoAcesso[item.id]?.scope === "tarefa" && <label>Tarefa específica<select value={novoAcesso[item.id]?.targetId ?? ""} onChange={(e) => setNovoAcesso((v) => ({ ...v, [item.id]: { staffId: v[item.id]?.staffId ?? "", scope: "tarefa", targetId: e.target.value } }))}><option value="">Todas as tarefas</option>{(detalhes[item.id]?.tarefas ?? []).map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}</select></label>}
+                    <button type="button" className="mini" disabled={!novoAcesso[item.id]?.staffId} onClick={() => void concederAcesso(item)}>Conceder acesso</button>
+                  </div>
+                </details>
               </article>
             ))}
           </div>
