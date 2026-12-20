@@ -629,6 +629,20 @@ try {
     chegada.status === 200 && chegada.json?.chamada?.status === "em_campo",
     JSON.stringify(chegada.json).slice(0, 300));
 
+  const operacaoSemQualificacao = await R("POST",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
+      cookie: cookieMestre,
+      body: {
+        dispatchId: despacho1.id, acao: "resfriar", resultado: "sucesso",
+        motivo: "Teste de requisito de operador de bomba",
+        waterLitros: 1, requestId: "resgate6-sem-operacao-bomba",
+      },
+    });
+  t("resfriamento exige todas as qualificações obrigatórias da ação",
+    operacaoSemQualificacao.status === 422 &&
+    sql1("select quantidade from fire_station_stocks where id=?", stockAguaIncendio)?.quantidade === 10,
+    JSON.stringify(operacaoSemQualificacao.json));
+
   const operacaoExcessoAgua = await R("POST",
     "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
       cookie: cookieMestre,
@@ -691,7 +705,7 @@ try {
     "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", { cookie: cookieMestre });
   t("Mestre consulta histórico das ações e resultados",
     operacoesRegistradas.status === 200 &&
-    operacoesRegistradas.json?.operacoes?.length === 1,
+    operacoesRegistradas.json?.operacoes?.length === 2,
     JSON.stringify(operacoesRegistradas.json).slice(0, 300));
 
 
@@ -724,6 +738,43 @@ try {
   t("rota sem perfil não propaga nenhum risco para o local conectado",
     riscosSemPerfil.length === 0, JSON.stringify(riscosSemPerfil));
 
+  const operacaoRescaldo = await R("POST",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
+      cookie: cookieMestre,
+      body: {
+        dispatchId: despacho1.id, acao: "rescaldo", resultado: "sucesso",
+        motivo: "Rescaldo após contenção, com guarnição ainda no local",
+        waterLitros: 2, requestId: "resgate6-rescaldo-01",
+      },
+    });
+  const saldoAposRescaldo = sql1(
+    "select quantidade from fire_station_stocks where id=?", stockAguaIncendio,
+  )?.quantidade;
+  const estadoAposRescaldo = sql1(
+    "select status,fim_mundo_ms from fire_incidents where id=?", incidenteFisico1.id,
+  );
+  t("rescaldo exige contenção, consome água e extingue a ocorrência",
+    operacaoRescaldo.status === 201 &&
+    operacaoRescaldo.json?.operacao?.acao === "rescaldo" &&
+    saldoAposRescaldo === 5 && estadoAposRescaldo?.status === "extinto" &&
+    estadoAposRescaldo?.fim_mundo_ms != null,
+    JSON.stringify({ operacao: operacaoRescaldo.json, saldo: saldoAposRescaldo, estado: estadoAposRescaldo }));
+
+  const replayRescaldo = await R("POST",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
+      cookie: cookieMestre,
+      body: {
+        dispatchId: despacho1.id, acao: "rescaldo", resultado: "sucesso",
+        motivo: "Rescaldo após contenção, com guarnição ainda no local",
+        waterLitros: 2, requestId: "resgate6-rescaldo-01",
+      },
+    });
+  t("retry do rescaldo não extingue/consome duas vezes",
+    replayRescaldo.status === 200 && replayRescaldo.json?.replay === true &&
+    sql1("select quantidade from fire_station_stocks where id=?", stockAguaIncendio)?.quantidade === 5 &&
+    sql1("select count(*) n from fire_operations where request_id='resgate6-rescaldo-01'")?.n === 1,
+    JSON.stringify(replayRescaldo.json));
+
   const resolverIncendio = await R("POST", "/emergencias/" + callIncendio1 + "/resolver", {
     cookie: cookieMestre,
     body: {
@@ -737,8 +788,8 @@ try {
   const incendioContido = incidenteFisico1
     ? sql1("select status from fire_incidents where id=?", incidenteFisico1.id)
     : null;
-  t("resultado 'controlado' contém a ocorrência física sem apagar o histórico",
-    incendioContido?.status === "contido", JSON.stringify(incendioContido));
+  t("resolução posterior não rebaixa uma ocorrência já extinta pelo rescaldo",
+    incendioContido?.status === "extinto", JSON.stringify(incendioContido));
 
   const despachoEncerrado = sql1("select status from fire_dispatches where id=?", despacho1?.id);
   const reservasLiberadas = sql(
