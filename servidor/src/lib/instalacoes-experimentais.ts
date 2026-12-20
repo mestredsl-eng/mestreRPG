@@ -130,7 +130,9 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
       : property?{
           tipo:property.tipo,
           descricao:property.descricao,
-          enderecoLivre:property.enderecoLivre,
+          // O endpoint da instalação não replica endereço bruto; o endereço autorizado
+           // é entregue somente pela projeção imobiliária canônica.
+           enderecoLivre:null,
         }:null;
   }
   if(mestre||scopes.has("finalidade"))view.finalidade=installation.purpose;
