@@ -485,7 +485,9 @@ function socketSangue(io: SocketIOServer) {
             eq(characters.id, doadorId),
             eq(characters.campaignId, c2.personagem.campaignId),
           )).limit(1).all();
-          if (!doador || doador.status === "arquivado" || !doador.templateVersionId) {
+          if (!doador
+            || !["aprovada", "reaberta"].includes(doador.status)
+            || !doador.templateVersionId) {
             return { ok: false as const, codigo: "doador_invalido" };
           }
           const [versaoDoador] = tx.select({ structure: sheetVersions.structure })
