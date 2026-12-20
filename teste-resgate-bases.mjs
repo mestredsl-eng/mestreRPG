@@ -504,6 +504,26 @@ try {
     !incendio2.json?.chamada?.despachadoParaId,
     JSON.stringify(incendio2.json).slice(0, 300));
 
+  const equipeEmOperacao = await R("PATCH",
+    "/resgate/bases/" + baseB + "/equipe/" + equipeChefe.json?.equipeId, {
+      cookie: cookieMestre, body: { status: "afastado" },
+    });
+  t("não afasta integrante enquanto está reservado no despacho", equipeEmOperacao.status === 409,
+    JSON.stringify(equipeEmOperacao.json));
+
+  const viaturaEmOperacao = await R("PATCH",
+    "/resgate/bases/" + baseB + "/viaturas/" + vinculoIncendioId, {
+      cookie: cookieMestre, body: { status: "manutencao" },
+    });
+  t("não altera viatura enquanto está em operação", viaturaEmOperacao.status === 409,
+    JSON.stringify(viaturaEmOperacao.json));
+
+  const baseEmOperacao = await R("PATCH", "/resgate/bases/" + baseB, {
+    cookie: cookieMestre, body: { status: "extinto" },
+  });
+  t("não extingue base com operação de incêndio em andamento", baseEmOperacao.status === 409,
+    JSON.stringify(baseEmOperacao.json));
+
   const chegada = await R("POST", "/emergencias/" + callIncendio1 + "/chegada", {
     cookie: cookieMestre,
     body: { requestId: "resgate4-chegada-01", motivo: "Chegada confirmada pelo Mestre" },
