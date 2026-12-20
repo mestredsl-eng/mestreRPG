@@ -1,7 +1,6 @@
 /*
- * MestreRPG — identidade visual autoral "Crônicas da Penumbra"
- * Direção de arte: fantasia sombria cinematográfica, arquivo arcano e
- * atmosfera gótica contemporânea. Inspirada por referências do gênero,
+ * MestreRPG — identidade visual autoral "Castelo de Sangue"
+ * Direção de arte: castelo gótico, aristocracia vampírica e atmosfera de mistério e poder. Inspirada por referências do gênero,
  * sem reutilizar marcas, artes, fontes ou layouts de terceiros.
  *
  * Esta camada é exclusivamente visual: não altera regras de domínio,
@@ -9,18 +8,24 @@
  */
 
 :root {
-  --mrpg-ink: #0a090d;
-  --mrpg-ink-soft: #100d13;
-  --mrpg-panel: #17121a;
+  --mrpg-ink: #080709;
+  --mrpg-obsidian: #080709;
+  --mrpg-gothic-charcoal: #151116;
+  --mrpg-deep-wine: #390b18;
+  --mrpg-blood-red: #a3132b;
+  --mrpg-aged-gold: #b08a50;
+  --mrpg-antique-ivory: #e5d6bd;
+  --mrpg-ink-soft: #151116;
+  --mrpg-panel: #151116;
   --mrpg-panel-raised: #211923;
   --mrpg-panel-glass: rgba(20, 15, 22, .88);
-  --mrpg-line: rgba(177, 139, 145, .18);
-  --mrpg-line-strong: rgba(184, 92, 105, .42);
-  --mrpg-accent: var(--horror-destaque, var(--horror-vinho, #8d3d4b));
-  --mrpg-accent-light: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
-  --mrpg-gold: var(--horror-ambar, #b99a62);
-  --mrpg-paper: #eee7e4;
-  --mrpg-muted: #b4a9b1;
+  --mrpg-line: rgba(176, 138, 80, .2);
+  --mrpg-line-strong: rgba(163, 19, 43, .52);
+  --mrpg-accent: var(--horror-destaque, #a3132b);
+  --mrpg-accent-light: var(--horror-destaque-claro, #c34a5c);
+  --mrpg-gold: var(--horror-ambar, #b08a50);
+  --mrpg-paper: #e5d6bd;
+  --mrpg-muted: #b9aa98;
   --mrpg-serif: "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif;
   --mrpg-sans: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
   --mrpg-shadow-deep: 0 24px 64px rgba(0, 0, 0, .38);
@@ -42,9 +47,9 @@ body {
   line-height: 1.58;
   letter-spacing: .006em;
   background:
-    radial-gradient(ellipse at 50% -18rem, rgba(117, 49, 67, .19), transparent 48rem),
-    radial-gradient(ellipse at 100% 55%, rgba(70, 48, 72, .09), transparent 42rem),
-    linear-gradient(155deg, #100d13 0%, #0b090e 56%, #100d13 100%);
+    radial-gradient(ellipse at 50% -18rem, rgba(57, 11, 24, .26), transparent 48rem),
+    radial-gradient(ellipse at 100% 55%, rgba(176, 138, 80, .045), transparent 42rem),
+    linear-gradient(155deg, #151116 0%, #080709 56%, #151116 100%);
   background-attachment: fixed;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
