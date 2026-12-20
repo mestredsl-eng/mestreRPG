@@ -619,12 +619,14 @@ function atualizarFontesSangue(
   const fontes = fontesAtuais.map((fonte) => ({ ...fonte }));
   if (delta > 0) {
     if (fonteCredito) {
-      const existente = fontes.find((fonte) => fonte.origem === "alimentacao"
-        && fonte.doadorCharacterId === fonteCredito.doadorCharacterId
-        && fonte.categoriaDoador === fonteCredito.categoriaDoador);
-      if (existente && existente.origem === "alimentacao") {
-        existente.quantidade = somarDecimalSangue(existente.quantidade, delta);
-        existente.restante = somarDecimalSangue(existente.restante, delta);
+      // Só agrega ao último lote idêntico: fundir um crédito antigo com
+      // crédito posterior apagaria a ordem FIFO entre fontes diferentes.
+      const ultimo = fontes.at(-1);
+      if (ultimo?.origem === "alimentacao"
+        && ultimo.doadorCharacterId === fonteCredito.doadorCharacterId
+        && ultimo.categoriaDoador === fonteCredito.categoriaDoador) {
+        ultimo.quantidade = somarDecimalSangue(ultimo.quantidade, delta);
+        ultimo.restante = somarDecimalSangue(ultimo.restante, delta);
       } else {
         fontes.push({
           origem: "alimentacao",
@@ -636,10 +638,10 @@ function atualizarFontesSangue(
         });
       }
     } else {
-      const existente = fontes.find((fonte) => fonte.origem === "desconhecida");
-      if (existente && existente.origem === "desconhecida") {
-        existente.quantidade = somarDecimalSangue(existente.quantidade, delta);
-        existente.restante = somarDecimalSangue(existente.restante, delta);
+      const ultimo = fontes.at(-1);
+      if (ultimo?.origem === "desconhecida") {
+        ultimo.quantidade = somarDecimalSangue(ultimo.quantidade, delta);
+        ultimo.restante = somarDecimalSangue(ultimo.restante, delta);
       } else {
         fontes.push({ origem: "desconhecida", quantidade: delta, restante: delta, em: new Date().toISOString() });
       }
