@@ -36,7 +36,7 @@ import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc, participaCamadaVivaNpc } from "../lib/mapa-populacao-mestre.js";
-import { caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
+import { caminhosAprovadosValidosEmLoteNaTx } from "../lib/caminhos.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
   paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
@@ -356,47 +356,51 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
 
     const temMais = linhas.length > limite;
     const paginaNpcs = linhas.slice(0, limite);
-    const estados = paginaNpcs.map((npc) => {
-      const estado = projetarEstadoNpcMapa(npc.data, npc.currentPlaceId);
+    const estadosBase = paginaNpcs.map((npc) => ({
+      npc,
+      estado: projetarEstadoNpcMapa(npc.data, npc.currentPlaceId),
+    }));
+    const entradasCaminho = estadosBase.flatMap(({ npc, estado }) => {
+      if (estado.deslocamento?.status !== "em_transito"
+        || !npc.currentPlaceId
+        || !estado.deslocamento.destinoPlaceId
+        || !estado.deslocamento.proximoPlaceId) return [];
+      const raiz = npc.data !== null && typeof npc.data === "object" && !Array.isArray(npc.data)
+        ? npc.data as Record<string, unknown> : {};
+      const viagem = raiz.__viagem !== null && typeof raiz.__viagem === "object" && !Array.isArray(raiz.__viagem)
+        ? raiz.__viagem as Record<string, unknown> : {};
+      return [{
+        chave: npc.id,
+        origemId: npc.currentPlaceId,
+        destinoId: estado.deslocamento.destinoPlaceId,
+        snapshot: { placeIds: viagem.placeIds, routeIds: viagem.routeIds },
+      }];
+    });
+    // Uma única leitura agrupada de todos os lugares/arestas usados pelas
+    // viagens da página, em vez de duas ou mais consultas para cada NPC.
+    const caminhos = caminhosAprovadosValidosEmLoteNaTx(
+      tx, req.params.campaignId, entradasCaminho, true,
+    );
+    const estados = estadosBase.map(({ npc, estado }) => {
       let proximaParadaId: string | null = null;
       let geometriaTrecho = null as ReturnType<typeof projetarGeometriaTrechoNpc>;
       if (estado.deslocamento?.status === "em_transito"
-        && npc.currentPlaceId && estado.deslocamento.destinoPlaceId) {
+        && estado.deslocamento.proximoPlaceId
+        && caminhos.validos.has(npc.id)) {
+        proximaParadaId = estado.deslocamento.proximoPlaceId;
         const raiz = npc.data !== null && typeof npc.data === "object" && !Array.isArray(npc.data)
           ? npc.data as Record<string, unknown> : {};
         const viagem = raiz.__viagem !== null && typeof raiz.__viagem === "object" && !Array.isArray(raiz.__viagem)
           ? raiz.__viagem as Record<string, unknown> : {};
-        const caminhoValido = caminhoAprovadoValidoNaTx(
-          tx,
-          req.params.campaignId,
-          npc.currentPlaceId,
-          estado.deslocamento.destinoPlaceId,
-          { placeIds: viagem.placeIds, routeIds: viagem.routeIds },
-          true,
-        );
-        if (caminhoValido) {
-          proximaParadaId = estado.deslocamento.proximoPlaceId;
-          const routeIds = Array.isArray(viagem.routeIds) ? viagem.routeIds : [];
-          const passo = typeof viagem.passo === "number" && Number.isSafeInteger(viagem.passo)
-            ? viagem.passo : -1;
-          const routeId = routeIds[passo];
-          if (proximaParadaId && typeof routeId === "string") {
-            const [aresta] = tx.select({
-              id: worldRoutes.id,
-              origemPlaceId: worldRoutes.origemPlaceId,
-              destinoPlaceId: worldRoutes.destinoPlaceId,
-              sentido: worldRoutes.sentido,
-              mapaFileId: worldRoutes.mapaFileId,
-              geometria: worldRoutes.geometria,
-            }).from(worldRoutes).where(and(
-              eq(worldRoutes.id, routeId),
-              eq(worldRoutes.campaignId, req.params.campaignId),
-              eq(worldRoutes.arquivado, false),
-            )).limit(1).all();
-            if (aresta) geometriaTrecho = projetarGeometriaTrechoNpc(
-              aresta, npc.currentPlaceId, proximaParadaId,
-            );
-          }
+        const routeIds = Array.isArray(viagem.routeIds) ? viagem.routeIds : [];
+        const passo = typeof viagem.passo === "number" && Number.isSafeInteger(viagem.passo)
+          ? viagem.passo : -1;
+        const routeId = routeIds[passo];
+        const aresta = typeof routeId === "string" ? caminhos.arestasPorId.get(routeId) : undefined;
+        if (aresta && npc.currentPlaceId) {
+          geometriaTrecho = projetarGeometriaTrechoNpc(
+            aresta, npc.currentPlaceId, proximaParadaId,
+          );
         }
       }
       return { npc, estado, proximaParadaId, geometriaTrecho };
