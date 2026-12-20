@@ -65,7 +65,7 @@ try {
   const rotasBfsMapaPrivado = Array.from({ length: 257 }, (_, i) =>
     `00000000-0000-4000-8000-${String(1000 + i).padStart(12, "0")}`);
   const rotaBfsPublica = "00000000-0000-4000-8000-000000009999";
-  const rotaMapaSelecionadoBC = crypto.randomUUID();
+  const rotaMapaSelecionadoBC = "00000000-0000-4000-8000-000000000004";
   const rotaMapaSelecionadoNegadoBC = crypto.randomUUID();
   const rotaCampanhaCruzada = crypto.randomUUID();
   const npcRotaCampanhaCruzada = crypto.randomUUID();
