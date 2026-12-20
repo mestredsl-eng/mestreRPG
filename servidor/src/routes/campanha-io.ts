@@ -123,14 +123,14 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   const installationById = new Map((estado.experimentalInstallations ?? []).map((r) => [r.id, r]));
   const staffById = new Map((estado.experimentalInstallationStaff ?? []).map((r) => [r.id, r]));
   const taskIds = new Set((estado.experimentalInstallationTasks ?? []).map((r) => r.id));
-  const characterIds = new Set(estado.characters.map((r) => r.id));
-  const companyIds = new Set(estado.companies.map((r) => r.id));
-  const membershipIds = new Set(estado.memberships.map((r) => r.id));
-  const employmentIds = new Set(estado.employments.map((r) => r.id));
-  const vehicleIds = new Set(estado.vehicles.map((r) => r.id));
-  const inventoryIds = new Set(estado.inventoryEntries.map((r) => r.id));
-  const equipmentIds = new Set(estado.equipmentEntries.map((r) => r.id));
-  const transactionIds = new Set(estado.moneyTransactions.map((r) => r.id));
+  const characterIds = new Set((estado.characters ?? []).map((r) => r.id));
+  const companyIds = new Set((estado.companies ?? []).map((r) => r.id));
+  const membershipIds = new Set((estado.memberships ?? []).map((r) => r.id));
+  const employmentIds = new Set((estado.employments ?? []).map((r) => r.id));
+  const vehicleIds = new Set((estado.vehicles ?? []).map((r) => r.id));
+  const inventoryIds = new Set((estado.inventoryEntries ?? []).map((r) => r.id));
+  const equipmentIds = new Set((estado.equipmentEntries ?? []).map((r) => r.id));
+  const transactionIds = new Set((estado.moneyTransactions ?? []).map((r) => r.id));
   const socRefsOk =
     (estado.factions ?? []).every((r) => (!r.companyId || companyIds.has(r.companyId)) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
     (estado.factionMembers ?? []).every((r) => factionIds.has(r.factionId) && characterIds.has(r.characterId) && (!r.createdByMembershipId || membershipIds.has(r.createdByMembershipId))) &&
