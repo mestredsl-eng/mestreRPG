@@ -227,7 +227,7 @@ function processarFrenteNaTx(
   mundoMs: number,
 ) {
   const perfilOrigem = perfilLugarNaTx(tx, incidente.campaignId, frente.placeId);
-  if (!perfilOrigem) {
+  if (!perfilOrigem && frente.tipo === "fogo") {
     tx.update(fireHazards).set({
       atualizadoMundoMs: mundoMs,
       updatedAt: new Date(),
@@ -235,23 +235,27 @@ function processarFrenteNaTx(
     return;
   }
 
-  // Geração local dos riscos é baseada somente no perfil cadastrado pelo Mestre.
-  const proporcoes: Array<{ tipo: HazardKind; geracao: number }> = [
-    { tipo: "fumaca", geracao: perfilOrigem.geracaoFumaca },
-    { tipo: "calor", geracao: perfilOrigem.geracaoCalor },
-    { tipo: "gases", geracao: perfilOrigem.geracaoGases },
-  ];
-  for (const risco of proporcoes) {
-    if (risco.geracao <= 0) continue;
-    const nivel = Math.ceil((risco.geracao * frente.nivel) / 5);
-    upsertHazardNaTx(tx, {
-      campaignId: incidente.campaignId,
-      fireIncidentId: incidente.id,
-      placeId: frente.placeId,
-      tipo: risco.tipo,
-      nivel,
-      mundoMs,
-    });
+  // Geração local de fumaça/calor/gases acontece somente na frente de fogo
+  // e usa o perfil configurado do local. Riscos já gerados propagam em
+  // horas seguintes sem exigir novo perfil no local intermediário.
+  if (frente.tipo === "fogo" && perfilOrigem) {
+    const proporcoes: Array<{ tipo: HazardKind; geracao: number }> = [
+      { tipo: "fumaca", geracao: perfilOrigem.geracaoFumaca },
+      { tipo: "calor", geracao: perfilOrigem.geracaoCalor },
+      { tipo: "gases", geracao: perfilOrigem.geracaoGases },
+    ];
+    for (const risco of proporcoes) {
+      if (risco.geracao <= 0) continue;
+      const nivel = Math.ceil((risco.geracao * frente.nivel) / 5);
+      upsertHazardNaTx(tx, {
+        campaignId: incidente.campaignId,
+        fireIncidentId: incidente.id,
+        placeId: frente.placeId,
+        tipo: risco.tipo,
+        nivel,
+        mundoMs,
+      });
+    }
   }
 
   const rotas = rotasConfiguradasNaTx(tx, incidente.campaignId, frente.placeId);
@@ -269,7 +273,6 @@ function processarFrenteNaTx(
       const perfilDestino = perfilLugarNaTx(tx, incidente.campaignId, destinoId);
 
       const transmitir = (
-        sourceKind: HazardKind,
         transmissao: number,
         destinoKind: HazardKind,
       ) => {
@@ -303,13 +306,13 @@ function processarFrenteNaTx(
       };
 
       if (frente.tipo === "fogo") {
-        transmitir("fogo", perfilRota.propagacaoFogo, "fogo");
+        transmitir(perfilRota.propagacaoFogo, "fogo");
       } else if (frente.tipo === "fumaca") {
-        transmitir("fumaca", perfilRota.propagacaoFumaca, "fumaca");
+        transmitir(perfilRota.propagacaoFumaca, "fumaca");
       } else if (frente.tipo === "calor") {
-        transmitir("calor", perfilRota.propagacaoCalor, "calor");
+        transmitir(perfilRota.propagacaoCalor, "calor");
       } else if (frente.tipo === "gases") {
-        transmitir("gases", perfilRota.propagacaoGases, "gases");
+        transmitir(perfilRota.propagacaoGases, "gases");
       }
     }
   }
@@ -324,7 +327,7 @@ function simularPassoNaTx(tx: Tx, incidente: IncidentRow, mundoMs: number) {
   const frentes = tx.select().from(fireHazards).where(and(
     eq(fireHazards.campaignId, incidente.campaignId),
     eq(fireHazards.fireIncidentId, incidente.id),
-    eq(fireHazards.tipo, "fogo"),
+    inArray(fireHazards.tipo, ["fogo", "fumaca", "calor", "gases"]),
   )).orderBy(asc(fireHazards.atualizadoMundoMs), asc(fireHazards.id))
     .limit(MAX_FIRE_FRONTS_PER_STEP).all();
   for (const frente of frentes) processarFrenteNaTx(tx, incidente, frente, mundoMs);
