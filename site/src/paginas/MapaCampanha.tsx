@@ -434,7 +434,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const nomeMapa = mapaId ? nomesMapas.get(mapaId) ?? `Mapa ${mapaId.slice(0, 8)}` : null;
 
   const atualizar = useCallback(() => {
-    setErroImagem(false);
+    setErroImagemId(null);
     setAtualizacao((n) => n + 1);
   }, []);
 
@@ -518,7 +518,10 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                     src={api.urlArquivo(campaignId, mapaId)}
                     alt={nomeMapa ?? "Mapa da campanha"}
                     onLoad={() => setImagemCarregadaId(mapaId)}
-                    onError={() => setErroImagemId(mapaId)}
+                    onError={() => {
+                      setImagemCarregadaId(null);
+                      setErroImagemId(mapaId);
+                    }}
                   />
                 ) : (
                   <div className="mapa-cena-sem-imagem">
