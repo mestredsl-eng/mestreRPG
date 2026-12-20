@@ -1,8 +1,9 @@
 import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import {
-  auditLogs, bookings, characters, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
+  auditLogs, bookings, characters, employments, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { pernaFolha, type Tx } from "./folha.js";
+import { morteVigente } from "./morte.js";
 import { erarioTerritorioNaTx } from "./defesa.js";
 import {
   campanhaDataNaTx,
@@ -660,9 +661,29 @@ export function transporteNpcValidoNaTx(
       || fuelLevelNaTx(veiculo) < kmEstimado * consumoPorKmNaTx(veiculo)) return false;
     const plataforma = plataformaNaTx(tx, campaignId);
     if (typeof plataforma === "string" || plataforma.company.id !== ride.plataformaCompanyId) return false;
+
+    // A corrida precisa conservar o vínculo ativo do motorista com a
+    // plataforma, a ficha aprovada/viva e a presença física no ponto
+    // esperado. Não depender apenas da lista de disponibilidade: ela é
+    // usada também na seleção inicial e pode mudar entre os ticks.
+    const motorista = tx.select().from(characters).where(and(
+      eq(characters.id, driverId), eq(characters.campaignId, campaignId),
+      eq(characters.isNpc, true),
+      inArray(characters.status, ["aprovada", "reaberta"]),
+      eq(characters.currentPlaceId, localEsperado),
+    )).get();
+    if (!motorista || morteVigente((motorista.data ?? {}) as Record<string, unknown>) !== null) return false;
+    const empregoMotorista = tx.select({ id: employments.id }).from(employments).where(and(
+      eq(employments.campaignId, campaignId),
+      eq(employments.companyId, ride.plataformaCompanyId),
+      eq(employments.characterId, driverId),
+      eq(employments.status, "ativo"),
+    )).limit(1).get();
+    if (!empregoMotorista) return false;
+
     return motoristasNpcDisponiveisNaTx(
       tx, campaignId, ride.plataformaCompanyId, ride.id, characterId, localEsperado,
-    ).some((motorista) => motorista.id === driverId);
+    ).some((candidato) => candidato.id === driverId);
   }
   if (modo === "caminhada") {
     const settings = campanhaDataNaTx(tx, campaignId);
