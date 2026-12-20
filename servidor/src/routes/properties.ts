@@ -23,6 +23,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { calcularVisibilidadeLocalizacoesInstalacaoNaTx } from "../lib/instalacoes-experimentais.js";
 import { checarZoneamentoNaTx } from "../lib/zoneamento.js";
 
 const db = getDb();
@@ -93,16 +94,16 @@ function hashImovel(atorMembershipId: string, partes: Record<string, unknown>): 
  *  para titular (personagem dono ou gestor da empresa dona) e mestre —
  *  registro imobiliário é público, preço/Endereço são restritos
  *  (contrato §2 + adjudicação do corte). */
-function projetar(p: PropRow, veRestrito: boolean) {
+function projetar(p: PropRow, veRestrito: boolean, ocultarLocalizacao = false) {
   return {
     id: p.id,
     campaignId: p.campaignId,
-    territoryId: p.territoryId,
-    worldPlaceId: p.worldPlaceId,
+    territoryId: ocultarLocalizacao ? null : p.territoryId,
+    worldPlaceId: ocultarLocalizacao ? null : p.worldPlaceId,
     tipo: p.tipo,
-    descricao: p.descricao,
+    descricao: ocultarLocalizacao ? null : p.descricao,
     status: p.status,
-    occupantCharacterId: p.occupantCharacterId,
+    occupantCharacterId: ocultarLocalizacao ? null : p.occupantCharacterId,
     aluguelCents: p.aluguelCents,
     aluguelPeriodicidade: p.aluguelPeriodicidade,
     createdAt: p.createdAt,
@@ -113,7 +114,7 @@ function projetar(p: PropRow, veRestrito: boolean) {
     characterId: p.characterId,
     companyId: p.companyId,
     ...(veRestrito
-      ? { valorCents: p.valorCents, enderecoLivre: p.enderecoLivre }
+      ? { valorCents: p.valorCents, enderecoLivre: ocultarLocalizacao ? null : p.enderecoLivre }
       : { valorCents: null, enderecoLivre: null }),
   };
 }
@@ -179,6 +180,24 @@ async function imovelDaCampanha(id: string, cid: string): Promise<PropRow | null
   const [p] = await db.select().from(properties)
     .where(and(eq(properties.id, id), eq(properties.campaignId, cid))).limit(1).all();
   return p ?? null;
+}
+
+function visibilidadeLocalizacoes(cid: string, membership: MembershipInfo) {
+  return db.transaction((tx) => calcularVisibilidadeLocalizacoesInstalacaoNaTx(tx, {
+    campaignId: cid, membershipId: membership.id, role: membership.role,
+  }));
+}
+
+function localizacaoOculta(p: PropRow, visibilidade: ReturnType<typeof visibilidadeLocalizacoes>) {
+  return visibilidade.protectedPropertyIds.has(p.id) && !visibilidade.visiblePropertyIds.has(p.id);
+}
+
+async function projetarImovelParaMembro(cid: string, p: PropRow, membership: MembershipInfo) {
+  const [veRestrito, visibilidade] = await Promise.all([
+    veRestritoImovel(cid, p, membership),
+    Promise.resolve(visibilidadeLocalizacoes(cid, membership)),
+  ]);
+  return projetar(p, veRestrito, localizacaoOculta(p, visibilidade));
 }
 
 /** Valida refs fracas na escrita: territory existe na campanha;
@@ -340,11 +359,17 @@ propertiesRouter.get("/", async (req, res) => {
     arr.push({ id: m.id, name: m.name, isNpc: m.isNpc });
     moradoresPorProp.set(m.residencePropertyId, arr);
   }
-  // Campos restritos resolvidos por linha (mesmo critério de antes).
-  const out = await Promise.all(rows.map(async (p) => ({
-    ...projetar(p, await veRestritoImovel(cid, p, membership)),
-    moradores: moradoresPorProp.get(p.id) ?? [],
-  })));
+  // A ACL EXP-1 prevalece sobre o registro imobiliário público: endereço,
+  // vínculo cartográfico, descrição e ocupantes ficam ocultos sem grant
+  // explícito de localização, inclusive para titular/gestor do imóvel.
+  const visibilidade = visibilidadeLocalizacoes(cid, membership);
+  const out = await Promise.all(rows.map(async (p) => {
+    const ocultar = localizacaoOculta(p, visibilidade);
+    return {
+      ...projetar(p, await veRestritoImovel(cid, p, membership), ocultar),
+      moradores: ocultar ? [] : moradoresPorProp.get(p.id) ?? [],
+    };
+  }));
   res.json({ propriedades: out });
 });
 
@@ -361,8 +386,9 @@ propertiesRouter.get("/moradia/:characterId", async (req, res) => {
   const p = await imovelDaCampanha(ch.residencePropertyId, cid);
   if (!p) return res.json({ moradia: null }); // ref fraca órfã (restore fail-closed impede, mas leitura não quebra)
   const veRestrito = await veRestritoImovel(cid, p, membership);
-  res.json({ moradia: { ...projetar(p, veRestrito),
-    moradores: (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
+  const ocultar = localizacaoOculta(p, visibilidadeLocalizacoes(cid, membership));
+  res.json({ moradia: { ...projetar(p, veRestrito, ocultar),
+    moradores: ocultar ? [] : (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
       .from(characters)
       .where(and(eq(characters.campaignId, cid), eq(characters.residencePropertyId, p.id))).all()) } });
 });
@@ -439,7 +465,8 @@ propertiesRouter.post("/:id/transferir", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "transferir", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -495,7 +522,8 @@ propertiesRouter.post("/:id/locar", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "locar", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -551,7 +579,8 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "desocupar", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -627,7 +656,8 @@ propertiesRouter.post("/:id/morar", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "morar", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -687,7 +717,8 @@ propertiesRouter.post("/:id/morador_sair", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "morador_sair", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
