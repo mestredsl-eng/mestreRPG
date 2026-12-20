@@ -1090,8 +1090,13 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/contas`, { method: "POST", body: JSON.stringify(dados) }),
 
   // ---- Transporte por aplicativo (F9g) ----
-  corridasLugares: (cid: string) =>
-    requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
+  corridasLugares: (cid: string, cursor?: string) => {
+    const params = new URLSearchParams({ limite: "50", comPosicao: "true" });
+    if (cursor) params.set("cursor", cursor);
+    return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/lugares?${params.toString()}`,
+    );
+  },
   corridasMinhas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
     const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
     return requisicao<{
