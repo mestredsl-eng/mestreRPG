@@ -140,6 +140,109 @@ export function caminhoAprovadoValidoNaTx(
   });
 }
 
+export interface EntradaCaminhoAprovadoEmLote {
+  chave: string;
+  origemId: string;
+  destinoId: string;
+  snapshot: { placeIds?: unknown; routeIds?: unknown };
+}
+
+export interface ResultadoCaminhosAprovadosEmLote {
+  /** Chaves das viagens cujo snapshot completo continua válido no mesmo snapshot SQLite. */
+  validos: Set<string>;
+  /** Arestas já carregadas para calcular o trecho seguinte sem novas consultas. */
+  arestasPorId: Map<string, typeof worldRoutes.$inferSelect>;
+}
+
+/**
+ * Revalida muitos snapshots de viagem com leituras agrupadas.
+ * Mantém a mesma semântica de caminhoAprovadoValidoNaTx, mas carrega todos
+ * os lugares e arestas necessários uma única vez para uma página de NPCs.
+ */
+export function caminhosAprovadosValidosEmLoteNaTx(
+  tx: Tx,
+  campaignId: string,
+  entradas: readonly EntradaCaminhoAprovadoEmLote[],
+  visaoMestre: boolean,
+  membershipIds: string[] = [],
+): ResultadoCaminhosAprovadosEmLote {
+  const ehId = (id: unknown): id is string => typeof id === "string" && id.length > 0;
+  const candidatos = entradas.flatMap((entrada) => {
+    const { placeIds, routeIds } = entrada.snapshot;
+    if (!Array.isArray(placeIds) || !Array.isArray(routeIds)
+      || routeIds.length > MAX_PROFUNDIDADE
+      || placeIds.length !== routeIds.length + 1
+      || placeIds[0] !== entrada.origemId
+      || placeIds.at(-1) !== entrada.destinoId
+      || !placeIds.every(ehId)
+      || !routeIds.every(ehId)) return [];
+    return [{
+      chave: entrada.chave,
+      destinoId: entrada.destinoId,
+      placeIds: placeIds as string[],
+      routeIds: routeIds as string[],
+    }];
+  });
+
+  const idsLugares = [...new Set(candidatos.flatMap((candidato) => candidato.placeIds))];
+  const lugares = idsLugares.length
+    ? tx.select({
+        id: worldPlaces.id,
+        arquivado: worldPlaces.arquivado,
+        acesso: worldPlaces.acesso,
+      }).from(worldPlaces).where(and(
+        eq(worldPlaces.campaignId, campaignId),
+        inArray(worldPlaces.id, idsLugares),
+      )).all()
+    : [];
+  const lugaresPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
+
+  const idsRotas = [...new Set(candidatos.flatMap((candidato) => candidato.routeIds))];
+  const arestas = idsRotas.length
+    ? tx.select().from(worldRoutes).where(and(
+        eq(worldRoutes.campaignId, campaignId),
+        inArray(worldRoutes.id, idsRotas),
+      )).all()
+    : [];
+  const arestasPorId = new Map(arestas.map((aresta) => [aresta.id, aresta]));
+  const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
+    tx,
+    arestas.map((aresta) => aresta.mapaFileId ?? ""),
+    membershipIds,
+  );
+
+  const validos = new Set<string>();
+  for (const candidato of candidatos) {
+    let valido = true;
+    for (const [indice, placeId] of candidato.placeIds.entries()) {
+      const lugar = lugaresPorId.get(placeId);
+      if (!lugar || (lugar.arquivado && (indice === 0 || placeId !== candidato.destinoId))) {
+        valido = false;
+        break;
+      }
+      if (!visaoMestre && indice > 0 && lugar.acesso !== "livre") {
+        valido = false;
+        break;
+      }
+    }
+    if (!valido) continue;
+
+    for (const [indice, routeId] of candidato.routeIds.entries()) {
+      const aresta = arestasPorId.get(routeId);
+      if (!aresta
+        || (!visaoMestre && aresta.mapaFileId && !mapasVisiveis.has(aresta.mapaFileId))
+        || proximoLugarNaAresta(aresta, candidato.placeIds[indice], visaoMestre)
+          !== candidato.placeIds[indice + 1]) {
+        valido = false;
+        break;
+      }
+    }
+    if (valido) validos.add(candidato.chave);
+  }
+  return { validos, arestasPorId };
+}
+
+
 /**
  * Busca BFS limitada por índices de origem/destino. Não varre todos os lugares
  * nem todas as arestas da campanha; cada expansão lê somente as ligações do
