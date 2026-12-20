@@ -18,9 +18,10 @@ import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import {
   celularPresenteNaTx, custoEmergenciaCentsNaTx, despacharEmergenciaNaTx,
-  operadoraEmergenciaNaTx, TIPOS_EMERGENCIA,
+  operadoraEmergenciaNaTx, ratearCustoEmergenciaNaTx, TIPOS_EMERGENCIA,
 } from "../lib/emergencia.js";
 import { passageiroDoUsuarioNaTx } from "../lib/corridas.js";
+import { liberarDespachoIncendioNaTx, marcarIncendioEmCampoNaTx } from "../lib/resgate-despacho.js";
 
 const db = getDb();
 export const emergenciaRouter = Router({ mergeParams: true });
@@ -50,6 +51,17 @@ const createSchema = z.object({
 const cancelarSchema = z.object({
   motivo: z.string().max(500).optional(),
   requestId: requestIdCampo,
+}).strict();
+
+const chegadaIncendioSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  motivo: z.string().max(500).optional(),
+}).strict();
+
+const resolverIncendioSchema = z.object({
+  resultado: z.enum(["controlado", "falso_alarme", "encerrado_manual", "inconclusivo"]),
+  motivo: z.string().trim().min(1).max(500),
+  requestId: z.string().trim().min(8).max(100),
 }).strict();
 
 function auditNaTx(tx: Tx, actorId: string | undefined, campaignId: string, action: string, detail: unknown) {
@@ -257,6 +269,126 @@ emergenciaRouter.get("/:callId", requirePapel("mestre", "jogador"), async (req, 
   res.json({ chamada: detalhe ? chamadaDetalheJson(call) : chamadaPublicaJson(call) });
 });
 
+
+// -------------------------------------------------------- chegada incêndio
+// A API não estima ETA: o Mestre confirma a chegada da guarnição quando a
+// operação realmente alcança a ocorrência no estado atual do mapa.
+emergenciaRouter.post("/:callId/chegada", requirePapel("mestre"), (req, res) => {
+  const parsed = chegadaIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  const hash = hashChamada(req.membership!.id, { call: req.params.callId, ...d });
+
+  try {
+    const out = db.transaction((tx) => {
+      const call = chamadaNaTx(tx, campaignId, req.params.callId);
+      if (call.tipo !== "incendio") fail(409, "chamada_nao_e_incendio");
+      const atualData = (call.data ?? {}) as Record<string, unknown>;
+      const chegada = atualData.chegada as { request_id?: string; payload_hash?: string } | undefined;
+      if (chegada?.request_id === d.requestId) {
+        if (chegada.payload_hash !== hash) fail(409, "request_divergente");
+        return { replay: true, call };
+      }
+      if (call.status !== "despachado") fail(409, "chamada_nao_aguarda_chegada");
+      const mundoMs = mundoAgoraNaTx(tx, campaignId);
+      const marcado = marcarIncendioEmCampoNaTx(tx, call, mundoMs);
+      if (!marcado) fail(409, "despacho_indisponivel");
+      tx.update(emergencyCalls).set({
+        data: {
+          ...((marcado.data ?? {}) as Record<string, unknown>),
+          chegada: { request_id: d.requestId, payload_hash: hash, motivo: d.motivo ?? null },
+        },
+        updatedAt: new Date(),
+      }).where(eq(emergencyCalls.id, call.id)).run();
+      const final = tx.select().from(emergencyCalls).where(eq(emergencyCalls.id, call.id)).get()!;
+      eventoEmergencia(tx, campaignId, "emergencia.em_campo", final);
+      auditNaTx(tx, req.usuario!.id, campaignId, "resgate.incendio.chegada", {
+        callId: call.id, motivo: d.motivo ?? null, mundoMs,
+      });
+      return { replay: false, call: final };
+    });
+    res.status(200).json({
+      chamada: chamadaDetalheJson(out.call),
+      ...(out.replay ? { replay: true } : {}),
+    });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    const mensagem = (e as Error).message;
+    if (status === 404 || status === 400 || status === 403 || status === 409 || status === 422) {
+      return erro(res, status, mensagem);
+    }
+    throw e;
+  }
+});
+
+// ------------------------------------------------------ resolver incêndio
+// Encerramento manual e auditável até RESGATE-6 materializar o combate.
+emergenciaRouter.post("/:callId/resolver", requirePapel("mestre"), (req, res) => {
+  const parsed = resolverIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  const hash = hashChamada(req.membership!.id, { call: req.params.callId, ...d });
+
+  try {
+    const out = db.transaction((tx) => {
+      const call = chamadaNaTx(tx, campaignId, req.params.callId);
+      if (call.tipo !== "incendio") fail(409, "chamada_nao_e_incendio");
+      const atualData = (call.data ?? {}) as Record<string, unknown>;
+      const resolucao = atualData.resolucao_incendio as
+        { request_id?: string; payload_hash?: string } | undefined;
+      if (resolucao?.request_id === d.requestId) {
+        if (resolucao.payload_hash !== hash) fail(409, "request_divergente");
+        return { replay: true, call };
+      }
+      if (!["despachado", "em_campo"].includes(call.status)) {
+        fail(409, "incendio_nao_despachado_ou_ja_encerrado");
+      }
+      const mundoMs = mundoAgoraNaTx(tx, campaignId);
+      const despachoId = liberarDespachoIncendioNaTx(
+        tx, call, mundoMs, "concluido", d.resultado,
+      );
+      if (!despachoId) fail(409, "despacho_inexistente_ou_encerrado");
+
+      const dados = {
+        ...atualData,
+        resolucao_incendio: {
+          request_id: d.requestId, payload_hash: hash,
+          resultado: d.resultado, motivo: d.motivo, mundo_ms: mundoMs,
+        },
+      };
+      const atualizada = tx.update(emergencyCalls).set({
+        status: "resolvido", fimMundoMs: mundoMs, data: dados, updatedAt: new Date(),
+      }).where(and(
+        eq(emergencyCalls.id, call.id),
+        inArray(emergencyCalls.status, ["despachado", "em_campo"]),
+      )).returning().all();
+      if (!atualizada.length) fail(409, "chamada_encerrada");
+      ratearCustoEmergenciaNaTx(tx, atualizada[0], req.usuario!.id ?? null);
+      const final = tx.select().from(emergencyCalls).where(eq(emergencyCalls.id, call.id)).get()!;
+      eventoEmergencia(tx, campaignId, "emergencia.resolvido", final);
+      auditNaTx(tx, req.usuario!.id, campaignId, "resgate.incendio.resolvido", {
+        callId: call.id, despachoId, resultado: d.resultado,
+        motivo: d.motivo, mundoMs,
+      });
+      return { replay: false, call: final, despachoId };
+    });
+    res.status(200).json({
+      chamada: chamadaDetalheJson(out.call),
+      despachoId: "despachoId" in out ? out.despachoId : null,
+      ...(out.replay ? { replay: true } : {}),
+    });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    const mensagem = (e as Error).message;
+    if (status === 404 || status === 400 || status === 403 || status === 409 || status === 422) {
+      return erro(res, status, mensagem);
+    }
+    throw e;
+  }
+});
+
 // ------------------------------------------------------------- cancelar
 emergenciaRouter.post("/:callId/cancelar", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
@@ -291,6 +423,9 @@ emergenciaRouter.post("/:callId/cancelar", requirePapel("mestre", "jogador"), as
         status: "cancelado", fimMundoMs: mundoMs, data, updatedAt: new Date(),
       }).where(and(eq(emergencyCalls.id, call.id), inArray(emergencyCalls.status, ["aberto", "despachado", "em_campo"]))).returning().all();
       if (!upd.length) fail(409, "chamada_encerrada");
+      if (call.tipo === "incendio") {
+        liberarDespachoIncendioNaTx(tx, call, mundoMs, "cancelado", d.motivo ?? "cancelado");
+      }
       eventoEmergencia(tx, campaignId, "emergencia.cancelado", upd[0]);
       auditNaTx(tx, req.usuario!.id, campaignId, "emergencia.cancelada", {
         callId: call.id, status: "cancelado", motivo: d.motivo ?? null,
