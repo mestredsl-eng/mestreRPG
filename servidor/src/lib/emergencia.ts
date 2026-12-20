@@ -5,11 +5,12 @@
 // Tudo NaTx; dinheiro via pernaFolha; eventos civis sanitizados.
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  campaigns, characters, companies, employments, emergencyCalls,
+  campaigns, characters, companies, employments, emergencyCalls, memberships,
   equipmentEntries, financialAccounts, inventoryEntries, itemTemplates, worldPlaces,
 } from "../db/schema.js";
 import { contaCorrentePersonagemNaTx, pernaFolha, type Tx } from "./folha.js";
 import { chaveItemDe } from "./internet.js";
+import { morteVigente } from "./morte.js";
 
 export const TIPOS_EMERGENCIA = ["medica", "incendio", "seguranca", "desastre"] as const;
 export const STATUS_EMERGENCIA_ATIVOS = ["aberto", "despachado", "em_campo"] as const;
@@ -126,15 +127,24 @@ export function npcEmergenciaDisponivelNaTx(
   const rows = tx.select({ character: characters, employmentId: employments.id, empCreated: employments.createdAt })
     .from(employments)
     .innerJoin(characters, eq(characters.id, employments.characterId))
+    .innerJoin(memberships, and(
+      eq(memberships.id, characters.membershipId),
+      eq(memberships.campaignId, campaignId),
+    ))
     .where(and(
       eq(employments.campaignId, campaignId),
       eq(employments.companyId, operadoraCompanyId),
       eq(employments.status, "ativo"),
       eq(characters.campaignId, campaignId),
+      inArray(characters.status, ["aprovada", "reaberta"]),
       eq(characters.isNpc, true),
+      eq(memberships.status, "ativo"),
     )).all()
     .sort((x, y) => (x.empCreated?.getTime() ?? 0) - (y.empCreated?.getTime() ?? 0) || x.character.id.localeCompare(y.character.id));
   for (const r of rows) {
+    // Um vínculo de emprego ativo não basta: mortes e fichas não jogáveis
+    // são estados canônicos da personagem e não podem receber um novo chamado.
+    if (morteVigente(r.character.data ?? {})) continue;
     const ocupado = tx.select({ id: emergencyCalls.id }).from(emergencyCalls)
       .where(and(
         eq(emergencyCalls.campaignId, campaignId),
