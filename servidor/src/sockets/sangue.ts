@@ -514,7 +514,6 @@ function socketSangue(io: SocketIOServer) {
           config,
           capacidadeMax: cap.disponivel ? cap.capacidade : null,
           fonteCredito,
-          exigirProvenienciaAlimentacao: true,
         });
       });
     });
