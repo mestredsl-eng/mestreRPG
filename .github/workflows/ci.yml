@@ -1,11 +1,6 @@
 name: CI
 
 on:
-  # O PR empilhado precisa validar cada push mesmo quando a base ainda
-  # não declara synchronize no workflow herdado.
-  push:
-    branches:
-      - docs/v114-exp1-celulas-secretas
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
@@ -68,6 +63,7 @@ on:
     branches:
       - main
       - integracao/acervo
+      - docs/v114-exp1-celulas-secretas
   workflow_dispatch:
     inputs:
       pr_number:
