@@ -349,6 +349,9 @@ try {
   // acompanha o vampiro. O contexto livre do solicitante não pode forçar
   // a preservação do torpor.
   const vampiroTransporte = await criarVampiro(c, "Vampiro transporte com caixão");
+  // NAV recusa fichas em rascunho; a homologação de transporte precisa usar
+  // um personagem efetivamente aprovado, como no fluxo de jogo.
+  dbRun("update characters set status=? where id=?", "aprovada", vampiroTransporte);
   const caixaoTransporte = await criarCaixao(c, vampiroTransporte, "Caixão transporte");
   assert.equal((await vincular(c, vampiroTransporte, caixaoTransporte)).status, 201);
   const locaisTransporte = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()];
