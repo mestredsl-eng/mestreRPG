@@ -5,7 +5,7 @@ import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, employments, fireDispatchCrew, fireDispatches, fireStationCrew, fireStations,
-  fireHazards, fireIncidents, firePlaceProfiles, fireRouteProfiles,
+  fireHazards, fireIncidents, fireOperations, firePlaceProfiles, fireRouteProfiles,
   fireStationResourceMovements, fireStationStocks, fireStationVehicles,
   memberships, territories, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
@@ -14,6 +14,7 @@ import { requirePapel } from "../lib/permissoes.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import type { Tx } from "../lib/folha.js";
 import { locacaoVigenteNaTx, locatarioAtualNaTx } from "../lib/vehicles.js";
+import { executarOperacaoIncendioNaTx } from "../lib/resgate-operacoes.js";
 
 const db = getDb();
 export const resgateRouter = Router({ mergeParams: true });
@@ -1308,6 +1309,85 @@ resgateRouter.patch("/incendios/:incendioId/status", requirePapel("mestre"), (re
       });
     });
     res.json({ ok: true });
+  } catch (e) {
+    responderFalha(res, e);
+  }
+});
+
+
+
+// ---------- RESGATE-6: ações táticas e consumo de água ----------
+
+const operacaoIncendioSchema = z.object({
+  dispatchId: z.string().trim().min(1).max(200),
+  placeId: z.string().trim().min(1).max(200).optional(),
+  acao: z.enum(["combater", "resfriar", "ventilar", "buscar", "isolar", "conter", "rescaldo"]),
+  resultado: z.enum(["sucesso", "parcial", "falha", "impossivel"]),
+  motivo: z.string().trim().min(1).max(500),
+  waterLitros: z.number().finite().min(0).max(10000)
+    .refine((n) => Math.abs(n - Number(n.toFixed(3))) < 1e-9, "precisao_maxima_3_casas")
+    .default(0),
+  requestId: z.string().trim().min(8).max(100),
+}).strict();
+
+resgateRouter.get("/incendios/:incendioId/operacoes", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const incidente = db.select({ id: fireIncidents.id }).from(fireIncidents).where(and(
+    eq(fireIncidents.id, req.params.incendioId),
+    eq(fireIncidents.campaignId, campaignId),
+  )).get();
+  if (!incidente) return erro(res, 404, "incendio_inexistente");
+
+  const operacoes = db.select().from(fireOperations).where(and(
+    eq(fireOperations.campaignId, campaignId),
+    eq(fireOperations.fireIncidentId, incidente.id),
+  )).orderBy(asc(fireOperations.createdAt), asc(fireOperations.id)).all();
+  res.json({ operacoes });
+});
+
+resgateRouter.post("/incendios/:incendioId/operacoes", requirePapel("mestre"), (req, res) => {
+  const parsed = operacaoIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  try {
+    const out = db.transaction((tx) => {
+      const incidente = tx.select().from(fireIncidents).where(and(
+        eq(fireIncidents.id, req.params.incendioId),
+        eq(fireIncidents.campaignId, campaignId),
+      )).get();
+      if (!incidente) falhar(404, "incendio_inexistente");
+      const resultado = executarOperacaoIncendioNaTx(tx, {
+        campaignId,
+        actorId: req.usuario!.id,
+        incidentId: incidente.id,
+        dispatchId: d.dispatchId,
+        placeId: d.placeId ?? incidente.placeId,
+        acao: d.acao,
+        resultado: d.resultado,
+        motivo: d.motivo,
+        waterLitros: d.waterLitros,
+        requestId: d.requestId,
+        mundoMs: mundoAgoraNaTx(tx, campaignId),
+      });
+      if (!resultado.replay) {
+        auditar(tx, req, campaignId, "resgate.incendio.operacao", {
+          incendioId: incidente.id,
+          operacaoId: resultado.operacao.id,
+          despachoId: d.dispatchId,
+          lugarId: d.placeId ?? incidente.placeId,
+          acao: d.acao,
+          resultado: d.resultado,
+          aguaLitros: d.waterLitros,
+          motivo: d.motivo,
+        });
+      }
+      return resultado;
+    });
+    res.status(out.replay ? 200 : 201).json({
+      operacao: out.operacao,
+      replay: out.replay,
+    });
   } catch (e) {
     responderFalha(res, e);
   }
