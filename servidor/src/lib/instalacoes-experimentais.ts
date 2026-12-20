@@ -196,3 +196,46 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
 export function hashPayloadInstalacao(installationId:string,actorId:string,payload:unknown):string {
   return createHash("sha256").update(JSON.stringify({installationId,actorId,payload})).digest("hex");
 }
+
+/**
+ * Localizações de imóveis vinculados a instalações não são públicas por
+ * padrão. A propriedade só pode ser projetada com localização quando o
+ * observador tem existência + grant de localização em ao menos uma
+ * instalação ativa naquele imóvel.
+ */
+export function calcularVisibilidadeLocalizacoesInstalacaoNaTx(
+  tx:Tx,
+  ctx:{campaignId:string;membershipId:string;role:ContextoVisaoInstalacao["role"]},
+):{protectedPropertyIds:Set<string>;visiblePropertyIds:Set<string>} {
+  const installations=tx.select({
+    id:experimentalInstallations.id,
+    propertyId:experimentalInstallations.propertyId,
+  }).from(experimentalInstallations).where(
+    eq(experimentalInstallations.campaignId,ctx.campaignId),
+  ).all();
+  const protectedPropertyIds=new Set(installations.map((i)=>i.propertyId));
+  if(ctx.role==="mestre")return {protectedPropertyIds,visiblePropertyIds:new Set(protectedPropertyIds)};
+  const visiblePropertyIds=new Set<string>();
+  const ownCharacters=tx.select({id:characters.id}).from(characters).where(and(
+    eq(characters.campaignId,ctx.campaignId),
+    eq(characters.membershipId,ctx.membershipId),
+    eq(characters.isNpc,false),
+    inArray(characters.status,["aprovada","reaberta"]),
+  )).all();
+  for(const installation of installations){
+    for(const character of ownCharacters){
+      const view=projetarInstalacaoNaTx(tx,{
+        campaignId:ctx.campaignId,
+        installationId:installation.id,
+        membershipId:ctx.membershipId,
+        role:ctx.role,
+        characterId:character.id,
+      });
+      if(view&&Object.prototype.hasOwnProperty.call(view,"localizacao")){
+        visiblePropertyIds.add(installation.propertyId);
+        break;
+      }
+    }
+  }
+  return {protectedPropertyIds,visiblePropertyIds};
+}
