@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import {
-  auditLogs, bookings, characters, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
+  auditLogs, bookings, characters, financialAccounts, rideRequests, transitRoutes, vehicleRentals, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { pernaFolha, type Tx } from "./folha.js";
 import { erarioTerritorioNaTx } from "./defesa.js";
@@ -21,6 +21,7 @@ import {
   consumoPorKmNaTx,
   fuelLevelNaTx,
   locatarioAtualNaTx,
+  locacaoVigenteNaTx,
   registrarConsumoViagemNaTx,
 } from "./vehicles.js";
 
@@ -140,10 +141,12 @@ function opcoesVeiculosNpcNaTx(
     const data = (vehicle.data ?? {}) as Record<string, unknown>;
     if (data.estacionamento || veiculoOcupadoNaTx(tx, campaignId, vehicle.id)) continue;
     const locatario = locatarioAtualNaTx(vehicle);
+    const locacaoAtiva = locacaoVigenteNaTx(tx, campaignId, vehicle.id);
     const proprietario = vehicle.ownerType === "personagem" ? vehicle.ownerId : vehicle.characterId;
     // Frota empresarial/compartilhada e locações têm cobrança própria ainda
     // não integrada ao ciclo NPC; somente bem próprio e sem locatário entra.
-    if (proprietario !== characterId || locatario !== null || vehicle.ownership === "compartilhado") continue;
+    if (proprietario !== characterId || locatario !== null || locacaoAtiva
+      || vehicle.ownership === "compartilhado") continue;
     const velocidade = numeroPositivo(data.velocidade_media_kmh);
     if (!velocidade) continue;
     const kind = (vehicle.kind ?? "").trim().toLocaleLowerCase();
@@ -224,8 +227,10 @@ export function selecionarTransporteNpcNaTx(
           const kind = (v.kind ?? "").trim().toLocaleLowerCase();
           if (kind !== "carro" && kind !== "moto") return false;
           if (data.estacionamento || veiculoOcupadoNaTx(tx, campaignId, v.id)) return false;
+          const locacaoAtiva = locacaoVigenteNaTx(tx, campaignId, v.id);
           const proprietario = v.ownerType === "personagem" ? v.ownerId : v.characterId;
-          if (proprietario !== motorista.id || locatario !== null || v.ownership === "compartilhado") return false;
+          if (proprietario !== motorista.id || locatario !== null || locacaoAtiva
+            || v.ownership === "compartilhado") return false;
           const custoPorKm = data.custo_por_km_cents;
           if (custoPorKm !== undefined
             && (typeof custoPorKm !== "number" || !Number.isSafeInteger(custoPorKm) || custoPorKm < 0 || custoPorKm > 0)) return false;
