@@ -172,7 +172,11 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
         eq(experimentalInstallationTasks.campaignId,ctx.campaignId),
         eq(experimentalInstallationTasks.installationId,ctx.installationId),
       )).all();
-      view.tarefas=allTasks.filter(t=>taskGrants.has(TODAS)||taskGrants.has(t.id));
+      view.tarefas=allTasks.filter(t=>taskGrants.has(TODAS)||taskGrants.has(t.id)).map(t=>({
+        id:t.id,title:t.title,instructions:t.instructions,status:t.status,
+        priority:t.priority,assignedStaffId:t.assignedStaffId,
+        createdAt:t.createdAt,updatedAt:t.updatedAt,
+      }));
     }
     if(scopes.has("recursos"))view.recursos=tx.select({
       id:experimentalInstallationAssets.id,resourceType:experimentalInstallationAssets.resourceType,
