@@ -516,6 +516,19 @@ function baseNaTx(tx: Tx, campaignId: string, stationId: string) {
   return base;
 }
 
+function empresaBombeirosNaTx(tx: Tx, campaignId: string, companyId: string) {
+  const company = tx.select().from(companies).where(and(
+    eq(companies.id, companyId),
+    eq(companies.campaignId, campaignId),
+  )).get();
+  if (!company || company.status !== "ativo") falhar(409, "empresa_bombeiros_indisponivel");
+  const config = (company.data ?? {}) as Record<string, unknown>;
+  if (company.category?.trim().toLocaleLowerCase("pt-BR") !== "bombeiros" && config.app_bombeiros !== true) {
+    falhar(422, "empresa_nao_configurada_como_bombeiros");
+  }
+  return company;
+}
+
 function movimentoRecursoExistenteNaTx(
   tx: Tx, campaignId: string, requestId: string, payloadHash: string,
 ) {
@@ -575,6 +588,7 @@ resgateRouter.post("/bases/:baseId/viaturas", requirePapel("mestre"), (req, res)
       const base = baseNaTx(tx, campaignId, req.params.baseId);
       if (base.status !== "ativo") falhar(409, "base_indisponivel");
       if (!base.companyId) falhar(422, "base_sem_empresa_bombeiros");
+      empresaBombeirosNaTx(tx, campaignId, base.companyId);
 
       if (d.requestId) {
         const existente = tx.select().from(fireStationVehicles).where(and(
@@ -652,6 +666,8 @@ resgateRouter.patch("/bases/:baseId/viaturas/:viaturaId", requirePapel("mestre")
       }
       if (novoStatus === "operacional") {
         if (base.status !== "ativo") falhar(409, "base_indisponivel");
+        if (!base.companyId) falhar(409, "base_sem_empresa_bombeiros");
+        empresaBombeirosNaTx(tx, campaignId, base.companyId);
         const vehicle = tx.select().from(vehicles).where(and(
           eq(vehicles.id, atual.vehicleId),
           eq(vehicles.campaignId, campaignId),
@@ -746,6 +762,7 @@ resgateRouter.post("/bases/:baseId/recursos", requirePapel("mestre"), (req, res)
         falhar(409, "configuracao_recurso_divergente");
       }
       const saldoDepois = roundQuantity(saldoAntes + d.quantidade);
+      if (saldoDepois > 1000000000) falhar(422, "limite_de_estoque_excedido");
       if (stock) {
         tx.update(fireStationStocks).set({
           quantidade: saldoDepois, updatedAt: agora,
@@ -933,6 +950,7 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("
       }
       const saldoDestinoAntes = destino?.quantidade ?? 0;
       const saldoDestinoDepois = roundQuantity(saldoDestinoAntes + d.quantidade);
+      if (saldoDestinoDepois > 1000000000) falhar(422, "limite_de_estoque_excedido");
       const destinoId = destino?.id ?? randomUUID();
 
       const updOrigem = tx.update(fireStationStocks).set({
