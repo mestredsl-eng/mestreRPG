@@ -115,7 +115,7 @@ const CORRIDA_EVENTOS_PUBLICOS = new Set([
 /** C-V2 (#411): chamado de emergência é fato público do mundo —
  *  'publica' por allowlist; verbo emergencia.* novo → 'restrita'. */
 const EMERGENCIA_EVENTOS_PUBLICOS = new Set([
-  "emergencia.chamado", "emergencia.despachado",
+  "emergencia.chamado", "emergencia.despachado", "emergencia.em_campo",
   "emergencia.resolvido", "emergencia.cancelado",
 ]);
 /** C-J1 (#411): tramitação judicial pública por allowlist — verbo
