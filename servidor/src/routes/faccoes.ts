@@ -1,6 +1,6 @@
 import { randomUUID, createHash } from "node:crypto";
 import { Router, type Request, type Response } from "express";
-import { and, asc, eq, gt, inArray, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
@@ -10,7 +10,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
-import { CHAVE_CONHECIMENTO_EXISTENCIA, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
+import { idsFaccoesVisiveisParaPersonagemNaTx, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
 
 const db = getDb();
 export const faccoesRouter = Router({ mergeParams: true });
@@ -46,9 +46,12 @@ function auditar(tx: Tx, req: Request, action: string, detail: Record<string,unk
 const pagina = z.object({
   limite:z.coerce.number().int().min(1).max(100).default(30),
   cursor:z.string().min(1).max(100).optional(),
+  characterId:z.string().min(1).max(128).optional(),
 });
 faccoesRouter.get("/", requirePapel("mestre","jogador"), (req,res) => {
-  const parsed=pagina.safeParse({limite:req.query.limite,cursor:req.query.cursor});
+  const parsed=pagina.safeParse({
+    limite:req.query.limite,cursor:req.query.cursor,characterId:req.query.characterId,
+  });
   if(!parsed.success) return erro(res,400,"paginacao_invalida");
   const saida=db.transaction(tx => {
     const m=membershipAtualNaTx(tx,req);
@@ -57,23 +60,17 @@ faccoesRouter.get("/", requirePapel("mestre","jogador"), (req,res) => {
     }
     const filtros=[eq(factions.campaignId,cid(req))];
     if(m.role!=="mestre") {
-      filtros.push(eq(factions.status,"ativa"));
-      const pcs=tx.select({id:characters.id}).from(characters).where(and(
-        eq(characters.campaignId,cid(req)),eq(characters.membershipId,m.id),
-        inArray(characters.status,["aprovada","reaberta"]),eq(characters.isNpc,false),
-      )).all().map(x=>x.id);
-      const memberIds=pcs.length ? tx.select({id:factionMembers.id}).from(factionMembers).where(and(
-        eq(factionMembers.campaignId,cid(req)),eq(factionMembers.status,"ativo"),inArray(factionMembers.characterId,pcs),
-      )).all().map(x=>x.id) : [];
-      const grantedIds=memberIds.length ? tx.select({factionId:factionAccessGrants.factionId})
-        .from(factionAccessGrants).where(and(
-          eq(factionAccessGrants.campaignId,cid(req)),eq(factionAccessGrants.targetType,"existencia"),
-          eq(factionAccessGrants.targetId,CHAVE_CONHECIMENTO_EXISTENCIA),
-          eq(factionAccessGrants.status,"ativa"),inArray(factionAccessGrants.factionMemberId,memberIds),
-        )).all().map(x=>x.factionId) : [];
-      filtros.push(grantedIds.length
-        ? or(eq(factions.discoveryScope,"campanha"),inArray(factions.id,grantedIds))!
-        : eq(factions.discoveryScope,"campanha"));
+      if(!parsed.data.characterId) {
+        return {ok:false as const,status:400,erro:"personagem_obrigatorio"};
+      }
+      const visiveis=idsFaccoesVisiveisParaPersonagemNaTx(tx,{
+        campaignId:cid(req),membershipId:m.id,characterId:parsed.data.characterId,
+      });
+      if(!visiveis) {
+        return {ok:false as const,status:404,erro:"personagem_nao_elegivel"};
+      }
+      if(visiveis.length===0) return {ok:true as const,role:m.role,rows:[]};
+      filtros.push(inArray(factions.id,visiveis));
     }
     if(parsed.data.cursor) filtros.push(gt(factions.id,parsed.data.cursor));
     const rows=tx.select().from(factions).where(and(...filtros))
