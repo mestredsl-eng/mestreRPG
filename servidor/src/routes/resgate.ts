@@ -5,8 +5,9 @@ import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, companies, employments, fireDispatchCrew, fireDispatches, fireStationCrew, fireStations,
+  fireHazards, fireIncidents, firePlaceProfiles, fireRouteProfiles,
   fireStationResourceMovements, fireStationStocks, fireStationVehicles,
-  memberships, territories, vehicles, worldPlaces,
+  memberships, territories, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -1070,3 +1071,245 @@ resgateRouter.get("/bases/:baseId/recursos/:stockId/movimentos", requirePapel("m
     .limit(limit).all();
   res.json({ movimentos });
 });
+
+
+// ---------- RESGATE-5: perfis ambientais e zonas de risco ----------
+
+const perfilLugarIncendioSchema = z.object({
+  cargaCombustivel: z.number().int().min(0).max(100),
+  resistenciaIgnicao: z.number().int().min(0).max(100),
+  geracaoFumaca: z.number().int().min(0).max(5),
+  geracaoCalor: z.number().int().min(0).max(5),
+  geracaoGases: z.number().int().min(0).max(5),
+}).strict();
+
+const perfilRotaIncendioSchema = z.object({
+  propagacaoFogo: z.number().int().min(0).max(100),
+  propagacaoFumaca: z.number().int().min(0).max(100),
+  propagacaoCalor: z.number().int().min(0).max(100),
+  propagacaoGases: z.number().int().min(0).max(100),
+}).strict();
+
+const intensidadeIncendioSchema = z.object({
+  intensidade: z.number().int().min(1).max(5),
+  motivo: z.string().trim().min(1).max(300),
+}).strict();
+
+const estadoIncendioSchema = z.object({
+  status: z.enum(["ativo", "contido", "extinto", "encerrado"]),
+  motivo: z.string().trim().min(1).max(300),
+}).strict();
+
+resgateRouter.get("/incendios", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const rows = db.select().from(fireIncidents).where(
+    eq(fireIncidents.campaignId, campaignId),
+  ).orderBy(desc(fireIncidents.inicioMundoMs), desc(fireIncidents.id)).limit(100).all();
+  res.json({ incendios: rows });
+});
+
+resgateRouter.get("/incendios/:incendioId", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const incidente = db.select().from(fireIncidents).where(and(
+    eq(fireIncidents.id, req.params.incendioId),
+    eq(fireIncidents.campaignId, campaignId),
+  )).get();
+  if (!incidente) return erro(res, 404, "incendio_inexistente");
+  const riscos = db.select().from(fireHazards).where(and(
+    eq(fireHazards.campaignId, campaignId),
+    eq(fireHazards.fireIncidentId, incidente.id),
+  )).orderBy(asc(fireHazards.placeId), asc(fireHazards.tipo)).all();
+  res.json({ incendio: incidente, riscos });
+});
+
+// Perfil de local é explicitamente cadastrado pelo Mestre; sem perfil,
+// o local não propaga fogo nem produz fumaça/calor/gases.
+resgateRouter.put("/lugares/:placeId/perfil-incendio", requirePapel("mestre"), (req, res) => {
+  const parsed = perfilLugarIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  try {
+    const perfil = db.transaction((tx) => {
+      const place = tx.select({ id: worldPlaces.id }).from(worldPlaces).where(and(
+        eq(worldPlaces.id, req.params.placeId),
+        eq(worldPlaces.campaignId, campaignId),
+        eq(worldPlaces.arquivado, false),
+      )).get();
+      if (!place) falhar(404, "lugar_inexistente");
+
+      const atual = tx.select().from(firePlaceProfiles).where(and(
+        eq(firePlaceProfiles.campaignId, campaignId),
+        eq(firePlaceProfiles.placeId, place.id),
+      )).get();
+      if (atual) {
+        tx.update(firePlaceProfiles).set({ ...d, updatedAt: new Date() })
+          .where(eq(firePlaceProfiles.id, atual.id)).run();
+      } else {
+        tx.insert(firePlaceProfiles).values({
+          id: randomUUID(), campaignId, placeId: place.id,
+          ...d, data: {}, createdAt: new Date(), updatedAt: new Date(),
+        }).run();
+      }
+      auditar(tx, req, campaignId, "resgate.perfil_incendio.lugar", {
+        placeId: place.id, ...d,
+      });
+      return tx.select().from(firePlaceProfiles).where(and(
+        eq(firePlaceProfiles.campaignId, campaignId),
+        eq(firePlaceProfiles.placeId, place.id),
+      )).get()!;
+    });
+    res.json({ perfil });
+  } catch (e) {
+    responderFalha(res, e);
+  }
+});
+
+resgateRouter.get("/lugares/:placeId/perfil-incendio", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const place = db.select({ id: worldPlaces.id }).from(worldPlaces).where(and(
+    eq(worldPlaces.id, req.params.placeId),
+    eq(worldPlaces.campaignId, campaignId),
+  )).get();
+  if (!place) return erro(res, 404, "lugar_inexistente");
+  const perfil = db.select().from(firePlaceProfiles).where(and(
+    eq(firePlaceProfiles.campaignId, campaignId),
+    eq(firePlaceProfiles.placeId, place.id),
+  )).get();
+  res.json({ perfil: perfil ?? null });
+});
+
+// A rota física já precisa existir no grafo. Apenas suas características
+// de transmissão são configuradas aqui; geometria não interfere no cálculo.
+resgateRouter.put("/rotas/:routeId/perfil-incendio", requirePapel("mestre"), (req, res) => {
+  const parsed = perfilRotaIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  try {
+    const perfil = db.transaction((tx) => {
+      const route = tx.select({ id: worldRoutes.id }).from(worldRoutes).where(and(
+        eq(worldRoutes.id, req.params.routeId),
+        eq(worldRoutes.campaignId, campaignId),
+        eq(worldRoutes.arquivado, false),
+      )).get();
+      if (!route) falhar(404, "rota_inexistente");
+
+      const atual = tx.select().from(fireRouteProfiles).where(and(
+        eq(fireRouteProfiles.campaignId, campaignId),
+        eq(fireRouteProfiles.routeId, route.id),
+      )).get();
+      if (atual) {
+        tx.update(fireRouteProfiles).set({ ...d, updatedAt: new Date() })
+          .where(eq(fireRouteProfiles.id, atual.id)).run();
+      } else {
+        tx.insert(fireRouteProfiles).values({
+          id: randomUUID(), campaignId, routeId: route.id,
+          ...d, data: {}, createdAt: new Date(), updatedAt: new Date(),
+        }).run();
+      }
+      auditar(tx, req, campaignId, "resgate.perfil_incendio.rota", {
+        routeId: route.id, ...d,
+      });
+      return tx.select().from(fireRouteProfiles).where(and(
+        eq(fireRouteProfiles.campaignId, campaignId),
+        eq(fireRouteProfiles.routeId, route.id),
+      )).get()!;
+    });
+    res.json({ perfil });
+  } catch (e) {
+    responderFalha(res, e);
+  }
+});
+
+resgateRouter.get("/rotas/:routeId/perfil-incendio", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const route = db.select({ id: worldRoutes.id }).from(worldRoutes).where(and(
+    eq(worldRoutes.id, req.params.routeId),
+    eq(worldRoutes.campaignId, campaignId),
+  )).get();
+  if (!route) return erro(res, 404, "rota_inexistente");
+  const perfil = db.select().from(fireRouteProfiles).where(and(
+    eq(fireRouteProfiles.campaignId, campaignId),
+    eq(fireRouteProfiles.routeId, route.id),
+  )).get();
+  res.json({ perfil: perfil ?? null });
+});
+
+resgateRouter.patch("/incendios/:incendioId/intensidade", requirePapel("mestre"), (req, res) => {
+  const parsed = intensidadeIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  try {
+    db.transaction((tx) => {
+      const incidente = tx.select().from(fireIncidents).where(and(
+        eq(fireIncidents.id, req.params.incendioId),
+        eq(fireIncidents.campaignId, campaignId),
+      )).get();
+      if (!incidente) falhar(404, "incendio_inexistente");
+      if (incidente.status !== "ativo") falhar(409, "incendio_nao_ativo");
+      const data = (incidente.data ?? {}) as Record<string, unknown>;
+      tx.update(fireIncidents).set({
+        intensidade: d.intensidade,
+        data: { ...data, ajusteIntensidade: { motivo: d.motivo, mundoMs: mundoAgoraNaTx(tx, campaignId) } },
+        updatedAt: new Date(),
+      }).where(eq(fireIncidents.id, incidente.id)).run();
+      const foco = tx.select().from(fireHazards).where(and(
+        eq(fireHazards.campaignId, campaignId),
+        eq(fireHazards.fireIncidentId, incidente.id),
+        eq(fireHazards.placeId, incidente.placeId),
+        eq(fireHazards.tipo, "fogo"),
+      )).get();
+      if (foco) {
+        tx.update(fireHazards).set({
+          nivel: d.intensidade, updatedAt: new Date(),
+        }).where(eq(fireHazards.id, foco.id)).run();
+      }
+      auditar(tx, req, campaignId, "resgate.incendio.intensidade", {
+        incendioId: incidente.id, antes: incidente.intensidade,
+        depois: d.intensidade, motivo: d.motivo,
+      });
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    responderFalha(res, e);
+  }
+});
+
+resgateRouter.patch("/incendios/:incendioId/status", requirePapel("mestre"), (req, res) => {
+  const parsed = estadoIncendioSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const campaignId = cid(req);
+  try {
+    db.transaction((tx) => {
+      const incidente = tx.select().from(fireIncidents).where(and(
+        eq(fireIncidents.id, req.params.incendioId),
+        eq(fireIncidents.campaignId, campaignId),
+      )).get();
+      if (!incidente) falhar(404, "incendio_inexistente");
+      if (["extinto", "encerrado"].includes(incidente.status) && d.status === "ativo") {
+        falhar(409, "incendio_terminal");
+      }
+      const mundoMs = mundoAgoraNaTx(tx, campaignId);
+      const data = (incidente.data ?? {}) as Record<string, unknown>;
+      tx.update(fireIncidents).set({
+        status: d.status,
+        fimMundoMs: d.status === "extinto" || d.status === "encerrado"
+          ? (incidente.fimMundoMs ?? mundoMs)
+          : null,
+        data: { ...data, ultimaTransicao: { status: d.status, motivo: d.motivo, mundoMs } },
+        updatedAt: new Date(),
+      }).where(eq(fireIncidents.id, incidente.id)).run();
+      auditar(tx, req, campaignId, "resgate.incendio.status", {
+        incendioId: incidente.id, antes: incidente.status,
+        depois: d.status, motivo: d.motivo,
+      });
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    responderFalha(res, e);
+  }
+});
+
