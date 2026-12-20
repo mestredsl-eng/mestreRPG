@@ -45,6 +45,10 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   ]).run();
   db.insert(schema.companies).values({id:"co",campaignId:"c1",name:"Instituto",status:"ativo",data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.factions).values({id:"f",campaignId:"c1",name:"Célula",discoveryScope:"concedida",status:"ativa",companyId:"co",createdAt:now,updatedAt:now}).run();
+  db.insert(schema.factionMembers).values({id:"fm",campaignId:"c1",factionId:"f",characterId:"npc",affiliation:"membro",status:"ativo",createdAt:now,updatedAt:now}).run();
+  db.insert(schema.factionKnowledge).values({id:"fk",campaignId:"c1",factionId:"f",key:"protocolo",label:"Protocolo",content:"Conteúdo restrito",accessScope:"concedida",status:"ativo",createdAt:now,updatedAt:now}).run();
+  db.insert(schema.factionAccessGrants).values({id:"fag",campaignId:"c1",factionId:"f",factionMemberId:"fm",targetType:"existencia",targetId:"__existencia__",status:"ativa",grantedAt:now,createdAt:now}).run();
+  db.insert(schema.factionEvidence).values({id:"fe",campaignId:"c1",factionId:"f",knowledgeId:"fk",sourceType:"manual",summary:"Registro de evidência",confidence:"certeza",recordedAt:now}).run();
   db.insert(schema.properties).values({id:"prop",campaignId:"c1",tipo:"comercial",descricao:"Prédio",companyId:"co",status:"disponivel",createdAt:now,updatedAt:now}).run();
   db.insert(schema.vehicles).values({id:"v",campaignId:"c1",name:"Van existente",kind:"carro",ownerType:"empresa",ownerId:"co",ownership:"propriedade",data:{},createdAt:now,updatedAt:now}).run();
   db.insert(schema.inventoryEntries).values({id:"inv",characterId:"npc",name:"Maleta",quantity:1,data:{},createdAt:now,updatedAt:now}).run();
@@ -56,7 +60,7 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   db.insert(schema.experimentalInstallationStaff).values([
    {id:"sp",campaignId:"c1",installationId:"lab",characterId:"pc",functionKey:"analista",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
    {id:"spdraft",campaignId:"c1",installationId:"lab",characterId:"pcdraft",functionKey:"analista",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
-   {id:"sn",campaignId:"c1",installationId:"lab",characterId:"npc",functionKey:"logística",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
+   {id:"sn",campaignId:"c1",installationId:"lab",characterId:"npc",factionMemberId:"fm",functionKey:"logística",status:"ativo",addedByMembershipId:"mm",createdAt:now,updatedAt:now},
   ]).run();
   db.insert(schema.experimentalInstallationTasks).values({
    id:"task",campaignId:"c1",installationId:"lab",assignedStaffId:"sp",title:"Conferir entrega",
@@ -79,6 +83,30 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
    id:"subject-link",campaignId:"c1",installationId:"lab",characterId:"subject",relation:"observado",
    status:"ativo",recordedByMembershipId:"mm",createdAt:now,updatedAt:now,
   }).run();
+  const {exportarCampanha}=await import("../src/lib/estado.js");
+  const pacoteEstado=await exportarCampanha("c1");
+  assert.deepEqual(pacoteEstado.properties.map(x=>x.id),["prop"]);
+  assert.deepEqual(pacoteEstado.factions.map(x=>x.id),["f"]);
+  assert.deepEqual(pacoteEstado.factionMembers.map(x=>x.id),["fm"]);
+  assert.deepEqual(pacoteEstado.factionKnowledge.map(x=>x.id),["fk"]);
+  assert.deepEqual(pacoteEstado.factionAccessGrants.map(x=>x.id),["fag"]);
+  assert.deepEqual(pacoteEstado.factionEvidence.map(x=>x.id),["fe"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallations.map(x=>x.id),["lab"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallationStaff.map(x=>x.id).sort(),["sn","sp","spdraft"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallationTasks.map(x=>x.id),["task"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallationAccess.map(x=>x.id).sort(),["exist-draft","exist-grant","task-grant"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallationAssets.map(x=>x.id),["asset"]);
+  assert.deepEqual(pacoteEstado.experimentalInstallationSubjects.map(x=>x.id),["subject-link"]);
+  const {restaurarEstado}=await import("../src/lib/restaurar.js");
+  await restaurarEstado("c1",pacoteEstado,{origem:"interna"});
+  assert.equal(db.select().from(schema.experimentalInstallations).where(eq(schema.experimentalInstallations.id,"lab")).all().length,1,
+    "restore preserva a instalação e suas dependências");
+  assert.equal(db.select().from(schema.experimentalInstallationStaff).where(eq(schema.experimentalInstallationStaff.id,"sn")).all().length,1,
+    "restore preserva equipe e vínculo SOC-1");
+  assert.equal(db.select().from(schema.experimentalInstallationAccess).where(eq(schema.experimentalInstallationAccess.id,"task-grant")).all().length,1,
+    "restore preserva concessões específicas");
+  assert.equal(db.select().from(schema.factionEvidence).where(eq(schema.factionEvidence.id,"fe")).all().length,1,
+    "restore preserva evidências SOC-1");
   const {projetarInstalacaoNaTx}=await import("../src/lib/instalacoes-experimentais.js");
   const view=(role:"mestre"|"jogador",membershipId:string,characterId?:string)=>
    db.transaction(tx=>projetarInstalacaoNaTx(tx,{campaignId:"c1",installationId:"lab",membershipId,role,characterId}));
