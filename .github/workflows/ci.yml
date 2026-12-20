@@ -2,7 +2,6 @@ name: CI
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
