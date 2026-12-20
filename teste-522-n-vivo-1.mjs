@@ -1297,12 +1297,24 @@ try {
       && q1("select current_place_id p from characters where id=?", corridaArquivamento.passenger)?.p === placeA,
     JSON.stringify({ viagem: lerDados(corridaArquivamento.passenger).__viagem,
       ride: corridaArquivamento.rideId && q1("select status from ride_requests where id=?", corridaArquivamento.rideId) }));
+  const corridaMotoristaDeslocado = await prepararCorridaComMotorista("Motorista saiu da origem");
+  if (corridaMotoristaDeslocado.rideId) exec("update characters set current_place_id=? where id=?",
+    destinoViagemPausada, corridaMotoristaDeslocado.driver);
+  r = await avanca("nv5-app-motorista-saiu-da-origem");
+  t("R2-2 motorista que sai da origem invalida app sem mover passageiro",
+    corridaMotoristaDeslocado.emprego.status < 300 && !!corridaMotoristaDeslocado.rideId
+      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status === "cancelada"
+      && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId)?.status === "cancelada_pelo_motorista"
+      && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.passenger)?.p === placeA
+      && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.driver)?.p === destinoViagemPausada,
+    JSON.stringify({ viagem: lerDados(corridaMotoristaDeslocado.passenger).__viagem,
+      ride: corridaMotoristaDeslocado.rideId && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId) }));
   const corridaMorte = await prepararCorridaComMotorista("Motorista morto em trânsito");
   if (corridaMorte.rideId) exec("update characters set data=? where id=?", JSON.stringify({
     __morte: [{ em: new Date().toISOString(), causa: "regressao N-VIVO-5", revertidaEm: null }],
   }), corridaMorte.driver);
   r = await avanca("nv5-app-motorista-morto");
-  t("R2-2 motorista morto invalida app, cancela corrida e preserva origem do passageiro",
+  t("R2-3 motorista morto invalida app, cancela corrida e preserva origem do passageiro",
     corridaMorte.emprego.status < 300 && !!corridaMorte.rideId
       && lerDados(corridaMorte.passenger).__viagem?.status === "cancelada"
       && q1("select status from ride_requests where id=?", corridaMorte.rideId)?.status === "cancelada_pelo_motorista"
