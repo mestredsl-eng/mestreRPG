@@ -281,6 +281,8 @@ jobs:
         run: npm run test:faccoes --workspace servidor
       - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
         run: node teste-522-soc1-http.mjs
+      - name: Testes de exportação e restauração das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes-export.test.ts
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
