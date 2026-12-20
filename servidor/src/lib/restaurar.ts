@@ -741,7 +741,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   // occupant é SET NULL na FK (ausente tolerado); territory/place são
   // refs fracas — ponteiro para fora do conjunto é tolerado (dado
   // histórico, app revalida na escrita).
-  for (const p of propriedadesParaRestaurar) {
+  for (const p of d.properties) {
     if (p.campaignId !== campaignId) falha("properties.campaign_id", p.campaignId);
     const titulares = [p.characterId, p.companyId].filter((x) => x !== null).length;
     if (titulares !== 1) falha("properties.titular_unico", p.id);
@@ -1042,7 +1042,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   // preservadas como capturadas (histórico — app revalida na escrita).
   const propsOk: PropertyRow[] = [];
   let propsDescartadas = 0;
-  for (const p of d.properties) {
+  for (const p of propriedadesParaRestaurar) {
     const charsOk = !p.characterId || charsPresentes.has(p.characterId);
     const compsOk = !p.companyId ||
       tx.select({ id: companies.id }).from(companies)
