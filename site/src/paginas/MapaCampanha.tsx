@@ -94,8 +94,12 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   );
 
   const carregarPersonagens = useCallback(async (
-    cursor?: string, acumular = false, minhaGeracao = geracaoPersonagens.current,
+    cursor?: string, acumular = false, geracaoExplicita?: number,
   ) => {
+    // Toda recarga raiz invalida respostas antigas (ex.: Socket.IO durante
+    // uma página anterior); paginação continua pertencendo à geração atual.
+    const minhaGeracao = geracaoExplicita
+      ?? (acumular ? geracaoPersonagens.current : ++geracaoPersonagens.current);
     setCarregandoPersonagens(true);
     try {
       const pagina = await api.listarPersonagens(campaignId, false, {
