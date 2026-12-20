@@ -785,7 +785,7 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/consumir", requirePapel("me
   const d = parsed.data;
   const campaignId = cid(req);
   const actorId = req.usuario!.id;
-  const payloadHash = hashPayload(actorId, { stockId: req.params.stockId, ...d });
+  const payloadHash = hashPayload(actorId, { baseId: req.params.baseId, stockId: req.params.stockId, ...d });
   const agora = new Date();
   const movimentoId = randomUUID();
 
@@ -865,7 +865,7 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("
   const actorId = req.usuario!.id;
   const requestOut = "resgate3-transfer-" + d.requestId + "-out";
   const requestIn = "resgate3-transfer-" + d.requestId + "-in";
-  const hashBase = { stockId: req.params.stockId, ...d };
+  const hashBase = { baseId: req.params.baseId, stockId: req.params.stockId, ...d };
   const hashOut = hashPayload(actorId, { ...hashBase, lado: "saida" });
   const hashIn = hashPayload(actorId, { ...hashBase, lado: "entrada" });
   const agora = new Date();
