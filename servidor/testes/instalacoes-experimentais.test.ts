@@ -107,7 +107,14 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
     "restore preserva concessões específicas");
   assert.equal(db.select().from(schema.factionEvidence).where(eq(schema.factionEvidence.id,"fe")).all().length,1,
     "restore preserva evidências SOC-1");
-  const {projetarInstalacaoNaTx}=await import("../src/lib/instalacoes-experimentais.js");
+  const {projetarInstalacaoNaTx,calcularVisibilidadeLocalizacoesInstalacaoNaTx}=await import("../src/lib/instalacoes-experimentais.js");
+  const visibilidadeSemLocalizacao=db.transaction(tx=>calcularVisibilidadeLocalizacoesInstalacaoNaTx(tx,{
+    campaignId:"c1",membershipId:"mp",role:"jogador",
+  }));
+  assert.equal(visibilidadeSemLocalizacao.protectedPropertyIds.has("prop"),true,
+    "imóvel ligado a instalação entra no conjunto protegido");
+  assert.equal(visibilidadeSemLocalizacao.visiblePropertyIds.has("prop"),false,
+    "titular sem grant de localização não descobre imóvel compartimentado");
   const view=(role:"mestre"|"jogador",membershipId:string,characterId?:string)=>
    db.transaction(tx=>projetarInstalacaoNaTx(tx,{campaignId:"c1",installationId:"lab",membershipId,role,characterId}));
   assert.equal(view("jogador","mp","pc"),null,"sem grant de existência não há descoberta");
@@ -155,6 +162,11 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
    {id:"purpose-grant",campaignId:"c1",installationId:"lab",staffId:"sp",scope:"finalidade",targetId:"__all__",status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
   ]).run();
   const more=view("jogador","mp","pc") as Record<string,unknown>;
+  const visibilidadeComLocalizacao=db.transaction(tx=>calcularVisibilidadeLocalizacoesInstalacaoNaTx(tx,{
+    campaignId:"c1",membershipId:"mp",role:"jogador",
+  }));
+  assert.equal(visibilidadeComLocalizacao.visiblePropertyIds.has("prop"),true,
+    "grant ativo de localização libera o imóvel apenas ao personagem autorizado");
   assert.equal((more.localizacao as Record<string,unknown>).enderecoLivre,null);
   assert.equal("id" in (more.localizacao as Record<string,unknown>),false,
     "grant de endereço não revela ID interno de imóvel");
