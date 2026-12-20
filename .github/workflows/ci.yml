@@ -279,6 +279,8 @@ jobs:
           fi
       - name: Testes de ACL por observador de facções (SOC-1)
         run: npm run test:faccoes --workspace servidor
+      - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
+        run: node teste-522-soc1-http.mjs
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
