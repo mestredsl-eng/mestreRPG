@@ -15,13 +15,14 @@ import { apiSangue, ApiErrorSangue, EVENTO_SANGUE_ATUALIZADO, notificarSangueAtu
  * Socket.IO R6.3 (#230):
  *  - dono da ficha: `sangue:recuperar` (requestId UUID) — ação
  *    efetiva vem do servidor (Descansar/Alimentar-se conforme a
- *    natureza configurada na campanha);
+ *    natureza configurada na campanha); ao alimentar, seleciona um
+ *    doador visível da mesma campanha e envia somente seu ID;
  *  - mestre ativo: `sangue:ajustar` (delta+motivo+requestId UUID)
  *    e `sangue:reconciliar-capacidade` (motivo).
- * O cliente NUNCA envia custo, ação, quantidade, capacidade ou
- * natureza — o servidor resolve tudo e o ACK devolve códigos
- * estáveis. `personagens:atualizados` pós-commit já dispara a
- * releitura (socket existente, sem evento novo).
+ * O cliente NUNCA envia custo, ação, quantidade, capacidade,
+ * natureza ou categoria do doador — o servidor resolve tudo e o ACK
+ * devolve códigos estáveis. `personagens:atualizados` pós-commit já
+ * dispara a releitura (socket existente, sem evento novo).
  *
  * 403/404 → widget some (não-dono, espectador, ficha alheia).
  * Respostas HTTP obsoletas são descartadas por geração.
