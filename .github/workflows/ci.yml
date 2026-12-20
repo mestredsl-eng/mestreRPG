@@ -62,7 +62,7 @@ on:
     branches:
       - main
       - integracao/acervo
-      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI também para commits diretos desta PR empilhada
+      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
   workflow_dispatch:
     inputs:
       pr_number:
