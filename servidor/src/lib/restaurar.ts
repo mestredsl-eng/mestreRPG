@@ -21,6 +21,9 @@ import {
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
+  factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
+  experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
+  experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
 } from "../db/schema.js";
 import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { reconciliarIdsOcorrenciasMorteEmConflito } from "./mortes.js";
@@ -737,7 +740,7 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   // occupant é SET NULL na FK (ausente tolerado); territory/place são
   // refs fracas — ponteiro para fora do conjunto é tolerado (dado
   // histórico, app revalida na escrita).
-  for (const p of d.properties) {
+  for (const p of propriedadesParaRestaurar) {
     if (p.campaignId !== campaignId) falha("properties.campaign_id", p.campaignId);
     const titulares = [p.characterId, p.companyId].filter((x) => x !== null).length;
     if (titulares !== 1) falha("properties.titular_unico", p.id);
@@ -956,9 +959,10 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
   return ids;
 }
 
-function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"], pacotesRotas: EstadoCampanha["worldRoutes"]) {
+function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"], pacotesRotas: EstadoCampanha["worldRoutes"], pacotesProperties: EstadoCampanha["properties"]) {
+  const propriedadesParaRestaurar = pacotesProperties ?? d.properties;
   const vazio = !pacotesLugares?.length && !pacotesRotas?.length && !d.territories.length && !d.worldPlaces?.length && !d.worldRoutes.length && !d.travelRequests.length &&
-    !d.properties.length && !d.propertyRequests.length &&
+    !propriedadesParaRestaurar.length && !d.propertyRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
     !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
@@ -1054,7 +1058,7 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
   if (propsDescartadas) {
     console.warn(`restore: ${propsDescartadas} imóvel(is) descartados — titular ausente no estado restaurado (campanha ${campaignId})`);
   }
-  inserir(tx, properties, propsOk);
+  if (pacotesProperties === undefined) inserir(tx, properties, propsOk);
 
   // property_requests após properties: property_id órfão (imóvel
   // descartado acima) é descartado com warn — ref fraca por contrato.
@@ -1888,9 +1892,24 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // companies antes de shops/financialAccounts/moneyTransactions:
   // shops.companyId e os holders companyId são FK delas (F6a, #411).
   inserir(tx, companies, dados.companies);
+  // Imóveis e facções são dependências explícitas de EXP-1/SOC-1.
+  // Inserir depois de characters/companies/memberships e antes das instalações.
+  if (dados.properties !== undefined) inserir(tx, properties, dados.properties);
+  inserir(tx, factions, dados.factions);
+  inserir(tx, factionMembers, dados.factionMembers);
+  inserir(tx, factionKnowledge, dados.factionKnowledge);
+  inserir(tx, factionAccessGrants, dados.factionAccessGrants);
+  inserir(tx, factionEvidence, dados.factionEvidence);
   // F6b (#411): employments/company_managers referenciam companies +
   // characters/memberships — depois dos pais, antes das filhas de loja.
   inserir(tx, employments, dados.employments);
+  // EXP-1: as instalações só entram após facção, imóvel, empresa e filiação.
+  inserir(tx, experimentalInstallations, dados.experimentalInstallations);
+  inserir(tx, experimentalInstallationStaff, dados.experimentalInstallationStaff);
+  inserir(tx, experimentalInstallationAccess, dados.experimentalInstallationAccess);
+  inserir(tx, experimentalInstallationTasks, dados.experimentalInstallationTasks);
+  inserir(tx, experimentalInstallationAssets, dados.experimentalInstallationAssets);
+  inserir(tx, experimentalInstallationSubjects, dados.experimentalInstallationSubjects);
   // F6d 0072 (#411): folha privada — settlements antes de obligations
   // (obrigations.settlement_id é referência lógica; ambas têm FK para
   // companies/employments/characters já inseridas acima).
@@ -1975,6 +1994,13 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
   db.transaction((tx) => {
     const limpar = (tabela: Parameters<typeof tx.delete>[0], where: unknown) =>
       tx.delete(tabela).where(where as never).run();
+    // Pacotes antigos não carregavam SOC-1/EXP-1. Se a campanha atual já
+    // usa esses domínios, recusar o replace evita cascatas que apagariam
+    // filiações/concessões ou deixariam instalações sem suas dependências.
+    const temSoc1 = !!tx.select({ id: factions.id }).from(factions).where(eq(factions.campaignId, campaignId)).limit(1).get();
+    const temExp1 = !!tx.select({ id: experimentalInstallations.id }).from(experimentalInstallations).where(eq(experimentalInstallations.campaignId, campaignId)).limit(1).get();
+    if (temSoc1 && dados.factions === undefined) throw new Error("Pacote legado sem SOC-1: substituição abortada para preservar facções e ACL");
+    if (temExp1 && dados.experimentalInstallations === undefined) throw new Error("Pacote legado sem EXP-1: substituição abortada para preservar instalações e ACL");
     // Domínio Internet ANTES de qualquer delete: o pacote não o carrega
     // (P9/D6) — captura integral para recriação preservada ao final.
     const dominioInternet = capturarDominioInternet(tx, campaignId);
@@ -2015,6 +2041,24 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(shopOffers, eq(shopOffers.campaignId, campaignId));
     limpar(shopManagers, eq(shopManagers.campaignId, campaignId));
     limpar(shops, eq(shops.campaignId, campaignId));
+    // SOC-1/EXP-1: filhas primeiro. Só substituir quando o pacote declara
+    // explicitamente o domínio; pacotes legados foram barrados acima se
+    // havia dados ativos desses módulos.
+    if (dados.experimentalInstallations !== undefined) {
+      limpar(experimentalInstallationTasks, eq(experimentalInstallationTasks.campaignId, campaignId));
+      limpar(experimentalInstallationAccess, eq(experimentalInstallationAccess.campaignId, campaignId));
+      limpar(experimentalInstallationAssets, eq(experimentalInstallationAssets.campaignId, campaignId));
+      limpar(experimentalInstallationSubjects, eq(experimentalInstallationSubjects.campaignId, campaignId));
+      limpar(experimentalInstallationStaff, eq(experimentalInstallationStaff.campaignId, campaignId));
+      limpar(experimentalInstallations, eq(experimentalInstallations.campaignId, campaignId));
+    }
+    if (dados.factions !== undefined) {
+      limpar(factionEvidence, eq(factionEvidence.campaignId, campaignId));
+      limpar(factionAccessGrants, eq(factionAccessGrants.campaignId, campaignId));
+      limpar(factionKnowledge, eq(factionKnowledge.campaignId, campaignId));
+      limpar(factionMembers, eq(factionMembers.campaignId, campaignId));
+      limpar(factions, eq(factions.campaignId, campaignId));
+    }
     // P2 0073: properties + property_requests (idempotência por
     // operação) — domínio civil preservado, limpos antes dos pais.
     limpar(propertyRequests, eq(propertyRequests.campaignId, campaignId));
@@ -2176,7 +2220,7 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // Domínio civil/órgãos preservado: recriado após o Internet —
     // characters/memberships do pacote já estão no lugar para resolver
     // civil_records/org_members; FKs opcionais ausentes viram NULL.
-    restaurarDominioCivil(tx, campaignId, dominioCivil, dados.worldPlaces, dados.worldRoutes);
+    restaurarDominioCivil(tx, campaignId, dominioCivil, dados.worldPlaces, dados.worldRoutes, dados.properties);
     // Publicações Internet por último do domínio: órgãos emissores
     // (#411) já existem — FK orgao_emissor_id resolve de verdade.
     restaurarPublicacoesInternet(tx, campaignId, dominioInternet);
