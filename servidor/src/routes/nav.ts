@@ -147,11 +147,12 @@ function pedidoMestre(p: Pedido) {
  *  Para visibility=selecionada, aplica a mesma regra de destinatários usada
  *  por arquivoVisivel: usuário ou membership consta em recipients. */
 function mapaVisivel(
-  file: { status: string; visibility: string; recipients: unknown } | undefined,
+  file: { campaignId: string; status: string; visibility: string; recipients: unknown } | undefined,
+  campaignId: string,
   mestre: boolean,
   membershipIds: Set<string>,
 ): boolean {
-  if (!file) return false;
+  if (!file || file.campaignId !== campaignId) return false;
   if (mestre) return true;
   if (file.status !== "aprovado") return false;
   if (file.visibility === "publica") return true;
@@ -160,12 +161,17 @@ function mapaVisivel(
   return recipients.some((id) => typeof id === "string" && membershipIds.has(id));
 }
 
-async function arquivosPorId(ids: (string | null)[]): Promise<Map<string, { status: string; visibility: string; recipients: unknown }>> {
+async function arquivosPorId(campaignId: string, ids: (string | null)[]): Promise<Map<string, { campaignId: string; status: string; visibility: string; recipients: unknown }>> {
   const unicos = [...new Set(ids.filter((x): x is string => !!x))];
-  const mapa = new Map<string, { status: string; visibility: string; recipients: unknown }>();
+  const mapa = new Map<string, { campaignId: string; status: string; visibility: string; recipients: unknown }>();
   if (unicos.length === 0) return mapa;
-  const rows = await db.select({ id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients })
-    .from(files).where(sql`${files.id} in (${sql.join(unicos.map((i) => sql`${i}`), sql`, `)})`).all();
+  const rows = await db.select({
+    id: files.id, campaignId: files.campaignId, status: files.status,
+    visibility: files.visibility, recipients: files.recipients,
+  }).from(files).where(and(
+    eq(files.campaignId, campaignId),
+    inArray(files.id, unicos),
+  )).all();
   for (const r of rows) mapa.set(r.id, r);
   return mapa;
 }
@@ -443,7 +449,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     .limit(limite + 1).all();
   const pagina = rows.slice(0, limite);
   const temMais = rows.length > limite;
-  const arquivos = mestre ? null : await arquivosPorId(pagina.map((l) => l.mapaFileId));
+  const arquivos = mestre ? null : await arquivosPorId(cid, pagina.map((l) => l.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const nextCursor = temMais && pagina.length
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
@@ -451,7 +457,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   res.json({
     lugares: pagina.map((l) => mestre
       ? lugarMestre(l)
-      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, cid, false, membershipIdsMapa))),
     nextCursor,
   });
 });
@@ -465,9 +471,9 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
   // P3 TG 7320984498: arquivado some também do detalhe p/ não-mestre
   if (!mestre && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
   if (mestre) return res.json({ lugar: lugarMestre(lugar) });
-  const arq = lugar.mapaFileId ? (await arquivosPorId([lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
+  const arq = lugar.mapaFileId ? (await arquivosPorId(cid, [lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
-  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false, membershipIdsMapa)) });
+  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, cid, false, membershipIdsMapa)) });
 });
 
 // I1: alias literal do contrato — POST /utilities/:id/status (o
@@ -705,17 +711,21 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
     const idsArquivos = [...new Set(rows.flatMap((r) => r.mapaFileId ? [r.mapaFileId] : []))];
     const arquivos = idsArquivos.length
       ? tx.select({
-          id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients,
-        }).from(files).where(inArray(files.id, idsArquivos)).all()
+          id: files.id, campaignId: files.campaignId, status: files.status,
+          visibility: files.visibility, recipients: files.recipients,
+        }).from(files).where(and(
+          eq(files.campaignId, cid),
+          inArray(files.id, idsArquivos),
+        )).all()
       : [];
     const arquivosPorId = new Map(arquivos.map((arquivo) => [arquivo.id, arquivo]));
     const membershipIdsMapa = new Set([req.usuario!.id, membership.id]);
     const visiveis = rows.filter((r) => !r.mapaFileId
-      || mapaVisivel(arquivosPorId.get(r.mapaFileId), false, membershipIdsMapa));
+      || mapaVisivel(arquivosPorId.get(r.mapaFileId), cid, false, membershipIdsMapa));
     return {
       ok: true as const,
       caminhos: visiveis.map((r) => caminhoPublico(
-        r, !!r.mapaFileId && mapaVisivel(arquivosPorId.get(r.mapaFileId), false, membershipIdsMapa),
+        r, !!r.mapaFileId && mapaVisivel(arquivosPorId.get(r.mapaFileId), cid, false, membershipIdsMapa),
       )),
       nextCursor: temMais ? String(offsetJogador + rows.length) : null,
     };

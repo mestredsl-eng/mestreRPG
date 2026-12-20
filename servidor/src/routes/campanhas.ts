@@ -303,7 +303,10 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
     const proj = entidadesVisiveisNaTx(tx, {
       campaignId: cid,
       characterId: personagemId,
-      opcoes: visaoMestre ? { visaoMestre: true } : {},
+      opcoes: {
+        ...(visaoMestre ? { visaoMestre: true } : {}),
+        membershipIds: [req.usuario!.id, membership.id],
+      },
     });
     if (!proj) return { ok: false as const, status: 404, erro: "Personagem não perceptível" };
     const marcadores = visaoMestre

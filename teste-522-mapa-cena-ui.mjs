@@ -41,12 +41,20 @@ try {
   const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena");
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
+  const npcPrivadoNaCena = crypto.randomUUID();
+  const npcRotaRestrita = crypto.randomUUID();
+  const npcMapaPrivado = crypto.randomUUID();
   const lugarA = crypto.randomUUID();
   const lugarB = crypto.randomUUID();
   const lugarC = crypto.randomUUID();
   const lugarIsolado = crypto.randomUUID();
   const rotaBC = crypto.randomUUID();
   const rotaCD = crypto.randomUUID();
+  const rotaRestritaBC = crypto.randomUUID();
+  const rotaMapaPrivadoBC = crypto.randomUUID();
+  const rotaCampanhaCruzada = crypto.randomUUID();
+  const npcRotaCampanhaCruzada = crypto.randomUUID();
+  const arquivoMapaPrivado = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
   const markerNaoDescoberto = crypto.randomUUID();
   const agora = Date.now();
@@ -92,6 +100,33 @@ try {
       "{}", "aprovada", 1, lugarB, agora, agora,
     );
     inserirNpc.run(
+      npcPrivadoNaCena, c.campId, c.membMestre, null, "NPC Privado Dentro do Alcance",
+      JSON.stringify({ segredoInterno: "NPC-PRIVADO-NA-CENA" }),
+      "{}", "aprovada", 1, lugarC, agora, agora,
+    );
+    inserirNpc.run(
+      npcRotaRestrita, c.campId, c.membMestre, null, "NPC em Rota Restrita",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        __viagem: {
+          status: "em_transito", placeIds: [lugarB, lugarC], routeIds: [rotaRestritaBC],
+          passo: 0, modoTransporte: "veiculo_proprio",
+        },
+      }),
+      "{}", "aprovada", 1, lugarB, agora, agora,
+    );
+    inserirNpc.run(
+      npcMapaPrivado, c.campId, c.membMestre, null, "NPC em Mapa Privado",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        __viagem: {
+          status: "em_transito", placeIds: [lugarB, lugarC], routeIds: [rotaMapaPrivadoBC],
+          passo: 0, modoTransporte: "bicicleta",
+        },
+      }),
+      "{}", "aprovada", 1, lugarB, agora, agora,
+    );
+    inserirNpc.run(
       npcSecreto, c.campId, c.membMestre, null, "NPC Oculto do Mestre",
       JSON.stringify({
         segredoInterno: "OUTRO-SEGREDO-NAO-PODE-VAZAR",
@@ -115,6 +150,20 @@ try {
       "livre", "publica", JSON.stringify([]), 0, agora, agora);
     inserirRota.run(rotaCD, c.campId, lugarC, lugarIsolado, "rua", "bidirecional",
       "livre", "publica", JSON.stringify([]), 0, agora, agora);
+    inserirRota.run(rotaRestritaBC, c.campId, lugarB, lugarC, "passagem", "bidirecional",
+      "restrito", "mestre", JSON.stringify([]), 0, agora, agora);
+    db.prepare(`insert into files
+      (id,campaign_id,folder_path,display_name,status,file_name,uploaded_by,visibility,
+       recipients,created_at,updated_at)
+      values (?,?,'/',?,'aprovado',?,?, 'mestre','[]',?,?)`)
+      .run(arquivoMapaPrivado, c.campId, "Mapa privado de regressão", "mapa-privado.png",
+        c.adminId, agora, agora);
+    db.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       mapa_file_id,geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(rotaMapaPrivadoBC, c.campId, lugarB, lugarC, "rua", "bidirecional",
+        "livre", "publica", arquivoMapaPrivado, JSON.stringify([]), 0, agora, agora);
 
     const inserirMarcador = db.prepare(`insert into map_markers
       (id,campaign_id,tipo,titulo,descricao,place_id,pos_x,pos_y,visibilidade,
@@ -134,6 +183,98 @@ try {
     db.close();
   }
 
+  // Cinco campanhas independentes, cada uma com seu próprio arquivo de mapa.
+  // Os arquivos são metadados sintéticos de teste: nenhum binário é publicado.
+  const mapasDeCincoCampanhas = [];
+  const dbMapas = abrirDb(BANCO);
+  try {
+    const inserirCampanha = dbMapas.prepare(`insert into campaigns
+      (id,name,status,owner_id,settings,created_at,updated_at)
+      values (?,?,'preparacao',?,'{}',?,?)`);
+    const inserirMembership = dbMapas.prepare(`insert into memberships
+      (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at)
+      values (?,?,?,?,'ativo',?,?,?)`);
+    const inserirArquivoMapa = dbMapas.prepare(`insert into files
+      (id,campaign_id,folder_path,display_name,status,file_name,mime_type,size_bytes,
+       uploaded_by,visibility,recipients,created_at,updated_at)
+      values (?,?,'/',?,'aprovado',?,'image/png',0,?,'publica','[]',?,?)`);
+    const inserirLugarMapa = dbMapas.prepare(`insert into world_places
+      (id,campaign_id,nome,tipo,acesso,pos_x,pos_y,mapa_file_id,data,arquivado,created_at,updated_at)
+      values (?,?,?,'poi','livre',0.5,0.5,?,'{}',0,?,?)`);
+    for (let i = 1; i <= 5; i++) {
+      const campaignId = crypto.randomUUID();
+      const membershipMestreId = crypto.randomUUID();
+      const membershipJogadorId = crypto.randomUUID();
+      const fileId = crypto.randomUUID();
+      const placeId = crypto.randomUUID();
+      inserirCampanha.run(campaignId, `Campanha Mapa Isolado ${i}`, c.adminId, agora, agora);
+      inserirMembership.run(membershipMestreId, campaignId, c.adminId, "mestre", agora, agora, agora);
+      inserirMembership.run(membershipJogadorId, campaignId, jogador.id, "jogador", agora, agora, agora);
+      inserirArquivoMapa.run(fileId, campaignId, `Mapa exclusivo ${i}`, `campanha-${i}.png`,
+        c.adminId, agora, agora);
+      inserirLugarMapa.run(placeId, campaignId, `Local da Campanha ${i}`, fileId, agora, agora);
+      mapasDeCincoCampanhas.push({ campaignId, fileId, placeId });
+    }
+    const lugarComArquivoDeOutraCampanha = crypto.randomUUID();
+    inserirLugarMapa.run(
+      lugarComArquivoDeOutraCampanha,
+      mapasDeCincoCampanhas[0].campaignId,
+      "Local com referência cruzada inválida",
+      mapasDeCincoCampanhas[1].fileId,
+      agora,
+      agora,
+    );
+    mapasDeCincoCampanhas[0].lugarComArquivoDeOutraCampanha = lugarComArquivoDeOutraCampanha;
+
+    // Rota de campanha A apontando para um lugar da campanha B: fail-closed.
+    dbMapas.prepare(`insert into world_routes
+      (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,
+       geometria,arquivado,created_at,updated_at)
+      values (?,?,?,?,?,'bidirecional','livre','publica','[]',0,?,?)`)
+      .run(rotaCampanhaCruzada, c.campId, lugarB, mapasDeCincoCampanhas[1].placeId,
+        "rua", agora, agora);
+    dbMapas.prepare(`insert into characters
+      (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
+       current_place_id,created_at,updated_at)
+      values (?,?,?,NULL,?,?,'{}','aprovada',1,?,?,?)`)
+      .run(npcRotaCampanhaCruzada, c.campId, c.membMestre, "NPC com rota de outra campanha",
+        JSON.stringify({
+          __npcVisivel: { visivel: true },
+          __viagem: {
+            status: "em_transito", placeIds: [lugarB, mapasDeCincoCampanhas[1].placeId],
+            routeIds: [rotaCampanhaCruzada], passo: 0, modoTransporte: "caminhada",
+          },
+        }), lugarB, agora, agora);
+  } finally {
+    dbMapas.close();
+  }
+
+  const respostasCincoMapas = await Promise.all(mapasDeCincoCampanhas.map(async (mapa) => {
+    const resposta = await fetch(
+      `${BASE}/api/campaigns/${mapa.campaignId}/lugares/${mapa.placeId}`,
+      { headers: { cookie: jogador.cookie } },
+    );
+    return { status: resposta.status, json: await resposta.json() };
+  }));
+  t("cinco campanhas retornam somente seus próprios mapas",
+    respostasCincoMapas.length === 5
+      && respostasCincoMapas.every((r, i) => r.status === 200
+        && r.json?.lugar?.mapaFileId === mapasDeCincoCampanhas[i].fileId)
+      && new Set(mapasDeCincoCampanhas.map((m) => m.fileId)).size === 5);
+  const tentativaMapaCruzado = await fetch(
+    `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[0].lugarComArquivoDeOutraCampanha}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  const dadoMapaCruzado = await tentativaMapaCruzado.json();
+  t("referência de arquivo de outra campanha não vaza mapa",
+    tentativaMapaCruzado.status === 200 && dadoMapaCruzado?.lugar?.mapaFileId === undefined);
+  const lugarDeOutraCampanha = await fetch(
+    `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[1].placeId}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("lugar de campanha diferente não pode ser consultado por ID",
+    lugarDeOutraCampanha.status === 404);
+
   // Antes da UI: confirma o contrato do servidor que a tela consome.
   const projJogador = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}`,
@@ -143,7 +284,8 @@ try {
   t("API do jogador retorna apenas a cena autorizada", projJogador.status === 200
     && dadosJogador.proprio?.id === personagemJogador
     && dadosJogador.npcs?.some((x) => x.id === npcVisivel)
-    && !dadosJogador.npcs?.some((x) => x.id === npcSecreto),
+    && !dadosJogador.npcs?.some((x) => x.id === npcSecreto)
+    && !dadosJogador.npcs?.some((x) => x.id === npcPrivadoNaCena),
   JSON.stringify({ status: projJogador.status, npcs: dadosJogador.npcs?.map((x) => x.nome) }));
   const npcProjetado = dadosJogador.npcs?.find((x) => x.id === npcVisivel);
   t("projeção expõe apenas o trecho atual observável da viagem",
@@ -154,6 +296,20 @@ try {
       && npcProjetado.deslocamento.routeId === rotaBC
       && npcProjetado.deslocamento.objetivoPlaceId === null
       && npcProjetado.deslocamento.finalidade === null);
+  const npcRotaRestritaProjetado = dadosJogador.npcs?.find((x) => x.id === npcRotaRestrita);
+  const npcMapaPrivadoProjetado = dadosJogador.npcs?.find((x) => x.id === npcMapaPrivado);
+  t("jogador não recebe ID, endpoints ou modalidade de rota restrita",
+    npcRotaRestritaProjetado?.deslocamento?.estado === "em_transito"
+      && npcRotaRestritaProjetado.deslocamento.routeId === null
+      && npcRotaRestritaProjetado.deslocamento.modoTransporte === null
+      && npcRotaRestritaProjetado.deslocamento.origemTrechoPlaceId === null
+      && npcRotaRestritaProjetado.deslocamento.destinoTrechoPlaceId === null);
+  t("jogador não recebe ID, endpoints ou modalidade de rota com mapa privado",
+    npcMapaPrivadoProjetado?.deslocamento?.estado === "em_transito"
+      && npcMapaPrivadoProjetado.deslocamento.routeId === null
+      && npcMapaPrivadoProjetado.deslocamento.modoTransporte === null
+      && npcMapaPrivadoProjetado.deslocamento.origemTrechoPlaceId === null
+      && npcMapaPrivadoProjetado.deslocamento.destinoTrechoPlaceId === null);
   t("API do jogador não revela objetivo final nem finalidade da viagem",
     !JSON.stringify(dadosJogador).includes(lugarIsolado)
       && !JSON.stringify(dadosJogador).includes("trabalho"));
@@ -196,6 +352,28 @@ try {
     dbPapel.close();
   }
 
+  const projMestreCena = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}&visao=mestre`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosMestreCena = await projMestreCena.json();
+  const npcPrivadoMestre = dadosMestreCena.npcs?.find((x) => x.id === npcPrivadoNaCena);
+  const npcRotaRestritaMestre = dadosMestreCena.npcs?.find((x) => x.id === npcRotaRestrita);
+  const npcMapaPrivadoMestre = dadosMestreCena.npcs?.find((x) => x.id === npcMapaPrivado);
+  t("Mestre mantém visão de NPC privado dentro do alcance",
+    projMestreCena.status === 200 && !!npcPrivadoMestre);
+  t("Mestre mantém detalhes administrativos da rota restrita",
+    projMestreCena.status === 200
+      && npcRotaRestritaMestre?.deslocamento?.routeId === rotaRestritaBC
+      && npcRotaRestritaMestre?.deslocamento?.modoTransporte === "veiculo_proprio");
+  t("Mestre mantém detalhes de rota com mapa privado",
+    projMestreCena.status === 200
+      && npcMapaPrivadoMestre?.deslocamento?.routeId === rotaMapaPrivadoBC
+      && npcMapaPrivadoMestre?.deslocamento?.modoTransporte === "bicicleta");
+  t("Mestre não aceita rota que aponta para lugar de outra campanha",
+    projMestreCena.status === 200
+      && !dadosMestreCena.npcs?.find((x) => x.id === npcRotaCampanhaCruzada)?.deslocamento?.routeId);
+
   const projMestre = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}&visao=mestre`,
     { headers: { cookie: c.cookieMestre } },
@@ -233,9 +411,11 @@ try {
       && !(await pageJogador.locator("body").innerText()).includes("Lugar Isolado"));
   t("jogador vê a pista descoberta",
     await pageJogador.getByText("Pista Descoberta pelo Jogador", { exact: true }).count() > 0);
-  t("jogador não vê NPC oculto nem dados secretos",
+  t("jogador não vê NPCs privados nem dados secretos",
     await pageJogador.getByText("NPC Oculto do Mestre", { exact: true }).count() === 0
+      && await pageJogador.getByText("NPC Privado Dentro do Alcance", { exact: true }).count() === 0
       && !(await pageJogador.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !(await pageJogador.locator("body").innerText()).includes("NPC-PRIVADO-NA-CENA")
       && !(await pageJogador.locator("body").innerText()).includes("LOCAL-ULTRA-PRIVADO"));
   t("jogador tem controle independente das camadas",
     await pageJogador.getByLabel("NPCs", { exact: true }).count() === 1

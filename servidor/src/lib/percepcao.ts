@@ -39,6 +39,8 @@ import { estruturaFichaSchema, type EstruturaFicha } from "./ficha.js";
 import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
 import { carregarRegrasSincrono } from "./regras.js";
 import { morteVigente } from "./morte.js";
+import { npcExpostoPublicamente } from "./npc-visibility.js";
+import { trechosAutorizadosNaTx, type TrechoParaAutorizacao } from "./caminhos.js";
 import type { Tx } from "./titularidade.js";
 
 /** Status que participa do mundo perceptível — mesmo critério de
@@ -141,6 +143,8 @@ export interface OpcoesPercepcao {
   /** Ids de personagens cuja espécie o observador conhece
    *  legitimamente (memória, revelação, ficha própria já tratada). */
   especiesConhecidas?: ReadonlySet<string>;
+  /** Usuário e membership do observador, para ACL de mapas das rotas. */
+  membershipIds?: string[];
 }
 
 interface LinhaPersonagem {
@@ -179,10 +183,37 @@ const MODOS_TRANSPORTE_VALIDOS = new Set([
  * O próximo trecho só é identificável se origem e destino já pertencem ao
  * alcance perceptível do observador.
  */
+function trechoAtualDaViagem(personagem: LinhaPersonagem): TrechoParaAutorizacao | null {
+  if (!personagem.isNpc) return null;
+  const viagem = dadosDe(dadosDe(personagem.data).__viagem);
+  if (viagem.status !== "em_transito") return null;
+  const placeIds = Array.isArray(viagem.placeIds)
+    && viagem.placeIds.every((x) => typeof x === "string" && x.length > 0)
+    ? viagem.placeIds as string[] : null;
+  const routeIds = Array.isArray(viagem.routeIds)
+    && viagem.routeIds.every((x) => typeof x === "string" && x.length > 0)
+    ? viagem.routeIds as string[] : null;
+  const passo = viagem.passo;
+  if (!placeIds || !routeIds || typeof passo !== "number" || !Number.isSafeInteger(passo)
+    || passo < 0 || passo >= routeIds.length
+    || routeIds.length !== placeIds.length - 1
+    || placeIds[passo] !== personagem.currentPlaceId) return null;
+  return {
+    routeId: routeIds[passo],
+    origemPlaceId: placeIds[passo],
+    destinoPlaceId: placeIds[passo + 1],
+  };
+}
+
+/**
+ * Projeta somente o estado da viagem permitido pela percepção E pela ACL
+ * da aresta. Uma rota não autorizada nunca revela modalidade, endpoints ou ID.
+ */
 function deslocamentoVisivelDe(
   personagem: LinhaPersonagem,
   alcance: ReadonlySet<string>,
   visaoMestre: boolean,
+  rotaAutorizada: boolean,
 ): DeslocamentoVisivel | null {
   if (!personagem.isNpc) return null;
   const viagem = dadosDe(dadosDe(personagem.data).__viagem);
@@ -206,34 +237,22 @@ function deslocamentoVisivelDe(
   }
   if (estado !== "em_transito") return null;
 
-  const placeIds = Array.isArray(viagem.placeIds)
-    && viagem.placeIds.every((x) => typeof x === "string" && x.length > 0)
-    ? viagem.placeIds as string[] : null;
-  const routeIds = Array.isArray(viagem.routeIds)
-    && viagem.routeIds.every((x) => typeof x === "string" && x.length > 0)
-    ? viagem.routeIds as string[] : null;
-  const passo = viagem.passo;
-  if (!placeIds || !routeIds || typeof passo !== "number" || !Number.isSafeInteger(passo)
-    || passo < 0 || passo >= routeIds.length
-    || routeIds.length !== placeIds.length - 1
-    || placeIds[passo] !== personagem.currentPlaceId) return null;
-
-  const origemTrechoPlaceId = placeIds[passo];
-  const destinoTrechoPlaceId = placeIds[passo + 1];
-  const trechoVisivel = alcance.has(origemTrechoPlaceId) && alcance.has(destinoTrechoPlaceId);
-  const podeObservarModalidade = visaoMestre || trechoVisivel;
+  const trecho = trechoAtualDaViagem(personagem);
+  if (!trecho) return null;
+  const trechoNoAlcance = alcance.has(trecho.origemPlaceId) && alcance.has(trecho.destinoPlaceId);
+  const trechoVisivel = rotaAutorizada && (visaoMestre || trechoNoAlcance);
   const modoBruto = viagem.modoTransporte;
-  const modoTransporte = podeObservarModalidade && typeof modoBruto === "string"
+  const modoTransporte = trechoVisivel && typeof modoBruto === "string"
     && MODOS_TRANSPORTE_VALIDOS.has(modoBruto) ? modoBruto : null;
 
   return {
     estado: "em_transito",
     modoTransporte,
     finalidade: visaoMestre ? finalidade : null,
-    origemTrechoPlaceId: trechoVisivel ? origemTrechoPlaceId : null,
-    destinoTrechoPlaceId: trechoVisivel ? destinoTrechoPlaceId : null,
+    origemTrechoPlaceId: trechoVisivel ? trecho.origemPlaceId : null,
+    destinoTrechoPlaceId: trechoVisivel ? trecho.destinoPlaceId : null,
     objetivoPlaceId: visaoMestre && objetivo && alcance.has(objetivo) ? objetivo : null,
-    routeId: trechoVisivel ? routeIds[passo] : null,
+    routeId: trechoVisivel ? trecho.routeId : null,
   };
 }
 
@@ -327,7 +346,10 @@ export function entidadesVisiveisNaTx(
   )).all() as unknown as LinhaPersonagem[];
 
   const ativos = linhas.filter((l) =>
-    STATUS_PERCEPTIVEIS.includes(l.status as never) && !morteVigente(dadosDe(l.data)) && l.id !== eu.id);
+    STATUS_PERCEPTIVEIS.includes(l.status as never)
+    && !morteVigente(dadosDe(l.data))
+    && l.id !== eu.id
+    && (!l.isNpc || visaoMestre || npcExpostoPublicamente(l)));
 
   // Espécie canônica (config.sangue) — classificação INTERNA do
   // motor; a projeção decide o que revelar por observador.
@@ -371,6 +393,23 @@ export function entidadesVisiveisNaTx(
   const cargoDe = new Map<string, string>();
   for (const j of empregos) if (!cargoDe.has(j.characterId)) cargoDe.set(j.characterId, j.cargo);
 
+  // Revalida todos os trechos de NPC em uma única leitura da TX.
+  const personagensComTrecho = [eu, ...ativos].flatMap((personagem) => {
+    const trecho = trechoAtualDaViagem(personagem);
+    return trecho ? [{ personagemId: personagem.id, trecho }] : [];
+  });
+  const trechosAutorizados = trechosAutorizadosNaTx(
+    tx,
+    e.campaignId,
+    personagensComTrecho.map((item) => item.trecho),
+    visaoMestre,
+    op.membershipIds ?? [],
+  );
+  const rotaAutorizadaPorPersonagem = new Map<string, boolean>();
+  personagensComTrecho.forEach((item, indice) => {
+    rotaAutorizadaPorPersonagem.set(item.personagemId, trechosAutorizados.has(indice));
+  });
+
   const proj = (l: LinhaPersonagem): PersonagemVisivel => {
     const self = l.id === e.characterId;
     const esp = especieVisivelDe(l, self);
@@ -379,7 +418,9 @@ export function entidadesVisiveisNaTx(
       papel: l.isNpc ? "npc" : "jogador", self,
       especie: esp.especie, especieCategoria: esp.categoria,
       emprego: cargoDe.get(l.id) ?? null,
-      deslocamento: deslocamentoVisivelDe(l, alcance, visaoMestre),
+      deslocamento: deslocamentoVisivelDe(
+        l, alcance, visaoMestre, rotaAutorizadaPorPersonagem.get(l.id) ?? false,
+      ),
     };
   };
 
