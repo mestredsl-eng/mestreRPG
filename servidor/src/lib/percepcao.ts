@@ -352,10 +352,13 @@ export function entidadesVisiveisNaTx(
       ELSE NULL
     END = 1
   `;
-  const ocupantePublicoNaConsulta = or(
-    eq(characters.isNpc, false),
-    and(eq(characters.isNpc, true), npcPublicoNaConsulta),
-  );
+  // Mestre mantém a visão administrativa completa, inclusive NPCs privados.
+  const ocupantePublicoNaConsulta = visaoMestre
+    ? sql`1 = 1`
+    : or(
+      eq(characters.isNpc, false),
+      and(eq(characters.isNpc, true), npcPublicoNaConsulta),
+    ) ?? sql`1 = 1`;
   const linhasPagina = alcanceArr.length === 0 ? [] : tx.select({
     id: characters.id, name: characters.name, isNpc: characters.isNpc,
     status: characters.status, currentPlaceId: characters.currentPlaceId,
