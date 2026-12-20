@@ -573,8 +573,8 @@ try {
     }, { timeout: 15000 });
     t("UI. painel mantém saldo correto após releitura autoritativa", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
 
-    // Ficha aprovada é bloqueada para o jogador. Reabrimos pelo
-    // cenário de Mestre antes de validar edição/salvamento após o ACK.
+    // Ficha aprovada é bloqueada para o jogador. A fixture simula a
+    // reabertura pelo Mestre antes de validar edição/salvamento após o ACK.
     reabrirPersonagem(CHAR);
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
