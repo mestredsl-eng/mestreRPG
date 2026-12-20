@@ -757,6 +757,13 @@
       "when": 1797791400000,
       "tag": "0109_resgate_fogo_fumaca",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797792000000,
+      "tag": "0110_resgate_operacoes_fogo",
+      "breakpoints": true
     }
   ]
 }
