@@ -1191,6 +1191,8 @@ try {
     ...settingsApp, npcSimBudget: 256, transporte: { ...(settingsApp.transporte ?? {}), velocidade_caminhada_kmh: 0.1 },
     npcSimulacao: { ...(settingsApp.npcSimulacao ?? {}), cursorCharacterId: null },
   }), cid);
+  r = await avanca("nv5-app-planejar");
+  const viagemAppPendente = lerDados(passengerApp).__viagem;
   r = await avanca("nv5-app-inicio");
   const viagemAppInicio = lerDados(passengerApp).__viagem;
   const corridaAppId = q1("select id from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1", cid, passengerApp)?.id;
@@ -1279,6 +1281,7 @@ try {
       place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
     });
     criarContaNpc(passenger, "Conta passageiro " + nome, 100000);
+    await avanca("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-planejar");
     await avanca("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-inicio");
     const rideId = q1("select id from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
       cid, passenger)?.id;
@@ -1320,7 +1323,7 @@ try {
   const contaPublico = criarContaNpc(passengerPublico, "Conta passageiro público", 100000);
   const contaPublico2 = criarContaNpc(passengerPublico2, "Conta passageiro público 2", 100000);
   const mundoPublicoAntes = (await R("GET", "/relogio", { cookie: M })).json?.mundoAgora ?? 0;
-  const partidaPublica = mundoPublicoAntes + 2 * 60 * 60 * 1000;
+  const partidaPublica = mundoPublicoAntes + 3 * 60 * 60 * 1000;
   const rotaPublicaId = crypto.randomUUID();
   exec("insert into transit_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,horarios_mundo_ms,tarifa_cents,capacidade,dados,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
     rotaPublicaId, cid, placeA, destinoViagemPausada, "onibus",
@@ -1336,6 +1339,7 @@ try {
   }), cid);
   const saldoPublicoAntes = q1("select balance_cents b from financial_accounts where id=?", contaPublico)?.b;
   const saldoPublico2Antes = q1("select balance_cents b from financial_accounts where id=?", contaPublico2)?.b;
+  r = await avanca("nv5-publico-planejar", 1);
   r = await avanca("nv5-publico-reserva", 1);
   const bookingPublico = q1("select id,customer_id from bookings where campaign_id=? and resource_id=? and status='confirmada' order by created_at desc limit 1",
     cid, rotaPublicaId);
@@ -1388,6 +1392,8 @@ try {
     transporte: { ...(settingsVeiculo.transporte ?? {}), velocidade_caminhada_kmh: null },
     npcSimulacao: { ...(settingsVeiculo.npcSimulacao ?? {}), cursorCharacterId: null },
   }), cid);
+  r = await avanca("nv5-veiculo-planejar");
+  const viagemVeiculoPendenteInicial = lerDados(passengerVeiculo).__viagem;
   r = await avanca("nv5-veiculo-inicio");
   const viagemVeiculoInicio = lerDados(passengerVeiculo).__viagem;
   const dadosVeiculoInicio = q1("select data from vehicles where id=?", vehicleLivre)?.data;
