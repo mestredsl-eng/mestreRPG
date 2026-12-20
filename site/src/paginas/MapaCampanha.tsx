@@ -143,13 +143,13 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     void carregarPersonagens(undefined, false, minhaGeracao);
   }, [carregarPersonagens]);
 
-  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado", "mapa:atualizado"], (evento, payload) => {
+  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado", "mapa:atualizado", "personagens:atualizados"], (evento, payload) => {
     if (evento === "campanha:restaurada") {
       if (!payload || typeof payload !== "object"
         || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
     }
     setAtualizacao((n) => n + 1);
-    if (evento === "mapa:atualizado" || evento === "campanha:restaurada") {
+    if (evento === "mapa:atualizado" || evento === "personagens:atualizados" || evento === "campanha:restaurada") {
       void carregarPersonagens(undefined, false);
     }
   });

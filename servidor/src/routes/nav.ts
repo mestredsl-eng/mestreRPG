@@ -2,7 +2,7 @@
 // Contrato TG rev3 `7251267792` + rev3.1 `7299170814` (adendo INTER).
 // Visibilidade universal na campanha — `acesso` rege ENTRADA, não
 // visibilidade; `data` é mestre-only; projeção allowlist p/ demais.
-// Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
+// Socket: apenas invalidação `mapa:atualizado` sem payload sensível; leituras continuam REST com ACL.
 import { Router, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
