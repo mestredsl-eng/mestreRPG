@@ -459,6 +459,21 @@ try {
   t("grafo físico contém conexão real entre base e ocorrência",
     sql1("select id from world_routes where id=? and campaign_id=?", rotaFisicaId, campId)?.id === rotaFisicaId);
 
+  const lugarC = await R("POST", "/lugares", {
+    cookie: cookieMestre,
+    body: { nome: "Local sem perfil de fogo", tipo: "instalacao_publica", territoryId },
+  });
+  const placeC = lugarC.json?.lugar?.id;
+  const rotaSemPerfilId = crypto.randomUUID();
+  exec(
+    "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,geometria,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    rotaSemPerfilId, campId, placeA, placeC, "rua", "bidirecional", "livre",
+    "publica", "[]", 0, agoraRota, agoraRota,
+  );
+  t("local adicional e rota física existem, mas ainda sem perfil de transmissão",
+    lugarC.status === 201 && !!placeC &&
+    sql1("select id from world_routes where id=? and campaign_id=?", rotaSemPerfilId, campId)?.id === rotaSemPerfilId);
+
   const perfilA = await R("PUT", "/resgate/lugares/" + placeA + "/perfil-incendio", {
     cookie: cookieMestre,
     body: {
@@ -526,6 +541,15 @@ try {
     !!incidenteFisico1 && incidenteFisico1.status === "ativo" && incidenteFisico1.intensidade === 1 &&
     JSON.parse(incidenteFisico1.data).causa === "desconhecida",
     JSON.stringify(incidenteFisico1).slice(0, 300));
+  const ajustarIntensidade = await R("PATCH",
+    "/resgate/incendios/" + incidenteFisico1?.id + "/intensidade", {
+      cookie: cookieMestre,
+      body: { intensidade: 3, motivo: "Classificação do Mestre na homologação" },
+    });
+  t("Mestre ajusta intensidade com registro de motivo",
+    ajustarIntensidade.status === 200 &&
+    sql1("select intensidade from fire_incidents where id=?", incidenteFisico1?.id)?.intensidade === 3,
+    JSON.stringify(ajustarIntensidade));
   t("despacho persiste base, viatura, água e snapshot da rota",
     !!despacho1 && despacho1.stationVehicleId === vinculoIncendioId &&
     despacho1.waterStockId === stockAguaIncendio &&
@@ -626,6 +650,12 @@ try {
   t("fogo e riscos ambientais propagam apenas pela rota explicitamente configurada",
     ["fogo", "fumaca", "calor", "gases"].every((tipo) => riscosDestino.some((r) => r.tipo === tipo)),
     JSON.stringify(riscosDestino));
+  const riscosSemPerfil = incidenteFisico1
+    ? sql("select tipo from fire_hazards where campaign_id=? and fire_incident_id=? and place_id=?",
+      campId, incidenteFisico1.id, placeC)
+    : [];
+  t("rota sem perfil não propaga nenhum risco para o local conectado",
+    riscosSemPerfil.length === 0, JSON.stringify(riscosSemPerfil));
 
   const resolverIncendio = await R("POST", "/emergencias/" + callIncendio1 + "/resolver", {
     cookie: cookieMestre,
