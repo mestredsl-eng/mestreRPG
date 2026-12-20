@@ -90,7 +90,7 @@ export type AcaoEventoCivil =
   | "corrida.resolvida"
   // C-V2 (#411, contrato TG 7361594371): chamado de emergência é fato
   // público do mundo — DEPOIS sanitizado (sem descrição/custos).
-  | "emergencia.chamado" | "emergencia.despachado"
+  | "emergencia.chamado" | "emergencia.despachado" | "emergencia.em_campo"
   | "emergencia.resolvido" | "emergencia.cancelado"
   // C-J1 (#411, contrato TG 7361594371): tramitação judicial é fato
   // público do mundo — DEPOIS sanitizado (sem partes/valores/decisão).
