@@ -804,6 +804,7 @@ try {
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
   const opcaoNpcOculto = seletorReferencia.locator(`option[value="${npcSecreto}"]`);
+  const opcaoPersonagemJogador = seletorReferencia.locator(`option[value="${personagemJogador}"]`);
   let paginasAdicionaisReferencia = 0;
   // Aguarda a primeira resposta terminar antes de iniciar a paginação. Sem
   // isso, o crescimento da primeira página pode satisfazer a espera da página
@@ -816,13 +817,7 @@ try {
       .find((el) => el.textContent?.includes("Carregar mais personagens"));
     return !!select && select.options.length > 1 && !!botao && !botao.disabled;
   }, null, { timeout: 15000 });
-  await seletorReferencia.selectOption(personagemJogador);
-  await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
-  t("Mestre recebe controles para pesquisar endereço e ponto de acesso",
-    await pageMestre.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 1
-      && await pageMestre.getByLabel("Buscar endereço, bairro ou ponto público").count() === 1
-      && (await pageMestre.locator(".mapa-cena-residencia").innerText()).includes("OpenStreetMap"));
-  for (let pagina = 0; pagina < 200 && await opcaoNpcOculto.count() === 0; pagina++) {
+  for (let pagina = 0; pagina < 200 && ((await opcaoNpcOculto.count() === 0) || (await opcaoPersonagemJogador.count() === 0)); pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
     if (await carregarMais.count() === 0) break;
     const opcoesAntes = await seletorReferencia.locator("option").count();
@@ -842,6 +837,14 @@ try {
     paginasAdicionaisReferencia++;
   }
   await opcaoNpcOculto.waitFor({ state: "attached", timeout: 10000 });
+  await opcaoPersonagemJogador.waitFor({ state: "attached", timeout: 10000 });
+  await seletorReferencia.selectOption(personagemJogador);
+  await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
+  t("Mestre recebe controles para pesquisar endereço e ponto de acesso",
+    await pageMestre.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 1
+      && await pageMestre.getByLabel("Buscar endereço, bairro ou ponto público").count() === 1
+      && (await pageMestre.locator(".mapa-cena-residencia").innerText()).includes("OpenStreetMap"));
+
   t("Mestre pagina personagens para localizar referências além da primeira página",
     paginasAdicionaisReferencia > 0, `páginas adicionais=${paginasAdicionaisReferencia}`);
   t("Mestre consegue escolher NPC sem divulgação pública", await opcaoNpcOculto.count() === 1);
