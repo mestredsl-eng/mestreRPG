@@ -47,6 +47,12 @@ function tornarNpcPublico(charId) {
     w.prepare("update characters set data=? where id=?").run(JSON.stringify(data), charId);
   } finally { w.close(); }
 }
+function aprovarPersonagem(charId) {
+  const w = db();
+  try {
+    w.prepare("update characters set status='aprovada' where id=?").run(charId);
+  } finally { w.close(); }
+}
 function setSangueConfig(campId, sangue) {
   const w = db();
   try {
@@ -254,6 +260,7 @@ try {
     cap: 10, qual: 2, nat: "Meta humano", poderes: [{ key: "poder_fogo", nivel: 2 }, { key: "poder_d10", nivel: 1 }],
   });
   setSangue(CHAR, { saldo: 5, capacidade: 10, usos: {}, historico: [] });
+  aprovarPersonagem(CHAR);
   const CHAR2 = await criarPersonagem(J2, "Outro Ações", { cap: 8, nat: "Vampiro", poderes: [] });
   setSangue(CHAR2, { saldo: 4, capacidade: 8, usos: {}, historico: [] });
   const CHARV = await criarPersonagem(M, "Vampiro Fonte Proibida", {
@@ -357,6 +364,16 @@ try {
     await painel.getByRole("button", { name: /Alimentar-se \(\+3\)/ }).click();
     await page.waitForFunction(() => /Doador inválido/.test(document.querySelector(".painel-sangue-leitura")?.innerText ?? ""), { timeout: 15000 });
     t("UI. servidor rejeita outro Vampiro como doador", saldoDe(CHAR2) === 4);
+
+    const ackFichaPrivada = await emitirAckSangue(page, "sangue:recuperar", {
+      characterId: CHAR2,
+      doadorCharacterId: CHAR,
+      requestId: crypto.randomUUID(),
+    });
+    t("Socket.IO. ID não contorna privacidade de ficha de outro jogador",
+      ackFichaPrivada?.ok === false && ackFichaPrivada?.codigo === "doador_invalido" && saldoDe(CHAR2) === 4,
+      JSON.stringify({ ack: ackFichaPrivada, saldo: saldoDe(CHAR2) }),
+    );
 
     await busca.fill("Humano Fonte Permitida");
     await painel.getByRole("button", { name: "Buscar doador" }).click();
