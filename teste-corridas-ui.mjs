@@ -30,12 +30,17 @@ async function login(page, username, password) {
 }
 
 
-async function selecionarOpcaoDisponivel(page, rotulo, valor) {
+async function selecionarOpcaoDisponivel(page, rotulo, valor, termoBusca) {
   const seletor = page.getByLabel(rotulo);
   await seletor.waitFor({ state: "visible", timeout: 15000 });
-  const botaoMais = rotulo.startsWith("Local")
-    ? page.getByRole("button", { name: "Carregar mais locais", exact: true })
-    : page.getByRole("button", { name: "Carregar mais personagens", exact: true });
+  if (termoBusca) {
+    await page.getByLabel("Buscar local").fill(termoBusca);
+    await page.getByRole("button", { name: "Buscar locais", exact: true }).click();
+    await seletor.locator(`option[value="${valor}"]`).waitFor({ state: "attached", timeout: 15000 });
+    await seletor.selectOption(valor);
+    return;
+  }
+  const botaoMais = page.getByRole("button", { name: "Carregar mais personagens", exact: true });
 
   for (let pagina = 0; pagina < 200; pagina++) {
     const opcao = seletor.locator(`option[value="${valor}"]`);
@@ -181,8 +186,8 @@ try {
   await login(pageP, "passageiro_ui", "senha-jogador-123");
   await abrirUber(pageP, "Passageiro Uber UI");
   await selecionarOpcaoDisponivel(pageP, "Personagem passageiro", passageiro);
-  await selecionarOpcaoDisponivel(pageP, "Local de partida", origemId);
-  await selecionarOpcaoDisponivel(pageP, "Destino", destinoId);
+  await selecionarOpcaoDisponivel(pageP, "Local de partida", origemId, "Origem Uber UI");
+  await selecionarOpcaoDisponivel(pageP, "Destino", destinoId, "Destino Uber UI");
   await pageP.getByRole("button", { name: "Solicitar Uber", exact: true }).click();
   const cardP = pageP.locator(".corrida-card").first();
   await cardP.getByText("Procurando motorista", { exact: true }).waitFor({ timeout: 15000 });
