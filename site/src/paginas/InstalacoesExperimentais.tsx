@@ -226,7 +226,9 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
                       <span>{staff.characterName} · {staff.functionKey || "Sem função"} · {staff.status}</span>
                       {staff.status === "ativo"
                         ? <button className="mini perigo" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "suspenso")}>Suspender</button>
-                        : <button className="mini" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "ativo")}>Reativar</button>}
+                        : staff.status === "suspenso"
+                          ? <button className="mini" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "ativo")}>Reativar</button>
+                          : <span className="meta">Vínculo encerrado</span>}
                     </div>)}
                     <div className="grade-2">
                       <label>Personagem<select value={novoMembro[item.id]?.characterId ?? ""} onChange={(e) => setNovoMembro((v) => ({ ...v, [item.id]: { characterId: e.target.value, functionKey: v[item.id]?.functionKey ?? "" } }))}><option value="">Selecione…</option>{personagens.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}</select></label>
@@ -237,7 +239,7 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
                     {(detalhes[item.id]?.tarefas ?? []).map((task) => <div className="linha-entre" key={task.id}>
                       <span>{task.title} · {task.status} · prioridade {task.priority}</span>
                       {task.status !== "concluida" && task.status !== "cancelada" && <select aria-label={`Status da tarefa ${task.title}`} value={task.status} onChange={(e) => void requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/tarefas/${encodeURIComponent(task.id)}`, { method: "PATCH", body: JSON.stringify({ status: e.target.value }) }).then(carregar).catch((e) => setErro(e instanceof Error ? e.message : "Falha ao alterar tarefa"))}>
-                        <option value="pendente">Pendente</option><option value="em_andamento">Em andamento</option><option value="bloqueada">Bloqueada</option><option value="concluida">Concluída</option><option value="cancelada">Cancelada</option>
+                        {task.status === "pendente" && <option value="pendente" disabled>Pendente</option>}<option value="em_andamento">Em andamento</option><option value="bloqueada">Bloqueada</option><option value="concluida">Concluída</option><option value="cancelada">Cancelada</option>
                       </select>}
                     </div>)}
                     <label>Título<input maxLength={160} value={novaTarefa[item.id]?.title ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: e.target.value, instructions: v[item.id]?.instructions ?? "", assignedStaffId: v[item.id]?.assignedStaffId ?? "" } }))} /></label>
