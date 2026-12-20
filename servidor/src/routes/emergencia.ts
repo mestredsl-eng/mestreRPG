@@ -186,7 +186,11 @@ emergenciaRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) =
       // custo null = sem valor inventado.
       const op = operadoraEmergenciaNaTx(tx, campaignId, d.tipo);
       const operadoraCompany = op !== "ausente" && op !== "ambigua" && op !== "sem_conta" ? op.company : null;
-      const custoCents = operadoraCompany ? custoEmergenciaCentsNaTx(tx, campaignId, operadoraCompany, d.tipo) : null;
+      // RESGATE-4 não cobra incêndio pela operadora genérica C-V2.
+      // Tarifação de bombeiros será vinculada à operadora/base no contrato
+      // de custos de combate, sem atribuir receita à empresa errada.
+      const custoCents = d.tipo === "incendio" ? null
+        : operadoraCompany ? custoEmergenciaCentsNaTx(tx, campaignId, operadoraCompany, d.tipo) : null;
       const id = crypto.randomUUID();
       const agora = new Date();
       tx.insert(emergencyCalls).values({
