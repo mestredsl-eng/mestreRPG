@@ -714,11 +714,11 @@ describe("proveniência do sangue e reserva de despertar", () => {
     });
     assert.equal(despertar.ok, true);
     if (!despertar.ok) return;
-    assert.equal(desperar.estado.saldo, 2);
-    assert.equal(desperar.estado.fontes?.[0]?.origem, "desconhecida");
-    assert.equal(desperar.estado.fontes?.[0]?.restante, 1, "saldo sem origem não é usado no despertar");
-    assert.equal(desperar.estado.fontes?.[1]?.restante, 1, "um ponto comprovado foi consumido");
-    assert.equal(temFonteSangueElegivelParaDespertar(desperar.estado), true);
+    assert.equal(despertar.estado.saldo, 2);
+    assert.equal(despertar.estado.fontes?.[0]?.origem, "desconhecida");
+    assert.equal(despertar.estado.fontes?.[0]?.restante, 1, "saldo sem origem não é usado no despertar");
+    assert.equal(despertar.estado.fontes?.[1]?.restante, 1, "um ponto comprovado foi consumido");
+    assert.equal(temFonteSangueElegivelParaDespertar(despertar.estado), true);
   });
 
   it("rejeita lote que declara categoria vampírica como fonte elegível", () => {
