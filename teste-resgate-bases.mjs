@@ -678,6 +678,14 @@ try {
     sql1("select quantidade from fire_station_stocks where id=?", stockAguaIncendio)?.quantidade === 7 &&
     sql1("select count(*) n from fire_operations where request_id='resgate6-conter-01'")?.n === 1,
     JSON.stringify(replayConter.json));
+  const movimentoAgua = sql1(
+    "select tipo,quantidade,saldo_antes,saldo_depois from fire_station_resource_movements where request_id=?",
+    "fire-operation:resgate6-conter-01",
+  );
+  t("ledger registra consumo interno com saldo anterior e posterior",
+    movimentoAgua?.tipo === "consumo" && movimentoAgua?.quantidade === 3 &&
+    movimentoAgua?.saldo_antes === 10 && movimentoAgua?.saldo_depois === 7,
+    JSON.stringify(movimentoAgua));
 
   const operacoesRegistradas = await R("GET",
     "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", { cookie: cookieMestre });
@@ -852,7 +860,7 @@ try {
   t("auditoria registra criação, alterações e designação",
     sql("select action from audit_logs where campaign_id=? and action like 'resgate.%'", campId).length >= 4);
 
-  console.log("\nRESGATE-5 (inclui RESGATE-2/3/4): " + pass + " passaram, " + fail + " falharam");
+  console.log("\nRESGATE-6 (inclui RESGATE-2/3/4/5): " + pass + " passaram, " + fail + " falharam");
   if (fail) process.exitCode = 1;
 } finally {
   await encerrarServidor(proc);
