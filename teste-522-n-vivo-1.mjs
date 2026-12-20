@@ -1141,6 +1141,245 @@ try {
       && localCaminhadaFim === destinoViagemPausada,
     JSON.stringify({ status: r.status, viagem: viagemCaminhadaFim, local: localCaminhadaFim }));
 
+
+  sec("Q — corrida por app: motorista acompanha o passageiro e fica fora da rotina");
+  const appCompany = await R("POST", "/companies", { cookie: M, body: {
+    name: "Plataforma N-VIVO-5",
+    data: { app_transporte: true, tarifa_app: {
+      base_cents: 500, por_km_cents: 150, por_min_cents: 30,
+      comissao_bp: 2000, velocidade_media_kmh: 0.5,
+    } },
+  } });
+  const appCompanyId = appCompany.json?.id;
+  const appAccountId = appCompanyId
+    ? (await R("POST", `/companies/${appCompanyId}/contas`, { cookie: M,
+        body: { type: "corrente", name: "Conta plataforma N-VIVO-5", balanceReais: 0 } })).json?.id
+    : null;
+  const criarContaNpc = (characterId, nome, saldo = 100000) => {
+    const id = crypto.randomUUID();
+    exec("insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,currency,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
+      id, cid, characterId, "especie", nome, saldo, "BRL", "{}", Date.now(), Date.now());
+    return id;
+  };
+  const criarVeiculoNpc = (characterId, nome, extra = {}) => {
+    const id = crypto.randomUUID();
+    const dados = {
+      velocidade_media_kmh: 30, fuel_level: 20, fuel_tank_litros: 40,
+      consumo_por_km: 0.1, custo_por_km_cents: 0, ...extra,
+    };
+    exec("insert into vehicles (id,character_id,owner_type,owner_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+      id, characterId, "personagem", characterId, cid, nome, "carro", "propriedade",
+      JSON.stringify(dados), Date.now(), Date.now());
+    return id;
+  };
+  const driverApp = novoChar("Motorista NPC — viagem acoplada", { place: placeA });
+  criarContaNpc(driverApp, "Conta motorista N-VIVO-5", 0);
+  const driverVehicle = criarVeiculoNpc(driverApp, "Carro do motorista N-VIVO-5");
+  const vinculoDriver = appCompanyId
+    ? await R("POST", `/companies/${appCompanyId}/employees`, {
+        cookie: M, body: { characterId: driverApp, cargo: "motorista" },
+      })
+    : { status: 0 };
+  const passengerApp = novoChar("Passageiro NPC — app", {
+    place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  criarContaNpc(passengerApp, "Conta passageiro app", 100000);
+  const settingsAppRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsApp = typeof settingsAppRaw === "string" ? JSON.parse(settingsAppRaw) : (settingsAppRaw ?? {});
+  exec("update world_routes set distancia_metros=? where id=?", 1000, rotaViagemPausada);
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsApp, npcSimBudget: 256, transporte: { ...(settingsApp.transporte ?? {}), velocidade_caminhada_kmh: 0.1 },
+    npcSimulacao: { ...(settingsApp.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-app-inicio");
+  const viagemAppInicio = lerDados(passengerApp).__viagem;
+  const corridaAppId = q1("select id from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1", cid, passengerApp)?.id;
+  const corridaApp = corridaAppId ? q1("select status,motorista_character_id,data from ride_requests where id=?", corridaAppId) : null;
+  t("Q-1 app inicia com motorista/veículo reais e IDs persistidos na viagem",
+    appCompany.status < 300 && !!appAccountId && vinculoDriver.status < 300
+      && r.status === 200 && viagemAppInicio?.modoTransporte === "app_transporte"
+      && viagemAppInicio?.driverId === driverApp && viagemAppInicio?.vehicleId === driverVehicle
+      && corridaApp?.status === "em_andamento"
+      && corridaApp?.motorista_character_id === driverApp
+      && JSON.parse(corridaApp.data)?.veiculo_id === driverVehicle,
+    JSON.stringify({ status: r.status, company: appCompany.status, employment: vinculoDriver.status,
+      viagem: viagemAppInicio, corrida: corridaApp }));
+  const simDriverAntes = lerDados(driverApp).__simulacao?.mundoMs ?? null;
+  r = await avanca("nv5-app-meio", 1);
+  const localPassageiroMeio = q1("select current_place_id p from characters where id=?", passengerApp)?.p;
+  const localMotoristaMeio = q1("select current_place_id p from characters where id=?", driverApp)?.p;
+  const simDriverDepois = lerDados(driverApp).__simulacao?.mundoMs ?? null;
+  t("Q-2 motorista não executa rotina paralela e permanece acoplado no trajeto",
+    r.status === 200 && localPassageiroMeio === placeA && localMotoristaMeio === localPassageiroMeio
+      && simDriverDepois === simDriverAntes,
+    JSON.stringify({ status: r.status, passageiro: localPassageiroMeio,
+      motorista: localMotoristaMeio, simAntes: simDriverAntes, simDepois: simDriverDepois }));
+  const saldoPassageiroAntesConclusao = q1("select balance_cents b from financial_accounts where character_id=?", passengerApp)?.b;
+  r = await avanca("nv5-app-chegada", 1);
+  const viagemAppFim = lerDados(passengerApp).__viagem;
+  const localPassageiroFim = q1("select current_place_id p from characters where id=?", passengerApp)?.p;
+  const localMotoristaFim = q1("select current_place_id p from characters where id=?", driverApp)?.p;
+  const saldoPassageiroFim = q1("select balance_cents b from financial_accounts where character_id=?", passengerApp)?.b;
+  const corridaAppFim = q1("select status from ride_requests where id=?", corridaAppId)?.status;
+  t("Q-3 chegada conclui corrida, move motorista junto e cobra apenas na chegada",
+    r.status === 200 && viagemAppFim?.status === "concluida"
+      && localPassageiroFim === destinoViagemPausada && localMotoristaFim === localPassageiroFim
+      && corridaAppFim === "concluida" && saldoPassageiroFim < saldoPassageiroAntesConclusao,
+    JSON.stringify({ status: r.status, viagem: viagemAppFim, passageiro: localPassageiroFim,
+      motorista: localMotoristaFim, corrida: corridaAppFim,
+      saldoAntes: saldoPassageiroAntesConclusao, saldoDepois: saldoPassageiroFim }));
+
+  sec("R — app revalida emprego do motorista e cancela sem cobrar");
+  const driverRevogado = novoChar("Motorista NPC — vínculo revogado", { place: placeA });
+  criarContaNpc(driverRevogado, "Conta motorista revogado", 0);
+  const vehicleRevogado = criarVeiculoNpc(driverRevogado, "Carro motorista revogado");
+  const vinculoRevogado = appCompanyId
+    ? await R("POST", `/companies/${appCompanyId}/employees`, {
+        cookie: M, body: { characterId: driverRevogado, cargo: "motorista" },
+      })
+    : { status: 0 };
+  const passengerRevogado = novoChar("Passageiro NPC — motorista revogado", {
+    place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  criarContaNpc(passengerRevogado, "Conta passageiro revogado", 100000);
+  r = await avanca("nv5-app-revogacao-inicio");
+  const viagemRevogacaoInicio = lerDados(passengerRevogado).__viagem;
+  const corridaRevogacaoId = q1("select id from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
+    cid, passengerRevogado)?.id;
+  const saldoRevogacaoAntes = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
+  if (corridaRevogacaoId) exec("update employments set status='desligado' where campaign_id=? and character_id=? and company_id=?",
+    cid, driverRevogado, appCompanyId);
+  r = await avanca("nv5-app-revogacao-durante");
+  const viagemRevogacaoFim = lerDados(passengerRevogado).__viagem;
+  const localRevogacaoPassageiro = q1("select current_place_id p from characters where id=?", passengerRevogado)?.p;
+  const localRevogacaoMotorista = q1("select current_place_id p from characters where id=?", driverRevogado)?.p;
+  const statusRevogacao = corridaRevogacaoId
+    ? q1("select status from ride_requests where id=?", corridaRevogacaoId)?.status : null;
+  const saldoRevogacaoDepois = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
+  t("R-1 emprego revogado invalida viagem, cancela corrida e não cobra/teleporta",
+    vinculoRevogado.status < 300 && viagemRevogacaoInicio?.modoTransporte === "app_transporte"
+      && r.status === 200 && viagemRevogacaoFim?.status === "cancelada"
+      && localRevogacaoPassageiro === placeA && localRevogacaoMotorista === placeA
+      && statusRevogacao === "cancelada_pelo_motorista"
+      && saldoRevogacaoDepois === saldoRevogacaoAntes,
+    JSON.stringify({ status: r.status, viagem: viagemRevogacaoFim, passageiro: localRevogacaoPassageiro,
+      motorista: localRevogacaoMotorista, corrida: statusRevogacao,
+      saldoAntes: saldoRevogacaoAntes, saldoDepois: saldoRevogacaoDepois, vehicleRevogado }));
+
+  sec("S — transporte público: reserva, lotação/duração e estorno no cancelamento");
+  if (appCompanyId) await R("PATCH", `/companies/${appCompanyId}`, {
+    cookie: M, body: { data: { app_transporte: false } },
+  });
+  const passengerPublico = novoChar("Passageiro NPC — transporte público", {
+    place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const contaPublico = criarContaNpc(passengerPublico, "Conta passageiro público", 100000);
+  const mundoPublicoAntes = (await R("GET", "/relogio", { cookie: M })).json?.mundoAgora ?? 0;
+  const partidaPublica = mundoPublicoAntes + 2 * 60 * 60 * 1000;
+  const rotaPublicaId = crypto.randomUUID();
+  exec("insert into transit_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,horarios_mundo_ms,tarifa_cents,capacidade,dados,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    rotaPublicaId, cid, placeA, destinoViagemPausada, "onibus",
+    JSON.stringify([partidaPublica]), 250, 1,
+    JSON.stringify({ duracao_ms: 60 * 60 * 1000, conta_destino_id: appAccountId }),
+    Date.now(), Date.now());
+  const settingsPublicoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsPublico = typeof settingsPublicoRaw === "string" ? JSON.parse(settingsPublicoRaw) : (settingsPublicoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsPublico, npcSimBudget: 256,
+    transporte: { ...(settingsPublico.transporte ?? {}), velocidade_caminhada_kmh: null },
+    npcSimulacao: { ...(settingsPublico.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  const saldoPublicoAntes = q1("select balance_cents b from financial_accounts where id=?", contaPublico)?.b;
+  r = await avanca("nv5-publico-reserva", 1);
+  const viagemPublica = lerDados(passengerPublico).__viagem;
+  const bookingPublicoId = q1("select id from bookings where campaign_id=? and customer_id=? and resource_id=? order by created_at desc limit 1",
+    cid, passengerPublico, rotaPublicaId)?.id;
+  const saldoPublicoReservado = q1("select balance_cents b from financial_accounts where id=?", contaPublico)?.b;
+  t("S-1 partida futura reserva assento e debita tarifa canônica",
+    r.status === 200 && viagemPublica?.modoTransporte === "transporte_publico"
+      && viagemPublica?.bookingId === bookingPublicoId && !!bookingPublicoId
+      && saldoPublicoReservado === saldoPublicoAntes - 250,
+    JSON.stringify({ status: r.status, viagem: viagemPublica, booking: bookingPublicoId,
+      saldoAntes: saldoPublicoAntes, saldoReservado: saldoPublicoReservado }));
+  exec("update transit_routes set horarios_mundo_ms=? where id=?", JSON.stringify([]), rotaPublicaId);
+  r = await avanca("nv5-publico-estorno", 1);
+  const viagemPublicaCancelada = lerDados(passengerPublico).__viagem;
+  const statusBookingPublico = q1("select status from bookings where id=?", bookingPublicoId)?.status;
+  const saldoPublicoEstornado = q1("select balance_cents b from financial_accounts where id=?", contaPublico)?.b;
+  t("S-2 agenda removida cancela viagem e estorna reserva integralmente",
+    r.status === 200 && viagemPublicaCancelada?.status === "cancelada"
+      && statusBookingPublico === "cancelada" && saldoPublicoEstornado === saldoPublicoAntes,
+    JSON.stringify({ status: r.status, viagem: viagemPublicaCancelada,
+      booking: statusBookingPublico, saldoAntes: saldoPublicoAntes, saldoDepois: saldoPublicoEstornado }));
+
+  sec("T — veículo próprio: custo pago/compartilhado fail-closed, combustível, reserva, cancelamento e retry");
+  const passengerVeiculo = novoChar("NPC — veículo próprio", {
+    place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
+  });
+  const vehicleLivre = criarVeiculoNpc(passengerVeiculo, "Carro próprio sem tarifa", {
+    velocidade_media_kmh: 0.5, fuel_level: 1, consumo_por_km: 0.1,
+  });
+  const vehiclePago = criarVeiculoNpc(passengerVeiculo, "Carro com custo por km", {
+    velocidade_media_kmh: 100, fuel_level: 1, consumo_por_km: 0.1, custo_por_km_cents: 50,
+  });
+  const vehicleCompartilhado = crypto.randomUUID();
+  exec("insert into vehicles (id,character_id,owner_type,owner_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    vehicleCompartilhado, passengerVeiculo, "personagem", passengerVeiculo, cid,
+    "Carro compartilhado fora do aceite", "carro", "compartilhado",
+    JSON.stringify({ velocidade_media_kmh: 100, fuel_level: 10, consumo_por_km: 0.1 }),
+    Date.now(), Date.now());
+  const settingsVeiculoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsVeiculo = typeof settingsVeiculoRaw === "string" ? JSON.parse(settingsVeiculoRaw) : (settingsVeiculoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsVeiculo, npcSimBudget: 256,
+    transporte: { ...(settingsVeiculo.transporte ?? {}), velocidade_caminhada_kmh: null },
+    npcSimulacao: { ...(settingsVeiculo.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
+  r = await avanca("nv5-veiculo-inicio");
+  const viagemVeiculoInicio = lerDados(passengerVeiculo).__viagem;
+  const dadosVeiculoInicio = q1("select data from vehicles where id=?", vehicleLivre)?.data;
+  const reservaVeiculo = JSON.parse(dadosVeiculoInicio ?? "{}").npc_viagem_ativa;
+  t("T-1 seleciona só veículo próprio sem tarifa e cria reserva exclusiva",
+    r.status === 200 && viagemVeiculoInicio?.modoTransporte === "veiculo_proprio"
+      && viagemVeiculoInicio?.vehicleId === vehicleLivre
+      && reservaVeiculo?.characterId === passengerVeiculo
+      && !JSON.parse(q1("select data from vehicles where id=?", vehiclePago)?.data ?? "{}").npc_viagem_ativa
+      && !JSON.parse(q1("select data from vehicles where id=?", vehicleCompartilhado)?.data ?? "{}").npc_viagem_ativa,
+    JSON.stringify({ status: r.status, viagem: viagemVeiculoInicio, reserva: reservaVeiculo,
+      paidVehicle: vehiclePago, sharedVehicle: vehicleCompartilhado }));
+  r = await avanca("nv5-veiculo-meio", 1);
+  t("T-2 veículo permanece reservado durante o trajeto sem consumir combustível antes da chegada",
+    r.status === 200
+      && lerDados(passengerVeiculo).__viagem?.status === "em_transito"
+      && !!JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}").npc_viagem_ativa
+      && JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}").fuel_level === 1,
+    JSON.stringify({ viagem: lerDados(passengerVeiculo).__viagem,
+      dataVeiculo: q1("select data from vehicles where id=?", vehicleLivre)?.data }));
+  exec("update world_routes set arquivado=1 where id=?", rotaViagemPausada);
+  r = await avanca("nv5-veiculo-cancelar", 1);
+  const viagemVeiculoCancelada = lerDados(passengerVeiculo).__viagem;
+  const reservaAposCancelamento = JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}").npc_viagem_ativa;
+  t("T-3 rota arquivada cancela viagem, libera veículo e preserva combustível",
+    r.status === 200 && viagemVeiculoCancelada?.status === "cancelada"
+      && !reservaAposCancelamento
+      && JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}").fuel_level === 1,
+    JSON.stringify({ status: r.status, viagem: viagemVeiculoCancelada, reserva: reservaAposCancelamento }));
+  exec("update world_routes set arquivado=0 where id=?", rotaViagemPausada);
+  r = await avanca("nv5-veiculo-retry");
+  const viagemVeiculoRetry = lerDados(passengerVeiculo).__viagem;
+  t("T-4 retry após liberação da rota e do veículo inicia nova viagem idempotente",
+    r.status === 200 && viagemVeiculoRetry?.status === "em_transito"
+      && viagemVeiculoRetry?.modoTransporte === "veiculo_proprio"
+      && viagemVeiculoRetry?.vehicleId === vehicleLivre
+      && viagemVeiculoRetry?.tripId !== viagemVeiculoInicio?.tripId,
+    JSON.stringify({ status: r.status, antes: viagemVeiculoInicio, depois: viagemVeiculoRetry }));
+  r = await avanca("nv5-veiculo-chegada", 2);
+  const dadosVeiculoFim = JSON.parse(q1("select data from vehicles where id=?", vehicleLivre)?.data ?? "{}");
+  t("T-5 chegada consome combustível e libera reserva",
+    r.status === 200 && lerDados(passengerVeiculo).__viagem?.status === "concluida"
+      && dadosVeiculoFim.fuel_level < 1 && !dadosVeiculoFim.npc_viagem_ativa,
+    JSON.stringify({ status: r.status, viagem: lerDados(passengerVeiculo).__viagem, veiculo: dadosVeiculoFim }));
+
   console.log(`\n=== RESULTADO: ${pass} ok / ${fail} falhas ===`);
   if (fail > 0) process.exitCode = 1;
 } finally {
