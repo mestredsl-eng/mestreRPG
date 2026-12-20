@@ -122,6 +122,27 @@ try {
       && sql1("select status from bookings where id=?", bkCancel)?.status === "cancelada"
       && !JSON.stringify(sql1("select dados from bookings where id=?", bkCancel)?.dados ?? {}).includes("diagnostico"),
     `${r.status} ${JSON.stringify(r.json)}`);
+
+  r = await booking({
+    resourceType: "world_place", resourceId: clinicaPlaceId,
+    customerType: "personagem", customerId: char1,
+    startMundoMs: mundo0 + 40000000, endMundoMs: mundo0 + 40800000,
+  });
+  const bkTerminal = r.json?.booking?.id;
+  t("booking para testar demais estados terminais", !!bkTerminal, `${r.status}`);
+  for (const status of ["expirada", "no_show", "realizada"]) {
+    exec("update bookings set status=? where id=?", status, bkTerminal);
+    const tentativa = await R("POST", `/saude/atendimentos/${bkTerminal}/concluir`, {
+      cookie: mestre, body: { diagnostico: "não autorizado", tratamento: "não executar" },
+    });
+    const registro = sql1("select status,dados from bookings where id=?", bkTerminal);
+    t(`reserva ${status} → 409 e sem prontuário criado`,
+      tentativa.status === 409 && tentativa.json?.erro === "reserva_encerrada"
+        && registro?.status === status
+        && !JSON.stringify(registro?.dados ?? {}).includes("não autorizado"),
+      `${tentativa.status} ${JSON.stringify(tentativa.json)} ${JSON.stringify(registro)}`);
+  }
+
   r = await R("POST", `/saude/atendimentos/${bkHosp}/concluir`, { cookie: j1.cookie, body: { diagnostico: "dor", tratamento: "repouso" } });
   t("jogador sem vínculo no hospital público → 403", r.status === 403, `${r.status} ${JSON.stringify(r.json)}`);
   r = await R("POST", `/saude/atendimentos/${bkClin}/concluir`, { cookie: j2.cookie, body: { diagnostico: "checkup", tratamento: "vacina", status: "cronico" } });
