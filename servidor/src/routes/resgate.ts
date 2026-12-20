@@ -107,7 +107,7 @@ function auditar(
   }).run();
 }
 function verificarSobreposicao(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  tx: Tx,
   campaignId: string,
   characterId: string,
   escala: EscalaEquipe,
