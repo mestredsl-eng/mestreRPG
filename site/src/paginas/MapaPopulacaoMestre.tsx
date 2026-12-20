@@ -43,6 +43,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const [nomesMapas, setNomesMapas] = useState<Map<string, string>>(new Map());
   const [filtro, setFiltro] = useState("todos");
   const [busca, setBusca] = useState("");
+  const buscaAplicadaRef = useRef("");
+  const campanhaAtualRef = useRef(campaignId);
   const [npcSelecionado, setNpcSelecionado] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
@@ -50,7 +52,11 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const [atualizacao, setAtualizacao] = useState(0);
   const geracao = useRef(0);
 
-  const carregar = useCallback(async (cursor?: string, acumular = false) => {
+  const carregar = useCallback(async (
+    cursor?: string,
+    acumular = false,
+    buscaConsulta = buscaAplicadaRef.current,
+  ) => {
     const minhaGeracao = geracao.current;
     if (acumular) setCarregandoMais(true);
     else {
@@ -58,7 +64,9 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
       setErro(null);
     }
     try {
-      const resposta = await api.mapaPopulacaoMestre(campaignId, { cursor, limite: 100 });
+      const resposta = await api.mapaPopulacaoMestre(campaignId, {
+        cursor, limite: 100, busca: buscaConsulta || undefined,
+      });
       if (minhaGeracao !== geracao.current) return;
       setNpcs((anteriores) => {
         if (!acumular) return resposta.npcs;
@@ -80,6 +88,20 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
 
 
 
+  // Trocar de campanha limpa imediatamente a visão anterior do NPC.
+  // Um request da campanha anterior continua protegido pelo token de geração.
+  useEffect(() => {
+    if (campanhaAtualRef.current === campaignId) return;
+    campanhaAtualRef.current = campaignId;
+    buscaAplicadaRef.current = "";
+    setBusca("");
+    setNpcs([]);
+    setPagina(null);
+    setNpcSelecionado(null);
+    setMapaId(null);
+    setNomesMapas(new Map());
+  }, [campaignId]);
+
   useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
     if (evento === "campanha:restaurada") {
       if (!payload || typeof payload !== "object"
@@ -88,6 +110,20 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     geracao.current += 1;
     void carregar();
   });
+
+  useEffect(() => {
+    const termo = busca.trim();
+    if (termo === buscaAplicadaRef.current) return;
+    const timeout = window.setTimeout(() => {
+      geracao.current += 1;
+      buscaAplicadaRef.current = termo;
+      setNpcs([]);
+      setPagina(null);
+      setNpcSelecionado(null);
+      void carregar(undefined, false, termo);
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [busca, carregar]);
 
   useEffect(() => {
     geracao.current += 1;
@@ -126,18 +162,13 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     return () => { ativo = false; };
   }, [campaignId, idsMapas]);
 
-  const npcsFiltrados = useMemo(() => {
-    const termo = busca.trim().toLocaleLowerCase();
-    return npcs.filter((npc) => {
-      if (filtro === "em_transito" && npc.deslocamento?.status !== "em_transito") return false;
-      if (filtro === "pendente" && npc.deslocamento?.status !== "pendente") return false;
-      if (filtro === "trabalhando" && npc.atividade.acao !== "trabalhar") return false;
-      if (filtro === "sem_local" && npc.lugarAtual) return false;
-      if (!termo) return true;
-      return [npc.nome, npc.id, npc.lugarAtual?.nome, npc.atividade.acao, npc.atividade.motivo]
-        .some((valor) => valor?.toLocaleLowerCase().includes(termo));
-    });
-  }, [npcs, filtro, busca]);
+  const npcsFiltrados = useMemo(() => npcs.filter((npc) => {
+    if (filtro === "em_transito" && npc.deslocamento?.status !== "em_transito") return false;
+    if (filtro === "pendente" && npc.deslocamento?.status !== "pendente") return false;
+    if (filtro === "trabalhando" && npc.atividade.acao !== "trabalhar") return false;
+    if (filtro === "sem_local" && npc.lugarAtual) return false;
+    return true;
+  }), [npcs, filtro]);
 
   const npcDetalhe = npcSelecionado ? npcs.find((npc) => npc.id === npcSelecionado) ?? null : null;
 
@@ -213,9 +244,9 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
           </select>
         </label>
         <label>
-          Buscar nos NPCs carregados
+          Buscar em toda a população NPC
           <input value={busca} onChange={(e) => setBusca(e.target.value)}
-            placeholder="Nome, ID, lugar ou atividade" />
+            placeholder="Nome, ID, local ou atividade" />
         </label>
       </div>
 
