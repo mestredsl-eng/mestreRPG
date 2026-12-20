@@ -144,6 +144,10 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
+        run: npx tsx --test servidor/testes/geocodificacao.test.ts
+      - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
+        run: node teste-522-mapa-residencia.mjs
       - name: Testes da configuração inicial da população NPC N2a (#522)
         run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
       - name: Testes da validação de Poder por natureza na ficha (#522)
@@ -256,10 +260,6 @@ jobs:
         run: node teste-522-vampiros-http.mjs
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
         run: node teste-286-combate-c2.mjs
-      - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
-        run: npx tsx --test servidor/testes/geocodificacao.test.ts
-      - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
-        run: node teste-522-mapa-residencia.mjs
       - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
         run: npx tsx --test servidor/testes/caminhos.test.ts
       - name: Testes de concorrência e debounce do autosave (EXP-3)
