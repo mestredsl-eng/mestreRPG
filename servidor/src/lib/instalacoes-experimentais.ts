@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Tx } from "./titularidade.js";
 import {
@@ -189,4 +190,9 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
         eq(experimentalInstallationSubjects.status,"ativo"))).all();
   }
   return view;
+}
+
+/** Hash de idempotência isolado por instalação, ator e payload. */
+export function hashPayloadInstalacao(installationId:string,actorId:string,payload:unknown):string {
+  return createHash("sha256").update(JSON.stringify({installationId,actorId,payload})).digest("hex");
 }
