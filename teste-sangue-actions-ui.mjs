@@ -54,14 +54,17 @@ function aprovarPersonagem(charId) {
   } finally { w.close(); }
 }
 
-// A ficha aprovada é somente leitura para o jogador. A regressão de
-// atualização de updatedAt precisa testar o salvamento em uma ficha
-// realmente editável, então a reabertura é explícita no cenário.
-function reabrirPersonagem(charId) {
-  const w = db();
-  try {
-    w.prepare("update characters set status='reaberta' where id=?").run(charId);
-  } finally { w.close(); }
+// A ficha aprovada é somente leitura para o jogador. Reabrir pelo
+// endpoint autenticado como Mestre reproduz a transição real, atualiza
+// updatedAt e mantém auditoria/validações do fluxo de produção.
+async function reabrirPersonagem(charId) {
+  const resposta = await req(BASE, "PATCH", `/characters/${charId}`, {
+    cookie: M,
+    body: { status: "reaberta" },
+  });
+  if (resposta.status !== 200) {
+    throw new Error(`Fixture: reabertura da ficha falhou (HTTP ${resposta.status}): ${JSON.stringify(resposta.json)}`);
+  }
 }
 function setSangueConfig(campId, sangue) {
   const w = db();
@@ -575,7 +578,7 @@ try {
 
     // Ficha aprovada é bloqueada para o jogador. A fixture simula a
     // reabertura pelo Mestre antes de validar edição/salvamento após o ACK.
-    reabrirPersonagem(CHAR);
+    await reabrirPersonagem(CHAR);
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
