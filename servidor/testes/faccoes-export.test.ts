@@ -102,6 +102,11 @@ test("SOC-1 exportação e restauração preservam facções, membros, conhecime
     assert.equal(memsRestaurados.length, 1);
     assert.equal(memsRestaurados[0].affiliation, "infiltrado");
 
+    const conhecimentosRestaurados = db.select().from(schema.factionKnowledge).where(eq(schema.factionKnowledge.campaignId, cid)).all();
+    assert.equal(conhecimentosRestaurados.length, 1);
+    assert.equal(conhecimentosRestaurados[0].key, "segredo");
+    assert.equal(conhecimentosRestaurados[0].content, "Documento X");
+
     const grantsRestaurados = db.select().from(schema.factionAccessGrants).where(eq(schema.factionAccessGrants.campaignId, cid)).all();
     assert.equal(grantsRestaurados.length, 2);
 
