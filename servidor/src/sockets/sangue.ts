@@ -464,7 +464,7 @@ function socketSangue(io: SocketIOServer) {
       if (!consumirOuRecusar(socket, "recuperar", cb)) return;
       const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
       if (!UUID_RE.test(requestId) || !motivoAceitavel(payload?.motivo)) { cb?.(ackErro("uso_invalido")); return; }
-      return executarAcao("recuperar", payload, cb, ({ tx, dados, ctx: c2, config, regras, autor, papelTx, ehDonoTx, donoAtivoTx }) => {
+      return executarAcao("recuperar", payload, cb, ({ tx, dados, ctx: c2, config, autor, papelTx, ehDonoTx, donoAtivoTx }) => {
         const neg = exigirDonoTx(papelTx, ehDonoTx, donoAtivoTx);
         if (neg) return { ok: false as const, codigo: neg };
         if (!capacidadeSangueVisivelNaAcao(c2, papelTx, ehDonoTx, config)) {
