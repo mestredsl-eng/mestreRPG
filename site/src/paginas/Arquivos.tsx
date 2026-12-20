@@ -381,6 +381,9 @@ export default function Arquivos({ campaignId, campanha }: { campaignId: string;
               </div>
             )}
           </ul>
+          {!carregando && !erro && !filtrados.length && (
+            <p className="dica">Nenhum arquivo encontrado.</p>
+          )}
         </div>
       </div>
 
