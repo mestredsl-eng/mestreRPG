@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, lt } from "drizzle-orm";
 import {
-  auditLogs, bookings, characters, financialAccounts, rideRequests, transitRoutes, vehicleRentals, vehicles, worldPlaces, worldRoutes,
+  auditLogs, bookings, characters, financialAccounts, rideRequests, transitRoutes, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { pernaFolha, type Tx } from "./folha.js";
 import { erarioTerritorioNaTx } from "./defesa.js";
