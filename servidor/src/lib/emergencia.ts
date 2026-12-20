@@ -10,6 +10,7 @@ import {
 } from "../db/schema.js";
 import { contaCorrentePersonagemNaTx, pernaFolha, type Tx } from "./folha.js";
 import { chaveItemDe } from "./internet.js";
+import { despacharIncendioNaTx } from "./resgate-despacho.js";
 
 export const TIPOS_EMERGENCIA = ["medica", "incendio", "seguranca", "desastre"] as const;
 export const STATUS_EMERGENCIA_ATIVOS = ["aberto", "despachado", "em_campo"] as const;
@@ -155,6 +156,11 @@ export function despacharEmergenciaNaTx(
   tx: Tx, call: CallRow, mundoMs: number,
 ): boolean {
   if (call.status !== "aberto") return false;
+  // Incêndio usa guarnição, viatura, água e caminho físico da RESGATE-4.
+  // Nunca cai no despacho genérico de um NPC qualquer da operadora.
+  if (call.tipo === "incendio") {
+    return despacharIncendioNaTx(tx, call, mundoMs);
+  }
   const op = operadoraEmergenciaNaTx(tx, call.campaignId, call.tipo);
   if (op === "ausente" || op === "ambigua" || op === "sem_conta") return false;
   const npc = npcEmergenciaDisponivelNaTx(tx, call.campaignId, op.company.id, call.id);
@@ -181,7 +187,7 @@ export function despacharEmergenciaNaTx(
  *  fica refém de pobreza). Pagador: erário do território do place;
  *  sem erário e cobrar_cidadao → conta do chamador; senão a operadora
  *  absorve (custo_rateado_para='operadora', sem pernas). */
-function ratearCustoEmergenciaNaTx(tx: Tx, call: CallRow, actorId: string | null) {
+export function ratearCustoEmergenciaNaTx(tx: Tx, call: CallRow, actorId: string | null) {
   const d = (call.data ?? {}) as Record<string, unknown>;
   if (call.custoCents == null || call.custoCents <= 0) return;
   if (d.custo_rateado_para || d.cobranca_pendente === true) return;
@@ -263,6 +269,9 @@ export function materializarEmergenciasNaTx(
       continue;
     }
     const d = (call.data ?? {}) as Record<string, unknown>;
+    // Incêndio permanece ativo até chegada/resultado real registrado pelo
+    // Mestre. Não concluir despacho, combate ou salvamento por um timer genérico.
+    if (call.tipo === "incendio" && typeof d.fire_dispatch_id === "string") continue;
     const ticks = (typeof d.ticks === "number" ? d.ticks : 0) + 1;
     if (ticks >= ticksResolucao) {
       const upd = tx.update(emergencyCalls).set({
