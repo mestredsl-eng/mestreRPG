@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type NpcPopulacaoMapaMestre, type PaginaPopulacaoMapaMestre } from "../api";
+import { api, type LugarCampanha, type NpcPopulacaoMapaMestre, type PaginaPopulacaoMapaMestre } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
 
 interface Props {
@@ -51,6 +51,17 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [atualizacao, setAtualizacao] = useState(0);
   const geracao = useRef(0);
+
+  const [buscaLugarReposicao, setBuscaLugarReposicao] = useState("");
+  const [lugaresReposicao, setLugaresReposicao] = useState<LugarCampanha[]>([]);
+  const [cursorLugaresReposicao, setCursorLugaresReposicao] = useState<string | null>(null);
+  const [lugarDestinoReposicao, setLugarDestinoReposicao] = useState("");
+  const [carregandoLugaresReposicao, setCarregandoLugaresReposicao] = useState(false);
+  const [carregandoMaisLugaresReposicao, setCarregandoMaisLugaresReposicao] = useState(false);
+  const [reposicionando, setReposicionando] = useState(false);
+  const [erroReposicao, setErroReposicao] = useState<string | null>(null);
+  const [sucessoReposicao, setSucessoReposicao] = useState<string | null>(null);
+  const geracaoLugaresReposicao = useRef(0);
 
   const carregar = useCallback(async (
     cursor?: string,
@@ -130,6 +141,93 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     void carregar();
     return () => { geracao.current += 1; };
   }, [carregar, atualizacao]);
+
+  // O editor de reposicionamento consulta lugares ativos no servidor;
+  // nunca tenta materializar os 30 mil pontos em memória no navegador.
+  useEffect(() => {
+    if (!npcSelecionado) {
+      geracaoLugaresReposicao.current += 1;
+      setLugaresReposicao([]);
+      setCursorLugaresReposicao(null);
+      setLugarDestinoReposicao("");
+      setErroReposicao(null);
+      setSucessoReposicao(null);
+      return;
+    }
+    const geracaoAtual = ++geracaoLugaresReposicao.current;
+    const termo = buscaLugarReposicao.trim();
+    setCarregandoLugaresReposicao(true);
+    setCarregandoMaisLugaresReposicao(false);
+    setErroReposicao(null);
+    setSucessoReposicao(null);
+    setLugarDestinoReposicao("");
+    setLugaresReposicao([]);
+    setCursorLugaresReposicao(null);
+    const timeout = window.setTimeout(() => {
+      void api.lugares(campaignId, { busca: termo || undefined, limite: 50 })
+        .then((resposta) => {
+          if (geracaoAtual !== geracaoLugaresReposicao.current) return;
+          setLugaresReposicao(resposta.lugares);
+          setCursorLugaresReposicao(resposta.nextCursor);
+        })
+        .catch((e: unknown) => {
+          if (geracaoAtual === geracaoLugaresReposicao.current) {
+            setErroReposicao(e instanceof Error ? e.message : "Não foi possível carregar os lugares.");
+          }
+        })
+        .finally(() => {
+          if (geracaoAtual === geracaoLugaresReposicao.current) setCarregandoLugaresReposicao(false);
+        });
+    }, termo ? 250 : 0);
+    return () => window.clearTimeout(timeout);
+  }, [campaignId, npcSelecionado, buscaLugarReposicao]);
+
+  const carregarMaisLugaresReposicao = async () => {
+    const cursor = cursorLugaresReposicao;
+    if (!cursor || carregandoMaisLugaresReposicao || carregandoLugaresReposicao) return;
+    const geracaoAtual = geracaoLugaresReposicao.current;
+    setCarregandoMaisLugaresReposicao(true);
+    try {
+      const resposta = await api.lugares(campaignId, {
+        busca: buscaLugarReposicao.trim() || undefined, limite: 50, cursor,
+      });
+      if (geracaoAtual !== geracaoLugaresReposicao.current) return;
+      setLugaresReposicao((atuais) => {
+        const ids = new Set(atuais.map((lugar) => lugar.id));
+        return [...atuais, ...resposta.lugares.filter((lugar) => !ids.has(lugar.id))];
+      });
+      setCursorLugaresReposicao(resposta.nextCursor);
+    } catch (e) {
+      if (geracaoAtual === geracaoLugaresReposicao.current) {
+        setErroReposicao(e instanceof Error ? e.message : "Não foi possível carregar mais lugares.");
+      }
+    } finally {
+      if (geracaoAtual === geracaoLugaresReposicao.current) setCarregandoMaisLugaresReposicao(false);
+    }
+  };
+
+  const reposicionarNpc = async () => {
+    if (!npcDetalhe || !lugarDestinoReposicao || reposicionando) return;
+    if (npcDetalhe.deslocamento?.status === "pendente"
+      || npcDetalhe.deslocamento?.status === "em_transito") {
+      setErroReposicao("Encerre o deslocamento atual antes de reposicionar este NPC.");
+      return;
+    }
+    setReposicionando(true);
+    setErroReposicao(null);
+    setSucessoReposicao(null);
+    try {
+      const resultado = await api.reposicionarPersonagem(campaignId, npcDetalhe.id, lugarDestinoReposicao);
+      const destino = lugaresReposicao.find((lugar) => lugar.id === resultado.personagem.currentPlaceId);
+      setSucessoReposicao(`NPC reposicionado para ${destino?.nome ?? "o lugar selecionado"}.`);
+      geracao.current += 1;
+      setAtualizacao((valor) => valor + 1);
+    } catch (e) {
+      setErroReposicao(e instanceof Error ? e.message : "Não foi possível reposicionar o NPC.");
+    } finally {
+      setReposicionando(false);
+    }
+  };
 
   const idsMapas = useMemo(() => [...new Set(
     npcs.flatMap((npc) => {
@@ -370,6 +468,50 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
                   <dt>Motivo do deslocamento</dt><dd>{npcDetalhe.deslocamento.motivo}</dd>
                 </>}
               </dl>
+              <section className="mapa-populacao-reposicionamento" aria-label="Reposicionar NPC">
+                <h4>Reposicionar NPC</h4>
+                {(npcDetalhe.deslocamento?.status === "pendente"
+                  || npcDetalhe.deslocamento?.status === "em_transito") ? (
+                  <p className="meta">Este NPC tem um deslocamento ativo. Encerre ou resolva o deslocamento antes de reposicioná-lo manualmente.</p>
+                ) : (
+                  <>
+                    <label>
+                      Buscar lugar de destino
+                      <input value={buscaLugarReposicao}
+                        onChange={(e) => setBuscaLugarReposicao(e.target.value)}
+                        placeholder="Nome do lugar" />
+                    </label>
+                    <label>
+                      Lugar de destino
+                      <select value={lugarDestinoReposicao}
+                        onChange={(e) => setLugarDestinoReposicao(e.target.value)}
+                        disabled={carregandoLugaresReposicao || lugaresReposicao.length === 0}>
+                        <option value="">{carregandoLugaresReposicao ? "Carregando lugares…" : "Selecionar lugar ativo…"}</option>
+                        {lugaresReposicao.map((lugar) => (
+                          <option key={lugar.id} value={lugar.id}>
+                            {lugar.nome}{lugar.tipo ? ` · ${lugar.tipo}` : ""}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    {cursorLugaresReposicao && (
+                      <button type="button" className="mini secundario"
+                        disabled={carregandoMaisLugaresReposicao}
+                        onClick={() => void carregarMaisLugaresReposicao()}>
+                        {carregandoMaisLugaresReposicao ? "Carregando…" : "Carregar mais lugares"}
+                      </button>
+                    )}
+                    <button type="button" className="mini"
+                      disabled={!lugarDestinoReposicao || reposicionando
+                        || npcDetalhe.lugarAtual?.id === lugarDestinoReposicao}
+                      onClick={() => void reposicionarNpc()}>
+                      {reposicionando ? "Reposicionando…" : "Mover NPC para este lugar"}
+                    </button>
+                  </>
+                )}
+                {erroReposicao && <p className="erro" role="alert">{erroReposicao}</p>}
+                {sucessoReposicao && <p className="meta" role="status">{sucessoReposicao}</p>}
+              </section>
               <button type="button" className="mini secundario" onClick={() => setNpcSelecionado(null)}>
                 Fechar detalhes
               </button>
