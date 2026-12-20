@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { files, worldPlaces, worldRoutes } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 
@@ -71,6 +71,52 @@ function mapasVisiveisNaTx(
     }
   }
   return visiveis;
+}
+
+/**
+ * Predicado SQL da mesma ACL aplicada por mapasVisiveisNaTx.
+ * Deve entrar no WHERE antes de LIMIT/OFFSET ou dos tetos BFS: filtrar
+ * somente depois permite que mapas privados consumam páginas/arestas e
+ * revelem sua quantidade por cursores ou pelo erro caminho_complexo.
+ */
+export function filtroMapaVisivelNaTxSql(
+  campaignId: string,
+  membershipIds: string[] = [],
+) {
+  const ids = [...new Set(membershipIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const destinatarioPermitido = ids.length > 0
+    ? sql`destinatario.value IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`
+    : sql`0 = 1`;
+
+  return sql`(
+    ${worldRoutes.mapaFileId} IS NULL
+    OR EXISTS (
+      SELECT 1
+      FROM files AS mapa_acl
+      WHERE mapa_acl.id = ${worldRoutes.mapaFileId}
+        AND mapa_acl.campaign_id = ${campaignId}
+        AND mapa_acl.status = 'aprovado'
+        AND (
+          mapa_acl.visibility = 'publica'
+          OR (
+            mapa_acl.visibility = 'selecionada'
+            AND EXISTS (
+              SELECT 1
+              FROM json_each(
+                CASE
+                  WHEN json_valid(mapa_acl.recipients) = 1
+                    AND json_type(mapa_acl.recipients) = 'array'
+                  THEN mapa_acl.recipients
+                  ELSE '[]'
+                END
+              ) AS destinatario
+              WHERE destinatario.type = 'text'
+                AND ${destinatarioPermitido}
+            )
+          )
+        )
+    )
+  )`;
 }
 
 export interface TrechoParaAutorizacao {
@@ -274,6 +320,9 @@ export function buscarCaminhoNaTx(
     return { ok: false, codigo: "caminho_inexistente" };
   }
 
+  const filtroMapa = visaoMestre
+    ? sql`1 = 1`
+    : filtroMapaVisivelNaTxSql(campaignId, membershipIds);
   const fila = [origemId];
   const visitados = new Set<string>([origemId]);
   const anterior = new Map<string, { placeId: string; routeId: string; profundidade: number }>();
@@ -289,14 +338,14 @@ export function buscarCaminhoNaTx(
         eq(worldRoutes.arquivado, false),
         eq(worldRoutes.origemPlaceId, atual),
         inArray(worldRoutes.sentido, ["bidirecional", "origem_para_destino"]),
-        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica"), filtroMapa]),
       )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
       tx.select().from(worldRoutes).where(and(
         eq(worldRoutes.campaignId, campaignId),
         eq(worldRoutes.arquivado, false),
         eq(worldRoutes.destinoPlaceId, atual),
         inArray(worldRoutes.sentido, ["bidirecional", "destino_para_origem"]),
-        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica"), filtroMapa]),
       )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
     ];
     const arestasPorId = new Map([...saidas, ...entradas].map((a) => [a.id, a]));
