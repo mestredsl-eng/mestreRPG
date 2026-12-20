@@ -2925,6 +2925,56 @@ export const fireStationResourceMovements = sqliteTable("fire_station_resource_m
   check("fire_station_resource_movements_balance_nonnegative", sql`saldo_antes >= 0 AND saldo_depois >= 0`),
 ]);
 
+// RESGATE-4: despacho especializado de uma guarnição real para chamado de incêndio.
+export const fireDispatches = sqliteTable("fire_dispatches", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  emergencyCallId: text("emergency_call_id").notNull().references(() => emergencyCalls.id, { onDelete: "cascade" }),
+  stationId: text("station_id").notNull().references(() => fireStations.id, { onDelete: "restrict" }),
+  stationVehicleId: text("station_vehicle_id").notNull().references(() => fireStationVehicles.id, { onDelete: "restrict" }),
+  leaderCharacterId: text("leader_character_id").notNull().references(() => characters.id, { onDelete: "restrict" }),
+  waterStockId: text("water_stock_id").notNull().references(() => fireStationStocks.id, { onDelete: "restrict" }),
+  status: text("status").notNull().default("despachado"), // despachado|em_campo|concluido|cancelado
+  routePlaceIds: text("route_place_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  routeIds: text("route_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms"),
+  resultado: text("resultado"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_dispatch_call_idx").on(t.campaignId, t.emergencyCallId),
+  uniqueIndex("fire_dispatch_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  uniqueIndex("fire_dispatch_vehicle_active_idx").on(t.campaignId, t.stationVehicleId)
+    .where(sql`status IN ('despachado','em_campo')`),
+  index("fire_dispatch_station_status_idx").on(t.campaignId, t.stationId, t.status, t.createdAt),
+]);
+
+export const fireDispatchCrew = sqliteTable("fire_dispatch_crew", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  dispatchId: text("dispatch_id").notNull().references(() => fireDispatches.id, { onDelete: "cascade" }),
+  crewMemberId: text("crew_member_id").notNull().references(() => fireStationCrew.id, { onDelete: "restrict" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "restrict" }),
+  funcao: text("funcao").notNull(),
+  qualificacoes: text("qualificacoes", { mode: "json" }).$type<string[]>().notNull().default([]),
+  status: text("status").notNull().default("reservado"), // reservado|liberado
+  reservadoMundoMs: integer("reservado_mundo_ms").notNull(),
+  liberadoMundoMs: integer("liberado_mundo_ms"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_dispatch_crew_member_active_idx").on(t.campaignId, t.crewMemberId)
+    .where(sql`status = 'reservado'`),
+  uniqueIndex("fire_dispatch_crew_character_active_idx").on(t.campaignId, t.characterId)
+    .where(sql`status = 'reservado'`),
+  index("fire_dispatch_crew_dispatch_idx").on(t.campaignId, t.dispatchId, t.status),
+]);
+
 export const transitRoutes = sqliteTable("transit_routes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
