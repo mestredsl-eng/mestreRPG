@@ -1005,9 +1005,10 @@ export const api = {
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
   // Visão integral e administrativa da população NPC — acesso exclusivo do Mestre.
-  mapaPopulacaoMestre: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
+  mapaPopulacaoMestre: (cid: string, opcoes: { cursor?: string; limite?: number; busca?: string } = {}) => {
     const params = new URLSearchParams();
     if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.busca?.trim()) params.set("busca", opcoes.busca.trim());
     params.set("limite", String(opcoes.limite ?? 100));
     return requisicao<PaginaPopulacaoMapaMestre>(
       `/campaigns/${cid}/mapa/populacao?${params.toString()}`,
