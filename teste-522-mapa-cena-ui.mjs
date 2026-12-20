@@ -43,7 +43,9 @@ try {
   const npcSecreto = crypto.randomUUID();
   const npcPrivadoNaCena = crypto.randomUUID();
   const npcVisibilidadeNumerica = crypto.randomUUID();
+  const npcVisibilidadeNumericaExtra = crypto.randomUUID();
   const npcMorto = crypto.randomUUID();
+  const npcMortoExtra = crypto.randomUUID();
   const npcRotaRestrita = crypto.randomUUID();
   const npcMapaPrivado = crypto.randomUUID();
   const npcMapaSelecionado = crypto.randomUUID();
@@ -180,10 +182,23 @@ try {
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
     inserirNpc.run(
+      npcVisibilidadeNumericaExtra, c.campId, c.membMestre, null, "NPC com visibilidade numérica extra",
+      JSON.stringify({ __npcVisivel: { visivel: 1 } }),
+      "{}", "aprovada", 1, lugarIsolado, agora, agora,
+    );
+    inserirNpc.run(
       npcMorto, c.campId, c.membMestre, null, "NPC com morte vigente",
       JSON.stringify({
         __npcVisivel: { visivel: true },
         __morte: [{ em: new Date(agora - 1000).toISOString(), causa: null, revertidaEm: null }],
+      }),
+      "{}", "aprovada", 1, lugarIsolado, agora, agora,
+    );
+    inserirNpc.run(
+      npcMortoExtra, c.campId, c.membMestre, null, "NPC com morte vigente extra",
+      JSON.stringify({
+        __npcVisivel: { visivel: true },
+        __morte: [{ em: new Date(agora - 2000).toISOString(), causa: null, revertidaEm: null }],
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
@@ -420,8 +435,12 @@ try {
   // registro no local; a regra de visibilidade deve valer antes da paginação.
   const dbCursorPrivacidade = abrirDb(BANCO);
   try {
+    // Dois privados, dois com flag numérica e dois mortos: qualquer filtro
+    // ausente por si só já excede o limite 1 e precisa gerar cursor (falha).
     dbCursorPrivacidade.prepare("update characters set current_place_id=? where id=?")
       .run(lugarIsolado, personagemJogador);
+    dbCursorPrivacidade.prepare("update characters set current_place_id=? where id=?")
+      .run(lugarIsolado, npcPrivadoNaCena);
     const respostaCursorPrivacidade = await fetch(
       `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${personagemJogador}&cursorPersonagens=0&limitePersonagens=1`,
       { headers: { cookie: jogador.cookie } },
@@ -438,6 +457,8 @@ try {
   } finally {
     dbCursorPrivacidade.prepare("update characters set current_place_id=? where id=?")
       .run(lugarA, personagemJogador);
+    dbCursorPrivacidade.prepare("update characters set current_place_id=? where id=?")
+      .run(lugarC, npcPrivadoNaCena);
     dbCursorPrivacidade.close();
   }
 
