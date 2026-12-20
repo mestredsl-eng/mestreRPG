@@ -75,6 +75,7 @@ try {
       npcVisivel, c.campId, c.membMestre, null, "NPC Visível da Cena",
       JSON.stringify({
         __npcVisivel: { visivel: true },
+        __simulacao: { acao: "trabalhar", motivo: "Expediente Global", mundoMs: agora },
         segredoInterno: "SEGREDO-NAO-PODE-VAZAR",
         destinoSecreto: "LOCAL-ULTRA-PRIVADO",
         __viagem: {
@@ -206,6 +207,34 @@ try {
       && !JSON.stringify(dadosPopulacaoCompleta).includes("SEGREDO-NAO-PODE-VAZAR")
       && !JSON.stringify(dadosPopulacaoCompleta).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
       && !JSON.stringify(dadosPopulacaoCompleta).includes("LOCAL-ULTRA-PRIVADO"));
+
+  const buscaAtividadeNpc = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("Expediente Global")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosBuscaAtividadeNpc = await buscaAtividadeNpc.json();
+  t("busca global encontra NPC pelo campo de atividade, mesmo fora da busca local da página",
+    buscaAtividadeNpc.status === 200
+      && dadosBuscaAtividadeNpc.npcs?.length === 1
+      && dadosBuscaAtividadeNpc.npcs[0]?.id === npcVisivel);
+
+  const buscaLocalNpc = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("Lugar Isolado")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosBuscaLocalNpc = await buscaLocalNpc.json();
+  t("busca global encontra NPC pelo nome do local atual",
+    buscaLocalNpc.status === 200
+      && dadosBuscaLocalNpc.npcs?.length === 1
+      && dadosBuscaLocalNpc.npcs[0]?.id === npcSecreto);
+
+  const buscaLiteralNpc = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("%")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosBuscaLiteralNpc = await buscaLiteralNpc.json();
+  t("busca global trata % como caractere literal, não curinga",
+    buscaLiteralNpc.status === 200 && dadosBuscaLiteralNpc.npcs?.length === 0);
 
   const consultaNpcComoJogador = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}`,
@@ -342,11 +371,24 @@ try {
   }));
   t("Mestre abre detalhe do NPC selecionado na visão mundial",
     temLocalAtual && temProximaParada && temDestinoFinal);
-  await painelPopulacao.getByLabel("Buscar nos NPCs carregados").fill("NPC Oculto do Mestre");
-  t("busca da visão mundial filtra nome sem consultar a população inteira no navegador",
+  await painelPopulacao.getByLabel("Buscar em toda a população NPC").fill("NPC Oculto do Mestre");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Oculto do Mestre");
+  }, null, { timeout: 10000 });
+  t("busca global localiza NPC pelo nome no servidor, sem paginar o restante da campanha",
     await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
-      && await painelPopulacao.getByText("NPC Oculto do Mestre", { exact: true }).count() > 0
       && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Oculto do Mestre");
+
+  await painelPopulacao.getByLabel("Buscar em toda a população NPC").fill("Expediente Global");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Visível da Cena");
+  }, null, { timeout: 10000 });
+  t("busca global localiza NPC pela atividade registrada no servidor",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Visível da Cena");
   t("painel mundial não exibe segredos privados das fichas",
     !(await pageMestre.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
       && !(await pageMestre.locator("body").innerText()).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR"));
