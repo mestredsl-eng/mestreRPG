@@ -683,6 +683,20 @@ describe("proveniência do sangue e reserva de despertar", () => {
     assert.equal(temFonteSangueElegivelParaDespertar(alimentacao.estado), true);
     assert.equal(alimentacao.estado.fontes?.length, 2, "saldo antigo fica separado do novo lote rastreado");
 
+    const replayComOutroDoador = registrarRecuperacaoSangue(alimentacao.dados, {
+      ...AUTOR,
+      requestId: REQ1,
+      quantidade: 2,
+      habilitada: true,
+      fonteCredito: {
+        tipo: "alimentacao",
+        doadorCharacterId: PID2,
+        categoriaDoador: "MH",
+      },
+    });
+    assert.equal(replayComOutroDoador.ok, false);
+    if (!replayComOutroDoador.ok) assert.equal(replayComOutroDoador.codigo, "uso_conflito");
+
     const gastoComum = registrarUsoD10(alimentacao.dados, {
       ...AUTOR, testId: TEST1, custo: 1,
     });
