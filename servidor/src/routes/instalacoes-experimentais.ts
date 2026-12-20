@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
 import {
-  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,staffPodeExecutarTarefaNaTx,
+  instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,staffPodeExecutarTarefaNaTx,
 } from "../lib/instalacoes-experimentais.js";
 
 const db=getDb();
@@ -232,6 +232,7 @@ instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requireP
     if(!task)return {status:404,codigo:"tarefa_nao_encontrada"};
     if(task.status==="concluida"||task.status==="cancelada")return {status:409,codigo:"tarefa_encerrada_terminal"};
     if(m.role!=="mestre"){
+      if(!instalacaoAtivaNaTx(tx,cid(req),iid(req)))return {status:403,codigo:"instalacao_inativa"};
       if(d.status==="cancelada")return {status:403,codigo:"somente_mestre_cancela_tarefa"};
       if(!d.characterId)return {status:400,codigo:"personagem_obrigatorio"};
       if(!personagemJogavelNaTx(tx,cid(req),m.id,d.characterId))
