@@ -114,16 +114,13 @@ function coerenteComCampanha(estado: EstadoCampanha, cid: string): boolean {
   if (exp1.some((rows) => rows !== undefined) &&
       (exp1.some((rows) => !Array.isArray(rows)) || !Array.isArray(estado.properties) || soc1.some((rows) => !Array.isArray(rows)))) return false;
   const factionIds = new Set((estado.factions ?? []).map((r) => r.id));
-  const factionMemberIds = new Set((estado.factionMembers ?? []).map((r) => r.id));
   const factionMemberById = new Map((estado.factionMembers ?? []).map((r) => [r.id, r]));
-  const knowledgeIds = new Set((estado.factionKnowledge ?? []).map((r) => r.id));
   const knowledgeById = new Map((estado.factionKnowledge ?? []).map((r) => [r.id, r]));
   const propertyIds = new Set((estado.properties ?? []).map((r) => r.id));
   const factionById = new Map((estado.factions ?? []).map((r) => [r.id, r]));
   const propertyById = new Map((estado.properties ?? []).map((r) => [r.id, r]));
   const installationIds = new Set((estado.experimentalInstallations ?? []).map((r) => r.id));
   const installationById = new Map((estado.experimentalInstallations ?? []).map((r) => [r.id, r]));
-  const staffIds = new Set((estado.experimentalInstallationStaff ?? []).map((r) => r.id));
   const staffById = new Map((estado.experimentalInstallationStaff ?? []).map((r) => [r.id, r]));
   const taskIds = new Set((estado.experimentalInstallationTasks ?? []).map((r) => r.id));
   const characterIds = new Set(estado.characters.map((r) => r.id));
