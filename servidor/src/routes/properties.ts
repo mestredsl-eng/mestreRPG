@@ -94,16 +94,19 @@ function hashImovel(atorMembershipId: string, partes: Record<string, unknown>): 
  *  para titular (personagem dono ou gestor da empresa dona) e mestre —
  *  registro imobiliário é público, preço/Endereço são restritos
  *  (contrato §2 + adjudicação do corte). */
-function projetar(p: PropRow, veRestrito: boolean, ocultarLocalizacao = false) {
+export function projetarPropriedade(p: PropRow, veRestrito: boolean, ocultarLocalizacao = false, compartimentada = false) {
   return {
     id: p.id,
     campaignId: p.campaignId,
-    territoryId: ocultarLocalizacao ? null : p.territoryId,
-    worldPlaceId: ocultarLocalizacao ? null : p.worldPlaceId,
+    // IDs cartográficos permanecem internos mesmo para quem recebeu o grant
+    // textual de localização; o mapa usa o serviço canônico de percepção.
+    territoryId: compartimentada ? null : p.territoryId,
+    worldPlaceId: compartimentada ? null : p.worldPlaceId,
     tipo: p.tipo,
-    descricao: ocultarLocalizacao ? null : p.descricao,
+    descricao: compartimentada ? null : ocultarLocalizacao ? null : p.descricao,
     status: p.status,
-    occupantCharacterId: ocultarLocalizacao ? null : p.occupantCharacterId,
+    // Ocupantes não são liberados pelo grant de localização.
+    occupantCharacterId: compartimentada ? null : ocultarLocalizacao ? null : p.occupantCharacterId,
     aluguelCents: p.aluguelCents,
     aluguelPeriodicidade: p.aluguelPeriodicidade,
     createdAt: p.createdAt,
@@ -197,7 +200,8 @@ async function projetarImovelParaMembro(cid: string, p: PropRow, membership: Mem
     veRestritoImovel(cid, p, membership),
     Promise.resolve(visibilidadeLocalizacoes(cid, membership)),
   ]);
-  return projetar(p, veRestrito, localizacaoOculta(p, visibilidade));
+  const compartimentada = membership.role !== "mestre" && visibilidade.protectedPropertyIds.has(p.id);
+  return projetarPropriedade(p, veRestrito, localizacaoOculta(p, visibilidade), compartimentada);
 }
 
 /** Valida refs fracas na escrita: territory existe na campanha;
@@ -364,10 +368,13 @@ propertiesRouter.get("/", async (req, res) => {
   // explícito de localização, inclusive para titular/gestor do imóvel.
   const visibilidade = visibilidadeLocalizacoes(cid, membership);
   const rowsVisiveis = rows.filter((p) => !localizacaoOculta(p, visibilidade));
-  const out = await Promise.all(rowsVisiveis.map(async (p) => ({
-    ...projetar(p, await veRestritoImovel(cid, p, membership)),
-    moradores: moradoresPorProp.get(p.id) ?? [],
-  })));
+  const out = await Promise.all(rowsVisiveis.map(async (p) => {
+    const compartimentada = membership.role !== "mestre" && visibilidade.protectedPropertyIds.has(p.id);
+    return {
+      ...projetarPropriedade(p, await veRestritoImovel(cid, p, membership), false, compartimentada),
+      moradores: compartimentada ? [] : moradoresPorProp.get(p.id) ?? [],
+    };
+  }));
   res.json({ propriedades: out });
 });
 
@@ -386,8 +393,9 @@ propertiesRouter.get("/moradia/:characterId", async (req, res) => {
   const visibilidade = visibilidadeLocalizacoes(cid, membership);
   if (localizacaoOculta(p, visibilidade)) return res.json({ moradia: null });
   const veRestrito = await veRestritoImovel(cid, p, membership);
-  res.json({ moradia: { ...projetar(p, veRestrito),
-    moradores: (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
+  const compartimentada = membership.role !== "mestre" && visibilidade.protectedPropertyIds.has(p.id);
+  res.json({ moradia: { ...projetarPropriedade(p, veRestrito, false, compartimentada),
+    moradores: compartimentada ? [] : (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
       .from(characters)
       .where(and(eq(characters.campaignId, cid), eq(characters.residencePropertyId, p.id))).all()) } });
 });
