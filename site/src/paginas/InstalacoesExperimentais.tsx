@@ -223,8 +223,10 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
                   <div className="formulario">
                     <h4>Equipe ativa</h4>
                     {(detalhes[item.id]?.equipe ?? []).map((staff) => <div className="linha-entre" key={staff.id}>
-                      <span>{staff.characterName} · {staff.functionKey || "Sem função"}</span>
-                      <button className="mini perigo" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "suspenso")}>Suspender</button>
+                      <span>{staff.characterName} · {staff.functionKey || "Sem função"} · {staff.status}</span>
+                      {staff.status === "ativo"
+                        ? <button className="mini perigo" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "suspenso")}>Suspender</button>
+                        : <button className="mini" type="button" onClick={() => void alterarStatusEquipe(item, staff.id, "ativo")}>Reativar</button>}
                     </div>)}
                     <div className="grade-2">
                       <label>Personagem<select value={novoMembro[item.id]?.characterId ?? ""} onChange={(e) => setNovoMembro((v) => ({ ...v, [item.id]: { characterId: e.target.value, functionKey: v[item.id]?.functionKey ?? "" } }))}><option value="">Selecione…</option>{personagens.map((p) => <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : ""}</option>)}</select></label>
@@ -232,7 +234,12 @@ export default function InstalacoesExperimentais({ campaignId }: { campaignId: s
                     </div>
                     <button type="button" className="mini" disabled={!novoMembro[item.id]?.characterId} onClick={() => void adicionarMembro(item)}>Adicionar à equipe</button>
                     <h4>Tarefas</h4>
-                    {(detalhes[item.id]?.tarefas ?? []).map((task) => <p key={task.id}>{task.title} · {task.status} · prioridade {task.priority}</p>)}
+                    {(detalhes[item.id]?.tarefas ?? []).map((task) => <div className="linha-entre" key={task.id}>
+                      <span>{task.title} · {task.status} · prioridade {task.priority}</span>
+                      {task.status !== "concluida" && task.status !== "cancelada" && <select aria-label={`Status da tarefa ${task.title}`} value={task.status} onChange={(e) => void requisicao(campaignId, `instalacoes-experimentais/${encodeURIComponent(item.id)}/tarefas/${encodeURIComponent(task.id)}`, { method: "PATCH", body: JSON.stringify({ status: e.target.value }) }).then(carregar).catch((e) => setErro(e instanceof Error ? e.message : "Falha ao alterar tarefa"))}>
+                        <option value="pendente">Pendente</option><option value="em_andamento">Em andamento</option><option value="bloqueada">Bloqueada</option><option value="concluida">Concluída</option><option value="cancelada">Cancelada</option>
+                      </select>}
+                    </div>)}
                     <label>Título<input maxLength={160} value={novaTarefa[item.id]?.title ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: e.target.value, instructions: v[item.id]?.instructions ?? "", assignedStaffId: v[item.id]?.assignedStaffId ?? "" } }))} /></label>
                     <label>Instruções<textarea rows={2} maxLength={4000} value={novaTarefa[item.id]?.instructions ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: v[item.id]?.title ?? "", instructions: e.target.value, assignedStaffId: v[item.id]?.assignedStaffId ?? "" } }))} /></label>
                     <label>Responsável<select value={novaTarefa[item.id]?.assignedStaffId ?? ""} onChange={(e) => setNovaTarefa((v) => ({ ...v, [item.id]: { title: v[item.id]?.title ?? "", instructions: v[item.id]?.instructions ?? "", assignedStaffId: e.target.value } }))}><option value="">Sem responsável</option>{(detalhes[item.id]?.equipe ?? []).map((staff) => <option key={staff.id} value={staff.id}>{staff.characterName}</option>)}</select></label>
