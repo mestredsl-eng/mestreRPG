@@ -53,6 +53,16 @@ function aprovarPersonagem(charId) {
     w.prepare("update characters set status='aprovada' where id=?").run(charId);
   } finally { w.close(); }
 }
+
+// A ficha aprovada é somente leitura para o jogador. A regressão de
+// atualização de updatedAt precisa testar o salvamento em uma ficha
+// realmente editável, então a reabertura é explícita no cenário.
+function reabrirPersonagem(charId) {
+  const w = db();
+  try {
+    w.prepare("update characters set status='reaberta' where id=?").run(charId);
+  } finally { w.close(); }
+}
 function setSangueConfig(campId, sangue) {
   const w = db();
   try {
@@ -563,6 +573,11 @@ try {
     }, { timeout: 15000 });
     t("UI. painel mantém saldo correto após releitura autoritativa", (await saldoNaTela(page)) === 4, `saldoTela=${await saldoNaTela(page)} db=${saldoDe(CHAR)}`);
 
+    // Ficha aprovada é bloqueada para o jogador. Reabrimos pelo
+    // cenário de Mestre antes de validar edição/salvamento após o ACK.
+    reabrirPersonagem(CHAR);
+    await page.reload({ waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Editar ficha" }).waitFor({ state: "visible", timeout: 15000 });
     // A confirmação também sincroniza updatedAt no detalhe: o jogador
     // pode editar/salvar em seguida sem 409 nem descarte do formulário.
     await page.getByRole("button", { name: "Editar ficha" }).click();
