@@ -130,7 +130,7 @@ export interface PersonagemVisivel {
 
 export interface ProjecaoVisivel {
   alcance: string[];
-  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null; mapaFileId?: string | null }[];
   npcs: Omit<PersonagemVisivel, "self">[];
   jogadores: Omit<PersonagemVisivel, "self">[];
   proprio: PersonagemVisivel | null;
@@ -354,6 +354,9 @@ export function entidadesVisiveisNaTx(
         id: p.id, nome: p.nome, tipo: p.tipo,
         posX: mapaOk ? p.posX : null,
         posY: mapaOk ? p.posY : null,
+        // O vínculo administrativo é necessário ao Mestre para identificar
+        // o mapa de origem; nunca é enviado ao habitante/jogador.
+        ...(visaoMestre ? { mapaFileId: p.mapaFileId } : {}),
       };
     });
 

@@ -29,6 +29,15 @@ async function login(page, username, password) {
   await page.getByText("Servidor online").waitFor({ timeout: 15000 });
 }
 
+
+async function selecionarOpcaoDisponivel(page, rotulo, valor) {
+  const seletor = page.getByLabel(rotulo);
+  await seletor.waitFor({ state: "visible", timeout: 15000 });
+  await seletor.locator(`option[value="${valor}"]`)
+    .waitFor({ state: "attached", timeout: 20000 });
+  await seletor.selectOption(valor);
+}
+
 async function abrirUber(page, nomePersonagem) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText(CAMPANHA, { exact: true }).first().click();
@@ -150,9 +159,9 @@ try {
   vigiar(pageP, "passageiro");
   await login(pageP, "passageiro_ui", "senha-jogador-123");
   await abrirUber(pageP, "Passageiro Uber UI");
-  await pageP.getByLabel("Personagem passageiro").selectOption(passageiro);
-  await pageP.getByLabel("Local de partida").selectOption(origemId);
-  await pageP.getByLabel("Destino").selectOption(destinoId);
+  await selecionarOpcaoDisponivel(pageP, "Personagem passageiro", passageiro);
+  await selecionarOpcaoDisponivel(pageP, "Local de partida", origemId);
+  await selecionarOpcaoDisponivel(pageP, "Destino", destinoId);
   await pageP.getByRole("button", { name: "Solicitar Uber", exact: true }).click();
   const cardP = pageP.locator(".corrida-card").first();
   await cardP.getByText("Procurando motorista", { exact: true }).waitFor({ timeout: 15000 });
@@ -166,7 +175,7 @@ try {
   await login(pageD, "motorista_ui", "senha-jogador-123");
   await abrirUber(pageD, "Motorista Uber UI");
   await pageD.getByRole("tab", { name: "Motorista", exact: true }).click();
-  await pageD.getByLabel("Personagem motorista").selectOption(motorista);
+  await selecionarOpcaoDisponivel(pageD, "Personagem motorista", motorista);
   await pageD.getByRole("button", { name: "Ficar online para corridas", exact: true }).click();
   await pageD.getByRole("button", { name: "Atualizar chamadas", exact: true }).click();
   const chamada = pageD.locator(".corrida-card").filter({ hasText: "Origem Uber UI" });

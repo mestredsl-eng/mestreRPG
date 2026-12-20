@@ -883,7 +883,7 @@ try {
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   const seletorImagemFalha = pageMestre.getByLabel("Personagem de referência");
-  for (let pagina = 0; pagina < 10
+  for (let pagina = 0; pagina < 100
     && await seletorImagemFalha.locator(`option[value="${personagemJogador}"]`).count() === 0;
     pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
@@ -897,6 +897,8 @@ try {
         || select.options.length > quantidadeAntes);
     }, { id: personagemJogador, quantidadeAntes: opcoesAntes }, { timeout: 15000 });
   }
+  await seletorImagemFalha.locator(`option[value="${personagemJogador}"]`)
+    .waitFor({ state: "attached", timeout: 15000 });
   await seletorImagemFalha.selectOption(personagemJogador);
   await pageMestre.getByLabel("Imagem do mapa").selectOption(arquivoMapaSelecionado);
   await pageMestre.getByText(/Imagem de mapa indisponível/).waitFor({ timeout: 10000 });
