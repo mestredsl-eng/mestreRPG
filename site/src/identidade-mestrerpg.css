@@ -1,0 +1,591 @@
+/*
+ * MestreRPG — identidade visual autoral "Crônicas da Penumbra"
+ * Direção de arte: fantasia sombria cinematográfica, arquivo arcano e
+ * atmosfera gótica contemporânea. Inspirada por referências do gênero,
+ * sem reutilizar marcas, artes, fontes ou layouts de terceiros.
+ *
+ * Esta camada é exclusivamente visual: não altera regras de domínio,
+ * estrutura de navegação, contratos de API ou comportamento dos componentes.
+ */
+
+:root {
+  --mrpg-ink: #0a090d;
+  --mrpg-ink-soft: #100d13;
+  --mrpg-panel: #17121a;
+  --mrpg-panel-raised: #211923;
+  --mrpg-panel-glass: rgba(20, 15, 22, .88);
+  --mrpg-line: rgba(177, 139, 145, .18);
+  --mrpg-line-strong: rgba(184, 92, 105, .42);
+  --mrpg-accent: var(--horror-destaque, var(--horror-vinho, #8d3d4b));
+  --mrpg-accent-light: var(--horror-destaque-claro, var(--horror-vinho-claro, #b85c69));
+  --mrpg-gold: var(--horror-ambar, #b99a62);
+  --mrpg-paper: #eee7e4;
+  --mrpg-muted: #b4a9b1;
+  --mrpg-serif: "Palatino Linotype", "Book Antiqua", Georgia, "Times New Roman", serif;
+  --mrpg-sans: "Segoe UI", Inter, system-ui, -apple-system, sans-serif;
+  --mrpg-shadow-deep: 0 24px 64px rgba(0, 0, 0, .38);
+  --mrpg-shadow-card: 0 12px 32px rgba(0, 0, 0, .24);
+  --mrpg-radius-panel: 13px;
+  --mrpg-radius-control: 8px;
+}
+
+/* Base tipográfica e atmosfera */
+html {
+  background: var(--mrpg-ink);
+  scroll-padding-top: 5rem;
+}
+
+body {
+  color: var(--mrpg-paper);
+  font-family: var(--mrpg-sans);
+  font-size: 15px;
+  line-height: 1.58;
+  letter-spacing: .006em;
+  background:
+    radial-gradient(ellipse at 50% -18rem, rgba(117, 49, 67, .19), transparent 48rem),
+    radial-gradient(ellipse at 100% 55%, rgba(70, 48, 72, .09), transparent 42rem),
+    linear-gradient(155deg, #100d13 0%, #0b090e 56%, #100d13 100%);
+  background-attachment: fixed;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+#root {
+  min-height: 100vh;
+}
+
+::selection {
+  color: #fff8f4;
+  background: color-mix(in srgb, var(--mrpg-accent) 78%, #2b1720);
+}
+
+:where(h1, h2, h3, h4, h5) {
+  color: #f1e9e7;
+  font-family: var(--mrpg-serif);
+  font-weight: 600;
+  line-height: 1.16;
+  letter-spacing: .012em;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: clamp(1.9rem, 3vw, 2.65rem);
+  letter-spacing: -.018em;
+  text-shadow: 0 5px 28px rgba(0, 0, 0, .32);
+}
+
+h2 {
+  font-size: clamp(1.25rem, 2vw, 1.62rem);
+}
+
+h3 {
+  font-size: 1.12rem;
+}
+
+h4 {
+  font-size: .98rem;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+a {
+  color: #d7a6ad;
+  text-decoration-color: rgba(215, 166, 173, .42);
+  text-underline-offset: 3px;
+  transition: color .18s ease, text-decoration-color .18s ease;
+}
+
+a:hover {
+  color: #f2c6cb;
+  text-decoration-color: currentColor;
+}
+
+:where(button, input, select, textarea) {
+  font-family: var(--mrpg-sans);
+}
+
+:where(button, a, input, select, textarea):focus-visible {
+  outline: 2px solid var(--mrpg-accent-light);
+  outline-offset: 3px;
+}
+
+/* Cabeçalho e navegação: uma barra de comando, não um painel genérico. */
+.topo {
+  min-height: 3.65rem;
+  border-bottom: 1px solid var(--mrpg-line-strong);
+  background:
+    linear-gradient(100deg, rgba(29, 20, 29, .97), rgba(13, 11, 16, .96) 58%, rgba(23, 16, 23, .97));
+  box-shadow: 0 10px 34px rgba(0, 0, 0, .34), 0 1px 0 rgba(255, 238, 232, .035) inset;
+  -webkit-backdrop-filter: blur(18px) saturate(120%);
+  backdrop-filter: blur(18px) saturate(120%);
+}
+
+.topo::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 1px;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent, rgba(185, 154, 98, .28), var(--mrpg-accent-light), rgba(185, 154, 98, .22), transparent);
+  opacity: .72;
+}
+
+.topo .marca {
+  color: #f4e9e8;
+  font-family: var(--mrpg-serif);
+  font-size: 1.24rem;
+  font-weight: 700;
+  letter-spacing: .045em;
+  text-shadow: 0 0 24px rgba(184, 92, 105, .2);
+}
+
+.topo .marca .icone-interface {
+  color: var(--mrpg-gold);
+  filter: drop-shadow(0 0 8px rgba(185, 154, 98, .22));
+}
+
+.topo .topo-grupo button,
+.topo nav button {
+  border-radius: 7px;
+  transition:
+    color .18s ease,
+    border-color .18s ease,
+    background .18s ease,
+    box-shadow .18s ease,
+    transform .18s ease;
+}
+
+.topo .topo-grupo button:hover:not(:disabled),
+.topo nav button:hover:not(:disabled) {
+  color: #fff5f2;
+  border-color: rgba(184, 92, 105, .38);
+  background: rgba(112, 49, 64, .2);
+}
+
+.topo .topo-grupo button.ativo,
+.topo nav button.ativo {
+  color: #fff4f0;
+  border-color: rgba(184, 92, 105, .58);
+  background:
+    linear-gradient(135deg, rgba(112, 49, 64, .42), rgba(42, 29, 43, .84));
+  box-shadow: 0 0 0 1px rgba(184, 92, 105, .1) inset, 0 5px 18px rgba(0, 0, 0, .2);
+}
+
+.topo .topo-grupo button.sair,
+.topo nav button.sair {
+  color: #dca0a6;
+}
+
+.topo .topo-nav-util button.conta-avatar .avatar-iniciais {
+  border-color: rgba(185, 154, 98, .48);
+  background: linear-gradient(145deg, rgba(112, 49, 64, .66), rgba(38, 27, 39, .94));
+  box-shadow: 0 0 0 3px rgba(185, 154, 98, .055);
+}
+
+/* Largura e cabeçalhos de página */
+main.container {
+  padding-top: clamp(1.35rem, 3vw, 2.35rem);
+  padding-bottom: clamp(2rem, 5vw, 4rem);
+}
+
+.pagina-cabecalho {
+  position: relative;
+  align-items: flex-end;
+  gap: 1.1rem;
+  margin-bottom: 1.15rem;
+  padding: 0 0 .9rem;
+  border-bottom: 1px solid var(--mrpg-line);
+}
+
+.pagina-cabecalho::after {
+  content: "";
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  width: clamp(3.5rem, 12vw, 7rem);
+  height: 1px;
+  background: linear-gradient(90deg, var(--mrpg-gold), var(--mrpg-accent-light), transparent);
+}
+
+.pagina-cabecalho h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 3vw, 2.45rem);
+}
+
+.pagina-subtitulo,
+.subtitulo {
+  color: var(--mrpg-muted);
+  letter-spacing: .018em;
+}
+
+.meta {
+  color: #a99da7;
+  font-size: .84rem;
+  letter-spacing: .015em;
+}
+
+/* Superfícies: planos de profundidade e iluminação editorial */
+.cartao {
+  position: relative;
+  overflow: clip;
+  border: 1px solid var(--mrpg-line);
+  border-radius: var(--mrpg-radius-panel);
+  background:
+    linear-gradient(145deg, rgba(34, 26, 37, .96), rgba(18, 14, 21, .98) 72%),
+    var(--mrpg-panel);
+  box-shadow: var(--mrpg-shadow-card), 0 1px 0 rgba(255, 245, 240, .035) inset;
+}
+
+.cartao::before {
+  background: linear-gradient(90deg, transparent, rgba(185, 154, 98, .32), var(--mrpg-accent-light), rgba(185, 154, 98, .18), transparent);
+  opacity: .76;
+}
+
+.cartao h2 {
+  color: #f0e6e4;
+  font-family: var(--mrpg-serif);
+  font-weight: 600;
+  letter-spacing: .018em;
+}
+
+.cartao h3,
+.ficha-secao h3 {
+  color: #d6b8ad;
+}
+
+.cartao-campanha,
+.cartao-item,
+.nivel-item,
+.ficha-secao {
+  border-color: var(--mrpg-line);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .16), 0 1px 0 rgba(255, 245, 240, .025) inset;
+}
+
+.cartao-campanha:hover,
+.cartao-item:hover,
+.nivel-item:hover {
+  border-color: var(--mrpg-line-strong);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, .28), 0 0 0 1px rgba(184, 92, 105, .075) inset;
+}
+
+.cartao-campanha-imersivo {
+  border-radius: 13px;
+  background-color: #151018;
+  box-shadow: 0 18px 42px rgba(0, 0, 0, .3);
+}
+
+.cartao-campanha-imersivo::after {
+  background:
+    linear-gradient(90deg, rgba(10, 8, 13, .9) 0%, rgba(12, 9, 15, .66) 46%, rgba(12, 9, 15, .16) 100%),
+    linear-gradient(0deg, rgba(9, 7, 11, .72), transparent 74%),
+    linear-gradient(180deg, rgba(9, 7, 11, .12), transparent 24%);
+}
+
+.cartao-campanha-conteudo {
+  padding: 1.2rem 1.35rem 1.15rem;
+}
+
+.cartao-campanha-nome {
+  color: #fff0eb;
+  font-family: var(--mrpg-serif);
+  font-size: clamp(1.25rem, 2vw, 1.65rem);
+  letter-spacing: .018em;
+  text-shadow: 0 3px 18px rgba(0, 0, 0, .72);
+}
+
+.campanha-meta {
+  color: #d0b9b8;
+  letter-spacing: .09em;
+}
+
+/* Fichas, inventário e painéis de campanha */
+.ficha-secao {
+  border-radius: 11px;
+  background:
+    linear-gradient(145deg, rgba(30, 24, 34, .98), rgba(15, 13, 19, .98));
+}
+
+.ficha-secao h3 {
+  font-family: var(--mrpg-serif);
+  font-size: .94rem;
+  font-weight: 700;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  border-bottom-color: rgba(185, 154, 98, .22);
+}
+
+.ficha-subsecao h4 {
+  color: #c2a9a9;
+  font-family: var(--mrpg-sans);
+  font-size: .76rem;
+  font-weight: 700;
+  letter-spacing: .085em;
+}
+
+.ficha .campo:has(.seletor-bolinhas) {
+  border-color: rgba(177, 139, 145, .2);
+  border-radius: 9px;
+  background: linear-gradient(145deg, rgba(23, 18, 27, .94), rgba(12, 11, 16, .96));
+}
+
+.ficha .campo:has(.seletor-bolinhas):focus-within {
+  border-color: var(--mrpg-line-strong);
+  box-shadow: 0 0 0 2px rgba(184, 92, 105, .08);
+}
+
+.cartao-item {
+  background: linear-gradient(145deg, rgba(30, 24, 34, .96), rgba(16, 13, 19, .98));
+}
+
+.cartao-item.selecionado {
+  border-color: var(--mrpg-accent-light);
+  box-shadow: 0 0 0 1px rgba(184, 92, 105, .16) inset, 0 8px 22px rgba(0, 0, 0, .2);
+}
+
+.painel-pontos,
+.painel-sangue-leitura {
+  border-color: var(--mrpg-line);
+  background: rgba(12, 10, 15, .72);
+}
+
+/* Controles: contraste consistente e hierarquia de ação */
+button {
+  border-radius: var(--mrpg-radius-control);
+  font-weight: 650;
+  letter-spacing: .012em;
+}
+
+button:not([class]),
+button.primario {
+  border: 1px solid color-mix(in srgb, var(--mrpg-accent) 74%, #f1d6cb 26%);
+  background: linear-gradient(145deg,
+    color-mix(in srgb, var(--mrpg-accent) 84%, #f0d2c5 16%),
+    color-mix(in srgb, var(--mrpg-accent) 72%, #100b10 28%));
+  box-shadow: 0 5px 15px rgba(0, 0, 0, .22), 0 1px 0 rgba(255, 239, 232, .1) inset;
+}
+
+button:not([class]):hover:not(:disabled),
+button.primario:hover:not(:disabled) {
+  filter: brightness(1.12);
+  box-shadow: 0 8px 20px rgba(70, 25, 39, .3), 0 1px 0 rgba(255, 239, 232, .13) inset;
+}
+
+button.secundario,
+button.mini,
+a.secundario {
+  border: 1px solid var(--mrpg-line);
+  background: linear-gradient(145deg, #302633, #211b26);
+  color: #e6dadd;
+}
+
+button.secundario:hover:not(:disabled),
+button.mini:hover:not(:disabled),
+a.secundario:hover {
+  border-color: var(--mrpg-line-strong);
+  background: linear-gradient(145deg, #3a2a38, #29202d);
+}
+
+button.perigo,
+button.mini.perigo {
+  border-color: rgba(193, 83, 91, .48);
+  background: linear-gradient(145deg, #78343e, #4d222d);
+}
+
+button.link {
+  color: #d8aab0;
+}
+
+:where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([type="hidden"]):not([type="image"]):not([type="color"])),
+select,
+textarea {
+  border-color: rgba(177, 139, 145, .3);
+  border-radius: var(--mrpg-radius-control);
+  background: linear-gradient(145deg, rgba(9, 8, 12, .94), rgba(25, 19, 28, .96));
+  color: var(--mrpg-paper);
+}
+
+:where(input, select, textarea):hover:not(:disabled) {
+  border-color: rgba(184, 92, 105, .56);
+}
+
+:where(input, select, textarea)::placeholder {
+  color: #a99da7;
+}
+
+:where(input, select, textarea):focus-visible {
+  border-color: var(--mrpg-accent-light);
+  box-shadow: 0 0 0 3px rgba(141, 61, 75, .16);
+}
+
+/* Abas e tabelas com linguagem de arquivo/jornal arcano */
+.abas {
+  gap: .45rem;
+}
+
+.abas button {
+  border-radius: 7px;
+  border-color: var(--mrpg-line);
+  background: rgba(28, 22, 32, .84);
+  color: #b9aeb7;
+}
+
+.abas button.ativo {
+  border-color: var(--mrpg-line-strong);
+  background: linear-gradient(135deg, rgba(112, 49, 64, .46), rgba(31, 23, 34, .96));
+  color: #fff0ed;
+  box-shadow: 0 0 0 1px rgba(184, 92, 105, .1) inset;
+}
+
+.tabela {
+  overflow: auto;
+  border: 1px solid var(--mrpg-line);
+  border-radius: 10px;
+  background: rgba(11, 9, 14, .42);
+}
+
+.tabela th {
+  color: var(--mrpg-gold);
+  font-family: var(--mrpg-sans);
+  font-size: .76rem;
+  font-weight: 750;
+  letter-spacing: .075em;
+  text-transform: uppercase;
+  background: rgba(35, 26, 37, .94);
+}
+
+.tabela th,
+.tabela td {
+  border-bottom-color: rgba(177, 139, 145, .15);
+}
+
+.tabela tbody tr:hover td {
+  background: rgba(141, 61, 75, .09);
+}
+
+/* Badges preservam significado sem saturar a interface */
+.badge {
+  border-color: var(--mrpg-line);
+  border-radius: 999px;
+  background: rgba(43, 33, 45, .82);
+  color: #d1c3c8;
+  font-weight: 650;
+  letter-spacing: .025em;
+}
+
+.badge-npc {
+  border-color: rgba(185, 154, 98, .32);
+  background: rgba(88, 67, 36, .42);
+  color: #ead7b5;
+}
+
+/* Modais, avisos e estados de feedback */
+.modal {
+  border-color: var(--mrpg-line-strong);
+  border-radius: 14px;
+  background: linear-gradient(145deg, #241b29, #100d14);
+  box-shadow: 0 32px 100px rgba(0, 0, 0, .68), 0 1px 0 rgba(255, 245, 240, .05) inset;
+}
+
+.modal-fundo {
+  background: rgba(5, 4, 8, .82);
+  -webkit-backdrop-filter: blur(7px);
+  backdrop-filter: blur(7px);
+}
+
+.ficha-aviso {
+  border-color: rgba(185, 154, 98, .4);
+  background: linear-gradient(120deg, rgba(83, 61, 30, .46), rgba(37, 28, 25, .76));
+  color: #ead9b9;
+}
+
+.erro {
+  color: #f09ba3;
+}
+
+.convite-criado {
+  border-color: rgba(102, 157, 117, .42);
+  background: rgba(23, 54, 35, .42);
+}
+
+/* Scrollbars discretas, sem esconder affordances */
+* {
+  scrollbar-color: rgba(145, 91, 105, .58) rgba(14, 11, 16, .72);
+  scrollbar-width: thin;
+}
+
+*::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+*::-webkit-scrollbar-track {
+  background: rgba(14, 11, 16, .72);
+}
+
+*::-webkit-scrollbar-thumb {
+  border: 2px solid rgba(14, 11, 16, .72);
+  border-radius: 999px;
+  background: rgba(145, 91, 105, .58);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(184, 92, 105, .76);
+}
+
+/* Respeita movimento reduzido e não depende de animações para comunicar estado. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
+
+@media (max-width: 900px) {
+  main.container {
+    padding-top: 1.35rem;
+  }
+
+  .pagina-cabecalho {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 14px;
+    background-attachment: scroll;
+  }
+
+  main.container {
+    padding-inline: .85rem;
+  }
+
+  .cartao {
+    border-radius: 11px;
+  }
+
+  .cartao-campanha-conteudo {
+    padding: 1rem;
+  }
+
+  .pagina-cabecalho {
+    margin-bottom: .9rem;
+  }
+}
+
+@media (max-width: 390px) {
+  h1 {
+    font-size: 1.8rem;
+  }
+
+  .ficha {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
