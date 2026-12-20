@@ -1090,9 +1090,10 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/contas`, { method: "POST", body: JSON.stringify(dados) }),
 
   // ---- Transporte por aplicativo (F9g) ----
-  corridasLugares: (cid: string, cursor?: string) => {
+  corridasLugares: (cid: string, cursor?: string, busca?: string) => {
     const params = new URLSearchParams({ limite: "50", comPosicao: "true" });
     if (cursor) params.set("cursor", cursor);
+    if (busca?.trim()) params.set("busca", busca.trim());
     return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(
       `/campaigns/${cid}/lugares?${params.toString()}`,
     );
