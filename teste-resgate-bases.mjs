@@ -629,6 +629,65 @@ try {
     chegada.status === 200 && chegada.json?.chamada?.status === "em_campo",
     JSON.stringify(chegada.json).slice(0, 300));
 
+  const operacaoExcessoAgua = await R("POST",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
+      cookie: cookieMestre,
+      body: {
+        dispatchId: despacho1.id, acao: "conter", resultado: "sucesso",
+        motivo: "Tentativa de consumir acima da água embarcada",
+        waterLitros: 11, requestId: "resgate6-agua-excesso",
+      },
+    });
+  t("operação não consome além da água embarcada",
+    operacaoExcessoAgua.status === 422 &&
+    sql1("select quantidade from fire_station_stocks where id=?", stockAguaIncendio)?.quantidade === 10,
+    JSON.stringify(operacaoExcessoAgua.json));
+
+  const operacaoConter = await R("POST",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
+      cookie: cookieMestre,
+      body: {
+        dispatchId: despacho1.id, acao: "conter", resultado: "sucesso",
+        motivo: "Guarnição aplicou água e conteve o foco",
+        waterLitros: 3, requestId: "resgate6-conter-01",
+      },
+    });
+  const saldoAposConter = sql1(
+    "select quantidade from fire_station_stocks where id=?", stockAguaIncendio,
+  )?.quantidade;
+  const incidenteAposConter = sql1(
+    "select status from fire_incidents where id=?", incidenteFisico1.id,
+  );
+  t("ação de contenção consome água e altera estado da ocorrência",
+    operacaoConter.status === 201 &&
+    operacaoConter.json?.operacao?.acao === "conter" &&
+    saldoAposConter === 7 && incidenteAposConter?.status === "contido",
+    JSON.stringify({ operacao: operacaoConter.json, saldo: saldoAposConter, incidente: incidenteAposConter }));
+
+  const replayConter = await R("POST",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", {
+      cookie: cookieMestre,
+      body: {
+        dispatchId: despacho1.id, acao: "conter", resultado: "sucesso",
+        motivo: "Guarnição aplicou água e conteve o foco",
+        waterLitros: 3, requestId: "resgate6-conter-01",
+      },
+    });
+  t("retry da mesma operação não duplica consumo nem registro",
+    replayConter.status === 200 && replayConter.json?.replay === true &&
+    sql1("select quantidade from fire_station_stocks where id=?", stockAguaIncendio)?.quantidade === 7 &&
+    sql1("select count(*) n from fire_operations where request_id='resgate6-conter-01'")?.n === 1,
+    JSON.stringify(replayConter.json));
+
+  const operacoesRegistradas = await R("GET",
+    "/resgate/incendios/" + incidenteFisico1.id + "/operacoes", { cookie: cookieMestre });
+  t("Mestre consulta histórico das ações e resultados",
+    operacoesRegistradas.status === 200 &&
+    operacoesRegistradas.json?.operacoes?.length === 1,
+    JSON.stringify(operacoesRegistradas.json).slice(0, 300));
+
+
+
   const avancoIncendio = await R("POST", "/relogio/avancar", {
     cookie: cookieMestre,
     body: { tipo: "periodo", periodo: { horas: 4 }, comandoId: "resgate4-avanco-sem-resolucao" },
