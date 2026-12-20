@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getSocket } from "./socket";
-import { api, type PersonagemResumo } from "./api";
+import { api } from "./api";
 import { apiSangue, ApiErrorSangue, EVENTO_SANGUE_ATUALIZADO, notificarSangueAtualizado, type DetalheSangueAtualizado, type SangueLeitura } from "./api-sangue";
 
 /**
@@ -15,14 +15,13 @@ import { apiSangue, ApiErrorSangue, EVENTO_SANGUE_ATUALIZADO, notificarSangueAtu
  * Socket.IO R6.3 (#230):
  *  - dono da ficha: `sangue:recuperar` (requestId UUID) — ação
  *    efetiva vem do servidor (Descansar/Alimentar-se conforme a
- *    natureza configurada na campanha); ao alimentar, seleciona um
- *    doador visível da mesma campanha e envia somente seu ID;
+ *    natureza configurada na campanha);
  *  - mestre ativo: `sangue:ajustar` (delta+motivo+requestId UUID)
  *    e `sangue:reconciliar-capacidade` (motivo).
- * O cliente NUNCA envia custo, ação, quantidade, capacidade,
- * natureza ou categoria do doador — o servidor resolve tudo e o ACK
- * devolve códigos estáveis. `personagens:atualizados` pós-commit já
- * dispara a releitura (socket existente, sem evento novo).
+ * O cliente NUNCA envia custo, ação, quantidade, capacidade ou
+ * natureza — o servidor resolve tudo e o ACK devolve códigos
+ * estáveis. `personagens:atualizados` pós-commit já dispara a
+ * releitura (socket existente, sem evento novo).
  *
  * 403/404 → widget some (não-dono, espectador, ficha alheia).
  * Respostas HTTP obsoletas são descartadas por geração.
@@ -60,11 +59,6 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
   // Ações R6.3
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [msgAcao, setMsgAcao] = useState<{ tipo: "ok" | "erro"; texto: string } | null>(null);
-  const [campanhaId, setCampanhaId] = useState<string | null>(null);
-  const [buscaDoador, setBuscaDoador] = useState("");
-  const [doadorId, setDoadorId] = useState("");
-  const [doadores, setDoadores] = useState<PersonagemResumo[]>([]);
-  const [buscandoDoadores, setBuscandoDoadores] = useState(false);
   const [deltaAjuste, setDeltaAjuste] = useState("");
   const [motivoAjuste, setMotivoAjuste] = useState("");
   const [motivoReconciliar, setMotivoReconciliar] = useState("");
@@ -95,7 +89,6 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
       // — uso ela como fonte de posse; falha → fail-closed (sem
       // controles de dono; o socket revalida de qualquer forma).
       const cid = det?.personagem?.campaignId;
-      setCampanhaId(cid ?? null);
       let ehDono = false;
       if (cid) {
         const lista = await api.listarPersonagens(cid).catch(() => null);
@@ -125,45 +118,6 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
   }, [characterId]);
 
   useEffect(() => { void carregar(); }, [carregar]);
-
-  useEffect(() => {
-    // Troca de ficha invalida busca e campanha anteriores antes de novo
-    // carregamento; uma resposta obsoleta nunca deixa o botão preso.
-    setCampanhaId(null);
-    setBuscaDoador("");
-    setDoadorId("");
-    setDoadores([]);
-    setBuscandoDoadores(false);
-    setMsgAcao(null);
-  }, [characterId]);
-
-  const buscarDoadores = useCallback(async () => {
-    const termo = buscaDoador.trim();
-    if (!campanhaId || termo.length < 2) {
-      setMsgAcao({ tipo: "erro", texto: "Informe ao menos 2 letras para buscar uma criatura doadora." });
-      return;
-    }
-    const g = geracao.current;
-    setBuscandoDoadores(true);
-    setDoadorId("");
-    setDoadores([]);
-    setMsgAcao(null);
-    try {
-      const resultado = await api.listarPersonagens(campanhaId, false, { q: termo, limite: 20 });
-      if (g !== geracao.current) return;
-      const encontrados = resultado.personagens.filter((p) => p.id !== characterId && p.status !== "arquivado");
-      setDoadores(encontrados);
-      if (encontrados.length === 0) {
-        setMsgAcao({ tipo: "erro", texto: "Nenhuma criatura visível encontrada com esse nome." });
-      }
-    } catch (e) {
-      if (g === geracao.current) {
-        setMsgAcao({ tipo: "erro", texto: e instanceof Error ? e.message : "Falha ao buscar criaturas doadoras." });
-      }
-    } finally {
-      if (g === geracao.current) setBuscandoDoadores(false);
-    }
-  }, [buscaDoador, campanhaId, characterId]);
 
   // Saldo confirmado pelo ACK (ativação de Poder na ficha): aplica o
   // valor imediatamente — é dado do servidor, não otimista. A
@@ -295,62 +249,18 @@ export default function PainelSangue({ characterId, ehMestre = false }: { charac
               O consumo de Sangue por Poder NÃO aparece aqui: ocorre
               no fluxo normal do Poder (D10 na ficha/Mesa), que já
               debita o custo configurado uma única vez no servidor. */}
-          {acoesDisponiveis && sangue.acaoRecuperacao && (
-            <div className="coluna" style={{ gap: "0.4rem", marginTop: "0.5rem" }}>
-              {sangue.acaoRecuperacao.acao === "alimentar" && (
-                <div className="linha" role="group" aria-label="Origem do sangue" style={{ flexWrap: "wrap" }}>
-                  <input
-                    type="search"
-                    value={buscaDoador}
-                    onChange={(e) => {
-                      setBuscaDoador(e.target.value);
-                      setDoadorId("");
-                      setDoadores([]);
-                    }}
-                    aria-label="Buscar criatura doadora"
-                    placeholder="Nome da criatura doadora"
-                    style={{ flex: "1 1 12em", minWidth: "10em" }}
-                  />
-                  <button
-                    type="button" className="mini secundario"
-                    disabled={ocupado !== null || buscandoDoadores || buscaDoador.trim().length < 2 || !campanhaId}
-                    onClick={() => void buscarDoadores()}
-                  >
-                    {buscandoDoadores ? "Buscando…" : "Buscar doador"}
-                  </button>
-                  {doadores.length > 0 && (
-                    <select
-                      value={doadorId}
-                      onChange={(e) => setDoadorId(e.target.value)}
-                      aria-label="Selecionar criatura doadora"
-                      disabled={ocupado !== null}
-                      style={{ flex: "1 1 100%", minWidth: "12em" }}
-                    >
-                      <option value="">Selecione a criatura que forneceu o sangue</option>
-                      {doadores.map((p) => (
-                        <option key={p.id} value={p.id}>
-                          {p.name} · {p.isNpc ? "NPC" : (p.displayName ?? p.dono ?? "Jogador")}
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <small className="meta">A espécie do doador é conferida pelo servidor; Vampiros não podem fornecer sangue para este despertar.</small>
-                </div>
-              )}
-              <div className="linha" role="group" aria-label="Ações de Sangue" style={{ flexWrap: "wrap" }}>
+          {acoesDisponiveis && (
+            <div className="linha" role="group" aria-label="Ações de Sangue" style={{ flexWrap: "wrap", marginTop: "0.5rem" }}>
+              {sangue.acaoRecuperacao && (
                 <button
-                  type="button" className="mini"
-                  disabled={ocupado !== null || (sangue.acaoRecuperacao.acao === "alimentar" && !doadorId)}
+                  type="button" className="mini" disabled={ocupado !== null}
                   onClick={() => {
-                    const payload = sangue.acaoRecuperacao?.acao === "alimentar"
-                      ? { doadorCharacterId: doadorId }
-                      : {};
-                    void executar("recuperar", "sangue:recuperar", payload, true, "Recuperação realizada");
+                    void executar("recuperar", "sangue:recuperar", {}, true, "Recuperação realizada");
                   }}
                 >
                   {ocupado === "recuperar" ? "Recuperando…" : `${ROTULO_ACAO[sangue.acaoRecuperacao.acao]} (+${sangue.acaoRecuperacao.quantidade})`}
                 </button>
-              </div>
+              )}
             </div>
           )}
 

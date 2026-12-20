@@ -38,11 +38,10 @@ export function desconectarUsuario(userId: string) {
 }
 
 /** Emite um evento para todos os membros conectados de uma campanha. */
-export function emitirCampanha(campaignId: string, evento: string, dados: unknown, options?: { skipAutosave?: boolean }) {
+export function emitirCampanha(campaignId: string, evento: string, dados: unknown) {
   io?.to(`campanha:${campaignId}`).emit(evento, dados);
   // Etapa 12: qualquer mutação propagada por socket também agenda salvamento automático
-  // Notificações como "campanha:restaurada" podem pular o autosave via skipAutosave=true
-  if (!options?.skipAutosave) agendarAutosave(campaignId);
+  agendarAutosave(campaignId);
 }
 
 /**
@@ -481,7 +480,7 @@ export async function liberarBarreiraRestauracao(campaignId: string, restoreId: 
     // A emissão pertence à finalização compartilhada, não à rota HTTP:
     // também precisa ocorrer quando a próxima requisição apenas retoma uma
     // restauração já commitada cuja primeira liberação falhou.
-    if (modo === "sucesso") emitirCampanha(campaignId, "campanha:restaurada", { campaignId }, { skipAutosave: true });
+    if (modo === "sucesso") emitirCampanha(campaignId, "campanha:restaurada", { campaignId });
     return true;
   } catch (e) {
     b.pendente = modo; // fail-closed: barreira permanece, recuperação retomável

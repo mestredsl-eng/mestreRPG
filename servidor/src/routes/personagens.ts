@@ -11,11 +11,6 @@ import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } fr
 import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
 import { campoEhDefeito, campoEhPoder, defeitosIncompativeisComNatureza, naturezaPermitePoder, poderesIncompativeisComNatureza } from "../lib/ficha-poder-natureza.js";
 import { resolverNaturezaSangue } from "../lib/sangue.js";
-import {
-  CHAVE_VAMPIRO, avaliarMorteComRegraDoCaixaoNaTx, ehVampiroNaFicha,
-  processarCascataLinhagemVampiricaNaTx, podeSofrerDanoDuranteTorpor, lerEstadoVampiro,
-  type NaturezaDanoEspecial,
-} from "../lib/vampiros.js";
 
 type TxPersonagem = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -379,23 +374,11 @@ function montarFicha(
   // Cálculo por leitor em vida.vidaParaFicha — mesma regra usada pelos
   // tokens da Mesa Virtual (NPC lido por não-mestre/não-dono calcula HP
   // sobre a visão filtrada dos campos).
-  const vidaBase = vidaParaFicha({
+  const vida = vidaParaFicha({
     isNpc: personagem.isNpc, ehMestre, ehDono,
     dados, campos: campos as Record<string, unknown>,
     estrutura, estruturaFiltrada, regras,
   });
-  const estadoVampiroFicha = lerEstadoVampiro(dados);
-  const podeGerenciarTorpor = ehMestre && !!estadoVampiroFicha
-    && !estadoVampiroFicha.caixaoDestruidoEm && !morteVigente(dados);
-  const emTorporFicha = ehMestre && estadoVampiroFicha?.torporDentroCaixao === true;
-  const vida = vidaBase ? {
-    ...vidaBase,
-    // Controles sobrenaturais são Mestre-only; não projetar estado de
-    // torpor nem a possibilidade de classificar dano a outros observadores.
-    podeGerenciarTorpor,
-    torporDentroCaixao: emTorporFicha,
-    podeClassificarDanoEspecial: emTorporFicha,
-  } : null;
 
   // O dono pode não receber o campo de natureza quando ele é privado ao
   // Mestre. Entregamos somente os gates efetivos, nunca o valor/categoria
@@ -842,15 +825,10 @@ personagensRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) 
     // Config patológica (base=0 e atributo=0) ⇒ HP inicial ≤ 0: o
     // personagem nasce morto — avaliarMorte registra a epoch e a
     // notícia sai após o insert (criação não é transacional).
-    // Vampiro com HP inicial zerado permanece pendente até o Mestre
-    // vincular e destruir o caixão pessoal; não nasce morto por omissão
-    // de uma condição que ainda não foi configurada.
-    const morteIni = ehVampiroNaFicha(carregada.estrutura, dadosCriacao, regras.config.sangue)
-      ? null
-      : avaliarMorte(dadosCriacao, {
-          hpAtual: hpMax, em: new Date().toISOString(), causa: "HP inicial zerado pela configuração",
-        });
-    if (morteIni?.morteNova) { dadosCriacao = morteIni.dados; morteCriacao = morteIni.morteNova; }
+    const morteIni = avaliarMorte(dadosCriacao, {
+      hpAtual: hpMax, em: new Date().toISOString(), causa: "HP inicial zerado pela configuração",
+    });
+    if (morteIni.morteNova) { dadosCriacao = morteIni.dados; morteCriacao = morteIni.morteNova; }
   }
   // NPC nasce RASCUNHO sem selo (decisão Dono #411 — ciclo de vida
   // canônico): o mestre preenche a ficha em edição e só a transição
@@ -1454,12 +1432,11 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
       // Init de __hp com máximo ≤ 0 ⇒ morte na primeira gravação:
       // epoch + notícia de sistema na mesma tx (cobre TODOS os
       // escritores de __hp — aqui o init legado).
-      const m = avaliarMorteComRegraDoCaixaoNaTx(tx, atual, dadosFinaisTx, {
+      const m = avaliarMorte(dadosFinaisTx, {
         hpAtual: lerHp(dadosFinaisTx)?.atual ?? null,
         em: hpInicialZeradoEm,
         causa: "HP inicial zerado pela configuração",
       });
-      dadosFinaisTx = m.dados;
       if (m.morteNova) {
         dadosFinaisTx = m.dados;
         if (atual.isNpc && !morteVigente((atual.data ?? {}) as Record<string, unknown>)) {
@@ -1477,7 +1454,6 @@ personagensRouter.patch("/:characterId", requireLeasePersonagem(), async (req, r
           morteEm: m.morteNova.em,
           causa: m.morteNova.causa ?? null,
         });
-        processarCascataLinhagemVampiricaNaTx(tx, p.id, m.morteNova.em);
       }
     }
     tx.update(characters)
@@ -1515,7 +1491,6 @@ const hpSchema = z.object({
   acao: z.enum(["dano", "recuperar", "ajuste"]),
   quantidade: z.number().optional(),
   motivo: z.string().max(300).optional(),
-  naturezaDanoEspecial: z.enum(["fogo", "luz_solar", "consagrado", "sobrenatural"]).optional(),
   // v1.1.4 contadores de mortes: vínculo declarado PELO MESTRE entre o
   // evento letal e os personagens algozes/suspeitos (crédito integral
   // por ocorrência, contrato §2.2.5–2.2.6). Só tem efeito quando o HP
@@ -1562,11 +1537,6 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     res.status(403).json({ erro: "Atribuição de morte exige permissão de mestre" });
     return;
   }
-  if (body.data.naturezaDanoEspecial
-    && (!ehMestre || body.data.acao !== "dano")) {
-    res.status(403).json({ erro: "Classificação de dano especial é exclusiva do Mestre e só vale para dano" });
-    return;
-  }
   let atribuidos: { characterId: string; papel?: "responsavel" | "suspeito" }[] = [];
   if (pedidas.length) {
     const ids = [...new Set(pedidas.map((a) => a.characterId))];
@@ -1608,15 +1578,6 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
     if (!atual) { sumiu = true; return; }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
-    if (Object.prototype.hasOwnProperty.call(dadosTx, CHAVE_VAMPIRO)) {
-      const natureza = body.data.acao === "dano"
-        ? body.data.naturezaDanoEspecial as NaturezaDanoEspecial | undefined
-        : undefined;
-      if (body.data.acao !== "dano" || !podeSofrerDanoDuranteTorpor(dadosTx, natureza)) {
-        erroHp = "vampiro_em_torpor_protegido";
-        return;
-      }
-    }
     const maxTx = hpMaximo(cfg, estrutura, dadosTx);
     if (maxTx === null) { erroHp = "maximo"; return; }
     const estado = lerHp(dadosTx);
@@ -1680,13 +1641,11 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     // sobre o HP resultante — cobre este caminho de escrita de __hp.
     // Toda epoch nova ⇒ notícia automática de sistema NA MESMA TX
     // (imutável, origem='sistema', visibilidade='campanha').
-    const morte = avaliarMorteComRegraDoCaixaoNaTx(tx, atual, novosDados, {
+    const morte = avaliarMorte(novosDados, {
       hpAtual: lerHp(novosDados)?.atual ?? null,
       em: agora.toISOString(),
       causa: motivo?.trim() || null,
     });
-    // O gate retorna também a nova metadata reservada de torpor.
-    novosDados = morte.dados;
     if (morte.morteNova) {
       novosDados = morte.dados;
       // A morte retira o NPC das próximas fatias. Materialize a janela
@@ -1716,7 +1675,6 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
         causa: morte.morteNova.causa ?? null,
         atribuidos,
       });
-      processarCascataLinhagemVampiricaNaTx(tx, p.id, morte.morteNova.em);
     }
     tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
@@ -1992,7 +1950,7 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
   }
   const { personagem: p } = acesso;
 
-  type Resultado = "ok" | "ausente" | "sem_permissao" | "historico_testes" | "historico_financeiro" | "conta_referenciada" | "linhagem_vampirica";
+  type Resultado = "ok" | "ausente" | "sem_permissao" | "historico_testes" | "historico_financeiro" | "conta_referenciada";
   const resultado = db.transaction((tx): Resultado => {
     // Revalida TUDO com dados frescos dentro da transação — personagem,
     // vínculo do requisitante (papel atual) e propriedade (status e dono
@@ -2023,14 +1981,6 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
         .limit(1).all().length > 0;
       if (refExterna) return "conta_referenciada";
     }
-    // A exclusão física apagaria inventory_entries por FK CASCADE e
-    // quebraria os vínculos progenitor/descendente sem destruir o caixão
-    // pelo fluxo canônico. Arquivamento é reversível e preserva a linhagem.
-    const dadosAtuais = (atual.data ?? {}) as Record<string, unknown>;
-    if (Object.prototype.hasOwnProperty.call(dadosAtuais, CHAVE_VAMPIRO)) {
-      return "linhagem_vampirica";
-    }
-
     // Um NPC elegível deixa de existir após esta exclusão. Materialize
     // seu decaimento até o relógio atual na MESMA tx antes de apagar a ficha:
     // o evento civil de colapso não pode depender de uma fatia futura.
@@ -2074,13 +2024,6 @@ personagensRouter.delete("/:characterId", requireLeasePersonagem(), async (req, 
   }
   if (resultado === "conta_referenciada") {
     res.status(409).json({ erro: "As contas do personagem são referenciadas por movimentações de terceiros — exclusão bloqueada. Arquive o personagem.", codigo: "conta_referenciada" });
-    return;
-  }
-  if (resultado === "linhagem_vampirica") {
-    res.status(409).json({
-      erro: "A exclusão física de uma ficha vinculada à linhagem vampírica é bloqueada para preservar o caixão e a genealogia. Use arquivamento reversível.",
-      codigo: "linhagem_vampirica",
-    });
     return;
   }
 

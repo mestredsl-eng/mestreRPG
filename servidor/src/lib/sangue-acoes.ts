@@ -29,7 +29,6 @@ import {
   resolverNaturezaSangue,
   type CodigoErroSangue,
   type ConfigSangue,
-  type FonteCreditoSangue,
   type EstadoSangue,
 } from "./sangue.js";
 import type { EstruturaFicha } from "./ficha.js";
@@ -71,8 +70,7 @@ export type CodigoErroAcaoSangue =
   | "natureza_indisponivel"
   | "capacidade_indisponivel"
   | "natureza_sem_acao"
-  | "acao_desabilitada"
-  | "doador_invalido";
+  | "acao_desabilitada";
 
 export type ResultadoAcaoSangue =
   | {
@@ -190,8 +188,6 @@ export interface ParamsRecuperacaoSangue extends ContextoAtor {
   /** Capacidade atual já resolvida/validada pelo chamador
    *  (`resolverCapacidadeSangue` sobre a mesma versão). */
   capacidadeMax?: number | null;
-  /** Fonte criada pelo servidor após resolver o doador real na transação. */
-  fonteCredito?: FonteCreditoSangue | null;
 }
 
 /** Recuperação por natureza — decide a ação SOMENTE pelo mapeamento
@@ -229,14 +225,6 @@ export function recuperarSangue(
   if (acao !== "descansar" && acao !== "alimentar") {
     return erro("natureza_sem_acao", { motivo: nat.rotulo ?? undefined });
   }
-  if (acao === "alimentar" && (!params.fonteCredito
-    || params.fonteCredito.tipo !== "alimentacao"
-    || !UUID_RE.test(params.fonteCredito.doadorCharacterId)
-    || (params.fonteCredito.categoriaDoador !== "H"
-      && params.fonteCredito.categoriaDoador !== "MH"
-      && params.fonteCredito.categoriaDoador !== "L"))) {
-    return erro("doador_invalido", { motivo: "alimentação exige doador não vampírico validado" });
-  }
   const rec = config.recuperacaoSangue;
   if (rec?.habilitado !== true) {
     return erro("acao_desabilitada");
@@ -258,7 +246,6 @@ export function recuperarSangue(
     quantidade,
     habilitada: true,
     capacidadeMax: capacidade.capacidade,
-    ...(acao === "alimentar" && params.fonteCredito ? { fonteCredito: params.fonteCredito } : {}),
   });
   return r.ok ? deResultadoSangue(r) : deErro(r);
 }

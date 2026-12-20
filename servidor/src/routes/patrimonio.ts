@@ -13,8 +13,6 @@ import {
   itemTemplates,
   sheetVersions,
   memberships,
-  auditLogs,
-  campaignRelogioMundo,
   ruleSets,
   ruleDefinitions,
 } from "../db/schema.js";
@@ -26,14 +24,6 @@ import { carregarRegras, montarRegrasCampanha, carregarConfigRegrasCompleta, con
 import { estruturaFichaSchema, todosCampos } from "../lib/ficha.js";
 import { audit } from "../lib/audit.js";
 import { emitirCampanha } from "../lib/io.js";
-import { morteVigente } from "../lib/morte.js";
-import { mundoAgoraNaTx } from "../lib/relogio-mundo-tx.js";
-import {
-  CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO, ehVampiroNaTx, lerEstadoVampiro,
-  lerMarcadorCaixaoVampirico, colocarVampiroNoCaixao, retirarVampiroDoCaixao,
-  marcarCaixaoVampiricoDestruidoNaTx, registrarMorteAposDestruicaoCaixaoNaTx,
-  ehItemCaixaoPessoal,
-} from "../lib/vampiros.js";
 import {
   NecessidadeErro, necessidadesProjetadasNaTx, satisfazerNecessidadeNaTx,
 } from "../lib/necessidades.js";
@@ -270,8 +260,6 @@ function limparEstadoInventario(data: Record<string, unknown> | undefined) {
   // nunca aceitos dentro de data enviada pelo cliente.
   delete limpo.regra;
   delete limpo.templateId;
-  // A marca do caixão é exclusivamente servidor-managed.
-  delete limpo[CHAVE_CAIXAO_VAMPIRICO];
   return limpo;
 }
 
@@ -287,19 +275,6 @@ function equipamentosDoItem(
       eq(equipmentEntries.characterId, characterId),
       sql`json_extract(${equipmentEntries.data}, '$.inventoryEntryId') = ${itemId}`,
     )).all();
-}
-
-/** Um item continua sendo o caixão pessoal mesmo se só um dos dois
- * marcadores estiver presente. Nenhuma operação financeira pode removê-lo
- * sem passar pelo fluxo explícito de destruição do Mestre. */
-function ehCaixaoVinculadoNaTx(
-  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  characterId: string,
-  item: { id: string; data: unknown },
-): boolean {
-  const [personagem] = tx.select({ data: characters.data }).from(characters)
-    .where(eq(characters.id, characterId)).limit(1).all();
-  return ehItemCaixaoPessoal(personagem?.data, item);
 }
 
 // =====================================================================
@@ -320,352 +295,6 @@ const itemSchema = z.object({
   regra: regraRefSchema.optional(),
   ignorarPrerequisitos: z.boolean().optional(),
   data: z.record(z.string(), z.unknown()).default({}),
-});
-
-/**
- * O Mestre vincula um item já existente do inventário como caixão pessoal.
- * O vínculo e a linhagem são metadata reservada; o item não é duplicado.
- * progenitorCharacterId ausente/null cria uma linhagem raiz (geração 1).
- */
-const vincularCaixaoSchema = z.object({
-  inventoryEntryId: z.string().min(1),
-  progenitorCharacterId: z.string().min(1).nullable().optional(),
-  /** Reparo administrativo explícito de uma inconsistência previamente auditada. */
-  reconciliar: z.boolean().optional(),
-}).strict();
-
-patrimonioRouter.post("/vampiro/caixao", async (req, res) => {
-  const a = await acessoOuErro(req, res); if (!a) return;
-  if (!a.ehMestre) { res.status(403).json({ erro: "Somente o Mestre pode vincular ou reconciliar caixões vampíricos" }); return; }
-  const body = vincularCaixaoSchema.safeParse(req.body ?? {});
-  if (!body.success) { res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues }); return; }
-  const agora = new Date();
-  let resultado: {
-    geracao: number;
-    progenitorCharacterId: string | null;
-    reconciliado: boolean;
-    torporPreservado: boolean;
-  } | null = null;
-  let falha: string | null = null;
-  await db.transaction((tx) => {
-    const [personagem] = tx.select().from(characters)
-      .where(eq(characters.id, a.personagem.id)).limit(1).all();
-    if (!personagem || personagem.campaignId !== a.personagem.campaignId) { falha = "personagem_sumiu"; return; }
-    const dados = (personagem.data ?? {}) as Record<string, unknown>;
-    if (!ehVampiroNaTx(tx, personagem, dados)) { falha = "nao_vampiro"; return; }
-
-    const reconciliar = body.data.reconciliar === true;
-    const metadataBruta = dados[CHAVE_VAMPIRO];
-    const estadoAntigo = lerEstadoVampiro(dados);
-    const metadataComDestruicao = !!metadataBruta && typeof metadataBruta === "object"
-      && !Array.isArray(metadataBruta)
-      && !!(metadataBruta as Record<string, unknown>).caixaoDestruidoEm;
-    if (morteVigente(dados) || metadataComDestruicao || estadoAntigo?.caixaoDestruidoEm) {
-      falha = "vampiro_morto_ou_caixao_destruido";
-      return;
-    }
-
-    // A trilha inconsistente é a autorização para o reparo: sem uma
-    // ocorrência pendente não há como distinguir correção administrativa
-    // de sobrescrita indevida de linhagem/caixão já configurado.
-    const pendencias = tx.select().from(auditLogs).where(and(
-      eq(auditLogs.campaignId, personagem.campaignId),
-      eq(auditLogs.action, "vampiro_estado_inconsistente"),
-    )).all().filter((evento) => {
-      let detalhe: Record<string, unknown> | null = null;
-      if (evento.detail && typeof evento.detail === "object" && !Array.isArray(evento.detail)) {
-        detalhe = evento.detail as Record<string, unknown>;
-      } else if (typeof evento.detail === "string") {
-        try {
-          const parseado: unknown = JSON.parse(evento.detail);
-          if (parseado && typeof parseado === "object" && !Array.isArray(parseado)) {
-            detalhe = parseado as Record<string, unknown>;
-          }
-        } catch { /* trilha malformada não autoriza reconciliação */ }
-      }
-      return detalhe?.characterId === personagem.id
-        && detalhe.status === "reconciliacao_mestre_pendente";
-    });
-    if (pendencias.length > 0 && !reconciliar) {
-      falha = "reconciliacao_mestre_exigida";
-      return;
-    }
-    if (reconciliar && pendencias.length === 0) {
-      falha = "nenhuma_inconsistencia_pendente";
-      return;
-    }
-    if (reconciliar && !Object.prototype.hasOwnProperty.call(body.data, "progenitorCharacterId")) {
-      falha = "reconciliacao_exige_linhagem_explicita";
-      return;
-    }
-    if (Object.prototype.hasOwnProperty.call(dados, CHAVE_VAMPIRO) && !reconciliar) {
-      falha = "vampiro_ja_configurado";
-      return;
-    }
-
-    const [item] = tx.select().from(inventoryEntries).where(and(
-      eq(inventoryEntries.id, body.data.inventoryEntryId),
-      eq(inventoryEntries.characterId, personagem.id),
-    )).limit(1).all();
-    if (!item) { falha = "item_nao_encontrado"; return; }
-    if (item.quantity !== 1) { falha = "caixao_exige_quantidade_unitaria"; return; }
-    const dadosItem = (item.data ?? {}) as Record<string, unknown>;
-    const temMarcador = Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO);
-    const marcadorAtual = lerMarcadorCaixaoVampirico(dadosItem);
-    if (temMarcador && !reconciliar) {
-      falha = "item_ja_vinculado";
-      return;
-    }
-    if (temMarcador && reconciliar) {
-      const marcadorPertenceAOutroItemOuPessoa = marcadorAtual !== null
-        && (marcadorAtual.ownerCharacterId !== personagem.id
-          || marcadorAtual.inventoryEntryId !== item.id);
-      const marcadorCorrompidoSemVinculoProva = marcadorAtual === null
-        && estadoAntigo?.caixaoInventoryEntryId !== item.id;
-      if (marcadorPertenceAOutroItemOuPessoa || marcadorCorrompidoSemVinculoProva) {
-        // Um marcador válido de terceiro/outro item nunca pode ser tomado.
-        // Marcador ilegível só é reparável quando a metadata antiga válida
-        // prova que ESTE item já era o caixão pessoal do personagem.
-        falha = "marcador_caixao_pertence_a_outro_ou_invalido";
-        return;
-      }
-    }
-    if (dadosItem.equipped === true || equipamentosDoItem(tx, personagem.id, item.id).length > 0) {
-      falha = "caixao_nao_pode_ser_equipado";
-      return;
-    }
-
-    const progenitorId = body.data.progenitorCharacterId ?? null;
-    let geracao = 1;
-    if (progenitorId) {
-      if (progenitorId === personagem.id) { falha = "linhagem_ciclica"; return; }
-      const [progenitor] = tx.select().from(characters).where(and(
-        eq(characters.id, progenitorId),
-        eq(characters.campaignId, personagem.campaignId),
-      )).limit(1).all();
-      if (!progenitor) { falha = "progenitor_nao_encontrado"; return; }
-      const dadosProgenitor = (progenitor.data ?? {}) as Record<string, unknown>;
-      if (!ehVampiroNaTx(tx, progenitor, dadosProgenitor)) { falha = "progenitor_nao_vampiro"; return; }
-      const estadoProgenitor = lerEstadoVampiro(dadosProgenitor);
-      if (!estadoProgenitor) { falha = "progenitor_sem_linhagem_configurada"; return; }
-      if (estadoProgenitor.caixaoDestruidoEm || morteVigente(dadosProgenitor)) {
-        falha = "progenitor_morto"; return;
-      }
-      // Detecta ciclo/linhagem corrompida sem confiar em nomes ou texto livre.
-      const vistos = new Set<string>([personagem.id]);
-      let ancestralId: string | null = progenitor.id;
-      while (ancestralId) {
-        if (vistos.has(ancestralId)) { falha = "linhagem_ciclica"; return; }
-        vistos.add(ancestralId);
-        const [ancestral] = tx.select().from(characters).where(and(
-          eq(characters.id, ancestralId),
-          eq(characters.campaignId, personagem.campaignId),
-        )).limit(1).all();
-        if (!ancestral) { falha = "linhagem_orfa"; return; }
-        const estadoAncestral = lerEstadoVampiro((ancestral.data ?? {}) as Record<string, unknown>);
-        if (!estadoAncestral) { falha = "linhagem_orfa"; return; }
-        ancestralId = estadoAncestral.progenitorCharacterId;
-      }
-      geracao = estadoProgenitor.geracao + 1;
-    }
-
-    // Preservar o relógio somente se a metadata anterior era integralmente
-    // válida, apontava para ESTE item e provava presença física no mesmo
-    // caixão. Qualquer outra recuperação volta para fora do caixão.
-    const torporPreservado = reconciliar
-      && estadoAntigo !== null
-      && estadoAntigo.caixaoInventoryEntryId === item.id
-      && !estadoAntigo.caixaoDestruidoEm
-      && estadoAntigo.torporDentroCaixao
-      && estadoAntigo.torporInicioMundoMs !== null;
-    const marcador = { ownerCharacterId: personagem.id, inventoryEntryId: item.id };
-    const dadosCaixao = { ...dadosItem, [CHAVE_CAIXAO_VAMPIRICO]: marcador, transferable: false };
-    const novoVampiro = {
-      progenitorCharacterId: progenitorId,
-      geracao,
-      caixaoInventoryEntryId: item.id,
-      caixaoDestruidoEm: null,
-      caixaoDestruidoPor: null,
-      torporIniciadoEm: torporPreservado ? estadoAntigo?.torporIniciadoEm ?? null : null,
-      torporDentroCaixao: torporPreservado,
-      torporInicioMundoMs: torporPreservado ? estadoAntigo?.torporInicioMundoMs ?? null : null,
-    };
-    tx.update(inventoryEntries).set({ data: dadosCaixao, updatedAt: agora })
-      .where(eq(inventoryEntries.id, item.id)).run();
-    tx.update(characters).set({
-      data: { ...dados, [CHAVE_VAMPIRO]: novoVampiro },
-      updatedAt: agora,
-    }).where(eq(characters.id, personagem.id)).run();
-
-    if (reconciliar) {
-      for (const evento of pendencias) {
-        let detalhe: Record<string, unknown> = {};
-        if (evento.detail && typeof evento.detail === "object" && !Array.isArray(evento.detail)) {
-          detalhe = evento.detail as Record<string, unknown>;
-        } else if (typeof evento.detail === "string") {
-          try {
-            const parseado: unknown = JSON.parse(evento.detail);
-            if (parseado && typeof parseado === "object" && !Array.isArray(parseado)) {
-              detalhe = parseado as Record<string, unknown>;
-            }
-          } catch { /* já validado no filtro; mantém detalhe vazio em caso de dado malformado */ }
-        }
-        tx.update(auditLogs).set({
-          detail: {
-            ...detalhe,
-            status: "reconciliado",
-            reconciliadoEm: agora.toISOString(),
-            reconciliadoPor: req.usuario!.id,
-          },
-        }).where(eq(auditLogs.id, evento.id)).run();
-      }
-    }
-    tx.insert(auditLogs).values({
-      id: crypto.randomUUID(), actorId: req.usuario!.id,
-      campaignId: personagem.campaignId, guildId: null,
-      action: reconciliar ? "vampiro_estado_reconciliado" : "vampiro_caixao_vinculado",
-      detail: {
-        characterId: personagem.id,
-        inventoryEntryId: item.id,
-        progenitorCharacterId: progenitorId,
-        geracao,
-        reconciliado: reconciliar,
-        torporPreservado,
-        pendenciasResolvidas: reconciliar ? pendencias.length : 0,
-      },
-      createdAt: agora,
-    }).run();
-    resultado = { geracao, progenitorCharacterId: progenitorId, reconciliado: reconciliar, torporPreservado };
-  });
-  if (falha) {
-    const conflitos = new Set([
-      "vampiro_ja_configurado", "vampiro_morto", "vampiro_morto_ou_caixao_destruido",
-      "item_ja_vinculado", "caixao_nao_pode_ser_equipado", "linhagem_ciclica",
-      "linhagem_orfa", "progenitor_morto", "progenitor_sem_linhagem_configurada",
-      "reconciliacao_mestre_exigida", "nenhuma_inconsistencia_pendente",
-      "reconciliacao_exige_linhagem_explicita", "marcador_caixao_pertence_a_outro_ou_invalido",
-    ]);
-    res.status(conflitos.has(falha) ? 409 : falha === "personagem_sumiu" || falha === "item_nao_encontrado"
-      || falha === "progenitor_nao_encontrado" ? 404 : 400).json({ erro: falha });
-    return;
-  }
-  const resultadoFinal = resultado as {
-    geracao: number;
-    progenitorCharacterId: string | null;
-    reconciliado: boolean;
-    torporPreservado: boolean;
-  } | null;
-  if (!resultadoFinal) { res.status(409).json({ erro: "Vínculo do caixão não foi concluído" }); return; }
-  emitir(a.personagem);
-  res.status(201).json({ ok: true, ...resultadoFinal });
-});
-
-const torporCaixaoSchema = z.object({
-  acao: z.enum(["colocar", "retirar"]),
-}).strict();
-
-/**
- * POST /api/characters/:id/vampiro/torpor
- * O Mestre registra a entrada/retirada física do vampiro de seu próprio
- * caixão. HP zero isolado, posse do item ou localização coincidente não
- * iniciam o prazo.
- */
-patrimonioRouter.post("/vampiro/torpor", async (req, res) => {
-  const a = await acessoOuErro(req, res); if (!a) return;
-  if (!a.ehMestre) {
-    res.status(403).json({ erro: "Somente o Mestre pode registrar a colocação ou retirada do vampiro no caixão" });
-    return;
-  }
-  const body = torporCaixaoSchema.safeParse(req.body ?? {});
-  if (!body.success) {
-    res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues });
-    return;
-  }
-
-  let falha: string | null = null;
-  const resposta: { valor?: { dentroCaixao: boolean; inicioMundoMs: number | null; alterado: boolean } } = {};
-  await db.transaction((tx) => {
-    const [personagem] = tx.select().from(characters)
-      .where(eq(characters.id, a.personagem.id)).limit(1).all();
-    if (!personagem || personagem.campaignId !== a.personagem.campaignId) {
-      falha = "personagem_sumiu";
-      return;
-    }
-    const dados = (personagem.data ?? {}) as Record<string, unknown>;
-    if (!ehVampiroNaTx(tx, personagem, dados)) { falha = "nao_vampiro"; return; }
-    const estado = lerEstadoVampiro(dados);
-    if (!estado) { falha = "linhagem_vampirica_invalida"; return; }
-    if (estado.caixaoDestruidoEm || morteVigente(dados)) { falha = "vampiro_morto"; return; }
-
-    const [item] = tx.select().from(inventoryEntries).where(and(
-      eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
-      eq(inventoryEntries.characterId, personagem.id),
-    )).limit(1).all();
-    const marcador = item ? lerMarcadorCaixaoVampirico(item.data) : null;
-    if (!item || !marcador
-      || marcador.ownerCharacterId !== personagem.id
-      || marcador.inventoryEntryId !== item.id) {
-      falha = "caixao_pessoal_indisponivel";
-      return;
-    }
-
-    let novoEstado: ReturnType<typeof retirarVampiroDoCaixao> | null = null;
-    if (body.data.acao === "colocar") {
-      // O torpor é uma decisão física/narrativa de entrar no próprio
-      // caixão, não uma consequência automática de HP zero. A condição
-      // de HP é avaliada somente no despertar (25% ou custo de sangue).
-      const relogio = tx.select({ campaignId: campaignRelogioMundo.campaignId })
-        .from(campaignRelogioMundo)
-        .where(eq(campaignRelogioMundo.campaignId, personagem.campaignId))
-        .limit(1).get();
-      if (!relogio) { falha = "relogio_mundo_indisponivel"; return; }
-      const mundoMs = mundoAgoraNaTx(tx, personagem.campaignId);
-      novoEstado = colocarVampiroNoCaixao(estado, mundoMs);
-      if (!novoEstado) { falha = "nao_foi_possivel_iniciar_torpor"; return; }
-    } else {
-      novoEstado = retirarVampiroDoCaixao(estado);
-    }
-
-    if (!novoEstado) { falha = "nao_foi_possivel_atualizar_torpor"; return; }
-    const alterado = novoEstado.torporDentroCaixao !== estado.torporDentroCaixao
-      || novoEstado.torporInicioMundoMs !== estado.torporInicioMundoMs;
-    if (alterado) {
-      const novosDados = { ...dados, [CHAVE_VAMPIRO]: novoEstado };
-      const agora = new Date();
-      tx.update(characters).set({ data: novosDados, updatedAt: agora })
-        .where(eq(characters.id, personagem.id)).run();
-      tx.insert(auditLogs).values({
-        id: crypto.randomUUID(),
-        actorId: req.usuario!.id,
-        campaignId: personagem.campaignId,
-        guildId: null,
-        action: body.data.acao === "colocar" ? "vampiro_torpor_iniciado_no_caixao" : "vampiro_torpor_interrompido",
-        detail: {
-          characterId: personagem.id,
-          inventoryEntryId: item.id,
-          dentroCaixao: novoEstado.torporDentroCaixao,
-          inicioMundoMs: novoEstado.torporInicioMundoMs,
-        },
-        createdAt: agora,
-      }).run();
-    }
-    resposta.valor = {
-      dentroCaixao: novoEstado.torporDentroCaixao,
-      inicioMundoMs: novoEstado.torporInicioMundoMs,
-      alterado,
-    };
-  });
-
-  if (falha) {
-    const status = falha === "personagem_sumiu" || falha === "caixao_pessoal_indisponivel" ? 404
-      : falha === "nao_vampiro" ? 400
-      : 409;
-    res.status(status).json({ erro: falha });
-    return;
-  }
-  if (!resposta.valor) { res.status(409).json({ erro: "estado_do_torpor_nao_atualizado" }); return; }
-  if (resposta.valor.alterado) emitirCampanha(a.personagem.campaignId, "personagens:atualizados", { characterId: a.personagem.id });
-  res.json({ ok: true, ...resposta.valor });
 });
 
 /** GET /api/characters/:id/patrimonio/requisitos — disponibilidade de
@@ -832,15 +461,8 @@ patrimonioRouter.get("/inventario", async (req, res) => {
     const pesoTotal = config.patrimonio.pesoAtivo
       ? itens.reduce((s, i) => s + (i.weight ?? 0) * i.quantity, 0)
       : null;
-    // O contrato legado sem paginação também passa pela projeção segura:
-    // a identidade server-managed do caixão nunca chega ao cliente.
-    const itensProjetados = itens.map((item) => {
-      const data = { ...((item.data ?? {}) as Record<string, unknown>) };
-      delete data[CHAVE_CAIXAO_VAMPIRICO];
-      return { ...item, data };
-    });
     res.json({
-      itens: itensProjetados,
+      itens,
       pesoTotal,
       pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
       pesoExcedido: pesoTotal !== null && pesoTotal > config.patrimonio.pesoMaximo,
@@ -892,17 +514,9 @@ patrimonioRouter.get("/inventario", async (req, res) => {
         total: sql<number>`coalesce(sum(coalesce(${inventoryEntries.weight}, 0) * ${inventoryEntries.quantity}), 0)`,
       }).from(inventoryEntries).where(filtroPersonagem))[0]?.total ?? 0
     : null;
-  // A página lê limite+1 para calcular temMais, mas nunca devolve a linha sentinela.
-  const itens = linhas.slice(0, limite);
-  // A marca do caixão nunca é devolvida como dado editável ao cliente.
-  const itensProjetados = itens.map((item) => {
-    const data = { ...((item.data ?? {}) as Record<string, unknown>) };
-    delete data[CHAVE_CAIXAO_VAMPIRICO];
-    return { ...item, data };
-  });
   const temMais = linhas.length > limite;
   res.json({
-    itens: itensProjetados,
+    itens: linhas.slice(0, limite),
     categorias,
     pesoTotal,
     pesoMaximo: config.patrimonio.pesoAtivo ? config.patrimonio.pesoMaximo : null,
@@ -1037,7 +651,6 @@ patrimonioRouter.patch("/inventario/:itemId", async (req, res) => {
   // não com um snapshot lido antes (sem corrida entre PATCHes).
   let item: typeof inventoryEntries.$inferSelect | undefined;
   let negado: "remover" | "editar" | null = null;
-  let caixaoProtegido = false;
   let sumiu = false;
   const { data, valueCents, transferable, ...resto } = d;
   await db.transaction((tx) => {
@@ -1046,13 +659,6 @@ patrimonioRouter.patch("/inventario/:itemId", async (req, res) => {
       .limit(1).all();
     if (!itemTx) { sumiu = true; return; }
     item = itemTx;
-    const dadosItemAtual = (itemTx.data ?? {}) as Record<string, unknown>;
-    const estadoVampiroAtual = lerEstadoVampiro((a.personagem.data ?? {}) as Record<string, unknown>);
-    if (Object.prototype.hasOwnProperty.call(dadosItemAtual, CHAVE_CAIXAO_VAMPIRICO)
-      || estadoVampiroAtual?.caixaoInventoryEntryId === itemTx.id) {
-      caixaoProtegido = true;
-      return;
-    }
     if (!a.ehMestre) {
       const reduz = d.quantity !== undefined && d.quantity < itemTx.quantity;
       if (reduz && !config.patrimonio.jogadorRemoveItens) { negado = "remover"; return; }
@@ -1080,7 +686,6 @@ patrimonioRouter.patch("/inventario/:itemId", async (req, res) => {
     }).where(eq(inventoryEntries.id, itemTx.id)).run();
   });
   if (sumiu) { res.status(404).json({ erro: "Item não encontrado" }); return; }
-  if (caixaoProtegido) { res.status(409).json({ erro: "Caixão pessoal vinculado — não pode ser editado; use a ação do Mestre para destruí-lo" }); return; }
   if (negado === "remover") { res.status(403).json({ erro: "Você não pode remover itens nesta campanha" }); return; }
   if (negado === "editar") { res.status(403).json({ erro: "Edição de itens não permitida" }); return; }
   emitir(a.personagem);
@@ -1096,65 +701,29 @@ patrimonioRouter.delete("/inventario/:itemId", async (req, res) => {
   if (!a.ehMestre && !config.patrimonio.jogadorRemoveItens) {
     res.status(403).json({ erro: "Você não pode remover itens nesta campanha" }); return;
   }
-  const dadosItemInicial = (item.data ?? {}) as Record<string, unknown>;
-  const estadoInicial = lerEstadoVampiro((a.personagem.data ?? {}) as Record<string, unknown>);
-  const caixaoInicial = Object.prototype.hasOwnProperty.call(dadosItemInicial, CHAVE_CAIXAO_VAMPIRICO)
-    || estadoInicial?.caixaoInventoryEntryId === item.id;
-  if (caixaoInicial && !a.ehMestre) {
-    res.status(403).json({ erro: "Somente o Mestre pode destruir o caixão pessoal" }); return;
-  }
-
-  // Releitura + destruição do caixão + morte canônica + exclusão na MESMA TX.
+  // Releitura + verificação de vínculos + exclusão na MESMA transação:
+  // um equipar concorrente não consegue criar vínculo enquanto a
+  // exclusão é confirmada (e vice-versa).
   let bloqueado = false;
   let sumiu = false;
-  let caixaoInvalido = false;
-  let caixaoDestruido = false;
-  let morteDefinitiva = false;
-  const agora = new Date();
   await db.transaction((tx) => {
     const [itemTx] = tx.select().from(inventoryEntries)
       .where(and(eq(inventoryEntries.id, item.id), eq(inventoryEntries.characterId, a.personagem.id)))
       .limit(1).all();
-    if (!itemTx) { sumiu = true; return; }
-    const [personagemTx] = tx.select().from(characters)
-      .where(eq(characters.id, a.personagem.id)).limit(1).all();
-    if (!personagemTx) { sumiu = true; return; }
-    const dadosItem = (itemTx.data ?? {}) as Record<string, unknown>;
-    const dadosPersonagem = (personagemTx.data ?? {}) as Record<string, unknown>;
-    const estado = lerEstadoVampiro(dadosPersonagem);
-    const ehCaixao = Object.prototype.hasOwnProperty.call(dadosItem, CHAVE_CAIXAO_VAMPIRICO)
-      || estado?.caixaoInventoryEntryId === itemTx.id;
-    if (ehCaixao && !a.ehMestre) { caixaoInvalido = true; return; }
+    if (!itemTx) { sumiu = true; return; } // removido por operação concorrente
+    const dadosItem = (itemTx.data ?? {}) as { equipped?: boolean };
     const vinculados = equipamentosDoItem(tx, a.personagem.id, itemTx.id);
     if (vinculados.length || dadosItem.equipped === true) { bloqueado = true; return; }
-
-    if (ehCaixao) {
-      const destruicao = marcarCaixaoVampiricoDestruidoNaTx(tx, {
-        characterId: personagemTx.id,
-        inventoryEntryId: itemTx.id,
-        actorId: req.usuario!.id,
-        em: agora.toISOString(),
-      });
-      if (!destruicao.ok) { caixaoInvalido = true; return; }
-      caixaoDestruido = true;
-      const morte = registrarMorteAposDestruicaoCaixaoNaTx(
-        tx, destruicao.personagem, destruicao.dados, req.usuario!.id, agora.toISOString(),
-      );
-      morteDefinitiva = morte.morteNova !== null;
-    }
-
     tx.delete(inventoryEntries).where(eq(inventoryEntries.id, itemTx.id)).run();
   });
   if (sumiu) { res.status(404).json({ erro: "Item não encontrado" }); return; }
-  if (caixaoInvalido) {
-    res.status(409).json({ erro: "Vínculo do caixão inválido ou inconsistente; item preservado para reconciliação" }); return;
-  }
   if (bloqueado) {
-    res.status(409).json({ erro: "Item possui equipamento vinculado — desequipe ou exclua o equipamento antes" }); return;
+    res.status(409).json({ erro: "Item possui equipamento vinculado — desequipe ou exclua o equipamento antes" });
+    return;
   }
-  await audit(req, "inventario.item.removido", { characterId: a.personagem.id, itemId: item.id, name: item.name, caixaoVampirico: caixaoDestruido });
+  await audit(req, "inventario.item.removido", { characterId: a.personagem.id, itemId: item.id, name: item.name });
   emitir(a.personagem);
-  res.json({ ok: true, caixaoDestruido, morteDefinitiva });
+  res.json({ ok: true });
 });
 
 const transferirSchema = z.object({
@@ -1222,11 +791,11 @@ patrimonioRouter.post("/inventario/:itemId/transferir", async (req, res) => {
   // Releitura do item, verificação de vínculos/equipado e mutação na
   // MESMA transação — um equipar concorrente não cria vínculo no meio
   // da transferência, e vice-versa.
-  let falha: "sumiu" | "qtd" | "equipado" | "vinculado" | "nao_transferivel" | "destino_arquivado" | "origem_arquivada" | "caixao_vampirico" | null = null;
+  let falha: "sumiu" | "qtd" | "equipado" | "vinculado" | "nao_transferivel" | "destino_arquivado" | "origem_arquivada" | null = null;
   await db.transaction((tx) => {
     // Personagem arquivado é somente leitura — a transferência é recusada
     // se QUALQUER lado estiver arquivado, sem débito/crédito parcial.
-    const [origemTx0] = tx.select({ status: characters.status, data: characters.data }).from(characters)
+    const [origemTx0] = tx.select({ status: characters.status }).from(characters)
       .where(eq(characters.id, a.personagem.id)).limit(1).all();
     const [destinoTx0] = tx.select({ status: characters.status }).from(characters)
       .where(eq(characters.id, destino.id)).limit(1).all();
@@ -1236,13 +805,7 @@ patrimonioRouter.post("/inventario/:itemId/transferir", async (req, res) => {
       .where(and(eq(inventoryEntries.id, item.id), eq(inventoryEntries.characterId, a.personagem.id)))
       .limit(1).all();
     if (!itemTx) { falha = "sumiu"; return; }
-    const dadosItemTx = (itemTx.data ?? {}) as Record<string, unknown>;
-    const estadoOrigem = lerEstadoVampiro((origemTx0?.data ?? {}) as Record<string, unknown>);
-    if (Object.prototype.hasOwnProperty.call(dadosItemTx, CHAVE_CAIXAO_VAMPIRICO)
-      || estadoOrigem?.caixaoInventoryEntryId === itemTx.id) {
-      falha = "caixao_vampirico";
-      return;
-    }
+    const dadosItemTx = (itemTx.data ?? {}) as { transferable?: boolean };
     if (dadosItemTx.transferable === false && !a.ehMestre) { falha = "nao_transferivel"; return; }
     const qtd = qtdPedida ?? itemTx.quantity;
     if (qtd > itemTx.quantity) { falha = "qtd"; return; }
@@ -1269,7 +832,6 @@ patrimonioRouter.post("/inventario/:itemId/transferir", async (req, res) => {
   if (falha === "origem_arquivada" || falha === "destino_arquivado") {
     res.status(409).json({ erro: "Personagem arquivado — restaure-o antes de transferir itens" }); return;
   }
-  if (falha === "caixao_vampirico") { res.status(409).json({ erro: "Caixão pessoal vinculado não pode ser transferido" }); return; }
   if (falha === "nao_transferivel") { res.status(403).json({ erro: "Este item não pode ser transferido" }); return; }
   if (falha === "qtd") { res.status(400).json({ erro: "Quantidade maior que a disponível" }); return; }
   if (falha === "equipado") { res.status(409).json({ erro: "Item equipado não pode ser transferido — desequipe antes" }); return; }
@@ -1389,7 +951,6 @@ patrimonioRouter.post("/inventario/:itemId/equipar", async (req, res) => {
   let novoEquipId: string | null = null;
   let jaExistia = false;
   let semEstoque = false;
-  let caixaoProtegido = false;
   try {
     db.transaction((tx) => {
       // Idempotência: mesmo requestId → devolve o equipamento já criado,
@@ -1409,15 +970,6 @@ patrimonioRouter.post("/inventario/:itemId/equipar", async (req, res) => {
         .where(and(eq(inventoryEntries.id, item.id), eq(inventoryEntries.characterId, a.personagem.id)))
         .limit(1).all();
       if (!itemTx || itemTx.quantity < 1) { semEstoque = true; return; }
-      const dadosItemEquipar = (itemTx.data ?? {}) as Record<string, unknown>;
-      const [personagemEquipar] = tx.select({ data: characters.data }).from(characters)
-        .where(eq(characters.id, a.personagem.id)).limit(1).all();
-      const estadoEquipar = lerEstadoVampiro((personagemEquipar?.data ?? {}) as Record<string, unknown>);
-      if (Object.prototype.hasOwnProperty.call(dadosItemEquipar, CHAVE_CAIXAO_VAMPIRICO)
-        || estadoEquipar?.caixaoInventoryEntryId === itemTx.id) {
-        caixaoProtegido = true;
-        return;
-      }
 
       if (slot) {
         const [ocupado] = tx.select({ id: equipmentEntries.id, name: equipmentEntries.name }).from(equipmentEntries)
@@ -1462,7 +1014,6 @@ patrimonioRouter.post("/inventario/:itemId/equipar", async (req, res) => {
     }
     throw e;
   }
-  if (caixaoProtegido) { res.status(409).json({ erro: "Caixão pessoal vinculado não pode ser equipado" }); return; }
   if (semEstoque) { res.status(409).json({ erro: "Sem unidades disponíveis para equipar" }); return; }
   if (jaExistia) { res.status(200).json({ id: novoEquipId, deduplicado: true }); return; }
   await audit(req, "equipamento.vestido", { characterId: a.personagem.id, itemId: item.id, slot });
@@ -2243,7 +1794,6 @@ patrimonioRouter.post("/financeiro/operacao", async (req, res) => {
   let novoSaldo = 0;
   let saldoInsuficiente = false;
   let estoqueInsuficiente = false;
-  let caixaoVampirico = false;
   let operacaoDuplicada = false;
   let operacaoEstornada = false;
   let itemCriadoId: string | null = null;
@@ -2309,21 +1859,6 @@ patrimonioRouter.post("/financeiro/operacao", async (req, res) => {
         qtdVenda = body.data.quantidade ?? it.quantity;
         if (qtdVenda > it.quantity) { estoqueInsuficiente = true; return; }
         itemTx = it;
-
-        // Caixão pessoal só pode ser destruído pela ação explícita de DELETE,
-        // que grava a marca de destruição e a eventual morte/cascata na mesma TX.
-        // Venda removeria o item sem concluir o ciclo vampírico.
-        const dadosItemVenda = (it.data ?? {}) as Record<string, unknown>;
-        const [personagemVenda] = tx.select({ data: characters.data }).from(characters)
-          .where(eq(characters.id, a.personagem.id)).limit(1).all();
-        const estadoVampiroVenda = lerEstadoVampiro(
-          (personagemVenda?.data ?? {}) as Record<string, unknown>,
-        );
-        if (Object.prototype.hasOwnProperty.call(dadosItemVenda, CHAVE_CAIXAO_VAMPIRICO)
-          || estadoVampiroVenda?.caixaoInventoryEntryId === it.id) {
-          caixaoVampirico = true;
-          return;
-        }
       } else if (body.data.templateId) {
         const [tpl] = tx.select().from(itemTemplates)
           .where(and(eq(itemTemplates.id, body.data.templateId), eq(itemTemplates.campaignId, a.personagem.campaignId), eq(itemTemplates.isActive, true)))
@@ -2489,12 +2024,6 @@ patrimonioRouter.post("/financeiro/operacao", async (req, res) => {
     res.status(400).json({ erro: "Quantidade indisponível no estoque" });
     return;
   }
-  if (caixaoVampirico) {
-    res.status(409).json({
-      erro: "Caixão pessoal vinculado não pode ser vendido; use a ação do Mestre para destruí-lo",
-    });
-    return;
-  }
   await audit(req, "financeiro.operacao", {
     characterId: a.personagem.id, tipo: body.data.tipo, cents: sinal * cents, requestId,
     itemId: body.data.itemId ?? itemCriadoId, templateId: templateValidado,
@@ -2571,7 +2100,6 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
   let itemMovimentado = false;
   let semMetadados = false;
   let itemSumiu = false;
-  let caixaoVampirico = false;
   let novoSaldo = 0;
   const agora = new Date();
   const requestIdEstorno = `${opId}:estorno`;
@@ -2602,10 +2130,6 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
           .where(and(eq(inventoryEntries.id, itemSemPag!.id), eq(inventoryEntries.characterId, a.personagem.id)))
           .limit(1).all();
         if (!itemTx) { itemSumiu = true; return; }
-        if (ehCaixaoVinculadoNaTx(tx, a.personagem.id, itemTx)) {
-          caixaoVampirico = true;
-          return;
-        }
         const d = (itemTx.data ?? {}) as { aquisicao?: { qtdOriginal?: number } };
         const qtdOriginal = d.aquisicao?.qtdOriginal ?? itemTx.quantity;
         if (itemTx.quantity !== qtdOriginal) { itemMovimentado = true; return; }
@@ -2651,10 +2175,6 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
             )).limit(1).all();
         }
         if (!itemTx) { itemSumiu = true; return; }
-        if (ehCaixaoVinculadoNaTx(tx, a.personagem.id, itemTx)) {
-          caixaoVampirico = true;
-          return;
-        }
         const d = (itemTx.data ?? {}) as { aquisicao?: { qtdOriginal?: number } };
         const qtd = meta?.quantidade ?? d.aquisicao?.qtdOriginal;
         if (qtd === undefined) { semMetadados = true; return; }
@@ -2714,12 +2234,6 @@ patrimonioRouter.post("/financeiro/operacoes/:opId/estornar", async (req, res) =
     else if (msg.includes("conta_sumiu")) { res.status(404).json({ erro: "Conta não encontrada" }); return; }
     else if (msg.includes("sem_conta")) { res.status(400).json({ erro: "Operação sem conta vinculada" }); return; }
     else throw e;
-  }
-  if (caixaoVampirico) {
-    res.status(409).json({
-      erro: "Caixão pessoal vinculado não pode ser removido por estorno; use a ação do Mestre para destruí-lo",
-    });
-    return;
   }
   if (jaEstornada) { res.status(409).json({ erro: "Operação já estornada" }); return; }
   if (saldoInsuficiente) { res.status(400).json({ erro: "Saldo insuficiente para estornar (valor já utilizado)" }); return; }

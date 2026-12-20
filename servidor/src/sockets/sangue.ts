@@ -27,17 +27,12 @@ import {
   liberarLeasesALS,
 } from "../lib/io.js";
 import { carregarRegrasSincrono, extrairEscolhas } from "../lib/regras.js";
-import { categoriaEspecieMorte } from "../lib/mortes.js";
-import { ehVampiroNaTx } from "../lib/vampiros.js";
-import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { agendarAutosave } from "../lib/autosave.js";
 import {
   resolverCapacidadeSangue,
   lerSangue,
   somarDecimalSangue,
   compararDecimalSangue,
-  resolverNaturezaSangue,
-  type FonteCreditoSangue,
 } from "../lib/sangue.js";
 import {
   ativarPoderNarrativo,
@@ -50,7 +45,6 @@ import {
 import { criarLimitadorSocket } from "../lib/socket-rate-limit.js";
 
 const db = getDb();
-type TxSangue = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 type Usuario = { id: string; username: string; displayName?: string | null };
 type Papel = "mestre" | "jogador" | "espectador";
@@ -153,7 +147,6 @@ const MENSAGENS: Record<string, string> = {
   custo_invalido: "Custo de Sangue inválido na configuração",
   natureza_indisponivel: "Natureza do personagem indisponível",
   capacidade_indisponivel: "Capacidade de Sangue indisponível nesta ficha; ação recusada",
-  doador_invalido: "Doador inválido: alimentação exige criatura não vampírica identificada",
   natureza_sem_acao: "Natureza sem ação de recuperação mapeada",
   acao_desabilitada: "Ação de recuperação desabilitada",
   capacidade_excedida: "Ajuste ultrapassaria a capacidade de Sangue",
@@ -287,7 +280,6 @@ function socketSangue(io: SocketIOServer) {
       payload: Record<string, unknown>,
       cb: ((r: Ack) => void) | undefined,
       executar: (args: {
-        tx: TxSangue;
         dados: Record<string, unknown>;
         ctx: PersonagemCtx & { personagem: typeof characters.$inferSelect };
         config: ConfigSangueAcoes | null | undefined;
@@ -364,7 +356,6 @@ function socketSangue(io: SocketIOServer) {
             donoAtivo: dono?.status === "ativo" && dono.campaignId === atual.campaignId,
           };
           const r = executar({
-            tx,
             dados,
             ctx: ctxTx,
             config,
@@ -466,7 +457,7 @@ function socketSangue(io: SocketIOServer) {
       if (!consumirOuRecusar(socket, "recuperar", cb)) return;
       const requestId = typeof payload?.requestId === "string" ? payload.requestId : "";
       if (!UUID_RE.test(requestId) || !motivoAceitavel(payload?.motivo)) { cb?.(ackErro("uso_invalido")); return; }
-      return executarAcao("recuperar", payload, cb, ({ tx, dados, ctx: c2, config, autor, papelTx, ehDonoTx, donoAtivoTx }) => {
+      return executarAcao("recuperar", payload, cb, ({ dados, ctx: c2, config, autor, papelTx, ehDonoTx, donoAtivoTx }) => {
         const neg = exigirDonoTx(papelTx, ehDonoTx, donoAtivoTx);
         if (neg) return { ok: false as const, codigo: neg };
         if (!capacidadeSangueVisivelNaAcao(c2, papelTx, ehDonoTx, config)) {
@@ -474,56 +465,6 @@ function socketSangue(io: SocketIOServer) {
         }
         if (!campoVisivelNaAcao(c2, papelTx, ehDonoTx, config?.campoNaturezaId)) {
           return { ok: false as const, codigo: "natureza_indisponivel" };
-        }
-        const natureza = resolverNaturezaSangue(c2.estrutura, dados, config ?? undefined);
-        let fonteCredito: FonteCreditoSangue | null = null;
-        if (natureza.natureza?.recuperacao === "alimentar") {
-          const doadorId = typeof payload?.doadorCharacterId === "string" ? payload.doadorCharacterId : "";
-          if (!UUID_RE.test(doadorId) || doadorId === c2.personagem.id) {
-            return { ok: false as const, codigo: "doador_invalido" };
-          }
-          const [doador] = tx.select().from(characters).where(and(
-            eq(characters.id, doadorId),
-            eq(characters.campaignId, c2.personagem.campaignId),
-          )).limit(1).all();
-          if (!doador
-            || !["aprovada", "reaberta"].includes(doador.status)
-            || !doador.templateVersionId) {
-            return { ok: false as const, codigo: "doador_invalido" };
-          }
-          // O ID não pode funcionar como atalho para fichas privadas.
-          // Jogador pode usar ficha própria ou NPC publicamente exposto;
-          // mestre pode selecionar qualquer ficha que já consiga ver.
-          if (papelTx !== "mestre") {
-            const [donoDoador] = tx.select({
-              userId: memberships.userId,
-              status: memberships.status,
-              campaignId: memberships.campaignId,
-            }).from(memberships).where(eq(memberships.id, doador.membershipId)).limit(1).all();
-            const donoEhOAtor = donoDoador?.userId === c2.usuario.id
-              && donoDoador.status === "ativo"
-              && donoDoador.campaignId === doador.campaignId;
-            if (!donoEhOAtor && !npcExpostoPublicamente(doador)) {
-              return { ok: false as const, codigo: "doador_invalido" };
-            }
-          }
-          const [versaoDoador] = tx.select({ structure: sheetVersions.structure })
-            .from(sheetVersions).where(eq(sheetVersions.id, doador.templateVersionId))
-            .limit(1).all();
-          const estruturaDoador = estruturaFichaSchema.safeParse(versaoDoador?.structure);
-          if (!estruturaDoador.success) return { ok: false as const, codigo: "doador_invalido" };
-          const dadosDoador = (doador.data ?? {}) as Record<string, unknown>;
-          if (ehVampiroNaTx(tx, doador, dadosDoador)) {
-            return { ok: false as const, codigo: "doador_invalido" };
-          }
-          const categoria = categoriaEspecieMorte(estruturaDoador.data, dadosDoador, config).categoria;
-          if (categoria === "V") return { ok: false as const, codigo: "doador_invalido" };
-          fonteCredito = {
-            tipo: "alimentacao",
-            doadorCharacterId: doador.id,
-            categoriaDoador: categoria === "H" || categoria === "MH" || categoria === "L"
-              ? categoria : "OUTRO",
-          };
         }
         const cap = resolverCapacidadeSangue(c2.estrutura, dados, config ?? undefined);
         return recuperarSangue(dados, {
@@ -536,7 +477,6 @@ function socketSangue(io: SocketIOServer) {
           dadosFicha: dados,
           config,
           capacidadeMax: cap.disponivel ? cap.capacidade : null,
-          fonteCredito,
         });
       });
     });

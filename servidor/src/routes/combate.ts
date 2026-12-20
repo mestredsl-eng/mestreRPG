@@ -30,7 +30,6 @@ import {
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
-import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
@@ -86,7 +85,6 @@ const cenaAtaqueSchema = z.object({
   linhaDeVisao: z.boolean(),
   cobertura: z.enum(["nenhuma", "parcial", "total"]),
   ajusteDados: z.number().int().min(-20).max(20).optional(),
-  naturezaDanoEspecial: z.enum(["fogo", "luz_solar", "consagrado", "sobrenatural"]).optional(),
   motivo: z.string().trim().min(1).max(300),
 }).strict();
 
@@ -186,13 +184,8 @@ function acharMuniçãoNaTx(
 ): { id: string; quantity: number; data: unknown } | null {
   const rows = tx.select({ id: inventoryEntries.id, quantity: inventoryEntries.quantity, data: inventoryEntries.data })
     .from(inventoryEntries).where(eq(inventoryEntries.characterId, characterId)).all();
-  const [personagem] = tx.select({ data: characters.data }).from(characters)
-    .where(eq(characters.id, characterId)).limit(1).all();
   const compativeis = rows
     .filter((r) => r.quantity > 0)
-    // Caixão pessoal é entidade protegida do ciclo vampírico, nunca
-    // uma pilha consumível mesmo que o item tenha metadata de munição.
-    .filter((r) => !ehItemCaixaoPessoal(personagem?.data, r))
     .filter((r) => {
       const d = (typeof r.data === "object" && r.data !== null ? r.data : {}) as Record<string, unknown>;
       const c = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
@@ -669,17 +662,6 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
         fail(403, "nao_e_sua_vez");
       }
-      const participantes = e.participantes as ParticipanteResolvido[];
-      const participante = participantes.find((p) => p.atorId === atorId);
-      if (!participante) fail(422, "participante_invalido");
-      const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante);
-      if (!fichaMovimento) fail(422, "ficha_indisponivel");
-      if (Object.prototype.hasOwnProperty.call(fichaMovimento.dadosRow, "__vampiro")) {
-        const estadoVampiro = lerEstadoVampiro(fichaMovimento.dadosRow);
-        if (!estadoVampiro || estadoVampiro.torporDentroCaixao) {
-          fail(409, "vampiro_em_torpor_imovel");
-        }
-      }
       const econ = economiaNaTx(e);
       const uso = econ.porAtor[atorId] ?? {};
       if (uso.movimento) fail(409, "movimento_ja_usado");
@@ -877,16 +859,6 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP);
       const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP);
       if (!fichaAtacante || !fichaAlvo) fail(422, "ficha_indisponivel");
-      const estadoVampiroAtacante = Object.prototype.hasOwnProperty.call(fichaAtacante.dadosRow, "__vampiro")
-        ? lerEstadoVampiro(fichaAtacante.dadosRow) : null;
-      if (Object.prototype.hasOwnProperty.call(fichaAtacante.dadosRow, "__vampiro")
-        && (!estadoVampiroAtacante || estadoVampiroAtacante.torporDentroCaixao)) {
-        fail(409, "vampiro_em_torpor_imovel");
-      }
-      const temMetadataVampiroAlvo = Object.prototype.hasOwnProperty.call(fichaAlvo.dadosRow, "__vampiro");
-      const estadoVampiroAlvo = temMetadataVampiroAlvo ? lerEstadoVampiro(fichaAlvo.dadosRow) : null;
-      const alvoEmTorpor = temMetadataVampiroAlvo
-        && (!estadoVampiroAlvo || estadoVampiroAlvo.torporDentroCaixao);
       const regras = fichaAtacante.regras;
       if (!regras) fail(422, "regras_indisponiveis");
 
@@ -924,7 +896,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         if (!tipoCadastro) fail(422, "arma_sem_tipo_cadastrado");
         if (tipoCadastro !== d.arma.tipo) fail(422, "arma_tipo_divergente");
         tipoArmaEfetivo = tipoCadastro;
-        arma = armaDeCadastro((row as { data?: unknown }).data, tipoCadastro, (row as { name?: string }).name, regras);
+        arma = armaDeCadastro((row as { data?: unknown }).data, tipoCadastro, (row as { name?: string }).name);
         if (!arma.danoMaximo || arma.danoMaximo <= 0) fail(422, "arma_sem_dano_cadastrado");
         // C-AMMO: arma de fogo exige tipo de munição declarado e
         // estoque compatível no inventário do atacante.
@@ -956,15 +928,12 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       ];
       const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
       const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
-      // Em torpor, o alvo continua consciente, mas está fisicamente imóvel:
-      // não pode esquivar nem gastar reação defensiva.
-      const defesaPermitida = !usoAlvo.reacao && !alvoEmTorpor;
+      const defesaPermitida = !usoAlvo.reacao;
 
       const resultado = resolverAtaque({
         atacante: { estrutura: fichaAtacante.estrutura, dados: fichaAtacante.dados, regras },
         defensor: { estrutura: fichaAlvo.estrutura, dados: fichaAlvo.dados, regras },
         especieAlvo, arma, protecaoAlvo, defesaPermitida, cena: cenaEfetiva,
-        alvoEmTorpor,
       });
 
       // ---- Dano no HP canônico (só se houver dano final > 0) ----
@@ -974,7 +943,6 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           campaignId, characterId: fichaAlvo.characterId,
           delta: -resultado.dano.final,
           motivo: `Combate — ${arma.rotulo ?? tipoArmaEfetivo}`,
-          naturezaDanoEspecial: arma.naturezaDanoEspecial ?? cenaEfetiva?.naturezaDanoEspecial ?? null,
           autorId: req.usuario!.id,
           autorNome: req.usuario!.displayName || req.usuario!.username,
         });

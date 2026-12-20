@@ -13,13 +13,7 @@ import {
   aplicarHp, hpMaximo, lerHp, lerVitalidade, nivelExigidoPorHp,
   resumoVitalidade, CHAVE_HP, CHAVE_VITALIDADE,
 } from "./vida.js";
-import { morteVigente, noticiaMorteTexto } from "./morte.js";
-import {
-  avaliarMorteComRegraDoCaixaoNaTx,
-  processarCascataLinhagemVampiricaNaTx,
-  podeSofrerDanoDuranteTorpor,
-  type NaturezaDanoEspecial,
-} from "./vampiros.js";
+import { avaliarMorte, morteVigente, noticiaMorteTexto } from "./morte.js";
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarOcorrenciaMorteNaTx } from "./mortes.js";
@@ -29,7 +23,7 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export interface ResultadoDanoCombate {
   ok: boolean;
-  erro?: "personagem_inexistente" | "sem_hp" | "hp_erro" | "torpor_protegido";
+  erro?: "personagem_inexistente" | "sem_hp" | "hp_erro";
   detalheHp?: string;
   hp?: unknown;
   deltaHp?: number;
@@ -70,7 +64,6 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
   characterId: string;
   delta: number; // já sinalizado (dano < 0)
   motivo: string;
-  naturezaDanoEspecial?: NaturezaDanoEspecial | null;
   autorId: string | null;
   autorNome?: string | null;
 }): ResultadoDanoCombate {
@@ -93,9 +86,6 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
 
   const agora = new Date();
   const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
-  if (e.delta < 0 && !podeSofrerDanoDuranteTorpor(dadosTx, e.naturezaDanoEspecial)) {
-    return { ok: false, erro: "torpor_protegido", detalheHp: "somente_dano_especial_afeta_vampiro_em_torpor" };
-  }
   const maxTx = hpMaximo(cfg.hp, estrutura, dadosTx);
   if (maxTx === null) return { ok: false, erro: "sem_hp", detalheHp: "hp_maximo_indisponivel" };
 
@@ -153,13 +143,11 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
   }
 
   // Avaliador único de morte — mesma regra do PATCH /hp.
-  const morte = avaliarMorteComRegraDoCaixaoNaTx(tx, atual, novosDados, {
+  const morte = avaliarMorte(novosDados, {
     hpAtual: lerHp(novosDados)?.atual ?? null,
     em: agora.toISOString(),
     causa: e.motivo,
   });
-  // Persiste também metadata de torpor quando não há morte definitiva.
-  novosDados = morte.dados;
   let morteNova: { em: string; causa?: string | null } | null = null;
   if (morte.morteNova) {
     novosDados = morte.dados;
@@ -189,7 +177,6 @@ export function aplicarDanoCombateNaTx(tx: Tx, e: {
       causa: morte.morteNova.causa ?? null,
       atribuidos: [],
     });
-    processarCascataLinhagemVampiricaNaTx(tx, e.characterId, morte.morteNova.em);
   }
 
   tx.update(characters).set({ data: novosDados, updatedAt: agora })

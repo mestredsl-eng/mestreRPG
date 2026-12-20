@@ -22,8 +22,7 @@ import {
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
 } from "../db/schema.js";
-import { CHAVE_MORTE } from "./morte.js";
-import { avaliarMorteComRegraDoCaixaoNaTx, CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO } from "./vampiros.js";
+import { avaliarMorte, CHAVE_MORTE } from "./morte.js";
 import { reconciliarIdsOcorrenciasMorteEmConflito } from "./mortes.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import { caminhoAprovadoValidoNaTx } from "./caminhos.js";
@@ -1779,17 +1778,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
       if (dadosRow && typeof dadosRow === "object" && !Array.isArray(dadosRow)) {
         const d = dadosRow as Record<string, unknown>;
         delete d[CHAVE_MORTE];
-        // Pacotes externos não podem forjar linhagem, caixão ou destruição.
-        // Snapshots internos preservam estes metadados server-managed.
-        delete d[CHAVE_VAMPIRO];
         const hpAtual = lerHp(d)?.atual ?? null;
         if (hpAtual !== null && hpAtual <= 0) {
           const letal = eventoLetalHp(d);
-          const r = avaliarMorteComRegraDoCaixaoNaTx(tx, {
-            id: String(row.id ?? ""),
-            campaignId: typeof row.campaignId === "string" ? row.campaignId : "",
-            templateVersionId: typeof row.templateVersionId === "string" ? row.templateVersionId : null,
-          }, d, {
+          const r = avaliarMorte(d, {
             hpAtual,
             em: letal?.em ?? new Date().toISOString(),
             causa: letal?.causa ?? null,
@@ -1890,15 +1882,7 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, ruleSets, dados.ruleSets);
   inserir(tx, ruleDefinitions, dados.ruleDefinitions);
   inserir(tx, itemTemplates, dados.itemTemplates);
-  const inventarioImportado = [...(dados.inventoryEntries ?? [])];
-  if (origem === "externa") {
-    for (const item of inventarioImportado as Record<string, unknown>[]) {
-      const itemData = item.data && typeof item.data === "object" && !Array.isArray(item.data)
-        ? item.data as Record<string, unknown> : null;
-      if (itemData) delete itemData[CHAVE_CAIXAO_VAMPIRICO];
-    }
-  }
-  inserir(tx, inventoryEntries, inventarioImportado);
+  inserir(tx, inventoryEntries, dados.inventoryEntries);
   inserir(tx, equipmentEntries, dados.equipmentEntries);
   inserir(tx, vehicles, dados.vehicles);
   // companies antes de shops/financialAccounts/moneyTransactions:
