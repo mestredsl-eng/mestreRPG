@@ -426,6 +426,19 @@ try {
       && !JSON.stringify(dadosCaminhosJogadorPagina1).includes(rotaPaginacaoMapaPrivado1)
       && !JSON.stringify(dadosCaminhosJogadorPagina1).includes(rotaPaginacaoMapaPrivado2),
     JSON.stringify({ status: caminhosJogadorPagina1.status, data: dadosCaminhosJogadorPagina1 }));
+  const caminhosJogadorTodos = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/caminhos?personagem=${personagemJogador}&limite=100`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  const dadosCaminhosJogadorTodos = await caminhosJogadorTodos.json();
+  const idsCaminhosJogadorTodos = (dadosCaminhosJogadorTodos.caminhos ?? []).map((x) => x.id);
+  t("listagem de caminhos respeita mapas selecionados por destinatário e rejeita mapas privados",
+    caminhosJogadorTodos.status === 200
+      && idsCaminhosJogadorTodos.includes(rotaMapaSelecionadoBC)
+      && !idsCaminhosJogadorTodos.includes(rotaMapaSelecionadoNegadoBC)
+      && !idsCaminhosJogadorTodos.includes(rotaMapaPrivadoBC)
+      && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado1)
+      && !idsCaminhosJogadorTodos.includes(rotaPaginacaoMapaPrivado2));
   const lugarDeOutraCampanha = await fetch(
     `${BASE}/api/campaigns/${mapasDeCincoCampanhas[0].campaignId}/lugares/${mapasDeCincoCampanhas[1].placeId}`,
     { headers: { cookie: jogador.cookie } },
