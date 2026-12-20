@@ -743,6 +743,17 @@ function registrarOperacao(
     ) {
       return { ok: false, codigo: "uso_conflito" };
     }
+    // A alimentação tem fingerprint próprio: um retry só é replay quando
+    // mantém o mesmo doador e a mesma categoria gravada originalmente.
+    if (
+      params.extra?.doadorCharacterId !== undefined
+      || existente.doadorCharacterId !== undefined
+    ) {
+      if (existente.doadorCharacterId !== params.extra?.doadorCharacterId
+        || existente.categoriaDoador !== params.extra?.categoriaDoador) {
+        return { ok: false, codigo: "uso_conflito" };
+      }
+    }
     // Replay idempotente: mesmo usoId/personagem/payload → nada muda.
     return { ok: true, dados, estado, jaRegistrado: true };
   }
