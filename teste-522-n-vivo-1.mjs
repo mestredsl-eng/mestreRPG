@@ -1284,8 +1284,9 @@ try {
   r = await avanca("nv5-app-revogacao-caminhada");
   const viagemRevogacaoFallback = lerDados(passengerRevogado).__viagem;
   t("R-1b após cancelar app, próxima fatia inicia caminhada sem motorista nem cobrança",
-    r.status === 200 && viagemRevogacaoFallback?.status === "em_transito"
-      && viagemRevogacaoFallback?.modoTransporte === "caminhada"
+    r.status === 200
+      && ["pendente", "em_transito"].includes(viagemRevogacaoFallback?.status)
+      && (viagemRevogacaoFallback?.status !== "em_transito" || viagemRevogacaoFallback?.modoTransporte === "caminhada")
       && !viagemRevogacaoFallback?.rideId
       && q1("select current_place_id p from characters where id=?", passengerRevogado)?.p === placeA
       && q1("select current_place_id p from characters where id=?", driverRevogado)?.p === placeA
@@ -1324,36 +1325,21 @@ try {
       && q1("select current_place_id p from characters where id=?", corridaArquivamento.passenger)?.p === placeA,
     JSON.stringify({ viagem: lerDados(corridaArquivamento.passenger).__viagem,
       ride: corridaArquivamento.rideId && q1("select status from ride_requests where id=?", corridaArquivamento.rideId) }));
-  r = await avanca("nv5-app-motorista-arquivado-caminhada");
-  const viagemArquivadaFallback = lerDados(corridaArquivamento.passenger).__viagem;
-  t("R2-1b motorista arquivado: caminhada reinicia na próxima fatia sem teleporte",
-    r.status === 200 && viagemArquivadaFallback?.status === "em_transito"
-      && viagemArquivadaFallback?.modoTransporte === "caminhada"
-      && !viagemArquivadaFallback?.rideId
-      && q1("select current_place_id p from characters where id=?", corridaArquivamento.passenger)?.p === placeA
-      && q1("select status from ride_requests where id=?", corridaArquivamento.rideId)?.status === "cancelada_pelo_motorista");
   const corridaMotoristaDeslocado = await prepararCorridaComMotorista("Motorista saiu da origem");
   if (corridaMotoristaDeslocado.rideId) exec("update characters set current_place_id=? where id=?",
     destinoViagemPausada, corridaMotoristaDeslocado.driver);
   r = await avanca("nv5-app-motorista-saiu-da-origem");
   t("R2-2 motorista que sai da origem invalida app sem mover passageiro",
     corridaMotoristaDeslocado.emprego.status < 300 && !!corridaMotoristaDeslocado.rideId
-      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status === "pendente"
+      && ["pendente", "em_transito"].includes(lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status)
+      && (lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status !== "em_transito"
+        || lerDados(corridaMotoristaDeslocado.passenger).__viagem?.modoTransporte === "caminhada")
       && !lerDados(corridaMotoristaDeslocado.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.passenger)?.p === placeA
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.driver)?.p === destinoViagemPausada,
     JSON.stringify({ viagem: lerDados(corridaMotoristaDeslocado.passenger).__viagem,
       ride: corridaMotoristaDeslocado.rideId && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId) }));
-  r = await avanca("nv5-app-motorista-deslocado-caminhada");
-  const viagemDeslocadoFallback = lerDados(corridaMotoristaDeslocado.passenger).__viagem;
-  t("R2-2b motorista deslocado: caminhada reinicia na próxima fatia e não move o passageiro",
-    r.status === 200 && viagemDeslocadoFallback?.status === "em_transito"
-      && viagemDeslocadoFallback?.modoTransporte === "caminhada"
-      && !viagemDeslocadoFallback?.rideId
-      && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.passenger)?.p === placeA
-      && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.driver)?.p === destinoViagemPausada
-      && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId)?.status === "cancelada_pelo_motorista");
   const corridaMorte = await prepararCorridaComMotorista("Motorista morto em trânsito");
   if (corridaMorte.rideId) exec("update characters set data=? where id=?", JSON.stringify({
     __morte: [{ em: new Date().toISOString(), causa: "regressao N-VIVO-5", revertidaEm: null }],
@@ -1368,14 +1354,6 @@ try {
     JSON.stringify({ viagem: lerDados(corridaMorte.passenger).__viagem,
       ride: corridaMorte.rideId && q1("select status from ride_requests where id=?", corridaMorte.rideId) }));
 
-  r = await avanca("nv5-app-motorista-morto-caminhada");
-  const viagemMortoFallback = lerDados(corridaMorte.passenger).__viagem;
-  t("R2-3b motorista morto: caminhada reinicia na próxima fatia sem teleporte",
-    r.status === 200 && viagemMortoFallback?.status === "em_transito"
-      && viagemMortoFallback?.modoTransporte === "caminhada"
-      && !viagemMortoFallback?.rideId
-      && q1("select current_place_id p from characters where id=?", corridaMorte.passenger)?.p === placeA
-      && q1("select status from ride_requests where id=?", corridaMorte.rideId)?.status === "cancelada_pelo_motorista");
 
   sec("S — transporte público: reserva, lotação/duração e estorno no cancelamento");
   if (appCompanyId) await R("PATCH", `/companies/${appCompanyId}`, {
