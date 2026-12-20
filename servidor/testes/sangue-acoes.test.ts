@@ -281,6 +281,33 @@ describe("recuperarSangue", () => {
     if (r.ok) assert.equal(r.estado.saldo, 8); // +3
   });
 
+  it("runtime exige doador provado para alimentação e grava a origem do lote", () => {
+    const dados = { ...dadosCom(5), nat: "Vampiro" };
+    const vampiro = { ...paramsBase, dadosFicha: { ...dadosFicha, nat: "Vampiro" }, requestId: REQ2 };
+    const semDoador = recuperarSangue(dados, {
+      ...vampiro,
+      exigirProvenienciaAlimentacao: true,
+    });
+    assert.equal(semDoador.ok, false);
+    if (!semDoador.ok) assert.equal(semDoador.codigo, "doador_invalido");
+
+    const comDoador = recuperarSangue(dados, {
+      ...vampiro,
+      exigirProvenienciaAlimentacao: true,
+      fonteCredito: {
+        tipo: "alimentacao",
+        doadorCharacterId: PID2,
+        categoriaDoador: "H",
+      },
+    });
+    assert.equal(comDoador.ok, true);
+    if (comDoador.ok) {
+      assert.equal(comDoador.estado.saldo, 8);
+      assert.equal(comDoador.estado.fontes?.at(-1)?.origem, "alimentacao");
+      assert.equal(comDoador.estado.fontes?.at(-1)?.doadorCharacterId, PID2);
+    }
+  });
+
   it("natureza sem ação mapeada → natureza_sem_acao", () => {
     const r = recuperarSangue(
       { ...dadosCom(5), nat: "Lobisomem" },
