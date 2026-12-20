@@ -684,6 +684,12 @@ try {
       cookie: c.cookieMestre, body: { acao: "colocar" },
     });
   assert.equal(colocarSemSangue.status, 200);
+  // Simula saldo histórico sem origem rastreável: não deve ser consumido
+  // nem aceito como prova de doador na hora do despertar.
+  const fichaComSaldoLegado = dados(vampiroSemSangue);
+  fichaComSaldoLegado.__sangue = { saldo: 1, usos: {}, historico: [] };
+  dbRun("update characters set data=? where id=?",
+    JSON.stringify(fichaComSaldoLegado), vampiroSemSangue);
 
   const avancarDoisDias = await req(BASE, "POST",
     `/campaigns/${c.campId}/relogio/avancar`, {
