@@ -15,7 +15,7 @@ import { avaliarMorte, morteVigente, noticiaMorteTexto, type ResultadoMorte } fr
 import { materializarNecessidadesPersonagemNaTx } from "./necessidades.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { aplicarHp, hpMaximo, lerHp, type EstadoHp } from "./vida.js";
-import { lerSangue, registrarAjusteSangue } from "./sangue.js";
+import { lerSangue, registrarAjusteSangue, temFonteSangueElegivelParaDespertar } from "./sangue.js";
 import { CHAVE_VAMPIRO, CHAVE_CAIXAO_VAMPIRICO, ehItemCaixaoPessoal } from "./caixao-inventario.js";
 export { CHAVE_VAMPIRO, CHAVE_CAIXAO_VAMPIRICO, ehItemCaixaoPessoal } from "./caixao-inventario.js";
 
@@ -290,7 +290,7 @@ export function materializarTorporVampiricoNaTx(
     let hpDestino = hpMax * 0.25;
     if (hpAtual.atual === 0) {
       const reserva = lerSangue(dados);
-      if (!reserva.valido || reserva.estado.saldo < 1) {
+      if (!reserva.valido || !temFonteSangueElegivelParaDespertar(reserva.estado)) {
         resultado.aguardandoSangue.push(personagem.id);
         continue;
       }
@@ -300,6 +300,7 @@ export function materializarTorporVampiricoNaTx(
         autorNome: "Sistema",
         motivo: "Ponto de sangue para despertar do torpor",
         delta: -1,
+        consumirFonteElegivel: true,
       });
       if (!consumo.ok) {
         resultado.aguardandoSangue.push(personagem.id);
