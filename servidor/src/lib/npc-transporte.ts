@@ -586,7 +586,7 @@ export function transporteNpcValidoNaTx(
   const tripId = typeof viagem.tripId === "string" ? viagem.tripId : null;
   const vehicleId = typeof viagem.vehicleId === "string" ? viagem.vehicleId : null;
   if (vehicleId) {
-    const vehicle = tx.select({ data: vehicles.data }).from(vehicles).where(and(
+    const vehicle = tx.select().from(vehicles).where(and(
       eq(vehicles.id, vehicleId), eq(vehicles.campaignId, campaignId),
     )).get();
     const reserva = ((vehicle?.data ?? {}) as Record<string, unknown>).npc_viagem_ativa;
@@ -664,11 +664,33 @@ export function transporteNpcValidoNaTx(
       tx, campaignId, ride.plataformaCompanyId, ride.id, characterId, localEsperado,
     ).some((motorista) => motorista.id === driverId);
   }
-  if (modo === "caminhada") return !vehicleId && !viagem.rideId && !viagem.bookingId;
-  if (modo === "bicicleta" || modo === "veiculo_proprio"
-    || modo === "veiculo_compartilhado" || modo === "veiculo_alugado") {
-    return !!vehicleId && !viagem.rideId && !viagem.bookingId;
+  if (modo === "caminhada") {
+    const settings = campanhaDataNaTx(tx, campaignId);
+    const transporte = settings.transporte !== null && typeof settings.transporte === "object"
+      ? settings.transporte as Record<string, unknown> : {};
+    return numeroPositivo(transporte.velocidade_caminhada_kmh) !== null
+      && !vehicleId && !viagem.rideId && !viagem.bookingId;
   }
+  if (modo === "bicicleta" || modo === "veiculo_proprio") {
+    if (!vehicle || !vehicleId || viagem.rideId || viagem.bookingId) return false;
+    const data = (vehicle.data ?? {}) as Record<string, unknown>;
+    const proprietario = vehicle.ownerType === "personagem" ? vehicle.ownerId : vehicle.characterId;
+    const custoPorKm = data.custo_por_km_cents;
+    const kind = (vehicle.kind ?? "").trim().toLocaleLowerCase();
+    const km = typeof viagem.kmEstimado === "number" && Number.isFinite(viagem.kmEstimado)
+      && viagem.kmEstimado > 0 ? viagem.kmEstimado : null;
+    if (proprietario !== characterId || vehicle.ownerType === "empresa"
+      || vehicle.ownership === "compartilhado" || data.estacionamento
+      || locatarioAtualNaTx(vehicle) !== null || locacaoVigenteNaTx(tx, campaignId, vehicle.id)
+      || (custoPorKm !== undefined && (typeof custoPorKm !== "number"
+        || !Number.isSafeInteger(custoPorKm) || custoPorKm < 0 || custoPorKm > 0))
+      || km === null) return false;
+    if (modo === "bicicleta") return kind === "bicicleta";
+    return (kind === "carro" || kind === "moto")
+      && fuelLevelNaTx(vehicle) >= km * consumoPorKmNaTx(vehicle);
+  }
+  // Frota compartilhada e veículos alugados não fazem parte do aceite
+  // desta fatia: estado legado/corrompido não pode mantê-los em trânsito.
   return false;
 }
 
