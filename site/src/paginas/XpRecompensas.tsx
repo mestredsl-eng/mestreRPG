@@ -15,7 +15,7 @@ type FormContribuicao = {
 type FatorForm = { rodada: number; dificuldade: string; risco: string };
 
 const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
-  { id: "quantidade", label: "Ações efetivas registradas (peso obrigatório > 0)" },
+  { id: "quantidade", label: "Ações efetivas registradas" },
   { id: "impactoTatico", label: "Impacto tático mensurável" },
   { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
   { id: "momentoCritico", label: "Momento crítico" },
@@ -307,7 +307,7 @@ export default function XpRecompensas({ campaignId }: Props) {
         <p className="meta">A configuração é própria desta campanha e versionada. Pesos e bases não têm valores padrão.</p>
         <form onSubmit={salvarConfiguracao}>
           <h3>Pesos dos critérios</h3>
-          <p className="meta">O peso de quantidade deve ser estritamente maior que zero. Isso garante contribuição mínima para toda ação legítima registrada, mesmo quando não produz efeito; os outros pesos podem ser zero.</p>
+          <p className="meta">Os cinco pesos são não negativos e a soma precisa ser positiva. Cada critério pode receber peso zero; não há pesos iguais ou valores padrão aplicados silenciosamente.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             {CRITERIOS.map((criterio) => (
               <label key={criterio.id}>
