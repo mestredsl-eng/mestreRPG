@@ -379,13 +379,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.proposta.status, "pendente");
     assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
     assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
-      quantidade: 2,
+      quantidade: 3,
       impactoTatico: 10,
     });
     assert.equal(criada.proposta.calculo.totalXp, 100);
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
       p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico,
-    ]), [[PERSONAGEM_JOGADOR, 100, 2, 10]]);
+    ]), [[PERSONAGEM_JOGADOR, 100, 3, 10]]);
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
