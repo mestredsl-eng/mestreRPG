@@ -460,7 +460,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   if (incluirOcupantes) {
     const limiteRaw = req.query.limitePersonagens;
     if (limiteRaw !== undefined) {
-      if (typeof limiteRaw !== "string" || !/^\\d+$/.test(limiteRaw)
+      if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
           || !Number.isSafeInteger(Number(limiteRaw)) || Number(limiteRaw) < 1 || Number(limiteRaw) > 200) {
         return erro(res, 400, "limitePersonagens_invalido", { limiteMaximo: 200 });
       }
