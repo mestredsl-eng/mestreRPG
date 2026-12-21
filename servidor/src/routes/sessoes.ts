@@ -301,8 +301,17 @@ sessoesRouter.get("/:sessionId/testes", requirePapel("mestre", "jogador", "espec
   const visiveis = lista.filter((t) =>
     ehMestre || t.visibility === "publica" || (t.visibility === "privada" && meusChars.has(t.characterId))
   );
+  // O vínculo ao encontro permite ao Mestre concluir efeitos reais
+  // (ex.: HP recuperado) sem expor metadados internos dos outros testes.
+  const comEncontro = visiveis.map((teste) => {
+    const modifiers = teste.modifiers && typeof teste.modifiers === "object" && !Array.isArray(teste.modifiers)
+      ? teste.modifiers as Record<string, unknown> : {};
+    const xpMeta = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object" && !Array.isArray(modifiers.__xpCombate)
+      ? modifiers.__xpCombate as Record<string, unknown> : {};
+    return { ...teste, encontroId: typeof xpMeta.encontroId === "string" ? xpMeta.encontroId : null };
+  });
   // `target` é dificuldade interna: sai da serialização para não-mestres
-  res.json({ testes: ehMestre ? visiveis : visiveis.map(testeSemDificuldade) });
+  res.json({ testes: ehMestre ? comEncontro : comEncontro.map(testeSemDificuldade) });
 });
 
 /** GET /api/campaigns/:campaignId/sessoes/:sessionId/historico — histórico consolidado (Etapa 8) */
