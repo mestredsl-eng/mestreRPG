@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AuthProvider, useAuth } from "./auth";
 import { api, type ConviteGuildaPreview, type HealthStatus } from "./api";
 import Login from "./paginas/Login";
@@ -266,7 +266,10 @@ function Shell() {
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
 
-  useEffect(() => {
+  // A inicialização da faixa ocorre antes da pintura: a lista de abas da
+  // campanha é publicada de forma assíncrona e um useEffect passivo poderia
+  // zerar o scroll depois de o usuário já ter acionado uma seta.
+  useLayoutEffect(() => {
     const nav = topoNavRef.current;
     if (!nav) return;
     nav.scrollLeft = 0;
