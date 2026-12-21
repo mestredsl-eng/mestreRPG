@@ -147,6 +147,12 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Integridade da cadeia e geração de migrations SQLite (Drizzle v6/v7)
+        run: |
+          npm run test:db-migrations --workspace servidor
+          npm run db:check --workspace servidor
+          npm run db:verify-generate --workspace servidor
+          npm run db:generate --workspace servidor
       - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
         run: npx tsx --test servidor/testes/geocodificacao.test.ts
       - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
