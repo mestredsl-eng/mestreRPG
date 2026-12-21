@@ -629,8 +629,9 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
       posX: 0.4,
       posY: 0.6,
     });
-    assert.equal(criado.status, 201, await criado.text());
-    const { lugar } = await criado.json() as { lugar: { id: string } };
+    const corpoCriacao = await criado.text();
+    assert.equal(criado.status, 201, corpoCriacao);
+    const { lugar } = JSON.parse(corpoCriacao) as { lugar: { id: string } };
     const agora = new Date();
     const ids = [`atlas-${sufixo}-a`, `atlas-${sufixo}-b`];
     await db.insert(schema.characters).values(ids.map((id, indice) => ({
