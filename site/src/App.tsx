@@ -332,26 +332,18 @@ function Shell() {
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    const botoes = [...nav.querySelectorAll<HTMLButtonElement>(".topo-grupo button")]
-      .filter((botao) => botao.getClientRects().length > 0);
-    const botaoAlvo = direcao > 0 ? botoes.at(-1) : botoes[0];
-    if (!botaoAlvo) return;
 
-    // Calcula o deslocamento contra o scrollport real da nav. scrollIntoView
-    // pode escolher um ancestral/offset diferente em breakpoints específicos
-    // (ex.: 1024px); ajustar scrollLeft diretamente torna a seta determinística.
-    const alvo = alvoVisualNav(botaoAlvo);
-    const navRect = nav.getBoundingClientRect();
-    const limiteEsquerdo = navRect.left + nav.clientLeft;
-    const limiteDireito = limiteEsquerdo + nav.clientWidth;
-    const alvoRect = alvo.getBoundingClientRect();
-    const delta = direcao > 0
-      ? Math.max(0, alvoRect.right - limiteDireito)
-      : Math.min(0, alvoRect.left - limiteEsquerdo);
-    if (Math.abs(delta) <= 1) return;
-
+    // As setas levam diretamente ao limite real do scrollport. Isso evita
+    // depender do retângulo de um descendente (ícone/rótulo) que pode variar
+    // entre breakpoints e garante que a última aba inteira fique acessível.
     const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
-    nav.scrollLeft = Math.max(0, Math.min(maximo, nav.scrollLeft + delta));
+    const destino = direcao > 0 ? maximo : 0;
+    const comportamentoAnterior = nav.style.scrollBehavior;
+    nav.style.scrollBehavior = "auto";
+    nav.scrollLeft = destino;
+    window.requestAnimationFrame(() => {
+      nav.style.scrollBehavior = comportamentoAnterior;
+    });
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
