@@ -23,21 +23,29 @@ export interface ParticipanteResolvido {
   nome: string;
   tipo: "jogador" | "npc";
   refId: string; // membershipId ou characterId
+  /** Ficha de jogador escolhida explicitamente; legado sem campo usa a resolução histórica antiga. */
+  characterId?: string;
 }
 
 export type ParticipanteEntrada =
-  | { tipo: "jogador"; membershipId: string }
+  | { tipo: "jogador"; membershipId: string; characterId?: string }
   | { tipo: "npc"; characterId: string };
+
+/** atorId estável para cada ficha de jogador quando mais de uma participa. */
+export function atorIdJogador(membershipId: string, characterId?: string): string {
+  return characterId ? "jogador:" + membershipId + ":" + characterId : membershipId;
+}
 
 function rolarD20(quantidade: number): number[] {
   return Array.from({ length: quantidade }, () => randomInt(1, 21));
 }
 
-/** Resolve e valida participantes do encontro. Jogador = membership
- *  ativa com papel 'jogador'; NPC = personagem aprovado de NPC com
- *  ficha visível (mesmos critérios da iniciativa da mesa). atorId
- *  segue a convenção da mesa: membershipId para jogador,
- *  'npc:{characterId}' para NPC. */
+/**
+ * Resolve e valida participantes. O mesmo jogador pode entrar com mais de
+ * uma ficha aprovada, desde que informe explicitamente cada characterId.
+ * Cada ficha recebe atorId/economia/iniciativa próprios e mantém refId como
+ * membershipId para a seleção posterior de somente uma recompensa.
+ */
 export function resolverParticipantesNaTx(
   tx: Tx,
   campaignId: string,
@@ -45,18 +53,42 @@ export function resolverParticipantesNaTx(
 ): ParticipanteResolvido[] {
   if (!entradas.length) throw new Error("participantes_vazio");
   const vistos = new Set<string>();
+  const tiposJogadorPorMembership = new Map<string, { legado: boolean; explicitos: Set<string> }>();
+  const personagensSelecionados = new Set<string>();
   for (const e of entradas) {
     if (e.tipo === "jogador") {
-      if (vistos.has(`j:${e.membershipId}`)) throw new Error("participante_duplicado");
-      vistos.add(`j:${e.membershipId}`);
+      if (!e.membershipId.trim()) throw new Error("jogador_invalido");
+      const grupo = tiposJogadorPorMembership.get(e.membershipId) ?? { legado: false, explicitos: new Set<string>() };
+      if (e.characterId) {
+        if (!e.characterId.trim() || grupo.legado || grupo.explicitos.has(e.characterId)
+          || personagensSelecionados.has(e.characterId)) throw new Error("participante_duplicado");
+        grupo.explicitos.add(e.characterId);
+        personagensSelecionados.add(e.characterId);
+        const atorId = atorIdJogador(e.membershipId, e.characterId);
+        if (vistos.has(atorId)) throw new Error("participante_duplicado");
+        vistos.add(atorId);
+      } else {
+        if (grupo.legado || grupo.explicitos.size > 0) throw new Error("participante_duplicado");
+        grupo.legado = true;
+        if (vistos.has(atorIdJogador(e.membershipId))) throw new Error("participante_duplicado");
+        vistos.add(atorIdJogador(e.membershipId));
+      }
+      tiposJogadorPorMembership.set(e.membershipId, grupo);
     } else {
-      if (vistos.has(`n:${e.characterId}`)) throw new Error("participante_duplicado");
-      vistos.add(`n:${e.characterId}`);
+      if (!e.characterId.trim() || vistos.has("npc:" + e.characterId)
+        || personagensSelecionados.has(e.characterId)) throw new Error("participante_duplicado");
+      vistos.add("npc:" + e.characterId);
+      personagensSelecionados.add(e.characterId);
     }
   }
 
-  const jogIds = entradas.filter((e): e is Extract<ParticipanteEntrada, { tipo: "jogador" }> => e.tipo === "jogador").map((e) => e.membershipId);
-  const npcIds = entradas.filter((e): e is Extract<ParticipanteEntrada, { tipo: "npc" }> => e.tipo === "npc").map((e) => e.characterId);
+  const jogIds = [...tiposJogadorPorMembership.keys()];
+  const npcIds = entradas
+    .filter((e): e is Extract<ParticipanteEntrada, { tipo: "npc" }> => e.tipo === "npc")
+    .map((e) => e.characterId);
+  const personagemIdsJogadores = entradas.flatMap((e) =>
+    e.tipo === "jogador" && e.characterId ? [e.characterId] : [],
+  );
 
   const jogRows = jogIds.length
     ? tx.select({
@@ -69,6 +101,18 @@ export function resolverParticipantesNaTx(
       )).all()
     : [];
   const jogMap = new Map(jogRows.map((j) => [j.membershipId, j]));
+
+  const fichasJogadores = personagemIdsJogadores.length
+    ? tx.select({
+        id: characters.id, membershipId: characters.membershipId, name: characters.name,
+      }).from(characters).where(and(
+        eq(characters.campaignId, campaignId),
+        eq(characters.isNpc, false),
+        eq(characters.status, "aprovada"),
+        inArray(characters.id, personagemIdsJogadores),
+      )).all()
+    : [];
+  const fichaJogadorMap = new Map(fichasJogadores.map((c) => [c.id, c]));
 
   const npcRows = npcIds.length
     ? tx.select({
@@ -86,11 +130,28 @@ export function resolverParticipantesNaTx(
     if (e.tipo === "jogador") {
       const j = jogMap.get(e.membershipId);
       if (!j) throw new Error("jogador_invalido");
-      out.push({ atorId: j.membershipId, nome: j.displayName || j.username, tipo: "jogador", refId: j.membershipId });
+      if (e.characterId) {
+        const ficha = fichaJogadorMap.get(e.characterId);
+        if (!ficha || ficha.membershipId !== e.membershipId) throw new Error("personagem_jogador_invalido");
+        out.push({
+          atorId: atorIdJogador(e.membershipId, e.characterId),
+          nome: ficha.name,
+          tipo: "jogador",
+          refId: e.membershipId,
+          characterId: e.characterId,
+        });
+      } else {
+        out.push({
+          atorId: j.membershipId,
+          nome: j.displayName || j.username,
+          tipo: "jogador",
+          refId: j.membershipId,
+        });
+      }
     } else {
       const n = npcMap.get(e.characterId);
       if (!n) throw new Error("npc_invalido");
-      out.push({ atorId: `npc:${n.id}`, nome: n.name, tipo: "npc", refId: n.id });
+      out.push({ atorId: "npc:" + n.id, nome: n.name, tipo: "npc", refId: n.id });
     }
   }
   return out;
