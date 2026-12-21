@@ -105,7 +105,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       ...configuracao,
       pesos: { quantidade: Number.MAX_VALUE, impactoTatico: Number.MAX_VALUE, objetivos: Number.MAX_VALUE, momentoCritico: 1, resultadoColetivo: 1 },
     }).success, false, "a soma dos pesos não pode transbordar para Infinity");
-  });;
+  });
 
   it("exige base positiva e ordem Boss < MVP < DEUS", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
