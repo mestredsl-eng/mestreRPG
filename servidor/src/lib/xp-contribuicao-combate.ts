@@ -26,6 +26,8 @@ export interface MetricaContribuicao {
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
   sangueGasto: number;
+  municaoConsumida: number;
+  municoesPorTipo: Record<string, number>;
   movimentos: number;
   etapasD10: number;
   etapasD10Passaram: number;
@@ -58,6 +60,8 @@ export interface MetricaContribuicaoRodada {
   curaAplicada: number;
   poderesUsados: number;
   sangueGasto: number;
+  municaoConsumida: number;
+  municoesPorTipo: Record<string, number>;
   personagensAtuantes: number;
 }
 
@@ -128,6 +132,8 @@ function adicionarMapa(
     acoesPorCategoria: {},
     poderesUsados: 0,
     sangueGasto: 0,
+    municaoConsumida: 0,
+    municoesPorTipo: {},
     movimentos: 0,
     etapasD10: 0,
     etapasD10Passaram: 0,
@@ -183,7 +189,8 @@ export function resumirContribuicaoCombate(
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
         acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
-        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
+        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0,
+        municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       porRodada.set(rodada, atual);
     }
@@ -302,6 +309,17 @@ export function resumirContribuicaoCombate(
       ? semDanoLegitimo
       : estruturaDanoValida && (resultado.sucesso === true || danoFinal === 0);
 
+    const armaResolvida = objeto(resolucao.arma);
+    const disparoComMunicao = armaResolvida?.tipo === "arma_fogo" && testes[0]?.passou === true;
+    const consumoBruto = resolucao.municaoConsumida;
+    const consumoMunicao = objeto(consumoBruto);
+    const consumoMunicaoValido = disparoComMunicao
+      ? !!consumoMunicao
+        && typeof consumoMunicao.itemId === "string" && consumoMunicao.itemId.trim().length > 0
+        && typeof consumoMunicao.tipo === "string" && consumoMunicao.tipo.trim().length > 0
+        && consumoMunicao.tipo.length <= 100
+        && consumoMunicao.quantidade === 1
+      : consumoBruto === null || consumoBruto === undefined;
     const danoHpBruto = resolucao.danoHp;
     const danoHp = objeto(danoHpBruto);
     const hpAntes = danoHp?.antes;
@@ -317,7 +335,7 @@ export function resumirContribuicaoCombate(
 
     const rodada = resolucao.rodada;
     const em = instanteIsoCanonico(resolucao.em);
-    if (!testesValidos || !defesaValida || !danoValido || !danoHpValido
+    if (!testesValidos || !defesaValida || !danoValido || !danoHpValido || !consumoMunicaoValido
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em) {
       resolucoesInvalidas++;
       continue;
@@ -343,7 +361,13 @@ export function resumirContribuicaoCombate(
       || !Number.isSafeInteger(resumoRodada.defesas + (testeDefesa ? 1 : 0))
       || !Number.isSafeInteger(resumoRodada.etapasD10 + testes.length)
       || !Number.isSafeInteger(resumoRodada.danoAplicado + danoEfetivo)
-      || !Number.isSafeInteger(resumoRodada.danoAbsorvido + danoAbsorvidoEfetivo)) {
+      || !Number.isSafeInteger(resumoRodada.danoAbsorvido + danoAbsorvidoEfetivo)
+      || !Number.isSafeInteger(resumoRodada.municaoConsumida + (consumoMunicao?.quantidade as number ?? 0))
+      || !Number.isSafeInteger((metricas.get(atacanteId)?.municaoConsumida ?? 0) + (consumoMunicao?.quantidade as number ?? 0))
+      || (consumoMunicao !== null && !Number.isSafeInteger(
+        (metricas.get(atacanteId)?.municoesPorTipo[consumoMunicao.tipo as string] ?? 0)
+          + (consumoMunicao.quantidade as number),
+      ))) {
       acumuladosForaIntervalo++;
       continue;
     }
@@ -371,6 +395,16 @@ export function resumirContribuicaoCombate(
     const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
 
     metricaAtacante.ataquesRegistrados++;
+    if (consumoMunicao) {
+      const quantidadeConsumida = consumoMunicao.quantidade as number;
+      const tipoConsumido = consumoMunicao.tipo as string;
+      metricaAtacante.municaoConsumida += quantidadeConsumida;
+      metricaAtacante.municoesPorTipo[tipoConsumido] =
+        (metricaAtacante.municoesPorTipo[tipoConsumido] ?? 0) + quantidadeConsumida;
+      resumoRodada.municaoConsumida += quantidadeConsumida;
+      resumoRodada.municoesPorTipo[tipoConsumido] =
+        (resumoRodada.municoesPorTipo[tipoConsumido] ?? 0) + quantidadeConsumida;
+    }
     // sucesso=true também é usado pelo resolvedor quando a cadeia do
     // atacante passou, mas a defesa esquivou. Isso não é golpe bem-sucedido.
     if (resultado.sucesso === true && !esquivaSemDano) metricaAtacante.ataquesBemSucedidos++;
