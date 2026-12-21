@@ -534,4 +534,41 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
   });
 
 
+  it("aceita movimentação como única evidência válida quando não há ataque", () => {
+    const acao = {
+      requestId: "movimento:encontro-1:membership-j1:1",
+      hash: "hash-movimento-isolado",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "movimento",
+      rodada: 1,
+      em: "2026-12-14T12:09:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [], [acao]);
+    const jogador = resumo.participantes.find(p => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.motivoIncompleto, null);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.equal(resumo.acoesContadas, 1);
+    assert.equal(jogador?.movimentos, 1);
+  });
+
+  it("marca a evidência incompleta quando há ação inválida junto de ataque válido", () => {
+    const acao = {
+      requestId: "movimento:encontro-1:membership-errada:2",
+      hash: "hash-movimento-divergente",
+      atorId: "membership-errada",
+      characterId: "char-j1",
+      tipo: "movimento",
+      rodada: 2,
+      em: "2026-12-14T12:10:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.resolucoesContadas, 1);
+    assert.equal(resumo.acoesInvalidas, 1);
+  });
+
+
 });
