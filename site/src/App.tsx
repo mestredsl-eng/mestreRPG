@@ -303,7 +303,14 @@ function Shell() {
 
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
-    if (nav) nav.scrollBy({ left: direcao * Math.max(nav.clientWidth * 0.8, 120), behavior: "auto" });
+    if (!nav) return;
+    // A atribuição direta torna a navegação determinística também em
+    // viewports estreitas com scroll-snap/scroll-behavior herdados.
+    // scrollBy({ behavior: "auto" }) ainda pode respeitar scroll-behavior
+    // suave do CSS e deixar o estado do botão defasado no fim da rolagem.
+    const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    const passo = Math.max(nav.clientWidth * 0.8, 120);
+    nav.scrollLeft = Math.max(0, Math.min(maximo, nav.scrollLeft + direcao * passo));
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
