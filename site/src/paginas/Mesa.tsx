@@ -1846,7 +1846,7 @@ function AplicarCuraTeste({ teste, encontro, personagens, aoErro, aoAplicar }: {
       : !!personagem.membershipId && participante.tipo === "jogador"
         && participante.refId === personagem.membershipId && participante.atorId === personagem.membershipId,
   ));
-  const curaRegistrada = teste.modifiers?.__xpCombate?.curaAplicada;
+  const curaRegistrada = teste.curaAplicada;
   useEffect(() => {
     if (!alvos.some((alvo) => alvo.id === alvoId)) setAlvoId(alvos.length === 1 ? alvos[0].id : "");
   }, [alvos.map((alvo) => alvo.id).join(","), alvoId]);
@@ -1879,7 +1879,7 @@ function AplicarCuraTeste({ teste, encontro, personagens, aoErro, aoAplicar }: {
   };
 
   if (typeof curaRegistrada === "number") {
-    const alvo = personagens.find((p) => p.id === teste.modifiers?.__xpCombate?.alvoCharacterId);
+    const alvo = personagens.find((p) => p.id === teste.curaAlvoCharacterId);
     return <span className="meta">+{curaRegistrada} HP em {alvo?.name ?? "alvo registrado"}</span>;
   }
   if (!alvos.length) return <span className="meta">Sem alvo participante disponível</span>;
