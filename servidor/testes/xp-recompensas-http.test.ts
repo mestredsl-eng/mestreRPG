@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
 
 const MESTRE_ID = "usr-xp-mestre";
@@ -15,9 +16,9 @@ const ENCONTRO_ID = "enc-xp-http";
 const TOKEN_MESTRE = "token-xp-mestre-secreto";
 const TOKEN_JOGADOR = "token-xp-jogador-secreto";
 
-let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
-let schema: typeof import("../src/db/schema.js");
-let servidor: Server;
+let db!: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
+let schema!: typeof import("../src/db/schema.js");
+let servidor: Server | undefined;
 let baseUrl = "";
 
 const configuracao = {
@@ -72,6 +73,8 @@ before(async () => {
   db = temporario.db;
   schema = await import("../src/db/schema.js");
   const { hashToken } = await import("../src/lib/password.js");
+  const tokenHashMestre = await hashToken(TOKEN_MESTRE);
+  const tokenHashJogador = await hashToken(TOKEN_JOGADOR);
   const agora = new Date();
 
   db.insert(schema.users).values([
@@ -106,11 +109,11 @@ before(async () => {
 
   db.insert(schema.authSessions).values([
     {
-      id: "sess-xp-mestre", userId: MESTRE_ID, tokenHash: hashToken(TOKEN_MESTRE),
+      id: "sess-xp-mestre", userId: MESTRE_ID, tokenHash: tokenHashMestre,
       expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
     },
     {
-      id: "sess-xp-jogador", userId: JOGADOR_ID, tokenHash: hashToken(TOKEN_JOGADOR),
+      id: "sess-xp-jogador", userId: JOGADOR_ID, tokenHash: tokenHashJogador,
       expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
     },
   ]).run();
@@ -240,7 +243,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal((await ajuste.json() as { proposta: { parcelasAjustadas: { quantidade: number }[] } }).proposta.parcelasAjustadas[0].quantidade, 120);
 
     const antesAprovacao = db.select().from(schema.characters)
-      .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
       "proposta e ajuste não podem creditar XP antes da aprovação");
 
