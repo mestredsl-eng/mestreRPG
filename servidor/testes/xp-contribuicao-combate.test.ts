@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
-import { atorIdJogador } from "../src/lib/combate.js";
+import { atorIdJogador } from "../src/lib/combate-identidade.js";
 import { hpAtualEfetivo } from "../src/lib/vida.js";
 import { calcularIndicadoresAutomaticosXp } from "../src/lib/xp-recompensas.js";
 import type { EstruturaFicha } from "../src/lib/ficha.js";
