@@ -15,7 +15,8 @@ export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
  * Extrai apenas indicadores cuja ocorrência já está comprovada no encontro.
  * Quantidade conta cada ataque tentado, defesa tentada e movimento efetivado;
  * esquiva bem-sucedida é parte da defesa e não pode ser contada duas vezes.
- * Impacto tático observável soma o HP realmente removido e o dano absorvido.
+ * Impacto tático observável soma HP realmente removido, dano absorvido e
+ * HP efetivamente recuperado por uma ação de cura validada pelo Mestre.
  * Não atribui nota subjetiva, bônus por último golpe nem escala arbitrária.
  */
 export interface IndicadoresAutomaticosXp {
