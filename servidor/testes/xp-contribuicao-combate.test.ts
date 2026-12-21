@@ -552,8 +552,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       tipo: "teste",
       testId: "teste-1",
       categoria: "suporte",
-      estado: "rolada",
+      estado: "decidida",
       faixa: "acerto_critico",
+      outcomeMestre: "acerto_critico",
       sangueGasto: 1,
       rodada: 2,
       em: "2026-12-14T12:09:00.000Z",
@@ -647,6 +648,27 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(curador?.acoesPorCategoria, { cura: 1 });
     assert.equal(resumo.metricasPorRodada.find((r) => r.rodada === 2)?.curaAplicada, 6);
     assert.deepEqual(resumo.metricasPorRodada.find((r) => r.rodada === 2)?.acoesPorCategoria, { cura: 1 });
+  });
+
+  it("bloqueia proposta enquanto a ação D10 rolada aguarda decisão final do Mestre", () => {
+    const acao = {
+      requestId: "teste:encontro-1:teste-aguardando-decisao",
+      hash: "hash-teste-aguardando-decisao",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "teste-aguardando-decisao",
+      categoria: "controle",
+      estado: "rolada",
+      faixa: "acerto",
+      sangueGasto: 0,
+      rodada: 2,
+      em: "2026-12-14T12:09:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 1);
   });
 
   it("não aceita teste ainda pendente como evidência completa do encontro", () => {
