@@ -255,7 +255,12 @@ function capturarAvaliacaoXpRodadaNaTx(
   const resolucoes = Array.isArray(dadosEncontro.resolucoes) ? dadosEncontro.resolucoes : [];
   const acoes = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
 
+  const identidadesCongeladas = objetoXp(dadosEncontro.__xpPersonagens) ?? {};
   for (const participante of participantes) {
+    if (participante.tipo === "jogador" && typeof identidadesCongeladas[participante.atorId] !== "string") {
+      motivos.push("identidade_da_ficha_nao_congelada:" + participante.atorId);
+      continue;
+    }
     const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante, dadosEncontro);
     if (!ficha) {
       motivos.push("ficha_historica_indisponivel:" + participante.atorId);
@@ -871,8 +876,26 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       const ordem = e.ordem as string[];
       const { atual, deltaRodada } = avancarCursorEncontro(ordem, e.atual, d.acao, d.indice);
       const rodada = Math.max(1, e.rodada + deltaRodada);
-      const [row] = tx.update(combatEncounters).set({ atual, rodada, updatedAt: new Date() })
-        .where(eq(combatEncounters.id, e.id)).returning().all();
+      const dataAtual = (e.data ?? {}) as Record<string, unknown>;
+      const snapshotsAtuais = Array.isArray(dataAtual.__xpRodadas) ? dataAtual.__xpRodadas : [];
+      const snapshotDaRodada = snapshotsAtuais.some((valor) =>
+        objetoXp(valor)?.rodada === rodada,
+      );
+      const dataAtualizada = deltaRodada > 0 && !snapshotDaRodada
+        ? {
+            ...dataAtual,
+            __xpRodadas: [
+              ...snapshotsAtuais,
+              capturarAvaliacaoXpRodadaNaTx(
+                tx, campaignId, e.id, e.participantes as ParticipanteResolvido[],
+                dataAtual, rodada, "inicio_rodada",
+              ),
+            ],
+          }
+        : dataAtual;
+      const [row] = tx.update(combatEncounters).set({
+        atual, rodada, data: dataAtualizada, updatedAt: new Date(),
+      }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.turno", {
         encontroId: e.id, acao: d.acao, atual, rodada,
       });
