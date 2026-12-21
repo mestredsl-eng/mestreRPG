@@ -193,6 +193,17 @@ try {
   });
   t("personagem jogador com membership ativo pode ser designado", jogadorComoEquipe.status === 201,
     JSON.stringify(jogadorComoEquipe.json));
+  const jogadorEquipeId = jogadorComoEquipe.json?.equipeId;
+  const afastarJogador = await R("PATCH", "/resgate/bases/" + baseB + "/equipe/" + jogadorEquipeId, {
+    cookie: cookieMestre, body: { status: "afastado" },
+  });
+  t("vínculo de jogador pode ser afastado", afastarJogador.status === 200, JSON.stringify(afastarJogador.json));
+  exec("update memberships set status='removido' where id=?", jogador.membershipId);
+  const reativarJogador = await R("PATCH", "/resgate/bases/" + baseB + "/equipe/" + jogadorEquipeId, {
+    cookie: cookieMestre, body: { status: "ativo" },
+  });
+  t("não reativa equipe de personagem com membership removida", reativarJogador.status === 403 &&
+    reativarJogador.json?.erro === "membership_inativa", JSON.stringify(reativarJogador.json));
 
   let lista = await R("GET", "/resgate/bases/" + baseA + "/equipe", { cookie: cookieMestre });
   t("Mestre consulta quadro de equipe", lista.status === 200 && lista.json?.equipe?.length === 1 &&
@@ -225,6 +236,18 @@ try {
   t("extinção da base encerra vínculos ativos sem apagar histórico",
     lista.status === 200 && lista.json?.equipe?.every((e) => e.status === "desligado"),
     JSON.stringify(lista.json).slice(0, 240));
+
+  const replayAposExtincao = await R("POST", "/resgate/bases/" + baseA + "/equipe", {
+    cookie: cookieMestre,
+    body: {
+      characterId: bombeiroNpc, employmentId, funcao: "bombeiro",
+      qualificacoes: ["combate_estrutural", "primeiros_socorros"],
+      escala, requestId: "resgate2-equipe-npc",
+    },
+  });
+  t("retry idêntico continua idempotente após extinção da base",
+    replayAposExtincao.status === 200 && replayAposExtincao.json?.replay === true &&
+    replayAposExtincao.json?.equipeId === equipeId, JSON.stringify(replayAposExtincao.json));
 
   const reativar = await R("PATCH", "/resgate/bases/" + baseA, {
     cookie: cookieMestre, body: { status: "ativo" },
