@@ -130,7 +130,10 @@ try {
     );
     inserirNpc.run(
       npcPrivadoNaCena, c.campId, c.membMestre, null, "NPC Privado Dentro do Alcance",
-      JSON.stringify({ segredoInterno: "NPC-PRIVADO-NA-CENA" }),
+      JSON.stringify({
+        __retrato: { tipo: "galeria", id: "homem-03" },
+        segredoInterno: "NPC-PRIVADO-NA-CENA",
+      }),
       "{}", "aprovada", 1, lugarC, agora, agora,
     );
     inserirNpc.run(
@@ -540,7 +543,7 @@ try {
       && retratoDoNpc?.url === "/retratos/criatura-mumia-02.svg");
   t("projeção não inclui retrato de NPC privado",
     !JSON.stringify(dadosJogador).includes("NPC Privado Dentro do Alcance")
-      && !JSON.stringify(dadosJogador).includes("criatura-mumia-02.svg"));
+      && !JSON.stringify(dadosJogador).includes("homem-03.svg"));
 
   const lugarComMapaPrivadoJogador = dadosJogador.lugares?.find((x) => x.id === lugarMapaPrivado);
   t("jogador não recebe mapa nem coordenadas relativas a arquivo privado",
