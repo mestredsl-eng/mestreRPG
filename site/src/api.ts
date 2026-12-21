@@ -134,8 +134,251 @@ async function requisicao<T>(caminho: string, opcoes: RequestInit = {}): Promise
   return corpo as T;
 }
 
+
+export type XpCriterioRecompensa = "quantidade" | "impactoTatico" | "objetivos" | "momentoCritico" | "resultadoColetivo";
+export type XpCriterioComplementar = "objetivos" | "momentoCritico" | "resultadoColetivo";
+export type TierRecompensaXp = "boss" | "mvp" | "deus";
+export type ConfiguracaoRecompensaXp = {
+  versao: 1;
+  pesos: Record<XpCriterioRecompensa, number>;
+  bases: Record<TierRecompensaXp, number>;
+  multiplicadores: { dificuldade: number; risco: number };
+  arredondamentoTotal: "floor" | "ceil" | "round";
+};
+export interface PropostaRecompensaXp {
+  id: string;
+  requestId: string;
+  status: "pendente" | "rejeitada" | "aprovada";
+  criadaEm: string;
+  configuracaoRevisao: number;
+  desafio: { characterId: string; nome: string; tier: TierRecompensaXp };
+  avaliacao: {
+     origem: "complemento_mestre" | "automatica_parcial";
+     fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
+     justificativas: Record<string, string>;
+     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number }>;
+     objetivosAutomaticos?: Record<string, number>;
+   };
+  calculo: {
+    tier: TierRecompensaXp;
+    base: number;
+    mediaDificuldade: number;
+    mediaRisco: number;
+    totalAntesArredondamento: number;
+    totalXp: number;
+    parcelas: {
+       membershipId: string; characterId: string; primeiraParticipacaoEm: string;
+       pontuacao: number; quantidade: number; valores: Record<XpCriterioRecompensa, number>;
+     }[];
+    personagensDescartadosPorMembership: { membershipId: string; characterId: string; selecionadoCharacterId: string; motivo: string }[];
+  };
+  parcelasAjustadas?: { membershipId: string; characterId: string; quantidade: number }[];
+  ajuste?: { motivo: string; autorId: string; em: string };
+  rejeicao?: { motivo: string; autorId: string; em: string };
+  aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
+}
+export type ParticipanteEntradaCombate =
+  | { tipo: "jogador"; membershipId: string; characterId?: string }
+  | { tipo: "npc"; characterId: string };
+
+export interface EncontroCombateMesa {
+  id: string;
+  nome: string | null;
+  estado: "ativo" | "encerrado";
+  rodada: number;
+  participantes: {
+    atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
+  }[];
+  ordem: string[];
+  atual: number | null;
+}
+
+export interface EncontroRecompensaXp {
+  id: string;
+  nome: string;
+  rodada: number;
+  atualizadoEm: string | number | Date;
+  desafios: { characterId: string; nome: string; tier: TierRecompensaXp; derrotadoDefinitivamente: boolean }[];
+  propostaStatus: "pendente" | "rejeitada" | "aprovada" | null;
+}
+export interface MetricasObservadasXp {
+  ataquesRegistrados: number;
+  ataquesBemSucedidos: number;
+  etapasD10: number;
+  etapasD10Passaram: number;
+  danoAplicado: number;
+  danoRecebido: number;
+  danoAbsorvido: number;
+  defesasTentadas: number;
+  esquivasBemSucedidas: number;
+  testesAcao: number;
+  testesAcaoBemSucedidos: number;
+  acoesPorCategoria: Record<string, number>;
+  sucessosPorCategoria: Record<string, number>;
+  acoesObjetivoD10ComSucesso: number;
+  poderesUsados: number;
+  sangueGasto: number;
+  municaoConsumida: number;
+  municoesPorTipo: Record<string, number>;
+  evidenciaContribuicaoMinima: {
+    acaoPrincipal: number;
+    reacao: number;
+    movimento: number;
+    sangueConsumido: number;
+    municaoConsumida: number;
+    poderesUsados: number;
+  };
+  rodadas: number[];
+  movimentos: number;
+  curaAplicada: number;
+}
+
+export interface EstatisticaSnapshotXp {
+  campoId: string;
+  rotulo: string;
+  semantico: string;
+  categoria: string | null;
+  regraKind: string | null;
+  regraKey: string | null;
+  elementoKey: string | null;
+  valor: number;
+}
+
+export interface SnapshotPersonagemXp {
+  atorId: string;
+  characterId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  tier: "comum" | "boss" | "mvp" | "deus";
+  geracao: number | null;
+  especie: "H" | "MH" | "V" | "L" | null;
+  progressao: {
+    estatisticas: EstatisticaSnapshotXp[];
+    geracao: number | null;
+    tier: "comum" | "boss" | "mvp" | "deus";
+  };
+  sobrevivencia: {
+    hpMaximo: number | null;
+    hpAtual: number | null;
+    vitalidadeNivel: number;
+    vitalidadeNome: string | null;
+    penalidadeVitalidade: number | null;
+    bloqueiaAcoes: boolean | null;
+    poolEsquiva: number;
+    defesaGenerica: boolean;
+    protecaoArmadura: { quantidade: number; lados: number }[];
+    protecaoNatural: { quantidade: number; lados: number }[];
+  };
+  ofensiva: {
+    pools: Record<string, number>;
+    armas: {
+      id: string; nome: string; origem: "equipamento" | "inventario";
+      tipo: "arma_fogo" | "arma_branca" | "desconhecida";
+      danoMaximo: number | null; lados: number | null; quantidade: number; equipada: boolean;
+    }[];
+    poderes: EstatisticaSnapshotXp[];
+  };
+  recursos: {
+    sangueSaldo: number | null;
+    sangueCapacidade: number | null;
+    sangueValido: boolean;
+    municoes: { itemId: string; nome: string; tipo: string; quantidade: number }[];
+    acoes: {
+      ataques: number; defesas: number; movimentos: number; testesD10: number;
+      testesD10Sucesso: number; poderesUsados: number; sangueGasto: number;
+      curaAplicada: number; acoesPorCategoria: Record<string, number>;
+      sucessosPorCategoria: Record<string, number>;
+    };
+  };
+  capacidadesEspeciais: {
+    imunidadesConhecidas: string[];
+    fraquezasConhecidas: string[];
+    naturezaOculta: boolean | null;
+    emTorpor: boolean;
+    caixaoDestruido: boolean;
+    poderesAtivos: EstatisticaSnapshotXp[];
+    defeitos: EstatisticaSnapshotXp[];
+  };
+}
+
+export interface SnapshotAvaliacaoXpRodada {
+  versao: 1;
+  rodada: number;
+  capturadaEm: string;
+  origem: "inicio_encontro" | "inicio_rodada";
+  completa: boolean;
+  motivosIncompletude: string[];
+  quantidadeJogadores: number;
+  quantidadeNpcs: number;
+  participantes: SnapshotPersonagemXp[];
+  hash: string;
+}
+
+export interface EvidenciaEncontroXp {
+  encontro: { id: string; nome: string; estado: string; rodada: number };
+  avaliacaoXp: {
+    snapshotsCompletos: boolean;
+    motivo: string | null;
+    snapshotsEncontrados: number;
+    snapshotsInvalidos: number;
+    snapshotsEsperados: number;
+  };
+  snapshotsAvaliacaoXp: SnapshotAvaliacaoXpRodada[];
+  evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
+  participantes: {
+    membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
+    indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+    metricasObservadas: MetricasObservadasXp;
+  }[];
+  desafios: EncontroRecompensaXp["desafios"];
+  rodadasNecessarias: number[];
+  evidenciaPorRodada: {
+    rodada: number; ataques: number; defesas: number; testesAcao: number;
+    testesAcaoBemSucedidos: number; acoesPorCategoria: Record<string, number>;
+    sucessosPorCategoria: Record<string, number>;
+    movimentos: number; etapasD10: number;
+    danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
+    poderesUsados: number; sangueGasto: number; municaoConsumida: number;
+    municoesPorTipo: Record<string, number>; personagensAtuantes: number;
+  }[];
+}
+
 export const api = {
   health: () => requisicao<HealthStatus>("/health"),
+
+
+  obterConfiguracaoRecompensaXp: (cid: string) =>
+    requisicao<{ revisao: number; configuracao: ConfiguracaoRecompensaXp | null; criterios: XpCriterioRecompensa[]; exigeConfiguracaoExplicita: boolean }>(
+      "/campaigns/" + cid + "/xp-recompensas/config"),
+  salvarConfiguracaoRecompensaXp: (cid: string, configuracao: ConfiguracaoRecompensaXp) =>
+    requisicao<{ ok: boolean; revisao: number; configuracao: ConfiguracaoRecompensaXp }>(
+      "/campaigns/" + cid + "/xp-recompensas/config", { method: "PUT", body: JSON.stringify(configuracao) }),
+  listarEncontrosRecompensaXp: (cid: string) =>
+    requisicao<{ encontros: EncontroRecompensaXp[] }>("/campaigns/" + cid + "/xp-recompensas/encontros"),
+  obterEvidenciaEncontroXp: (cid: string, encontroId: string) =>
+    requisicao<EvidenciaEncontroXp>("/campaigns/" + cid + "/xp-recompensas/encontros/" + encodeURIComponent(encontroId) + "/evidencias"),
+  listarPropostasRecompensaXp: (cid: string) =>
+    requisicao<{ propostas: { encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[] }>(
+      "/campaigns/" + cid + "/xp-recompensas/propostas"),
+  criarPropostaRecompensaXp: (cid: string, dados: {
+    requestId: string; encontroId: string; desafioCharacterId: string;
+    fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
+    contribuicoes: { characterId: string; valores: Record<XpCriterioComplementar, number>; justificativa: string }[];
+  }) => requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
+    "/campaigns/" + cid + "/xp-recompensas/propostas", { method: "POST", body: JSON.stringify(dados) }),
+  ajustarPropostaRecompensaXp: (cid: string, encontroId: string, dados: {
+    requestId: string; motivo: string; parcelas: { characterId: string; quantidade: number }[];
+  }) => requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
+    "/campaigns/" + cid + "/xp-recompensas/propostas/" + encodeURIComponent(encontroId) + "/ajustar",
+    { method: "POST", body: JSON.stringify(dados) }),
+  rejeitarPropostaRecompensaXp: (cid: string, encontroId: string, requestId: string, motivo: string) =>
+    requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
+      "/campaigns/" + cid + "/xp-recompensas/propostas/" + encodeURIComponent(encontroId) + "/rejeitar",
+      { method: "POST", body: JSON.stringify({ requestId, motivo }) }),
+  aprovarPropostaRecompensaXp: (cid: string, encontroId: string, requestId: string) =>
+    requisicao<{ ok: boolean; replay: boolean; totalXp: number; parcelas: { characterId: string; quantidade: number; saldoResultante?: number }[] }>(
+      "/campaigns/" + cid + "/xp-recompensas/propostas/" + encodeURIComponent(encontroId) + "/aprovar",
+      { method: "POST", body: JSON.stringify({ requestId }) }),
 
   setup: (dados: { username: string; password: string; displayName?: string; email?: string }) =>
     requisicao<{ ok: boolean }>("/auth/setup", { method: "POST", body: JSON.stringify(dados) }),
@@ -375,6 +618,8 @@ export const api = {
     quantidade?: number;
     motivo?: string;
     naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural";
+    encontroId?: string;
+    testId?: string;
   }) =>
     requisicao<{ ok: boolean; hp: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["hp"]; vitalidade?: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["vitalidade"]; ferimento?: { de: number; para: number } }>(`/characters/${charId}/hp`, { method: "POST", body: JSON.stringify(dados) }),
   alterarTorporVampiro: (charId: string, acao: "colocar" | "retirar") =>
@@ -615,6 +860,23 @@ export const api = {
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/inventario/${templateId}`, { method: "DELETE" }),
 
   // Sessões / mesa (Etapa 7)
+  listarEncontrosCombate: (cid: string) =>
+    requisicao<{ encontros: EncontroCombateMesa[] }>(`/campaigns/${cid}/encontros`),
+  criarEncontroCombate: (cid: string, dados: {
+    nome?: string; local?: string; dados?: number;
+    participantes: ParticipanteEntradaCombate[];
+    requestId?: string;
+  }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+    `/campaigns/${cid}/encontros`, { method: "POST", body: JSON.stringify(dados) }),
+  atualizarTurnoEncontro: (cid: string, encontroId: string, dados: {
+    acao: "avancar" | "voltar" | "definir"; indice?: number;
+  }) => requisicao<{ encontro: EncontroCombateMesa }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/turno`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  encerrarEncontroCombate: (cid: string, encontroId: string, requestId: string) =>
+    requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+      `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/encerrar`,
+      { method: "POST", body: JSON.stringify({ requestId }) }),
   listarSessoes: (cid: string) =>
     requisicao<{ sessoes: Sessao[] }>(`/campaigns/${cid}/sessoes`),
   listarSessoesPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
@@ -1955,6 +2217,9 @@ export interface TesteMesa {
   skillRef: unknown;
   rotulo?: string | null;
   modifiers: { bonus?: number; malus?: number; valorCampo?: number | null; positivos?: number };
+  encontroId?: string | null;
+  curaAplicada?: number | null;
+  curaAlvoCharacterId?: string | null;
   dados?: { lados: number; count: number };
   pool?: { positivos: number; negativos: number; dadosLados: number };
   alvo?: number | null;

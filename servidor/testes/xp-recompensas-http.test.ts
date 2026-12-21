@@ -1,0 +1,734 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { eq } from "drizzle-orm";
+import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
+import { atorIdJogador } from "../src/lib/combate-identidade.js";
+import {
+  acoesRodadaXpVazias,
+  criarSnapshotAvaliacaoXpRodada,
+  type PerfilPersonagemXpRodada,
+} from "../src/lib/xp-avaliacao-rodada.js";
+
+const MESTRE_ID = "usr-xp-mestre";
+const JOGADOR_ID = "usr-xp-jogador";
+const CAMPANHA_ID = "cmp-xp-http";
+const MEM_MESTRE = "mem-xp-mestre";
+const MEM_JOGADOR = "mem-xp-jogador";
+const PERSONAGEM_JOGADOR = "char-xp-jogador";
+const PERSONAGEM_JOGADOR_B = "char-xp-jogador-b";
+const ATOR_JOGADOR_A = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR);
+const ATOR_JOGADOR_B = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR_B);
+const ENCONTRO_MULTIFICHAS_ID = "enc-xp-multifichas-http";
+const NPC_BOSS = "npc-xp-boss";
+const ENCONTRO_ID = "enc-xp-http";
+const ENCONTRO_REJEICAO_ID = "enc-xp-rejeicao-http";
+const TOKEN_MESTRE = "token-xp-mestre-secreto";
+const TOKEN_JOGADOR = "token-xp-jogador-secreto";
+
+let db!: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
+let schema!: typeof import("../src/db/schema.js");
+let servidor: Server | undefined;
+let baseUrl = "";
+
+const configuracao = {
+  versao: 1,
+  pesos: {
+    quantidade: 1,
+    impactoTatico: 1,
+    objetivos: 1,
+    momentoCritico: 1,
+    resultadoColetivo: 1,
+  },
+  bases: { boss: 100, mvp: 200, deus: 300 },
+  multiplicadores: { dificuldade: 1, risco: 1 },
+  arredondamentoTotal: "round",
+} as const;
+
+const payloadProposta = {
+  requestId: "proposta-xp-http-0001",
+  encontroId: ENCONTRO_ID,
+  desafioCharacterId: NPC_BOSS,
+  fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+  contribuicoes: [{
+    characterId: PERSONAGEM_JOGADOR,
+    valores: {
+      objetivos: 0,
+      momentoCritico: 2,
+      resultadoColetivo: 1,
+    },
+    justificativa: "Participou ativamente do combate e contribuiu para a derrota do Boss.",
+  }],
+};
+
+const resolucao = {
+  requestId: "atk-xp-http-0001",
+  hash: "hash-atk-xp-http-0001",
+  em: "2026-12-20T10:20:00.000Z",
+  rodada: 1,
+  atacante: {
+    atorId: MEM_JOGADOR, nome: "Jogador", characterId: PERSONAGEM_JOGADOR,
+  },
+  alvo: {
+    atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", characterId: NPC_BOSS,
+  },
+  resultado: {
+    sucesso: true,
+    testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
+    defesa: { teste: null, esquivou: false, motivo: null },
+    imunidade: false,
+    dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+  },
+  danoHp: { antes: 30, depois: 20, morte: false },
+  arma: { tipo: "arma_fogo", entryId: "arma-teste" },
+  municaoConsumida: { itemId: "ammo-xp-http", tipo: "calibre-xp-http", quantidade: 1 },
+};
+
+const movimento = {
+  requestId: "movimento:" + ENCONTRO_ID + ":" + MEM_JOGADOR + ":1",
+  hash: "hash-movimento-xp-http-0001",
+  atorId: MEM_JOGADOR,
+  characterId: PERSONAGEM_JOGADOR,
+  tipo: "movimento",
+  rodada: 1,
+  em: "2026-12-20T10:15:00.000Z",
+};
+
+const testeObjetivo = {
+  requestId: "teste:" + ENCONTRO_ID + ":test-xp-objetivo",
+  hash: "hash-teste-xp-objetivo-0001",
+  atorId: MEM_JOGADOR,
+  characterId: PERSONAGEM_JOGADOR,
+  tipo: "teste",
+  testId: "test-xp-objetivo",
+  categoria: "objetivo",
+  estado: "decidida",
+  outcomeMestre: "acerto",
+  sangueGasto: 1,
+  rodada: 1,
+  em: "2026-12-20T10:16:00.000Z",
+};
+
+function perfilSnapshotXp(input: {
+  atorId: string;
+  characterId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  tier: "comum" | "boss" | "mvp" | "deus";
+}): PerfilPersonagemXpRodada {
+  return {
+    ...input,
+    geracao: null,
+    especie: "H",
+    progressao: { estatisticas: [], geracao: null, tier: input.tier },
+    sobrevivencia: {
+      hpMaximo: 30,
+      hpAtual: 30,
+      vitalidadeNivel: 0,
+      vitalidadeNome: null,
+      penalidadeVitalidade: null,
+      bloqueiaAcoes: null,
+      poolEsquiva: 1,
+      defesaGenerica: true,
+      protecaoArmadura: [],
+      protecaoNatural: [],
+    },
+    ofensiva: { pools: {}, armas: [], poderes: [] },
+    recursos: {
+      sangueSaldo: 0,
+      sangueCapacidade: 0,
+      sangueValido: true,
+      municoes: [],
+      acoes: acoesRodadaXpVazias(),
+    },
+    capacidadesEspeciais: {
+      imunidadesConhecidas: [],
+      fraquezasConhecidas: [],
+      naturezaOculta: null,
+      emTorpor: false,
+      caixaoDestruido: false,
+      poderesAtivos: [],
+      defeitos: [],
+    },
+  };
+}
+
+function snapshotXpDoEncontro() {
+  return criarSnapshotAvaliacaoXpRodada({
+    rodada: 1,
+    capturadaEm: "2026-12-20T10:00:00.000Z",
+    origem: "inicio_encontro",
+    participantes: [
+      perfilSnapshotXp({
+        atorId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR,
+        nome: "Jogador", tipo: "jogador", tier: "comum",
+      }),
+      perfilSnapshotXp({
+        atorId: "npc:" + NPC_BOSS, characterId: NPC_BOSS,
+        nome: "Boss Teste", tipo: "npc", tier: "boss",
+      }),
+    ],
+  });
+}
+
+
+function snapshotXpMultifichasDoEncontro() {
+  return criarSnapshotAvaliacaoXpRodada({
+    rodada: 1,
+    capturadaEm: "2026-12-20T10:00:00.000Z",
+    origem: "inicio_encontro",
+    participantes: [
+      perfilSnapshotXp({
+        atorId: ATOR_JOGADOR_A, characterId: PERSONAGEM_JOGADOR,
+        nome: "Personagem A", tipo: "jogador", tier: "comum",
+      }),
+      perfilSnapshotXp({
+        atorId: ATOR_JOGADOR_B, characterId: PERSONAGEM_JOGADOR_B,
+        nome: "Personagem B", tipo: "jogador", tier: "comum",
+      }),
+      perfilSnapshotXp({
+        atorId: "npc:" + NPC_BOSS, characterId: NPC_BOSS,
+        nome: "Boss Teste", tipo: "npc", tier: "boss",
+      }),
+    ],
+  });
+}
+
+function resolucaoMultificha(input: {
+  atorId: string;
+  characterId: string;
+  requestId: string;
+  hash: string;
+  em: string;
+}): Record<string, unknown> {
+  return {
+    requestId: input.requestId,
+    hash: input.hash,
+    em: input.em,
+    rodada: 1,
+    atacante: {
+      atorId: input.atorId,
+      nome: input.characterId,
+      characterId: input.characterId,
+    },
+    alvo: {
+      atorId: "npc:" + NPC_BOSS,
+      nome: "Boss Teste",
+      characterId: NPC_BOSS,
+    },
+    resultado: {
+      sucesso: true,
+      testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
+      defesa: { teste: null, esquivou: false, motivo: null },
+      imunidade: false,
+      dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+    },
+    danoHp: { antes: 30, depois: 20, morte: false },
+    arma: { tipo: "arma_fogo", entryId: "arma-teste" },
+  };
+}
+
+const identidadesXpEncontro = {
+  [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+  ["npc:" + NPC_BOSS]: NPC_BOSS,
+};
+
+async function requisicao(
+  method: string,
+  path: string,
+  body?: unknown,
+  token = TOKEN_MESTRE,
+) {
+  const headers: Record<string, string> = { authorization: "Bearer " + token };
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  return fetch(baseUrl + path, init);
+}
+
+before(async () => {
+  process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS = "60000";
+  const temporario = await criarBancoTemporario();
+  db = temporario.db;
+  schema = await import("../src/db/schema.js");
+  const { hashToken } = await import("../src/lib/password.js");
+  const tokenHashMestre = await hashToken(TOKEN_MESTRE);
+  const tokenHashJogador = await hashToken(TOKEN_JOGADOR);
+  const agora = new Date();
+
+  db.insert(schema.users).values([
+    {
+      id: MESTRE_ID, username: "mestre-xp-http", email: "mestre-xp@example.test",
+      displayName: "Mestre XP", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: JOGADOR_ID, username: "jogador-xp-http", email: "jogador-xp@example.test",
+      displayName: "Jogador XP", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.campaigns).values({
+    id: CAMPANHA_ID,
+    name: "Campanha XP HTTP",
+    ownerId: MESTRE_ID,
+    createdAt: agora,
+    updatedAt: agora,
+  }).run();
+
+  db.insert(schema.memberships).values([
+    {
+      id: MEM_MESTRE, campaignId: CAMPANHA_ID, userId: MESTRE_ID, role: "mestre",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: MEM_JOGADOR, campaignId: CAMPANHA_ID, userId: JOGADOR_ID, role: "jogador",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.authSessions).values([
+    {
+      id: "sess-xp-mestre", userId: MESTRE_ID, tokenHash: tokenHashMestre,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+    {
+      id: "sess-xp-jogador", userId: JOGADOR_ID, tokenHash: tokenHashJogador,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.characters).values([
+    {
+      id: PERSONAGEM_JOGADOR, campaignId: CAMPANHA_ID, membershipId: MEM_JOGADOR,
+      name: "Personagem Jogador", status: "aprovada", isNpc: false,
+      data: {
+        __pontos: {
+          bonus: 0,
+          historico: [],
+          selo: { em: "2026-12-20T10:00:00.000Z", autorId: MESTRE_ID, autorNome: "Mestre XP" },
+        },
+      },
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: PERSONAGEM_JOGADOR_B, campaignId: CAMPANHA_ID, membershipId: MEM_JOGADOR,
+      name: "Personagem B", status: "aprovada", isNpc: false,
+      data: {
+        __pontos: {
+          bonus: 0,
+          historico: [],
+          selo: { em: "2026-12-20T10:00:00.000Z", autorId: MESTRE_ID, autorNome: "Mestre XP" },
+        },
+      },
+      createdAt: agora, updatedAt: new Date(agora.getTime() + 1),
+    },
+    {
+      id: NPC_BOSS, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Boss Teste", status: "aprovada", isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no encontro de teste", revertidaEm: null }],
+      },
+      createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+
+  db.insert(schema.combatEncounters).values({
+    id: ENCONTRO_ID,
+    campaignId: CAMPANHA_ID,
+    nome: "Encontro de teste",
+    estado: "encerrado",
+    rodada: 1,
+    iniciativa: [],
+    ordem: [],
+    atual: 0,
+    participantes: [
+      { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+      { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+    ],
+    data: {
+      resolucoes: [resolucao],
+      acoes: [movimento, testeObjetivo],
+      __xpPersonagens: identidadesXpEncontro,
+      __xpRodadas: [snapshotXpDoEncontro()],
+    },
+    createdBy: MESTRE_ID,
+    createdAt: agora,
+    updatedAt: agora,
+  }).run();
+
+  const encontroMultifichasAgora = new Date(agora.getTime() + 2);
+  db.insert(schema.combatEncounters).values({
+    id: ENCONTRO_MULTIFICHAS_ID,
+    campaignId: CAMPANHA_ID,
+    nome: "Encontro com duas fichas da mesma membership",
+    estado: "encerrado",
+    rodada: 1,
+    iniciativa: [],
+    ordem: [ATOR_JOGADOR_A, ATOR_JOGADOR_B, "npc:" + NPC_BOSS],
+    atual: 0,
+    participantes: [
+      { atorId: ATOR_JOGADOR_A, nome: "Personagem A", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR },
+      { atorId: ATOR_JOGADOR_B, nome: "Personagem B", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR_B },
+      { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+    ],
+    data: {
+      resolucoes: [
+        resolucaoMultificha({
+          atorId: ATOR_JOGADOR_A,
+          characterId: PERSONAGEM_JOGADOR,
+          requestId: "atk-xp-multificha-a-0001",
+          hash: "hash-atk-xp-multificha-a-0001",
+          em: "2026-12-20T10:20:00.000Z",
+        }),
+        resolucaoMultificha({
+          atorId: ATOR_JOGADOR_B,
+          characterId: PERSONAGEM_JOGADOR_B,
+          requestId: "atk-xp-multificha-b-0001",
+          hash: "hash-atk-xp-multificha-b-0001",
+          em: "2026-12-20T10:21:00.000Z",
+        }),
+      ],
+      acoes: [],
+      __xpPersonagens: {
+        [ATOR_JOGADOR_A]: PERSONAGEM_JOGADOR,
+        [ATOR_JOGADOR_B]: PERSONAGEM_JOGADOR_B,
+        ["npc:" + NPC_BOSS]: NPC_BOSS,
+      },
+      __xpRodadas: [snapshotXpMultifichasDoEncontro()],
+    },
+    createdBy: MESTRE_ID,
+    createdAt: encontroMultifichasAgora,
+    updatedAt: encontroMultifichasAgora,
+  }).run();
+
+  const express = (await import("express")).default;
+  const { xpRecompensasRouter } = await import("../src/routes/xp-recompensas.js");
+  const app = express();
+  app.use(express.json({ limit: "1mb" }));
+  app.use("/api/campaigns", xpRecompensasRouter);
+  servidor = createServer(app);
+  await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", resolve));
+  baseUrl = "http://127.0.0.1:" + (servidor.address() as AddressInfo).port;
+});
+
+after(async () => {
+  if (servidor?.listening) {
+    await new Promise<void>((resolve, reject) => {
+      servidor.close((err) => err ? reject(err) : resolve());
+    });
+  }
+  await fecharBanco();
+});
+
+describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", () => {
+  it("configura, propõe, ajusta, aprova e repete sem duplicar XP", async () => {
+    const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
+
+    const acessoJogador = await requisicao("PUT", base + "/config", configuracao, TOKEN_JOGADOR);
+    assert.equal(acessoJogador.status, 403, await acessoJogador.clone().text());
+
+    const propostaSemConfig = await requisicao("POST", base + "/propostas", payloadProposta);
+    assert.equal(propostaSemConfig.status, 409);
+    assert.equal((await propostaSemConfig.json() as { codigo: string }).codigo, "configuracao_xp_ausente");
+
+    const configurada = await requisicao("PUT", base + "/config", configuracao);
+    assert.equal(configurada.status, 200, await configurada.clone().text());
+    const respostaConfig = await configurada.json() as { ok: boolean; revisao: number; configuracao: unknown };
+    assert.equal(respostaConfig.ok, true);
+    assert.equal(respostaConfig.revisao, 1);
+
+    const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
+    assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
+    const evidencia = await evidenciaResp.json() as {
+      evidencia: { acoesContadas: number };
+      evidenciaPorRodada: {
+        rodada: number; ataques: number; defesas: number; testesAcao: number;
+        testesAcaoBemSucedidos: number; acoesPorCategoria: Record<string, number>;
+        sucessosPorCategoria: Record<string, number>;
+        movimentos: number; etapasD10: number; danoAplicado: number;
+        danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
+        sangueGasto: number; municaoConsumida: number; municoesPorTipo: Record<string, number>;
+        personagensAtuantes: number;
+      }[];
+      participantes: {
+        characterId: string;
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+        metricasObservadas: {
+          acoesPorCategoria: Record<string, number>;
+          sucessosPorCategoria: Record<string, number>;
+          acoesObjetivoD10ComSucesso: number;
+          municaoConsumida: number;
+          municoesPorTipo: Record<string, number>;
+          evidenciaContribuicaoMinima: {
+            acaoPrincipal: number; reacao: number; movimento: number;
+            sangueConsumido: number; municaoConsumida: number; poderesUsados: number;
+          };
+        };
+      }[];
+    };
+    assert.equal(evidencia.evidencia.acoesContadas, 2);
+    const participanteXp = evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR);
+    assert.deepEqual(participanteXp?.indicadoresAutomaticos, {
+      quantidade: 3,
+      impactoTatico: 10,
+    });
+    assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
+    assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
+    assert.equal(participanteXp?.metricasObservadas.acoesObjetivoD10ComSucesso, 1);
+    assert.equal(participanteXp?.metricasObservadas.municaoConsumida, 1);
+    assert.deepEqual(participanteXp?.metricasObservadas.municoesPorTipo, { "calibre-xp-http": 1 });
+    assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
+      acaoPrincipal: 2, reacao: 0, movimento: 1,
+      sangueConsumido: 1, municaoConsumida: 1, poderesUsados: 1,
+    });
+    assert.deepEqual(evidencia.evidenciaPorRodada[0], {
+      rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 10,
+      danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
+      defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, poderesUsados: 1, sangueGasto: 1,
+      municaoConsumida: 1, municoesPorTipo: { "calibre-xp-http": 1 },
+    });
+
+    const payloadAdulterado = {
+      ...payloadProposta,
+      requestId: "proposta-xp-http-adulterada",
+      contribuicoes: [{
+        ...payloadProposta.contribuicoes[0],
+        valores: { ...payloadProposta.contribuicoes[0].valores, quantidade: 999, impactoTatico: 999 },
+      }],
+    };
+    const tentativaAdulterada = await requisicao("POST", base + "/propostas", payloadAdulterado);
+    assert.equal(tentativaAdulterada.status, 400, "cliente não pode escolher indicadores calculados do combate");
+
+    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
+    assert.equal(respostaProposta.status, 201, await respostaProposta.clone().text());
+    const criada = await respostaProposta.json() as {
+      replay: boolean;
+      proposta: {
+        id: string;
+        status: string;
+        avaliacao: {
+          origem: string;
+          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number }>;
+          acoesObjetivoComSucesso: Record<string, number>;
+        };
+        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number; objetivos: number } }[] };
+      };
+    };
+    assert.equal(criada.replay, false);
+    assert.equal(criada.proposta.status, "pendente");
+    assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
+    assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
+      quantidade: 3,
+      impactoTatico: 10,
+    });
+    assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
+    assert.equal(criada.proposta.calculo.totalXp, 100);
+    assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
+      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico, p.valores.objetivos,
+    ]), [[PERSONAGEM_JOGADOR, 100, 3, 10, 0]]);
+
+    const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
+    assert.equal(replayProposta.status, 200);
+    assert.equal((await replayProposta.json() as { replay: boolean }).replay, true);
+
+    const ajuste = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", {
+      requestId: "ajuste-xp-http-0001",
+      motivo: "Ajuste adjudicado pelo Mestre para homologar o fluxo.",
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 120 }],
+    });
+    assert.equal(ajuste.status, 200, await ajuste.clone().text());
+    assert.equal((await ajuste.json() as { proposta: { parcelasAjustadas: { quantidade: number }[] } }).proposta.parcelasAjustadas[0].quantidade, 120);
+
+    const corpoAjuste = {
+      requestId: "ajuste-xp-http-0001",
+      motivo: "Ajuste adjudicado pelo Mestre para homologar o fluxo.",
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 120 }],
+    };
+    const replayAjuste = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", corpoAjuste);
+    assert.equal(replayAjuste.status, 200);
+    assert.equal((await replayAjuste.json() as { replay: boolean }).replay, true);
+    const ajusteDivergente = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", {
+      ...corpoAjuste,
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 999 }],
+    });
+    assert.equal(ajusteDivergente.status, 409);
+    assert.equal((await ajusteDivergente.json() as { codigo: string }).codigo, "request_id_payload_divergente");
+
+
+    const antesAprovacao = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
+      "proposta e ajuste não podem creditar XP antes da aprovação");
+
+    const requestAprovacao = "aprovacao-xp-http-0001";
+    const aprovada = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
+    assert.equal(aprovada.status, 200, await aprovada.clone().text());
+    const resultadoAprovacao = await aprovada.json() as {
+      ok: boolean; replay: boolean; totalXp: number;
+      parcelas: { characterId: string; quantidade: number; saldoResultante: number }[];
+    };
+    assert.equal(resultadoAprovacao.ok, true);
+    assert.equal(resultadoAprovacao.replay, false);
+    assert.equal(resultadoAprovacao.totalXp, 120);
+    assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, 120);
+
+    const personagemAtualizado = db.select().from(schema.characters)
+      .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const dadosAtualizados = personagemAtualizado?.data as Record<string, unknown>;
+    const estadoXp = dadosAtualizados.__xp as { saldo: number; historico: { tipo: string; quantidade: number; loteRequestId?: string }[] };
+    assert.equal(estadoXp.saldo, 120);
+    assert.equal(estadoXp.historico.length, 1);
+    assert.equal(estadoXp.historico[0].tipo, "concessao");
+    assert.equal(estadoXp.historico[0].quantidade, 120);
+    assert.equal(estadoXp.historico[0].loteRequestId, "xp-encontro-" + ENCONTRO_ID);
+
+    const lotes = db.select().from(schema.xpLotes).all();
+    assert.equal(lotes.length, 1);
+    assert.equal(lotes[0].totalXp, 120);
+
+    const replayAprovacao = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
+    assert.equal(replayAprovacao.status, 200);
+    assert.equal((await replayAprovacao.json() as { replay: boolean }).replay, true);
+    assert.equal(db.select().from(schema.xpLotes).all().length, 1);
+    const aposReplay = db.select().from(schema.characters)
+      .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal(((aposReplay?.data as Record<string, unknown>).__xp as { saldo: number }).saldo, 120);
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_REJEICAO_ID,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro rejeição",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+      ],
+      data: {
+        resolucoes: [resolucao],
+        acoes: [{
+          ...movimento,
+          requestId: "movimento:" + ENCONTRO_REJEICAO_ID + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-xp-rejeicao-0001",
+        }, {
+          ...testeObjetivo,
+          requestId: "teste:" + ENCONTRO_REJEICAO_ID + ":test-xp-objetivo",
+          hash: "hash-teste-xp-objetivo-rejeicao-0001",
+        }],
+        __xpPersonagens: identidadesXpEncontro,
+        __xpRodadas: [snapshotXpDoEncontro()],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).run();
+    const propostaRejeicao = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-rejeicao-0001",
+      encontroId: ENCONTRO_REJEICAO_ID,
+    });
+    assert.equal(propostaRejeicao.status, 201, await propostaRejeicao.clone().text());
+    const corpoRejeicao = { requestId: "rejeicao-xp-http-0001", motivo: "Motivo original." };
+    const rejeitada = await requisicao("POST", base + "/propostas/" + ENCONTRO_REJEICAO_ID + "/rejeitar", corpoRejeicao);
+    assert.equal(rejeitada.status, 200, await rejeitada.clone().text());
+    const replayRejeicao = await requisicao("POST", base + "/propostas/" + ENCONTRO_REJEICAO_ID + "/rejeitar", corpoRejeicao);
+    assert.equal(replayRejeicao.status, 200);
+    assert.equal((await replayRejeicao.json() as { replay: boolean }).replay, true);
+    const rejeicaoDivergente = await requisicao("POST", base + "/propostas/" + ENCONTRO_REJEICAO_ID + "/rejeitar", {
+      ...corpoRejeicao,
+      motivo: "Tentativa divergente.",
+    });
+    assert.equal(rejeicaoDivergente.status, 409);
+    assert.equal((await rejeicaoDivergente.json() as { codigo: string }).codigo, "request_id_payload_divergente");
+
+    const auditorias = db.select().from(schema.auditLogs).all();
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensas.configurada"));
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensa.proposta_criada"));
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensa.ajustada"));
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensa.aprovada"));
+  });
+
+  it("preserva duas fichas da mesma membership e seleciona só a primeira no empate", async () => {
+    const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
+    const evidenciaResp = await requisicao(
+      "GET",
+      base + "/encontros/" + ENCONTRO_MULTIFICHAS_ID + "/evidencias",
+    );
+    assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
+    const evidencia = await evidenciaResp.json() as {
+      avaliacaoXp: { snapshotsCompletos: boolean };
+      evidencia: { completa: boolean };
+      participantes: Array<{
+        membershipId: string;
+        characterId: string;
+        primeiraParticipacaoEm: string | null;
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+      }>;
+    };
+    assert.equal(evidencia.avaliacaoXp.snapshotsCompletos, true);
+    assert.equal(evidencia.evidencia.completa, true);
+    assert.deepEqual(
+      evidencia.participantes.map((p) => [p.membershipId, p.characterId])
+        .sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
+      [
+        [MEM_JOGADOR, PERSONAGEM_JOGADOR],
+        [MEM_JOGADOR, PERSONAGEM_JOGADOR_B],
+      ],
+    );
+    assert.deepEqual(
+      evidencia.participantes.map((p) => p.indicadoresAutomaticos),
+      [
+        { quantidade: 1, impactoTatico: 10 },
+        { quantidade: 1, impactoTatico: 10 },
+      ],
+    );
+
+    const propostaResp = await requisicao("POST", base + "/propostas", {
+      requestId: "proposta-xp-duas-fichas-0001",
+      encontroId: ENCONTRO_MULTIFICHAS_ID,
+      desafioCharacterId: NPC_BOSS,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        {
+          characterId: PERSONAGEM_JOGADOR,
+          valores: { objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+          justificativa: "Contribuição da ficha A registrada em seu próprio ator.",
+        },
+        {
+          characterId: PERSONAGEM_JOGADOR_B,
+          valores: { objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+          justificativa: "Contribuição da ficha B registrada em seu próprio ator.",
+        },
+      ],
+    });
+    assert.equal(propostaResp.status, 201, await propostaResp.clone().text());
+    const proposta = await propostaResp.json() as {
+      proposta: {
+        calculo: {
+          totalXp: number;
+          parcelas: Array<{ membershipId: string; characterId: string; quantidade: number }>;
+          personagensDescartadosPorMembership: Array<{
+            membershipId: string; characterId: string; selecionadoCharacterId: string; motivo: string;
+          }>;
+        };
+      };
+    };
+    assert.equal(proposta.proposta.calculo.totalXp, 100);
+    assert.deepEqual(proposta.proposta.calculo.parcelas.map((p) => [
+      p.membershipId, p.characterId, p.quantidade,
+    ]), [[MEM_JOGADOR, PERSONAGEM_JOGADOR, 100]]);
+    assert.deepEqual(proposta.proposta.calculo.personagensDescartadosPorMembership, [{
+      membershipId: MEM_JOGADOR,
+      characterId: PERSONAGEM_JOGADOR_B,
+      selecionadoCharacterId: PERSONAGEM_JOGADOR,
+      motivo: "desempate_primeira_participacao",
+    }]);
+  });
+});

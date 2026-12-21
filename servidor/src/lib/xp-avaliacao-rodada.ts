@@ -1,0 +1,368 @@
+import { createHash } from "node:crypto";
+
+/**
+ * Snapshot factual da avaliação XP de um encontro.
+ *
+ * Registra, no início de cada rodada, os seis grupos de dados aprovados
+ * pelo Dono. Este módulo NÃO converte esses fatos em multiplicadores:
+ * não existe escala/normalização numérica adjudicada para dificuldade e
+ * risco. A captura é versionada, imutável e fail-closed.
+ */
+
+export const GRUPOS_AVALIACAO_XP = [
+  "progressao",
+  "quantidade",
+  "sobrevivencia",
+  "ofensiva",
+  "recursos",
+  "capacidadesEspeciais",
+] as const;
+
+export type GrupoAvaliacaoXp = typeof GRUPOS_AVALIACAO_XP[number];
+
+export interface EstatisticaFichaXp {
+  campoId: string;
+  rotulo: string;
+  semantico: string;
+  categoria: string | null;
+  regraKind: string | null;
+  regraKey: string | null;
+  elementoKey: string | null;
+  valor: number;
+}
+
+export interface DadoProtecaoXp {
+  quantidade: number;
+  lados: number;
+}
+
+export interface ArmaXp {
+  id: string;
+  nome: string;
+  origem: "equipamento" | "inventario";
+  tipo: "arma_fogo" | "arma_branca" | "desconhecida";
+  danoMaximo: number | null;
+  lados: number | null;
+  quantidade: number;
+  equipada: boolean;
+}
+
+export interface EstoqueMunicaoXp {
+  itemId: string;
+  nome: string;
+  tipo: string;
+  quantidade: number;
+}
+
+export interface AcaoRodadaXp {
+  ataques: number;
+  defesas: number;
+  movimentos: number;
+  testesD10: number;
+  testesD10Sucesso: number;
+  poderesUsados: number;
+  sangueGasto: number;
+  curaAplicada: number;
+  acoesPorCategoria: Record<string, number>;
+  sucessosPorCategoria: Record<string, number>;
+}
+
+export interface PerfilPersonagemXpRodada {
+  atorId: string;
+  characterId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  tier: "comum" | "boss" | "mvp" | "deus";
+  geracao: number | null;
+  especie: "H" | "MH" | "V" | "L" | null;
+  progressao: {
+    estatisticas: EstatisticaFichaXp[];
+    geracao: number | null;
+    tier: "comum" | "boss" | "mvp" | "deus";
+  };
+  sobrevivencia: {
+    hpMaximo: number | null;
+    hpAtual: number | null;
+    vitalidadeNivel: number;
+    vitalidadeNome: string | null;
+    penalidadeVitalidade: number | null;
+    bloqueiaAcoes: boolean | null;
+    poolEsquiva: number;
+    defesaGenerica: boolean;
+    protecaoArmadura: DadoProtecaoXp[];
+    protecaoNatural: DadoProtecaoXp[];
+  };
+  ofensiva: {
+    pools: Record<string, number>;
+    armas: ArmaXp[];
+    poderes: EstatisticaFichaXp[];
+  };
+  recursos: {
+    sangueSaldo: number | null;
+    sangueCapacidade: number | null;
+    sangueValido: boolean;
+    municoes: EstoqueMunicaoXp[];
+    acoes: AcaoRodadaXp;
+  };
+  capacidadesEspeciais: {
+    imunidadesConhecidas: string[];
+    fraquezasConhecidas: string[];
+    naturezaOculta: boolean | null;
+    emTorpor: boolean;
+    caixaoDestruido: boolean;
+    poderesAtivos: EstatisticaFichaXp[];
+    defeitos: EstatisticaFichaXp[];
+  };
+}
+
+export interface SnapshotAvaliacaoXpRodada {
+  versao: 1;
+  rodada: number;
+  capturadaEm: string;
+  origem: "inicio_encontro" | "inicio_rodada";
+  completa: boolean;
+  motivosIncompletude: string[];
+  quantidadeJogadores: number;
+  quantidadeNpcs: number;
+  participantes: PerfilPersonagemXpRodada[];
+  hash: string;
+}
+
+const objeto = (v: unknown): Record<string, unknown> | null =>
+  v !== null && typeof v === "object" && !Array.isArray(v)
+    ? v as Record<string, unknown> : null;
+
+const inteiroNaoNegativo = (v: unknown): v is number =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
+
+export function validarAcaoRodadaXp(v: unknown): v is AcaoRodadaXp {
+  const a = objeto(v);
+  if (!a || ![
+    a.ataques, a.defesas, a.movimentos, a.testesD10, a.testesD10Sucesso,
+    a.poderesUsados, a.sangueGasto, a.curaAplicada,
+  ].every(inteiroNaoNegativo)) return false;
+  if ((a.testesD10Sucesso as number) > (a.testesD10 as number)) return false;
+  const categorias = objeto(a.acoesPorCategoria);
+  const sucessos = objeto(a.sucessosPorCategoria);
+  if (!categorias || !sucessos) return false;
+  const contagensValidas = (mapa: Record<string, unknown>) =>
+    Object.entries(mapa).every(([k, n]) =>
+      k.length > 0 && k.length <= 40 && inteiroNaoNegativo(n),
+    );
+  return contagensValidas(categorias) && contagensValidas(sucessos)
+    && Object.entries(sucessos).every(([k, n]) =>
+      typeof categorias[k] === "number" && (n as number) <= (categorias[k] as number),
+    );
+}
+
+/**
+ * Normaliza e valida a captura factual. Perfil incompleto nunca é
+ * descartado silenciosamente: motivos explícitos impedem uso em proposta.
+ */
+export function criarSnapshotAvaliacaoXpRodada(input: {
+  rodada: number;
+  capturadaEm: string;
+  origem: "inicio_encontro" | "inicio_rodada";
+  participantes: PerfilPersonagemXpRodada[];
+  motivosIncompletude?: string[];
+}): SnapshotAvaliacaoXpRodada {
+  const instante = new Date(input.capturadaEm);
+  if (!Number.isSafeInteger(input.rodada) || input.rodada < 1
+    || !Number.isFinite(instante.getTime()) || instante.toISOString() !== input.capturadaEm) {
+    throw new Error("snapshot_xp_cabecalho_invalido");
+  }
+  const atores = new Set<string>();
+  const personagens = new Set<string>();
+  for (const p of input.participantes) {
+    if (!p.atorId.trim() || !p.characterId.trim()
+      || !p.nome.trim() || atores.has(p.atorId) || personagens.has(p.characterId)) {
+      throw new Error("snapshot_xp_identidade_duplicada_ou_ausente");
+    }
+    atores.add(p.atorId);
+    personagens.add(p.characterId);
+    if (p.tipo !== "jogador" && p.tipo !== "npc") throw new Error("snapshot_xp_tipo_participante_invalido");
+    if (!["comum", "boss", "mvp", "deus"].includes(p.tier)
+      || !["comum", "boss", "mvp", "deus"].includes(p.progressao.tier)
+      || p.progressao.tier !== p.tier) {
+      throw new Error("snapshot_xp_tier_invalido");
+    }
+    if (p.especie !== null && !["H", "MH", "V", "L"].includes(p.especie)) {
+      throw new Error("snapshot_xp_especie_invalida");
+    }
+    if (p.geracao !== null && (!Number.isSafeInteger(p.geracao) || p.geracao < 1)) {
+      throw new Error("snapshot_xp_geracao_invalida");
+    }
+    if (!validarAcaoRodadaXp(p.recursos.acoes)) throw new Error("snapshot_xp_acoes_invalidas");
+    for (const valor of [p.recursos.sangueSaldo, p.recursos.sangueCapacidade]) {
+      if (valor !== null && (!Number.isFinite(valor) || valor < 0)) {
+        throw new Error("snapshot_xp_sangue_invalido");
+      }
+    }
+    if (typeof p.recursos.sangueValido !== "boolean") throw new Error("snapshot_xp_sangue_status_invalido");
+    for (const municao of p.recursos.municoes) {
+      if (!municao.itemId.trim() || !municao.nome.trim() || !municao.tipo.trim()
+        || !Number.isFinite(municao.quantidade) || municao.quantidade < 0) {
+        throw new Error("snapshot_xp_municao_invalida");
+      }
+    }
+    if (Object.values(p.ofensiva.pools).some((valor) =>
+      !Number.isSafeInteger(valor) || valor < 0,
+    )) throw new Error("snapshot_xp_pool_ofensivo_invalido");
+    for (const arma of p.ofensiva.armas) {
+      if (!arma.id.trim() || !arma.nome.trim()
+        || !Number.isFinite(arma.quantidade) || arma.quantidade < 0
+        || (arma.danoMaximo !== null && (!Number.isFinite(arma.danoMaximo) || arma.danoMaximo < 0))
+        || (arma.lados !== null && (!Number.isSafeInteger(arma.lados) || arma.lados < 2))) {
+        throw new Error("snapshot_xp_arma_invalida");
+      }
+    }
+    if ([...p.capacidadesEspeciais.imunidadesConhecidas, ...p.capacidadesEspeciais.fraquezasConhecidas]
+      .some((item) => typeof item !== "string" || item.length === 0 || item.length > 120)) {
+      throw new Error("snapshot_xp_capacidade_especial_invalida");
+    }
+    if (p.sobrevivencia.hpMaximo !== null
+      && (!Number.isFinite(p.sobrevivencia.hpMaximo) || p.sobrevivencia.hpMaximo < 0)) {
+      throw new Error("snapshot_xp_hp_maximo_invalido");
+    }
+    if (p.sobrevivencia.hpAtual !== null
+      && (!Number.isFinite(p.sobrevivencia.hpAtual) || p.sobrevivencia.hpAtual < 0)) {
+      throw new Error("snapshot_xp_hp_atual_invalido");
+    }
+    if (!Number.isSafeInteger(p.sobrevivencia.vitalidadeNivel) || p.sobrevivencia.vitalidadeNivel < 0
+      || !Number.isSafeInteger(p.sobrevivencia.poolEsquiva) || p.sobrevivencia.poolEsquiva < 0) {
+      throw new Error("snapshot_xp_defesa_ou_vitalidade_invalida");
+    }
+    for (const dado of [...p.sobrevivencia.protecaoArmadura, ...p.sobrevivencia.protecaoNatural]) {
+      if (!Number.isSafeInteger(dado.quantidade) || dado.quantidade <= 0
+        || ![4, 6, 8, 10, 12, 20].includes(dado.lados)) {
+        throw new Error("snapshot_xp_protecao_invalida");
+      }
+    }
+    for (const stat of p.progressao.estatisticas) {
+      if (!stat.campoId.trim() || !Number.isFinite(stat.valor) || stat.valor < 0) {
+        throw new Error("snapshot_xp_estatistica_invalida");
+      }
+    }
+  }
+  const motivos = [...new Set((input.motivosIncompletude ?? []).filter((m) => !!m.trim()))].sort();
+  const participantes = [...input.participantes].sort((a, b) =>
+    a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome) || a.characterId.localeCompare(b.characterId),
+  );
+  const motivosFinais = motivos.length
+    ? motivos
+    : input.participantes.length > 0 ? [] : ["nenhum_participante_com_ficha"];
+  const payload = {
+    versao: 1 as const,
+    rodada: input.rodada,
+    capturadaEm: input.capturadaEm,
+    origem: input.origem,
+    participantes,
+    motivosIncompletude: motivosFinais,
+  };
+  const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  return {
+    ...payload,
+    completa: motivosFinais.length === 0 && participantes.length > 0,
+    quantidadeJogadores: participantes.filter((p) => p.tipo === "jogador").length,
+    quantidadeNpcs: participantes.filter((p) => p.tipo === "npc").length,
+    hash,
+  };
+}
+
+/** Cria um conjunto de contagens vazio, evitando objetos compartilhados entre perfis. */
+export function acoesRodadaXpVazias(): AcaoRodadaXp {
+  return {
+    ataques: 0, defesas: 0, movimentos: 0, testesD10: 0, testesD10Sucesso: 0,
+    poderesUsados: 0, sangueGasto: 0, curaAplicada: 0,
+    acoesPorCategoria: {}, sucessosPorCategoria: {},
+  };
+}
+
+/**
+ * Resume somente fatos canônicos de um personagem na rodada indicada.
+ * A função não atribui valor a ação sem efeito; registra sua ocorrência,
+ * categoria, gasto e consumo de oportunidade para a futura calibração.
+ */
+export function resumirAcoesPersonagemXp(
+  input: {
+    characterId: string;
+    atorId: string;
+    rodada: number;
+    resolucoes: unknown;
+    acoes: unknown;
+  },
+): AcaoRodadaXp {
+  const resumo = acoesRodadaXpVazias();
+  const resolucoes = Array.isArray(input.resolucoes) ? input.resolucoes : [];
+  for (const raw of resolucoes) {
+    const r = objeto(raw);
+    if (!r || r.rodada !== input.rodada) continue;
+    const atacante = objeto(r.atacante);
+    const alvo = objeto(r.alvo);
+    if (atacante?.characterId === input.characterId && atacante.atorId === input.atorId) {
+      resumo.ataques++;
+    }
+    if (alvo?.characterId === input.characterId && alvo.atorId === input.atorId) {
+      const resultado = objeto(r.resultado);
+      const defesa = objeto(resultado?.defesa);
+      if (objeto(defesa?.teste)) resumo.defesas++;
+    }
+  }
+  const acoes = Array.isArray(input.acoes) ? input.acoes : [];
+  for (const raw of acoes) {
+    const a = objeto(raw);
+    if (!a || a.rodada !== input.rodada || a.characterId !== input.characterId || a.atorId !== input.atorId) continue;
+    if (a.tipo === "movimento") {
+      resumo.movimentos++;
+      continue;
+    }
+    if (a.tipo !== "teste" || a.estado !== "decidida") continue;
+    resumo.testesD10++;
+    if (a.outcomeMestre === "acerto" || a.outcomeMestre === "acerto_critico") resumo.testesD10Sucesso++;
+    if (typeof a.categoria === "string" && a.categoria.length > 0 && a.categoria.length <= 40) {
+      resumo.acoesPorCategoria[a.categoria] = (resumo.acoesPorCategoria[a.categoria] ?? 0) + 1;
+      if (a.outcomeMestre === "acerto" || a.outcomeMestre === "acerto_critico") {
+        resumo.sucessosPorCategoria[a.categoria] = (resumo.sucessosPorCategoria[a.categoria] ?? 0) + 1;
+      }
+    }
+    if (typeof a.sangueGasto === "number" && Number.isSafeInteger(a.sangueGasto) && a.sangueGasto >= 0) {
+      resumo.sangueGasto += a.sangueGasto;
+      if (a.sangueGasto > 0) resumo.poderesUsados++;
+    }
+    if (typeof a.curaAplicada === "number" && Number.isSafeInteger(a.curaAplicada) && a.curaAplicada > 0) {
+      resumo.curaAplicada += a.curaAplicada;
+    }
+  }
+  return resumo;
+}
+/** Recalcula o hash e valida a forma do snapshot antes de ele alimentar XP. */
+export function validarSnapshotAvaliacaoXpRodada(valor: unknown): valor is SnapshotAvaliacaoXpRodada {
+  const bruto = objeto(valor);
+  if (!bruto || bruto.versao !== 1
+    || !Number.isSafeInteger(bruto.rodada) || (bruto.rodada as number) < 1
+    || typeof bruto.capturadaEm !== "string"
+    || (bruto.origem !== "inicio_encontro" && bruto.origem !== "inicio_rodada")
+    || typeof bruto.completa !== "boolean"
+    || typeof bruto.hash !== "string"
+    || !Array.isArray(bruto.participantes)
+    || !Array.isArray(bruto.motivosIncompletude)
+    || !bruto.motivosIncompletude.every((x) => typeof x === "string")
+  ) return false;
+  try {
+    const normalizado = criarSnapshotAvaliacaoXpRodada({
+      rodada: bruto.rodada as number,
+      capturadaEm: bruto.capturadaEm,
+      origem: bruto.origem,
+      participantes: bruto.participantes as PerfilPersonagemXpRodada[],
+      motivosIncompletude: bruto.motivosIncompletude as string[],
+    });
+    return bruto.hash === normalizado.hash
+      && bruto.completa === normalizado.completa
+      && bruto.quantidadeJogadores === normalizado.quantidadeJogadores
+      && bruto.quantidadeNpcs === normalizado.quantidadeNpcs
+      && JSON.stringify(bruto.participantes) === JSON.stringify(normalizado.participantes);
+  } catch {
+    return false;
+  }
+}
+
