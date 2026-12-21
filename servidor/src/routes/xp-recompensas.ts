@@ -625,8 +625,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         characterId: candidato.metrica.characterId,
         atorIds: candidato.metrica.atorIds,
       });
-      const acoesObjetivoComSucesso = sucessosCategoria.objetivo ?? 0;
-      acoesObjetivoComSucesso[entrada.characterId] = acoesObjetivoComSucesso;
+      const quantidadeAcoesObjetivoComSucesso = sucessosCategoria.objetivo ?? 0;
+      acoesObjetivoComSucesso[entrada.characterId] = quantidadeAcoesObjetivoComSucesso;
       contribuicoes.push({
         membershipId: candidato.membershipId,
         characterId: candidato.metrica.characterId,
