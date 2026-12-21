@@ -233,12 +233,21 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
     const evidencia = await evidenciaResp.json() as {
       evidencia: { acoesContadas: number };
+      evidenciaPorRodada: {
+        rodada: number; ataques: number; movimentos: number; danoAplicado: number;
+        danoAbsorvido: number; curaAplicada: number; personagensAtuantes: number;
+      }[];
       participantes: { characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }[];
     };
     assert.equal(evidencia.evidencia.acoesContadas, 1);
     assert.deepEqual(evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR)?.indicadoresAutomaticos, {
       quantidade: 2,
       impactoTatico: 10,
+    });
+    assert.deepEqual(evidencia.evidenciaPorRodada[0], {
+      rodada: 1, ataques: 1, movimentos: 1, danoAplicado: 10,
+      danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
+      defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0, etapasD10: 1, poderesUsados: 0, sangueGasto: 0,
     });
 
     const payloadAdulterado = {
