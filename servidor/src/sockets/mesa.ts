@@ -1407,8 +1407,8 @@ function socket_handlers(
               if (p.tipo === "npc") return p.refId === char.id && p.atorId === "npc:" + char.id;
               if (p.tipo !== "jogador" || p.refId !== char.membershipId) return false;
               if (p.characterId) return p.characterId === char.id;
-              return p.atorId === char.membershipId
-                && (identidadesXp[p.atorId] === undefined || identidadesXp[p.atorId] === char.id);
+              if (identidadesXp[p.atorId] === char.id) return true;
+              return p.atorId === char.membershipId && identidadesXp[p.atorId] === undefined;
             });
             if (!participante || typeof participante.atorId !== "string") throw new Error("personagem_fora_do_encontro");
             if (ctx.papel === "jogador" && (participante.tipo !== "jogador" || participante.refId !== ctx.membership.id)) {
