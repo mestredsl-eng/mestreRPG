@@ -6,6 +6,7 @@
 // payloadHash na criação; mutações do mestre em audit_logs + eventos
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
@@ -21,7 +22,7 @@ import {
   type CombatEncounterRow, type ParticipanteResolvido,
 } from "../lib/combate.js";
 import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../lib/combate-cenas.js";
-import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
+import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
@@ -30,9 +31,11 @@ import {
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
-import { hpAtualEfetivo } from "../lib/vida.js";
+import { hpAtualEfetivo, hpMaximo, lerVitalidade, resumoVitalidade } from "../lib/vida.js";
+import { lerSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
+import { criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
 } from "../lib/assinatura-cena-combate.js";
