@@ -1234,7 +1234,17 @@ try {
   sec("R — app revalida emprego do motorista e cancela sem cobrar");
   // Isola a elegibilidade para garantir que o app selecione exatamente o motorista
   // cuja relação será revogada; motoristas antigos da própria suíte não podem
-  // mascarar a regressão escolhendo outra pessoa.
+  // mascarar a regressão escolhendo outra pessoa. Caminhada fica desabilitada
+  // para tornar o app a única modalidade possível neste bloco de regressão.
+  const settingsAppRegressaoRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAppRegressao = typeof settingsAppRegressaoRaw === "string"
+    ? JSON.parse(settingsAppRegressaoRaw) : (settingsAppRegressaoRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAppRegressao,
+    npcSimBudget: 256,
+    transporte: { ...(settingsAppRegressao.transporte ?? {}), velocidade_caminhada_kmh: null },
+    npcSimulacao: { ...(settingsAppRegressao.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
   if (appCompanyId) exec("update employments set status='desligado' where campaign_id=? and company_id=? and status='ativo'",
     cid, appCompanyId);
   const driverRevogado = novoChar("Motorista NPC — vínculo revogado", { place: placeA });
@@ -1295,7 +1305,14 @@ try {
 
   sec("R2 — app cancela quando motorista é arquivado ou morre durante a viagem");
   const prepararCorridaComMotorista = async (nome) => {
-    // Cada caso começa com um único motorista elegível na plataforma.
+    // Cada caso começa com um único motorista elegível e sem caminhada concorrente.
+    const settingsR2Raw = q1("select settings from campaigns where id=?", cid)?.settings;
+    const settingsR2 = typeof settingsR2Raw === "string" ? JSON.parse(settingsR2Raw) : (settingsR2Raw ?? {});
+    exec("update campaigns set settings=? where id=?", JSON.stringify({
+      ...settingsR2, npcSimBudget: 256,
+      transporte: { ...(settingsR2.transporte ?? {}), velocidade_caminhada_kmh: null },
+      npcSimulacao: { ...(settingsR2.npcSimulacao ?? {}), cursorCharacterId: null },
+    }), cid);
     if (appCompanyId) exec("update employments set status='desligado' where campaign_id=? and company_id=? and status='ativo'",
       cid, appCompanyId);
     const driver = novoChar(nome, { place: placeA });
@@ -1332,9 +1349,8 @@ try {
   r = await avanca("nv5-app-motorista-saiu-da-origem");
   t("R2-2 motorista que sai da origem invalida app sem mover passageiro",
     corridaMotoristaDeslocado.emprego.status < 300 && !!corridaMotoristaDeslocado.rideId
-      && ["pendente", "em_transito"].includes(lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status)
-      && (lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status !== "em_transito"
-        || lerDados(corridaMotoristaDeslocado.passenger).__viagem?.modoTransporte === "caminhada")
+      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status === "cancelada"
+      && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.motivo === "recurso_transporte_indisponivel"
       && !lerDados(corridaMotoristaDeslocado.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.passenger)?.p === placeA
