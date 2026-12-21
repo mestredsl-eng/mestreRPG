@@ -124,15 +124,15 @@ async function rolarAteItem(page, item) {
   const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
   for (let i = 0; i < 24 && !(await itemEnquadrado(page, item)); i++) {
     if (!(await seguir.isVisible().catch(() => false)) || await seguir.isDisabled()) break;
-    const bounds = await seguir.boundingBox();
-    if (!bounds) break;
     const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
-    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await seguir.click();
     await page.waitForFunction((left) => {
       const nav = document.querySelector("nav.topo-nav");
-      const next = nav?.querySelector(".topo-nav-scroll-proximo");
-      return !next || (next instanceof HTMLButtonElement && next.disabled) ||
-        (nav?.scrollLeft ?? 0) > left;
+      const next = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+      return !!nav && (
+        (nav.scrollLeft ?? 0) > left + 1 ||
+        (next instanceof HTMLButtonElement && next.disabled)
+      );
     }, anterior);
   }
 }
@@ -141,15 +141,15 @@ async function rolarAteFim(page) {
   const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
   for (let i = 0; i < 24 && await seguir.isVisible().catch(() => false); i++) {
     if (await seguir.isDisabled()) break;
-    const bounds = await seguir.boundingBox();
-    if (!bounds) break;
     const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
-    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await seguir.click();
     await page.waitForFunction((left) => {
       const nav = document.querySelector("nav.topo-nav");
-      const next = document.querySelector(".topo-nav-shell .topo-nav-scroll-control[aria-label='Rolar navegação para a direita']");
-      return (nav?.scrollLeft ?? 0) > left ||
-        (next instanceof HTMLButtonElement && next.disabled);
+      const next = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+      return !!nav && (
+        (nav.scrollLeft ?? 0) > left + 1 ||
+        (next instanceof HTMLButtonElement && next.disabled)
+      );
     }, anterior);
   }
 }
