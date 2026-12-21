@@ -184,6 +184,11 @@ function participantesComEvidencia(
   metricas: ReturnType<typeof resumirContribuicaoCombate>["participantes"],
 ) {
   return metricas.flatMap((metrica) => {
+    const realizouAcao = metrica.ataquesRegistrados > 0
+      || metrica.defesasTentadas > 0
+      || metrica.esquivasBemSucedidas > 0
+      || metrica.danoAbsorvido > 0;
+    if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId) && p.refId === p.atorId,
     );
@@ -505,7 +510,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     return { replay: false, proposta } as const;
   });
 
-  if ("erro" in resultado) return erro(res, resultado.status, resultado.erro, resultado.codigo);
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro, resultado.codigo);
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: dados.encontroId, status: "pendente" });
   return res.status(resultado.replay ? 200 : 201).json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
@@ -571,14 +576,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
     return { proposta: novaProposta, replay: false } as const;
   });
 
-  if ("erro" in resultado) return erro(res, resultado.status, resultado.erro);
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro);
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "pendente" });
   return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
 
 xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/rejeitar", requirePapel("mestre"), (req, res) => {
   const parsed = decidirSchema.safeParse(req.body);
-  if (!parsed.success || !parsed.data.motivo) return erro(res, 400, "Informe requestId e motivo da rejeição");
+  if (!parsed.success) return erro(res, 400, "Informe requestId e motivo da rejeição");
+  const motivoRejeicao = parsed.data.motivo;
+  if (!motivoRejeicao) return erro(res, 400, "Informe requestId e motivo da rejeição");
   const campaignId = req.params.campaignId;
   const agora = new Date();
   const rejeicaoHash = hashPayload(parsed.data);
@@ -599,7 +606,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/reje
     const novaProposta: PropostaXpPersistida = {
       ...proposta,
       status: "rejeitada",
-      rejeicao: { requestId: parsed.data.requestId, motivo: parsed.data.motivo, autorId: req.usuario!.id, em: agora.toISOString() },
+      rejeicao: { requestId: parsed.data.requestId, motivo: motivoRejeicao, autorId: req.usuario!.id, em: agora.toISOString() },
     };
     tx.update(combatEncounters).set({
       data: { ...data, xpRecompensa: novaProposta },
@@ -610,12 +617,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/reje
       propostaId: proposta.id,
       requestId: parsed.data.requestId,
       payloadHash: rejeicaoHash,
-      motivo: parsed.data.motivo,
+      motivo: motivoRejeicao,
     }, agora);
     return { proposta: novaProposta, replay: false } as const;
   });
 
-  if ("erro" in resultado) return erro(res, resultado.status, resultado.erro);
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro);
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "rejeitada" });
   return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });

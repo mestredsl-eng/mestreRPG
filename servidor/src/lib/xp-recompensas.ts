@@ -278,7 +278,7 @@ export function calcularRecompensaXp(input: {
     throw new ErroCalculoXpRecompensa("total_arredondado_invalido", "O total precisa resultar em ao menos um XP inteiro");
   }
 
-  const { selecionados, descartados } = selecionarUmPorMembership(input.contribuicoes, config.pesos);
+  const { selecionados, descartados } = selecionarUmPorMembership(input.contribuicoes, pesosNormalizados);
   const positivas = selecionados.filter((item) => item.pontuacao > 0);
   if (positivas.length === 0) {
     throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há participantes com contribuição positiva");
