@@ -120,10 +120,25 @@ async function itemEnquadrado(page, item) {
   }, await item.elementHandle());
 }
 
+async function aguardarControleDireita(page) {
+  // A medição da nav é publicada por ResizeObserver/React. Em breakpoints
+  // estreitos, a primeira leitura pode manter disabled=true por um frame,
+  // mesmo havendo espaço geométrico para rolar.
+  await page.waitForFunction(() => {
+    const nav = document.querySelector("nav.topo-nav");
+    const direita = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+    if (!nav || !(direita instanceof HTMLButtonElement)) return false;
+    const maximo = nav.scrollWidth - nav.clientWidth;
+    return nav.scrollLeft >= maximo - 1 || !direita.disabled;
+  }, null, { timeout: 5000 });
+}
+
 async function rolarAteItem(page, item) {
   const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
   for (let i = 0; i < 24 && !(await itemEnquadrado(page, item)); i++) {
-    if (!(await seguir.isVisible().catch(() => false)) || await seguir.isDisabled()) break;
+    if (!(await seguir.isVisible().catch(() => false))) break;
+    await aguardarControleDireita(page);
+    if (await itemEnquadrado(page, item) || await seguir.isDisabled()) break;
     const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
     await seguir.click();
     await page.waitForFunction((left) => {
@@ -146,7 +161,10 @@ async function rolarAteFim(page) {
     );
     // O scrollLeft muda antes de o React propagar disabled para a seta.
     // Consultar o limite geométrico evita tentar clicar nesse intervalo.
-    if (chegouAoFim || await seguir.isDisabled()) break;
+    if (chegouAoFim) break;
+    await aguardarControleDireita(page);
+    if (await nav.evaluate((el) => el.scrollLeft >= el.scrollWidth - el.clientWidth - 1)
+      || await seguir.isDisabled()) break;
     const anterior = await nav.evaluate((el) => el.scrollLeft);
     await seguir.click();
     await page.waitForFunction((left) => {
