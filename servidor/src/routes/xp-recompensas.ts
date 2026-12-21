@@ -192,7 +192,8 @@ function participantesComEvidencia(
       || metrica.defesasTentadas > 0
       || metrica.esquivasBemSucedidas > 0
       || metrica.danoAbsorvido > 0
-      || metrica.movimentos > 0;
+      || metrica.movimentos > 0
+      || metrica.testesAcao > 0;
     if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId) && p.refId === p.atorId,
@@ -329,6 +330,11 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       sangueGasto: item.metrica.sangueGasto,
       rodadas: item.metrica.rodadas,
       movimentos: item.metrica.movimentos,
+      testesAcao: item.metrica.testesAcao,
+      testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
+      poderesUsados: item.metrica.poderesUsados,
+      sangueGasto: item.metrica.sangueGasto,
+      curaAplicada: item.metrica.curaAplicada,
     },
   }));
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
