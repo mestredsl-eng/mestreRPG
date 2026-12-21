@@ -44,11 +44,12 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 2,
       defesasTentadas: 3,
+      testesAcao: 2,
       movimentos: 4,
       danoAplicado: 18,
       danoAbsorvido: 5,
     }), {
-      quantidade: 9,
+      quantidade: 11,
       impactoTatico: 23,
     });
   });
@@ -59,6 +60,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0,
       defesasTentadas: 1,
+      testesAcao: 0,
       movimentos: 0,
       danoAplicado: 0,
       danoAbsorvido: 0,
@@ -73,6 +75,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: Number.MAX_SAFE_INTEGER,
       defesasTentadas: 1,
+      testesAcao: 0,
       movimentos: 0,
       danoAplicado: 0,
       danoAbsorvido: 0,
