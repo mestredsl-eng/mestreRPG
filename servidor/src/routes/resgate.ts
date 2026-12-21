@@ -317,7 +317,6 @@ resgateRouter.post("/bases/:baseId/equipe", requirePapel("mestre"), (req, res) =
         eq(fireStations.campaignId, campaignId),
       )).get();
       if (!base) falhar(404, "base_inexistente");
-      if (base.status !== "ativo") falhar(409, "base_indisponivel");
 
       if (d.requestId) {
         const existente = tx.select().from(fireStationCrew).where(and(
@@ -330,6 +329,8 @@ resgateRouter.post("/bases/:baseId/equipe", requirePapel("mestre"), (req, res) =
           return { id: existente.id, replay: true };
         }
       }
+
+      if (base.status !== "ativo") falhar(409, "base_indisponivel");
 
       const character = tx.select().from(characters).where(and(
         eq(characters.id, d.characterId),
@@ -411,6 +412,20 @@ resgateRouter.patch("/bases/:baseId/equipe/:equipeId", requirePapel("mestre"), (
       const novaEscala = d.escala ?? (atual.escala as EscalaEquipe);
       if (novoStatus === "ativo") {
         if (base.status !== "ativo") falhar(409, "base_indisponivel");
+        const character = tx.select().from(characters).where(and(
+          eq(characters.id, atual.characterId),
+          eq(characters.campaignId, campaignId),
+        )).get();
+        if (!character) falhar(404, "personagem_inexistente");
+        if (!character.isNpc) {
+          if (!character.membershipId) falhar(403, "membership_inativa");
+          const membership = tx.select({ id: memberships.id }).from(memberships).where(and(
+            eq(memberships.id, character.membershipId),
+            eq(memberships.campaignId, campaignId),
+            eq(memberships.status, "ativo"),
+          )).get();
+          if (!membership) falhar(403, "membership_inativa");
+        }
         verificarSobreposicao(tx, campaignId, atual.characterId, novaEscala, atual.id);
         if (atual.employmentId) {
           const emprego = tx.select().from(employments).where(and(
