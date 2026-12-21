@@ -82,6 +82,7 @@ const resolucao = {
   },
   danoHp: { antes: 30, depois: 20, morte: false },
   arma: { tipo: "arma_fogo", entryId: "arma-teste" },
+  municaoConsumida: { itemId: "ammo-xp-http", tipo: "calibre-xp-http", quantidade: 1 },
 };
 
 const movimento = {
@@ -450,12 +451,22 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         sucessosPorCategoria: Record<string, number>;
         movimentos: number; etapasD10: number; danoAplicado: number;
         danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
-        sangueGasto: number; personagensAtuantes: number;
+        sangueGasto: number; municaoConsumida: number; municoesPorTipo: Record<string, number>;
+        personagensAtuantes: number;
       }[];
       participantes: {
         characterId: string;
         indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
-        metricasObservadas: { acoesPorCategoria: Record<string, number>; sucessosPorCategoria: Record<string, number> };
+        metricasObservadas: {
+          acoesPorCategoria: Record<string, number>;
+          sucessosPorCategoria: Record<string, number>;
+          municaoConsumida: number;
+          municoesPorTipo: Record<string, number>;
+          evidenciaContribuicaoMinima: {
+            acaoPrincipal: number; reacao: number; movimento: number;
+            sangueConsumido: number; municaoConsumida: number;
+          };
+        };
       }[];
     };
     assert.equal(evidencia.evidencia.acoesContadas, 2);
@@ -466,10 +477,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
+    assert.equal(participanteXp?.metricasObservadas.municaoConsumida, 1);
+    assert.deepEqual(participanteXp?.metricasObservadas.municoesPorTipo, { "calibre-xp-http": 1 });
+    assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
+      acaoPrincipal: 2, reacao: 0, movimento: 1,
+      sangueConsumido: 1, municaoConsumida: 1,
+    });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 10,
       danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
       defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, poderesUsados: 1, sangueGasto: 1,
+      municaoConsumida: 1, municoesPorTipo: { "calibre-xp-http": 1 },
     });
 
     const payloadAdulterado = {
