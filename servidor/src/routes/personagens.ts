@@ -402,16 +402,26 @@ function montarFicha(
   // da natureza, para que a UI não bloqueie escolhas legítimas nem revele
   // metadados da ficha que estão fora da visibilidade do jogador.
   const configSangue = regras?.config.sangue;
-  const naturezaResolvida = configSangue?.habilitado === true
+  const idNaturezaPerm = configSangue?.campoNaturezaId;
+  const visiveisPerm = new Set(estruturaFiltrada.secoes.flatMap((s) => s.campos.map((c) => c.id)));
+  // P1 (INTER 7883062904): gates derivados da natureza oculta
+  // particionam {H,MH,V,L} e vazam a classe sigilosa — mesmo critério
+  // de `validacao`/`errosNatureza`. Titular sem visão do campo recebe
+  // gates neutros (não particionam); terceiro segue sem o bloco.
+  const naturezaVisivelPermissao = ehMestre
+    || (ehDono && (idNaturezaPerm ? visiveisPerm.has(idNaturezaPerm) : false));
+  const naturezaResolvida = configSangue?.habilitado === true && naturezaVisivelPermissao
     ? resolverNaturezaSangue(estrutura, dados, configSangue).natureza
     : null;
   const permissoesNatureza = ehMestre || ehDono
-    ? {
-        podeSelecionarPoder: configSangue?.habilitado !== true || naturezaPermitePoder(naturezaResolvida),
-        podeSelecionarDefeito: configSangue?.habilitado !== true
-          || naturezaResolvida?.categoriaContador === "H"
-          || naturezaResolvida?.categoriaContador === "MH",
-      }
+    ? naturezaVisivelPermissao
+      ? {
+          podeSelecionarPoder: configSangue?.habilitado !== true || naturezaPermitePoder(naturezaResolvida),
+          podeSelecionarDefeito: configSangue?.habilitado !== true
+            || naturezaResolvida?.categoriaContador === "H"
+            || naturezaResolvida?.categoriaContador === "MH",
+        }
+      : { podeSelecionarPoder: true, podeSelecionarDefeito: true }
     : undefined;
 
   return {
