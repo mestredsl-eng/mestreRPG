@@ -95,7 +95,7 @@ export interface PerfilPersonagemXpRodada {
   capacidadesEspeciais: {
     imunidadesConhecidas: string[];
     fraquezasConhecidas: string[];
-    naturezaOculta: boolean;
+    naturezaOculta: boolean | null;
     emTorpor: boolean;
     caixaoDestruido: boolean;
     poderesAtivos: EstatisticaFichaXp[];
