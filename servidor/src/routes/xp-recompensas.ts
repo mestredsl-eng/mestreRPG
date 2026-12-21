@@ -443,6 +443,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
         movimento: item.metrica.movimentos,
         sangueConsumido: item.metrica.sangueGasto,
         municaoConsumida: item.metrica.municaoConsumida,
+        poderesUsados: item.metrica.poderesUsados,
       },
       rodadas: item.metrica.rodadas,
       movimentos: item.metrica.movimentos,
