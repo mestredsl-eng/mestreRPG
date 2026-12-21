@@ -717,7 +717,7 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
         encontroId: e.id, atorId, characterId: fichaMovimento.characterId, rodada: e.rodada,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.movimento", row);
-      return { encontro: row };
+      return { encontro: row, replay: false };
     });
     res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre"), replay: out.replay ?? false });
   } catch (e2) {
