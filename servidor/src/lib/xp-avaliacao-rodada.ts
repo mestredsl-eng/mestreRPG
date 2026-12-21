@@ -111,6 +111,7 @@ export interface PerfilPersonagemXpRodada {
     emTorpor: boolean;
     caixaoDestruido: boolean;
     poderesAtivos: EstatisticaFichaXp[];
+    defeitos: EstatisticaFichaXp[];
   };
 }
 
