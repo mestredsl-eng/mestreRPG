@@ -362,9 +362,15 @@ export function entidadesVisiveisNaTx(
   const mapaIds = [...new Set(alcanceArr
     .map((id) => porId.get(id)?.mapaFileId)
     .filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const imagensCenaIds = [...new Set(alcanceArr
+    .map((id) => dadosDe(porId.get(id)?.data).imagemCenaFileId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0))];
   const mapasVisiveis = visaoMestre
     ? new Set(mapaIds)
     : mapasVisiveisNaTx(tx, e.campaignId, mapaIds, op.membershipIds ?? []);
+  const imagensCenaVisiveis = visaoMestre
+    ? new Set(imagensCenaIds)
+    : mapasVisiveisNaTx(tx, e.campaignId, imagensCenaIds, op.membershipIds ?? []);
   const lugares = alcanceArr
     .map((id) => porId.get(id))
     .filter((r): r is LugarRow => !!r)
@@ -379,6 +385,9 @@ export function entidadesVisiveisNaTx(
         // O vínculo administrativo é necessário ao Mestre para identificar
         // o mapa de origem; nunca é enviado ao habitante/jogador.
         ...(visaoMestre ? { mapaFileId: p.mapaFileId } : {}),
+        imagemCenaFileId: typeof dadosDe(p.data).imagemCenaFileId === "string"
+          && (visaoMestre || imagensCenaVisiveis.has(dadosDe(p.data).imagemCenaFileId as string))
+          ? dadosDe(p.data).imagemCenaFileId as string : null,
       };
     });
 

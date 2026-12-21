@@ -112,6 +112,7 @@ const lugarCreateSchema = z.object({
   posX: z.number().min(0).max(1).nullish(),
   posY: z.number().min(0).max(1).nullish(),
   mapaFileId: z.string().min(1).nullish(),
+  imagemCenaFileId: z.string().min(1).nullish(),
   placeTypeId: z.number().int().positive().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
 }).strict();
@@ -200,6 +201,8 @@ function lugarMestre(l: Lugar, mapaOk = true) {
     posX: l.posX, posY: l.posY,
     ...(mapaOk ? { mapaFileId: l.mapaFileId } : {}),
     data: l.data,
+    imagemCenaFileId: typeof (l.data as Record<string, unknown> | null)?.imagemCenaFileId === "string"
+      ? (l.data as Record<string, unknown>).imagemCenaFileId as string : null,
     arquivado: l.arquivado,
     updatedAt: l.updatedAt,
   };
@@ -319,7 +322,7 @@ async function validarCaminhoNaCampanha(
   return null;
 }
 
-async function validarRefs(cid: string, b: { organId?: string | null; shopId?: string | null; territoryId?: string | null; mapaFileId?: string | null }): Promise<string | null> {
+async function validarRefs(cid: string, b: { organId?: string | null; shopId?: string | null; territoryId?: string | null; mapaFileId?: string | null; imagemCenaFileId?: string | null }): Promise<string | null> {
   if (b.organId) {
     const o = await db.select({ id: publicOrgans.id }).from(publicOrgans)
       .where(and(eq(publicOrgans.id, b.organId), eq(publicOrgans.campaignId, cid))).get();
@@ -339,6 +342,14 @@ async function validarRefs(cid: string, b: { organId?: string | null; shopId?: s
     const f = await db.select({ id: files.id }).from(files)
       .where(and(eq(files.id, b.mapaFileId), eq(files.campaignId, cid))).get();
     if (!f) return "mapaFileId_invalido";
+  }
+  if (b.imagemCenaFileId) {
+    const f = await db.select({ id: files.id, fileName: files.fileName, mimeType: files.mimeType })
+      .from(files).where(and(eq(files.id, b.imagemCenaFileId), eq(files.campaignId, cid))).get();
+    if (!f) return "imagemCenaFileId_invalido";
+    const pareceImagem = (f.mimeType ?? "").startsWith("image/")
+      || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.fileName);
+    if (!pareceImagem) return "imagem_cena_precisa_ser_imagem";
   }
   return null;
 }
@@ -407,7 +418,10 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
         acesso: b.acesso, acessoRegra: b.acesso === "condicionado" ? b.acessoRegra!.trim() : null,
         posX: b.posX ?? null, posY: b.posY ?? null,
         mapaFileId: b.mapaFileId ?? null, placeTypeId: b.placeTypeId ?? null,
-        data: b.data ?? {},
+        data: {
+          ...(b.data ?? {}),
+          ...(b.imagemCenaFileId !== undefined ? { imagemCenaFileId: b.imagemCenaFileId } : {}),
+        },
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
@@ -648,7 +662,17 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
     const invC = validarCoords({ posX: b.posX !== undefined ? b.posX : atual.posX, posY: b.posY !== undefined ? b.posY : atual.posY });
     if (invC) return erro(res, 400, invC);
   }
-  const refs = { organId: b.organId ?? atual.organId, shopId: b.shopId ?? atual.shopId, territoryId: b.territoryId ?? atual.territoryId, mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId };
+  const dadosAtuais = atual.data && typeof atual.data === "object" && !Array.isArray(atual.data)
+    ? atual.data as Record<string, unknown> : {};
+  const refs = {
+    organId: b.organId ?? atual.organId,
+    shopId: b.shopId ?? atual.shopId,
+    territoryId: b.territoryId ?? atual.territoryId,
+    mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
+    imagemCenaFileId: b.imagemCenaFileId !== undefined
+      ? b.imagemCenaFileId
+      : typeof dadosAtuais.imagemCenaFileId === "string" ? dadosAtuais.imagemCenaFileId : null,
+  };
   const invR = await validarRefs(cid, refs); if (invR) return erro(res, 404, invR);
   if (b.placeTypeId !== undefined) {
     const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
@@ -665,8 +689,15 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
       posY: b.posY !== undefined ? b.posY : atual.posY,
       mapaFileId: refs.mapaFileId,
       ...(b.placeTypeId !== undefined ? { placeTypeId: b.placeTypeId } : {}),
-      ...(b.data !== undefined || b.servicos !== undefined
-        ? { data: { ...(atual.data ?? {}), ...(b.data ?? {}), ...(b.servicos !== undefined ? { servicos: b.servicos } : {}) } }
+      ...(b.data !== undefined || b.servicos !== undefined || b.imagemCenaFileId !== undefined
+        ? {
+            data: {
+              ...dadosAtuais,
+              ...(b.data ?? {}),
+              ...(b.servicos !== undefined ? { servicos: b.servicos } : {}),
+              ...(b.imagemCenaFileId !== undefined ? { imagemCenaFileId: b.imagemCenaFileId } : {}),
+            },
+          }
         : {}),
       updatedAt: agora,
     }).where(eq(worldPlaces.id, atual.id)).run();

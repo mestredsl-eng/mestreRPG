@@ -2605,6 +2605,7 @@ export interface LugarCampanha {
   organId?: string | null;
   shopId?: string | null;
   mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
   data?: Record<string, unknown>;
   arquivado?: boolean;
 }
@@ -2629,6 +2630,7 @@ export interface LugarInput {
   posX?: number | null;
   posY?: number | null;
   mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
   data?: Record<string, unknown>;
 }
 
@@ -2763,7 +2765,7 @@ export interface MarcadorCenaMapa {
 
 export interface MapaCenaPersonagem {
   alcance: string[];
-  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null; imagemCenaFileId?: string | null }[];
   npcs: PersonagemMapaVisivel[];
   jogadores: PersonagemMapaVisivel[];
   proprio: PersonagemMapaVisivel | null;

@@ -76,6 +76,8 @@ try {
   const rotaMapaCampanhaCruzada = crypto.randomUUID();
   const npcMapaCampanhaCruzada = crypto.randomUUID();
   const arquivoMapaPrivado = crypto.randomUUID();
+  const arquivoCenaPublica = crypto.randomUUID();
+  const arquivoCenaMestre = crypto.randomUUID();
   const arquivoMapaSelecionado = crypto.randomUUID();
   const arquivoMapaSelecionadoNegado = crypto.randomUUID();
   const markerConhecido = crypto.randomUUID();
@@ -254,12 +256,27 @@ try {
       values (?,?,'/',?,'aprovado',?,?, 'mestre','[]',?,?)`)
       .run(arquivoMapaPrivado, c.campId, "Mapa privado de regressão", "mapa-privado.png",
         c.adminId, agora, agora);
+    const inserirImagemCena = db.prepare(`insert into files
+      (id,campaign_id,folder_path,display_name,status,file_name,mime_type,size_bytes,
+       uploaded_by,visibility,recipients,created_at,updated_at)
+      values (?,?,'/',?,'aprovado',?,'image/png',0,?,?,'[]',?,?)`);
+    inserirImagemCena.run(arquivoCenaPublica, c.campId, "Cena panorâmica pública",
+      "cena-publica.png", c.adminId, "publica", agora, agora);
+    inserirImagemCena.run(arquivoCenaMestre, c.campId, "Cena privada do Mestre",
+      "cena-mestre.png", c.adminId, "mestre", agora, agora);
     const dadosLugarOrigem = db.prepare("select data from world_places where id=?").get(lugarA);
     const dadosOrigem = typeof dadosLugarOrigem?.data === "string"
       ? JSON.parse(dadosLugarOrigem.data) : dadosLugarOrigem?.data ?? {};
     dadosOrigem.vizinhos = [...new Set([...(dadosOrigem.vizinhos ?? []), lugarMapaPrivado])];
+    dadosOrigem.imagemCenaFileId = arquivoCenaPublica;
     db.prepare("update world_places set data=? where id=?")
       .run(JSON.stringify(dadosOrigem), lugarA);
+    const dadosLugarVizinho = db.prepare("select data from world_places where id=?").get(lugarB);
+    const dadosVizinho = typeof dadosLugarVizinho?.data === "string"
+      ? JSON.parse(dadosLugarVizinho.data) : dadosLugarVizinho?.data ?? {};
+    dadosVizinho.imagemCenaFileId = arquivoCenaMestre;
+    db.prepare("update world_places set data=? where id=?")
+      .run(JSON.stringify(dadosVizinho), lugarB);
     db.prepare(`insert into world_places
       (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at,mapa_file_id,pos_x,pos_y)
       values (?,?,?,'poi','livre','{}',0,?,?,?,?,?)`)
@@ -549,6 +566,13 @@ try {
   t("projeção não inclui retrato de NPC privado",
     !JSON.stringify(dadosJogador).includes("NPC Privado Dentro do Alcance")
       && !JSON.stringify(dadosJogador).includes("homem-03.svg"));
+  const lugarCenaPublicaJogador = dadosJogador.lugares?.find((x) => x.id === lugarA);
+  const lugarCenaPrivadaJogador = dadosJogador.lugares?.find((x) => x.id === lugarB);
+  t("projeção entrega a imagem panorâmica pública do local atual",
+    lugarCenaPublicaJogador?.imagemCenaFileId === arquivoCenaPublica);
+  t("projeção não revela a imagem panorâmica privada de outro local",
+    lugarCenaPrivadaJogador?.imagemCenaFileId === null
+      && !JSON.stringify(dadosJogador).includes(arquivoCenaMestre));
 
   const lugarComMapaPrivadoJogador = dadosJogador.lugares?.find((x) => x.id === lugarMapaPrivado);
   t("jogador não recebe mapa nem coordenadas relativas a arquivo privado",
@@ -752,6 +776,11 @@ try {
   t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
   await abaMapaJogador.click();
   await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageJogador.getByRole("heading", { name: "Visão do Personagem", exact: true }).waitFor({ timeout: 10000 });
+  const imagemVisaoJogador = pageJogador.locator('img[alt="Visão da cena: Praça da Cena"]');
+  t("tela do jogador renderiza a visão panorâmica do local atual",
+    await imagemVisaoJogador.count() === 1
+      && (await imagemVisaoJogador.getAttribute("src") ?? "").includes(arquivoCenaPublica));
   await pageJogador.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
   // O título do cartão é renderizado antes da consulta assíncrona da residência.
   // Aguarde o dado real e o controle dependente dele; contar imediatamente

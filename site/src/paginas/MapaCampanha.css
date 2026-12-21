@@ -300,3 +300,30 @@
     width: 100%;
   }
 }
+
+
+/* Visão cinematográfica do personagem — independente do mapa tático. */
+.mapa-cena-visao { display: grid; gap: .85rem; min-width: 0; overflow: hidden; }
+.mapa-cena-visao-cabecalho { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem 1rem; }
+.mapa-cena-visao-cabecalho h3 { margin: 0 0 .25rem; }
+.mapa-cena-visao-cabecalho p { margin: 0; }
+.mapa-cena-visao-local { padding: .35rem .7rem; border: 1px solid var(--borda, rgba(255,255,255,.16)); border-radius: 999px; color: var(--texto-secundario, #c5ccd6); font-size: .86rem; }
+.mapa-cena-visao-imagem { position: relative; overflow: hidden; aspect-ratio: 16 / 9; min-height: 16rem; border-radius: .65rem; background: #0b0e13; }
+.mapa-cena-visao-imagem > img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.mapa-cena-visao-pessoas { position: absolute; inset: auto 0 0; display: grid; gap: .5rem; padding: 1rem; color: #fff; background: linear-gradient(transparent, rgba(5, 8, 13, .94) 35%); }
+.mapa-cena-visao-pessoas > strong { font-size: .9rem; }
+.mapa-cena-visao-pessoas-lista { display: flex; align-items: center; flex-wrap: wrap; gap: .55rem; }
+.mapa-cena-visao-pessoa { display: inline-flex; align-items: center; gap: .5rem; min-width: 0; padding: .4rem .6rem; border: 1px solid rgba(255,255,255,.22); border-radius: .6rem; color: #fff; background: rgba(10, 14, 21, .82); text-align: left; }
+.mapa-cena-visao-pessoa span { display: grid; gap: .1rem; }
+.mapa-cena-visao-pessoa small { color: #c8d0dc; }
+.mapa-cena-visao-pessoa-npc { border-color: rgba(65, 169, 223, .65); }
+.mapa-cena-visao-pessoa-jogador { border-color: rgba(68, 194, 119, .65); }
+.mapa-cena-visao-vazia { display: grid; place-content: center; justify-items: center; gap: .6rem; min-height: 13rem; padding: 1.5rem; border: 1px dashed var(--borda, rgba(255,255,255,.2)); border-radius: .65rem; color: var(--texto-secundario, #c5ccd6); background: rgba(10, 14, 21, .48); text-align: center; }
+.mapa-cena-visao-vazia strong { color: var(--texto, #f2f4f7); }
+.mapa-cena-visao-vazia span { max-width: 42rem; }
+.campo-imagem-cena { display: grid; gap: .65rem; }
+.previa-imagem-cena { display: block; width: min(100%, 42rem); aspect-ratio: 16 / 9; object-fit: cover; border-radius: .5rem; background: #10151d; }
+@media (max-width: 680px) {
+  .mapa-cena-visao-imagem { min-height: 12rem; aspect-ratio: 4 / 3; }
+  .mapa-cena-visao-pessoas { padding: .6rem; }
+}

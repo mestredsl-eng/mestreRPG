@@ -20,7 +20,10 @@ interface Props {
 }
 
 type Ponto = { x: number; y: number };
-type LugarCena = MapaCenaPersonagem["lugares"][number] & { mapaFileId?: string | null };
+type LugarCena = MapaCenaPersonagem["lugares"][number] & {
+  mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
+};
 type Selecao =
   | { tipo: "lugar"; id: string }
   | { tipo: "personagem"; id: string }
@@ -399,6 +402,10 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     && erroImagemId !== mapaId;
 
   const lugarPorId = useMemo(() => new Map(lugares.map((l) => [l.id, l])), [lugares]);
+  const lugarAtualVisao = projecao?.proprio?.placeId
+    ? lugarPorId.get(projecao.proprio.placeId) ?? null
+    : null;
+  const imagemCenaAtualId = lugarAtualVisao?.imagemCenaFileId ?? null;
   const alcance = useMemo(() => new Set(projecao?.alcance ?? []), [projecao]);
   const marcadores = useMemo(() => (projecao?.marcadores ?? []).filter((m) => {
     if (m.arquivado) return false;
@@ -728,6 +735,43 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
 
       {projecao && (
         <>
+          <section className="cartao mapa-cena-visao" aria-label="Visão do personagem">
+            <header className="mapa-cena-visao-cabecalho">
+              <div>
+                <h3>Visão do Personagem</h3>
+                <p className="meta">O que {souMestre ? "o personagem de referência" : "seu personagem"} está vendo em {lugarAtualVisao?.nome ?? "sua localização atual"}.</p>
+              </div>
+              {lugarAtualVisao && <span className="mapa-cena-visao-local">{lugarAtualVisao.nome}</span>}
+            </header>
+            {imagemCenaAtualId ? (
+              <div className="mapa-cena-visao-imagem">
+                <img
+                  src={api.urlArquivo(campaignId, imagemCenaAtualId)}
+                  alt={`Visão da cena: ${lugarAtualVisao?.nome ?? "local atual"}`}
+                />
+                <div className="mapa-cena-visao-pessoas">
+                  <strong>Pessoas no seu campo de visão</strong>
+                  <div className="mapa-cena-visao-pessoas-lista">
+                    {personagensVisiveis.filter((p) => !p.self).map((p) => (
+                      <button key={p.id} type="button" className={`mapa-cena-visao-pessoa mapa-cena-visao-pessoa-${p.papel}`}
+                        onClick={() => setSelecao({ tipo: "personagem", id: p.id })}>
+                        <AvatarRetrato retrato={p.retrato} nome={p.nome} tamanho={34} />
+                        <span><strong>{p.nome}</strong><small>{p.papel === "npc" ? "NPC visível" : "Jogador visível"}</small></span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mapa-cena-visao-vazia">
+                <strong>{lugarAtualVisao ? "Este local ainda não tem uma imagem de cena." : "Seu personagem não está em um local definido."}</strong>
+                <span>{souMestre
+                  ? "Abra Lugares, edite o local e envie uma imagem panorâmica para representar a visão do personagem."
+                  : "O Mestre ainda não configurou uma ilustração panorâmica para este local."}</span>
+              </div>
+            )}
+          </section>
+
           <section className="cartao mapa-cena-camadas" aria-label="Camadas do mapa">
             <strong>Camadas</strong>
             <label><input type="checkbox" checked={camadaLugares} onChange={(e) => setCamadaLugares(e.target.checked)} /> Lugares</label>
