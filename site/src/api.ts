@@ -216,6 +216,15 @@ export interface MetricasObservadasXp {
   sucessosPorCategoria: Record<string, number>;
   poderesUsados: number;
   sangueGasto: number;
+  municaoConsumida: number;
+  municoesPorTipo: Record<string, number>;
+  evidenciaContribuicaoMinima: {
+    acaoPrincipal: number;
+    reacao: number;
+    movimento: number;
+    sangueConsumido: number;
+    municaoConsumida: number;
+  };
   rodadas: number[];
   movimentos: number;
   curaAplicada: number;
@@ -325,7 +334,8 @@ export interface EvidenciaEncontroXp {
     sucessosPorCategoria: Record<string, number>;
     movimentos: number; etapasD10: number;
     danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
-    poderesUsados: number; sangueGasto: number; personagensAtuantes: number;
+    poderesUsados: number; sangueGasto: number; municaoConsumida: number;
+    municoesPorTipo: Record<string, number>; personagensAtuantes: number;
   }[];
 }
 
