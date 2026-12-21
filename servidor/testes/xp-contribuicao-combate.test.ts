@@ -635,6 +635,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       categoria: "cura",
       estado: "decidida",
       faixa: "acerto",
+      outcomeMestre: "acerto",
       sangueGasto: 0,
       curaAplicada: 6,
       alvoCharacterId: "boss-1",
