@@ -4,6 +4,11 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
+import {
+  acoesRodadaXpVazias,
+  criarSnapshotAvaliacaoXpRodada,
+  type PerfilPersonagemXpRodada,
+} from "../src/lib/xp-avaliacao-rodada.js";
 
 const MESTRE_ID = "usr-xp-mestre";
 const JOGADOR_ID = "usr-xp-jogador";
@@ -82,6 +87,70 @@ const movimento = {
   tipo: "movimento",
   rodada: 1,
   em: "2026-12-20T10:15:00.000Z",
+};
+
+function perfilSnapshotXp(input: {
+  atorId: string;
+  characterId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  tier: "comum" | "boss" | "mvp" | "deus";
+}): PerfilPersonagemXpRodada {
+  return {
+    ...input,
+    geracao: null,
+    especie: "H",
+    progressao: { estatisticas: [], geracao: null, tier: input.tier },
+    sobrevivencia: {
+      hpMaximo: 30,
+      hpAtual: 30,
+      vitalidadeNivel: 0,
+      vitalidadeNome: null,
+      penalidadeVitalidade: null,
+      bloqueiaAcoes: null,
+      poolEsquiva: 1,
+      defesaGenerica: true,
+      protecaoArmadura: [],
+      protecaoNatural: [],
+    },
+    ofensiva: { pools: {}, armas: [], poderes: [] },
+    recursos: {
+      sangueSaldo: 0,
+      sangueValido: true,
+      acoes: acoesRodadaXpVazias(),
+    },
+    capacidadesEspeciais: {
+      imunidadesConhecidas: [],
+      fraquezasConhecidas: [],
+      naturezaOculta: null,
+      emTorpor: false,
+      caixaoDestruido: false,
+      poderesAtivos: [],
+    },
+  };
+}
+
+function snapshotXpDoEncontro() {
+  return criarSnapshotAvaliacaoXpRodada({
+    rodada: 1,
+    capturadaEm: "2026-12-20T10:00:00.000Z",
+    origem: "inicio_encontro",
+    participantes: [
+      perfilSnapshotXp({
+        atorId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR,
+        nome: "Jogador", tipo: "jogador", tier: "comum",
+      }),
+      perfilSnapshotXp({
+        atorId: "npc:" + NPC_BOSS, characterId: NPC_BOSS,
+        nome: "Boss Teste", tipo: "npc", tier: "boss",
+      }),
+    ],
+  });
+}
+
+const identidadesXpEncontro = {
+  [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+  ["npc:" + NPC_BOSS]: NPC_BOSS,
 };
 
 async function requisicao(
@@ -188,7 +257,12 @@ before(async () => {
       { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
       { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
     ],
-    data: { resolucoes: [resolucao], acoes: [movimento] },
+    data: {
+      resolucoes: [resolucao],
+      acoes: [movimento],
+      __xpPersonagens: identidadesXpEncontro,
+      __xpRodadas: [snapshotXpDoEncontro()],
+    },
     createdBy: MESTRE_ID,
     createdAt: agora,
     updatedAt: agora,
@@ -367,7 +441,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
         { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
       ],
-      data: { resolucoes: [resolucao], acoes: [movimento] },
+      data: {
+        resolucoes: [resolucao],
+        acoes: [movimento],
+        __xpPersonagens: identidadesXpEncontro,
+        __xpRodadas: [snapshotXpDoEncontro()],
+      },
       createdBy: MESTRE_ID,
       createdAt: new Date(),
       updatedAt: new Date(),
