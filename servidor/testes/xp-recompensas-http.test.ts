@@ -13,6 +13,7 @@ const MEM_JOGADOR = "mem-xp-jogador";
 const PERSONAGEM_JOGADOR = "char-xp-jogador";
 const NPC_BOSS = "npc-xp-boss";
 const ENCONTRO_ID = "enc-xp-http";
+const ENCONTRO_REJEICAO_ID = "enc-xp-rejeicao-http";
 const TOKEN_MESTRE = "token-xp-mestre-secreto";
 const TOKEN_JOGADOR = "token-xp-jogador-secreto";
 
@@ -286,6 +287,22 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(ajuste.status, 200, await ajuste.clone().text());
     assert.equal((await ajuste.json() as { proposta: { parcelasAjustadas: { quantidade: number }[] } }).proposta.parcelasAjustadas[0].quantidade, 120);
 
+    const corpoAjuste = {
+      requestId: "ajuste-xp-http-0001",
+      motivo: "Ajuste adjudicado pelo Mestre para homologar o fluxo.",
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 120 }],
+    };
+    const replayAjuste = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", corpoAjuste);
+    assert.equal(replayAjuste.status, 200);
+    assert.equal((await replayAjuste.json() as { replay: boolean }).replay, true);
+    const ajusteDivergente = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", {
+      ...corpoAjuste,
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 999 }],
+    });
+    assert.equal(ajusteDivergente.status, 409);
+    assert.equal((await ajusteDivergente.json() as { codigo: string }).codigo, "request_id_payload_divergente");
+
+
     const antesAprovacao = db.select().from(schema.characters)
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
@@ -324,6 +341,42 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const aposReplay = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal(((aposReplay?.data as Record<string, unknown>).__xp as { saldo: number }).saldo, 120);
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_REJEICAO_ID,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro rejeição",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+      ],
+      data: { resolucoes: [resolucao], acoes: [movimento] },
+      createdBy: MESTRE_ID,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).run();
+    const propostaRejeicao = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-rejeicao-0001",
+      encontroId: ENCONTRO_REJEICAO_ID,
+    });
+    assert.equal(propostaRejeicao.status, 201, await propostaRejeicao.clone().text());
+    const corpoRejeicao = { requestId: "rejeicao-xp-http-0001", motivo: "Motivo original." };
+    const rejeitada = await requisicao("POST", base + "/propostas/" + ENCONTRO_REJEICAO_ID + "/rejeitar", corpoRejeicao);
+    assert.equal(rejeitada.status, 200, await rejeitada.clone().text());
+    const replayRejeicao = await requisicao("POST", base + "/propostas/" + ENCONTRO_REJEICAO_ID + "/rejeitar", corpoRejeicao);
+    assert.equal(replayRejeicao.status, 200);
+    assert.equal((await replayRejeicao.json() as { replay: boolean }).replay, true);
+    const rejeicaoDivergente = await requisicao("POST", base + "/propostas/" + ENCONTRO_REJEICAO_ID + "/rejeitar", {
+      ...corpoRejeicao,
+      motivo: "Tentativa divergente.",
+    });
+    assert.equal(rejeicaoDivergente.status, 409);
+    assert.equal((await rejeicaoDivergente.json() as { codigo: string }).codigo, "request_id_payload_divergente");
 
     const auditorias = db.select().from(schema.auditLogs).all();
     assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensas.configurada"));

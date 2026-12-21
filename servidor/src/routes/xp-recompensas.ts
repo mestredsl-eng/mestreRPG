@@ -48,7 +48,7 @@ interface PropostaXpPersistida {
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
   ajuste?: { requestId: string; payloadHash: string; motivo: string; autorId: string; em: string };
-  rejeicao?: { requestId: string; motivo: string; autorId: string; em: string };
+  rejeicao?: { requestId: string; payloadHash: string; motivo: string; autorId: string; em: string };
   aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
 }
 
@@ -550,8 +550,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
     const data = objeto(encontro.data) ?? {};
     const proposta = propostaDoEncontro(data);
     if (!proposta) return { erro: "Proposta não encontrada", status: 404 } as const;
-    if (proposta.ajuste?.requestId === parsed.data.requestId && proposta.ajuste.payloadHash === ajusteHash) {
-      return { proposta, replay: true } as const;
+    if (proposta.ajuste?.requestId === parsed.data.requestId) {
+      if (proposta.ajuste.payloadHash === ajusteHash) return { proposta, replay: true } as const;
+      return { erro: "requestId de ajuste reutilizado com conteúdo diferente", codigo: "request_id_payload_divergente", status: 409 } as const;
     }
     if (proposta.status !== "pendente") return { erro: "Somente propostas pendentes podem ser ajustadas", status: 409 } as const;
 
@@ -619,13 +620,14 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/reje
     const proposta = propostaDoEncontro(data);
     if (!proposta) return { erro: "Proposta não encontrada", status: 404 } as const;
     if (proposta.rejeicao?.requestId === parsed.data.requestId) {
-      return { proposta, replay: true } as const;
+      if (proposta.rejeicao.payloadHash === rejeicaoHash) return { proposta, replay: true } as const;
+      return { erro: "requestId de rejeição reutilizado com conteúdo diferente", codigo: "request_id_payload_divergente", status: 409 } as const;
     }
     if (proposta.status !== "pendente") return { erro: "Somente propostas pendentes podem ser rejeitadas", status: 409 } as const;
     const novaProposta: PropostaXpPersistida = {
       ...proposta,
       status: "rejeitada",
-      rejeicao: { requestId: parsed.data.requestId, motivo: motivoRejeicao, autorId: req.usuario!.id, em: agora.toISOString() },
+      rejeicao: { requestId: parsed.data.requestId, payloadHash: rejeicaoHash, motivo: motivoRejeicao, autorId: req.usuario!.id, em: agora.toISOString() },
     };
     tx.update(combatEncounters).set({
       data: { ...data, xpRecompensa: novaProposta },
