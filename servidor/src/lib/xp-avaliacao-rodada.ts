@@ -148,12 +148,10 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
   origem: "inicio_encontro" | "inicio_rodada";
   participantes: PerfilPersonagemXpRodada[];
   motivosIncompletude?: string[];
-  hash: string;
 }): SnapshotAvaliacaoXpRodada {
   const instante = new Date(input.capturadaEm);
   if (!Number.isSafeInteger(input.rodada) || input.rodada < 1
-    || !Number.isFinite(instante.getTime()) || instante.toISOString() !== input.capturadaEm
-    || !input.hash.trim()) {
+    || !Number.isFinite(instante.getTime()) || instante.toISOString() !== input.capturadaEm) {
     throw new Error("snapshot_xp_cabecalho_invalido");
   }
   const atores = new Set<string>();
@@ -189,21 +187,27 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
     }
   }
   const motivos = [...new Set((input.motivosIncompletude ?? []).filter((m) => !!m.trim()))].sort();
-  return {
-    versao: 1,
+  const participantes = [...input.participantes].sort((a, b) =>
+    a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome) || a.characterId.localeCompare(b.characterId),
+  );
+  const motivosFinais = motivos.length
+    ? motivos
+    : input.participantes.length > 0 ? [] : ["nenhum_participante_com_ficha"];
+  const payload = {
+    versao: 1 as const,
     rodada: input.rodada,
     capturadaEm: input.capturadaEm,
     origem: input.origem,
-    completa: motivos.length === 0 && input.participantes.length > 0,
-    motivosIncompletude: motivos.length
-      ? motivos
-      : input.participantes.length > 0 ? [] : ["nenhum_participante_com_ficha"],
-    quantidadeJogadores: input.participantes.filter((p) => p.tipo === "jogador").length,
-    quantidadeNpcs: input.participantes.filter((p) => p.tipo === "npc").length,
-    participantes: [...input.participantes].sort((a, b) =>
-      a.tipo.localeCompare(b.tipo) || a.nome.localeCompare(b.nome) || a.characterId.localeCompare(b.characterId),
-    ),
-    hash: input.hash,
+    participantes,
+    motivosIncompletude: motivosFinais,
+  };
+  const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+  return {
+    ...payload,
+    completa: motivosFinais.length === 0 && participantes.length > 0,
+    quantidadeJogadores: participantes.filter((p) => p.tipo === "jogador").length,
+    quantidadeNpcs: participantes.filter((p) => p.tipo === "npc").length,
+    hash,
   };
 }
 
@@ -289,18 +293,8 @@ export function validarSnapshotAvaliacaoXpRodada(valor: unknown): valor is Snaps
       origem: bruto.origem,
       participantes: bruto.participantes as PerfilPersonagemXpRodada[],
       motivosIncompletude: bruto.motivosIncompletude as string[],
-      hash: bruto.hash,
     });
-    const payload = {
-      versao: 1,
-      rodada: normalizado.rodada,
-      capturadaEm: normalizado.capturadaEm,
-      origem: normalizado.origem,
-      participantes: normalizado.participantes,
-      motivosIncompletude: normalizado.motivosIncompletude,
-    };
-    const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
-    return bruto.hash === hash
+    return bruto.hash === normalizado.hash
       && bruto.completa === normalizado.completa
       && bruto.quantidadeJogadores === normalizado.quantidadeJogadores
       && bruto.quantidadeNpcs === normalizado.quantidadeNpcs
