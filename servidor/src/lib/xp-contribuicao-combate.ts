@@ -8,6 +8,7 @@ export interface ParticipanteEncontro {
   nome: string;
   tipo: "jogador" | "npc";
   refId: string;
+  characterId?: string;
 }
 
 export interface MetricaContribuicao {
@@ -164,6 +165,7 @@ export function resumirContribuicaoCombate(
       nome: texto(p.nome) ?? atorId,
       tipo,
       refId: texto(p.refId) ?? "",
+      ...(texto(p.characterId) ? { characterId: texto(p.characterId)! } : {}),
     });
   }
 
@@ -422,7 +424,12 @@ export function resumirContribuicaoCombate(
     const participante = atorId ? porAtor.get(atorId) : undefined;
     const identidadeValida = participante?.tipo === "npc"
       ? participante.refId === characterId && atorId === "npc:" + characterId
-      : participante?.tipo === "jogador" && participante.refId === atorId;
+      : participante?.tipo === "jogador" && (
+        participante.characterId
+          ? participante.characterId === characterId
+            && atorId === "jogador:" + participante.refId + ":" + characterId
+          : participante.refId === atorId
+      );
 
     if (!acao || !requestId || !hash || !atorId || !characterId || !participante
       || !identidadeValida
