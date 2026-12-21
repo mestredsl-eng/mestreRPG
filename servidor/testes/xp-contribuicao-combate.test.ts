@@ -575,6 +575,52 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     ]);
   });
 
+  it("usa a decisão final do Mestre ao contabilizar sucesso de ação D10", () => {
+    const acao = {
+      requestId: "teste:encontro-1:teste-decidido",
+      hash: "hash-teste-decidido",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "teste-decidido",
+      categoria: "controle",
+      estado: "decidida",
+      faixa: "acerto_critico",
+      outcomeMestre: "erro",
+      sangueGasto: 0,
+      rodada: 2,
+      em: "2026-12-14T12:09:30.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.testesAcao, 1, "a tentativa legítima continua registrada");
+    assert.equal(jogador?.testesAcaoBemSucedidos, 0, "a decisão final do Mestre prevalece sobre a faixa sugerida");
+    assert.equal(resumo.metricasPorRodada.find((r) => r.rodada === 2)?.testesAcaoBemSucedidos, 0);
+  });
+
+  it("rejeita cura registrada sem alvo e sem decisão final de sucesso", () => {
+    const acao = {
+      requestId: "teste:encontro-1:teste-cura-sem-alvo",
+      hash: "hash-teste-cura-sem-alvo",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "teste-cura-sem-alvo",
+      categoria: "cura",
+      estado: "decidida",
+      faixa: "acerto",
+      outcomeMestre: "erro",
+      sangueGasto: 0,
+      curaAplicada: 4,
+      rodada: 2,
+      em: "2026-12-14T12:09:30.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+  });
+
   it("atribui HP realmente recuperado ao personagem que realizou a ação de cura", () => {
     const acao = {
       requestId: "teste:encontro-1:teste-cura",
