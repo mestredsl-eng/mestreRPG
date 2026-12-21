@@ -12,27 +12,39 @@ const participantes = [
   { atorId: "npc:boss-1", nome: "Boss", tipo: "npc", refId: "boss-1" },
 ];
 
-const ataque = (overrides: Record<string, unknown> = {}) => ({
-  requestId: "atk-1",
-  hash: "hash-atk-1",
-  em: "2026-12-14T12:00:00.000Z",
-  rodada: 1,
-  atacante: { atorId: "membership-j1", nome: "Jogador 1", characterId: "char-j1" },
-  alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "boss-1" },
-  resultado: {
-    sucesso: true,
-    testes: [
-      { etapa: "armas_de_fogo", passou: true, pool: 3 },
-      { etapa: "destreza", passou: true, pool: 3 },
-    ],
-    defesa: { teste: { etapa: "defesa", passou: false }, esquivou: false, motivo: null },
-    imunidade: false,
-    dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
-  },
-  danoHp: { antes: 30, depois: 20, morte: false },
-  arma: { tipo: "arma_fogo", entryId: "weapon-1" },
-  ...overrides,
-});
+const ataque = (overrides: Record<string, unknown> = {}) => {
+  const combinado = {
+    requestId: "atk-1",
+    hash: "hash-atk-1",
+    em: "2026-12-14T12:00:00.000Z",
+    rodada: 1,
+    atacante: { atorId: "membership-j1", nome: "Jogador 1", characterId: "char-j1" },
+    alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "boss-1" },
+    resultado: {
+      sucesso: true,
+      testes: [
+        { etapa: "armas_de_fogo", passou: true, pool: 3 },
+        { etapa: "destreza", passou: true, pool: 3 },
+      ],
+      defesa: { teste: { etapa: "defesa", passou: false }, esquivou: false, motivo: null },
+      imunidade: false,
+      dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+    },
+    danoHp: { antes: 30, depois: 20, morte: false },
+    arma: { tipo: "arma_fogo", entryId: "weapon-1" },
+    ...overrides,
+  };
+  const arma = combinado.arma as Record<string, unknown> | undefined;
+  const resultado = combinado.resultado as Record<string, unknown> | undefined;
+  const testes = Array.isArray(resultado?.testes) ? resultado.testes as Record<string, unknown>[] : [];
+  const disparou = arma?.tipo === "arma_fogo" && testes[0]?.passou === true;
+  return {
+    ...combinado,
+    municaoConsumida: Object.prototype.hasOwnProperty.call(overrides, "municaoConsumida")
+      ? overrides.municaoConsumida
+      : disparou ? { itemId: "ammo-test-1", tipo: "calibre-teste", quantidade: 1 } : null,
+  };
+};
 
 describe("N-XP-1 — evidência observável de contribuição em combate", () => {
   it("conta defesa/esquiva legítima mesmo quando evita todo o dano", () => {
@@ -126,6 +138,8 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.etapasD10, 3);
     assert.equal(jogador?.etapasD10Passaram, 3);
     assert.equal(jogador?.danoAplicado, 14);
+    assert.equal(jogador?.municaoConsumida, 2);
+    assert.deepEqual(jogador?.municoesPorTipo, { "calibre-teste": 2 });
     assert.deepEqual(jogador?.rodadas, [1, 2]);
     assert.equal(boss?.danoRecebido, 14);
     assert.equal(boss?.defesasTentadas, 1);
