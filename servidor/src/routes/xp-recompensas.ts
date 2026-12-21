@@ -253,6 +253,33 @@ function participantesComEvidencia(
   });
 }
 
+function sucessosPorCategoriaXp(
+  acoesValue: unknown,
+  filtro: { characterId: string; atorIds: string[]; rodada?: number },
+): Record<string, number> {
+  const acoes = Array.isArray(acoesValue) ? acoesValue : [];
+  const contagens: Record<string, number> = {};
+  const ids = new Map<string, string>();
+  for (const raw of acoes) {
+    const acao = objeto(raw);
+    if (!acao || acao.tipo !== "teste" || acao.estado !== "decidida"
+      || acao.characterId !== filtro.characterId
+      || typeof acao.atorId !== "string" || !filtro.atorIds.includes(acao.atorId)
+      || (filtro.rodada !== undefined && acao.rodada !== filtro.rodada)
+      || typeof acao.requestId !== "string" || typeof acao.hash !== "string"
+      || typeof acao.categoria !== "string" || acao.categoria.length === 0
+      || !["acerto", "acerto_critico"].includes(String(acao.outcomeMestre))) continue;
+    const anterior = ids.get(acao.requestId);
+    if (anterior !== undefined) {
+      if (anterior !== acao.hash) delete contagens[acao.categoria];
+      continue;
+    }
+    ids.set(acao.requestId, acao.hash);
+    contagens[acao.categoria] = (contagens[acao.categoria] ?? 0) + 1;
+  }
+  return contagens;
+}
+
 function gravarAuditoriaNaTx(
   tx: Tx,
   actorId: string,
@@ -379,6 +406,10 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
       acoesPorCategoria: item.metrica.acoesPorCategoria,
+      sucessosPorCategoria: sucessosPorCategoriaXp(data.acoes, {
+        characterId: item.metrica.characterId,
+        atorIds: item.metrica.atorIds,
+      }),
       poderesUsados: item.metrica.poderesUsados,
       sangueGasto: item.metrica.sangueGasto,
       rodadas: item.metrica.rodadas,
@@ -428,10 +459,20 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
     rodadasNecessarias: Array.from({ length: encontro.rodada }, (_, i) => i + 1),
     evidenciaPorRodada: Array.from({ length: encontro.rodada }, (_, i) => {
       const rodada = i + 1;
-      return resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
+      const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
         acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
+      };
+      return {
+        ...metricasRodada,
+        sucessosPorCategoria: Object.assign({}, ...participantes.map((p) =>
+          sucessosPorCategoriaXp(data.acoes, {
+            characterId: p.characterId,
+            atorIds: snapshot.filter((s) => s.tipo === "jogador" && s.refId === s.atorId || s.tipo === "npc" && s.refId === p.characterId).map((s) => s.atorId),
+            rodada,
+          }),
+        )),
       };
     }),
   });
