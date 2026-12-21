@@ -42,9 +42,6 @@ try {
   const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena", {
     __retrato: { tipo: "galeria", id: "homem-01" },
   });
-  const personagemAmigoTemporario = c.novoPersonagem(amigo.membershipId, "Companheiro da Cena", {
-    __retrato: { tipo: "galeria", id: "homem-02" },
-  });
   const personagemAmigo = "00000000-0000-4000-8000-000000000001";
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
@@ -87,8 +84,13 @@ try {
   const agora = Date.now();
   const db = abrirDb(BANCO);
   try {
-    db.prepare("update characters set id=? where id=?")
-      .run(personagemAmigo, personagemAmigoTemporario);
+    db.prepare(`insert into characters
+      (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
+       current_place_id,created_at,updated_at)
+      values (?,?,?,?,?,?,?,?,?,?,?,?)`)
+      .run(personagemAmigo, c.campId, amigo.membershipId, null, "Companheiro da Cena",
+        JSON.stringify({ __retrato: { tipo: "galeria", id: "homem-02" } }),
+        "{}", "aprovada", 0, lugarB, agora, agora);
     const inserirLugar = db.prepare(`insert into world_places
       (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
       values (?,?,?,?,?,?,?,?,?)`);
@@ -824,6 +826,8 @@ try {
     .waitFor({ timeout: 7000 });
   t("mapa do jogador recebe marcador atualizado por Socket.IO sem refresh manual",
     await pageJogador.getByText("Pista sincronizada sem recarregar", { exact: true }).count() === 1);
+  t("jogador não recebe ação para alterar imagem de outros personagens",
+    await pageJogador.getByRole("button", { name: "Definir imagem", exact: true }).count() === 0);
   t("jogador recebe controle para paginar ocupantes da cena",
     await pageJogador.getByRole("button", { name: "Carregar mais ocupantes", exact: true }).count() === 1);
   await pageJogador.getByRole("button", { name: "Carregar mais ocupantes", exact: true }).click();
@@ -877,8 +881,6 @@ try {
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
-  t("jogador não recebe ação para alterar imagem de outros personagens",
-    await pageMestre.getByRole("button", { name: "Definir imagem", exact: true }).count() === 0);
   const opcaoNpcOculto = seletorReferencia.locator(`option[value="${npcSecreto}"]`);
   const opcaoPersonagemJogador = seletorReferencia.locator(`option[value="${personagemJogador}"]`);
   let paginasAdicionaisReferencia = 0;
