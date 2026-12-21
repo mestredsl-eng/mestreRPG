@@ -798,7 +798,7 @@ try {
       && await voltarParaCasaJogador.count() === 1
       && await pageJogador.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 0);
 
-  await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
+  await pageJogador.locator(".mapa-cena-visao").getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
   await pageJogador.locator('img[alt="Retrato de NPC Visível da Cena"]').first()
@@ -824,7 +824,7 @@ try {
   t("jogador tem controle independente das camadas",
     await pageJogador.getByLabel("NPCs", { exact: true }).count() === 1
       && await pageJogador.getByLabel("Pistas e evidências", { exact: true }).count() === 1);
-  await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).click();
+  await pageJogador.locator(".mapa-cena-painel").getByRole("button", { name: /NPC Visível da Cena/ }).click();
   await pageJogador.getByRole("heading", { name: "NPC Visível da Cena" }).waitFor({ timeout: 5000 });
   t("selecionar NPC abre o trecho de viagem que o personagem pode observar",
     await pageJogador.getByText("NPC", { exact: true }).count() > 0
@@ -947,7 +947,7 @@ try {
   await opcaoPersonagemJogador.waitFor({ state: "attached", timeout: 10000 });
   await seletorReferencia.selectOption(personagemJogador);
   await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
-  await pageMestre.getByRole("button", { name: /NPC Visível da Cena/ }).click();
+  await pageMestre.locator(".mapa-cena-painel").getByRole("button", { name: /NPC Visível da Cena/ }).click();
   await pageMestre.getByRole("button", { name: "Definir imagem", exact: true }).waitFor({ timeout: 10000 });
   await pageMestre.getByRole("button", { name: "Definir imagem", exact: true }).click();
   await pageMestre.getByRole("dialog", { name: "Retrato de NPC Visível da Cena", exact: true })
