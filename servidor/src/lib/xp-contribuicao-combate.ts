@@ -40,6 +40,22 @@ export interface MetricaContribuicao {
   ultimaAcaoEm: string | null;
 }
 
+export interface MetricaContribuicaoRodada {
+  rodada: number;
+  ataques: number;
+  defesas: number;
+  testesAcao: number;
+  testesAcaoBemSucedidos: number;
+  movimentos: number;
+  etapasD10: number;
+  danoAplicado: number;
+  danoAbsorvido: number;
+  curaAplicada: number;
+  poderesUsados: number;
+  sangueGasto: number;
+  personagensAtuantes: number;
+}
+
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
   motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
@@ -55,6 +71,7 @@ export interface ResultadoContribuicaoCombate {
   resolucoesLidas: number;
   resolucoesContadas: number;
   duplicatasIgnoradas: number;
+  metricasPorRodada: MetricaContribuicaoRodada[];
   participantes: MetricaContribuicao[];
 }
 
@@ -152,6 +169,19 @@ export function resumirContribuicaoCombate(
   const resolucoes = resolucoesBrutas.map(objeto).filter((x): x is Objeto => !!x);
   const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
+  const porRodada = new Map<number, MetricaContribuicaoRodada>();
+  const metricasDaRodada = (rodada: number): MetricaContribuicaoRodada => {
+    let atual = porRodada.get(rodada);
+    if (!atual) {
+      atual = {
+        rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
+        movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
+        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
+      };
+      porRodada.set(rodada, atual);
+    }
+    return atual;
+  };
   // Uma membership pode contribuir com mais de um personagem. O snapshot
   // congela o ator (membershipId), enquanto cada resolução server-side grava
   // o characterId efetivamente usado; as métricas permanecem separadas por
@@ -300,6 +330,16 @@ export function resumirContribuicaoCombate(
     const danoAbsorvidoEfetivo = dano && !imunidade
       ? Math.min(bruto as number, protecao as number)
       : 0;
+    const rodadaValida = rodada as number;
+    const resumoRodada = metricasDaRodada(rodadaValida);
+    if (!Number.isSafeInteger(resumoRodada.ataques + 1)
+      || !Number.isSafeInteger(resumoRodada.defesas + (testeDefesa ? 1 : 0))
+      || !Number.isSafeInteger(resumoRodada.etapasD10 + testes.length)
+      || !Number.isSafeInteger(resumoRodada.danoAplicado + danoEfetivo)
+      || !Number.isSafeInteger(resumoRodada.danoAbsorvido + danoAbsorvidoEfetivo)) {
+      acumuladosForaIntervalo++;
+      continue;
+    }
     if (danoEfetivo > 0 || danoAbsorvidoEfetivo > 0) {
       const danoAplicadoAtual = metricas.get(atacanteId)?.danoAplicado ?? 0;
       const danoRecebidoAtual = metricas.get(alvoId)?.danoRecebido ?? 0;
@@ -313,6 +353,11 @@ export function resumirContribuicaoCombate(
     }
 
     resolucoesContadas++;
+    resumoRodada.ataques++;
+    resumoRodada.defesas += testeDefesa ? 1 : 0;
+    resumoRodada.etapasD10 += testes.length;
+    resumoRodada.danoAplicado += danoEfetivo;
+    resumoRodada.danoAbsorvido += danoAbsorvidoEfetivo;
     const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
     const nomeAlvo = texto(alvo?.nome) ?? alvoId;
     const metricaAtacante = adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
@@ -348,7 +393,6 @@ export function resumirContribuicaoCombate(
     // tentada (por regra, indisponibilidade ou outro caminho legítimo).
     // Não condicione a presença temporal do alvo à existência de teste defensivo:
     // o dano recebido já é evidência de participação naquela rodada.
-    const rodadaValida = rodada as number;
     for (const metrica of [metricaAtacante, metricaAlvo]) {
       if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
       if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
@@ -409,19 +453,27 @@ export function resumirContribuicaoCombate(
 
     const metrica = adicionarMapa(metricas, characterId, participante, characterId);
     const rodadaValida = rodada as number;
+    const resumoRodada = metricasDaRodada(rodadaValida);
     if (tipo === "movimento") {
-      if (!Number.isSafeInteger(metrica.movimentos + 1)) {
+      if (!Number.isSafeInteger(metrica.movimentos + 1)
+        || !Number.isSafeInteger(resumoRodada.movimentos + 1)) {
         acoesInvalidas++;
         continue;
       }
       metrica.movimentos++;
+      resumoRodada.movimentos++;
     } else {
       const sangueGasto = acao?.sangueGasto as number ?? 0;
       const curaAplicada = acao?.curaAplicada as number ?? 0;
       if (!Number.isSafeInteger(metrica.testesAcao + 1)
         || !Number.isSafeInteger(metrica.sangueGasto + sangueGasto)
         || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))
-        || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)) {
+        || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)
+        || !Number.isSafeInteger(resumoRodada.testesAcao + 1)
+        || !Number.isSafeInteger(resumoRodada.testesAcaoBemSucedidos + (acao?.faixa === "acerto" || acao?.faixa === "acerto_critico" ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.poderesUsados + (sangueGasto > 0 ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.sangueGasto + sangueGasto)
+        || !Number.isSafeInteger(resumoRodada.curaAplicada + curaAplicada)) {
         acoesInvalidas++;
         continue;
       }
@@ -432,6 +484,11 @@ export function resumirContribuicaoCombate(
         metrica.sangueGasto += sangueGasto;
       }
       if (curaAplicada > 0) metrica.curaAplicada += curaAplicada;
+      resumoRodada.testesAcao++;
+      if (acao?.faixa === "acerto" || acao?.faixa === "acerto_critico") resumoRodada.testesAcaoBemSucedidos++;
+      if (sangueGasto > 0) resumoRodada.poderesUsados++;
+      resumoRodada.sangueGasto += sangueGasto;
+      resumoRodada.curaAplicada += curaAplicada;
     }
     if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
     if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
@@ -455,6 +512,10 @@ export function resumirContribuicaoCombate(
         ? "acoes_invalidas" as const
         : resolucoesContadas === 0 && acoesContadas === 0
           ? "nenhuma_resolucao" as const : null;
+  const metricasPorRodada = [...porRodada.values()].map((rodada) => ({
+    ...rodada,
+    personagensAtuantes: [...metricas.values()].filter((metrica) => metrica.rodadas.includes(rodada.rodada)).length,
+  })).sort((a, b) => a.rodada - b.rodada);
   return {
     completa: motivoIncompleto === null,
     motivoIncompleto,
@@ -470,6 +531,7 @@ export function resumirContribuicaoCombate(
     acoesContadas,
     acoesDuplicadas,
     acoesInvalidas,
+    metricasPorRodada,
     participantes: [...metricas.values()].map(m => ({
       ...m,
       atorIds: [...m.atorIds].sort(),
