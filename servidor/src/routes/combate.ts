@@ -698,7 +698,12 @@ function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
     ...e, data: { ...(e.data as Record<string, unknown>), cicloIniciativaId: cicloIniciativaId(e) },
   };
   const { data: _omit, ...resto } = e;
-  return resto;
+  const participantes = (e.participantes as ParticipanteResolvido[]).map((p) => {
+    if (p.tipo !== "jogador" || !p.characterId) return p;
+    const { characterId: _idPrivado, ...publico } = p;
+    return publico;
+  });
+  return { ...resto, participantes };
 }
 
 function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento" | "combate.cena", e: CombatEncounterRow) {
