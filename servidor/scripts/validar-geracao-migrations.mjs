@@ -148,7 +148,7 @@ try {
     });
     const ultimaOriginal = journalGerado.entries[inicial.total - 1];
     const snapshotBasePath = path.join(semDriftDir, "meta", `${String(ultimaOriginal.idx).padStart(4, "0")}_snapshot.json`);
-    const snapshotNovoPath = path.join(semDriftDir, "meta", `${novasEntradas[0].tag}_snapshot.json`);
+    const snapshotNovoPath = path.join(semDriftDir, "meta", `${String(novasEntradas[0].idx).padStart(4, "0")}_snapshot.json`);
     const snapshotBase = JSON.parse(fs.readFileSync(snapshotBasePath, "utf8"));
     const snapshotNovo = JSON.parse(fs.readFileSync(snapshotNovoPath, "utf8"));
     const diferencasSnapshot = [];
