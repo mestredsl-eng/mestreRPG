@@ -620,6 +620,68 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     assert.equal(await snapshotContem(true), true, "arquivamento deve entrar no próximo snapshot automático");
   }, { timeout: 10_000 });
 
+  it("projeta ocupantes do mapa do Mestre com cursor independente e allowlist", async () => {
+    const sufixo = String(Date.now());
+    const criado = await criarLugar({
+      tipo: "poi",
+      nome: `Ponto Atlas ${sufixo}`,
+      acesso: "livre",
+      posX: 0.4,
+      posY: 0.6,
+    });
+    assert.equal(criado.status, 201, await criado.text());
+    const { lugar } = await criado.json() as { lugar: { id: string } };
+    const agora = new Date();
+    const ids = [`atlas-${sufixo}-a`, `atlas-${sufixo}-b`];
+    await db.insert(schema.characters).values(ids.map((id, indice) => ({
+      id,
+      campaignId,
+      membershipId: "mem-http",
+      templateVersionId: null,
+      name: `Habitante Atlas ${indice + 1}`,
+      data: { __viagem: { status: "em_transito", destinoPlaceId: "destino-privado" } },
+      overrides: {},
+      status: "aprovada",
+      isNpc: indice === 0,
+      currentPlaceId: lugar.id,
+      residencePropertyId: null,
+      createdAt: agora,
+      updatedAt: agora,
+    })));
+
+    const base = `/api/campaigns/${campaignId}/lugares?projecao=mapa&semMapa=true&comPosicao=true&limite=10&incluirOcupantes=true&limitePersonagens=1`;
+    const primeira = await req("GET", base);
+    assert.equal(primeira.status, 200);
+    const pagina1 = await primeira.json() as {
+      lugares: Array<{ id: string }>;
+      personagens: Array<Record<string, unknown>>;
+      nextCursorPersonagens: string | null;
+    };
+    assert.ok(pagina1.lugares.some((item) => item.id === lugar.id));
+    assert.equal(pagina1.personagens.length, 1);
+    assert.ok(pagina1.nextCursorPersonagens);
+    assert.deepEqual(
+      Object.keys(pagina1.personagens[0]).sort(),
+      ["currentPlaceId", "id", "isNpc", "name", "status"],
+    );
+    assert.equal("data" in pagina1.personagens[0], false);
+    assert.equal(JSON.stringify(pagina1.personagens).includes("destino-privado"), false);
+
+    const segunda = await req("GET", `${base}&cursorPersonagens=${encodeURIComponent(pagina1.nextCursorPersonagens!)}`);
+    assert.equal(segunda.status, 200);
+    const pagina2 = await segunda.json() as {
+      personagens: Array<{ id: string; currentPlaceId: string }>;
+      nextCursorPersonagens: string | null;
+    };
+    assert.equal(pagina2.personagens.length, 1);
+    assert.notEqual(pagina2.personagens[0].id, pagina1.personagens[0].id);
+    assert.equal(pagina2.personagens[0].currentPlaceId, lugar.id);
+    assert.equal(pagina2.nextCursorPersonagens, null);
+
+    const jogador = await req("GET", base, undefined, { authorization: `Bearer ${playerToken}` });
+    assert.equal(jogador.status, 403);
+  });
+
   it("sem sessão retorna 401", async () => {
     const r = await req("GET", `/api/campaigns/${campaignId}/lugares`, undefined, {}, false);
     assert.strictEqual(r.status, 401);
