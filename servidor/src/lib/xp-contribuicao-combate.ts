@@ -242,12 +242,26 @@ export function resumirContribuicaoCombate(
     // Jogador: atorId/refId são o membershipId. NPC: atorId é npc:{id}
     // e refId é o characterId. Sem essa checagem, um log inconsistente
     // poderia creditar dano a um personagem que não participou do encontro.
+    const jogadorCorrespondeAoSnapshot = (
+      participante: ParticipanteEncontro | undefined,
+      atorId: string,
+      characterId: string,
+    ) => {
+      if (participante?.tipo !== "jogador") return false;
+      // Snapshot novo congela characterId e usa ator opaco derivado do par
+      // membership+ficha. Snapshot legado não tinha characterId e mantém
+      // atorId === membershipId para preservar histórico antigo.
+      return participante.characterId
+        ? participante.characterId === characterId
+          && atorId === atorIdJogador(participante.refId, characterId)
+        : participante.refId === atorId;
+    };
     const atacanteIdentidadeValida = atacanteMeta?.tipo === "npc"
       ? atacanteMeta.refId === atacanteId && atorAtacante === `npc:${atacanteId}`
-      : atacanteMeta?.tipo === "jogador" && atacanteMeta.refId === atorAtacante;
+      : jogadorCorrespondeAoSnapshot(atacanteMeta, atorAtacante ?? "", atacanteId ?? "");
     const alvoIdentidadeValida = alvoMeta?.tipo === "npc"
       ? alvoMeta.refId === alvoId && atorAlvo === `npc:${alvoId}`
-      : alvoMeta?.tipo === "jogador" && alvoMeta.refId === atorAlvo;
+      : jogadorCorrespondeAoSnapshot(alvoMeta, atorAlvo ?? "", alvoId ?? "");
 
     // Não atribua contribuição quando o log não identifica ambos os
     // personagens/atores do encontro ou quando falta o resultado canônico.
