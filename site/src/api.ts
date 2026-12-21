@@ -188,6 +188,8 @@ export interface EncontroCombateMesa {
   participantes: {
     atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
   }[];
+  ordem: string[];
+  atual: number | null;
 }
 
 export interface EncontroRecompensaXp {
@@ -852,6 +854,15 @@ export const api = {
     requestId?: string;
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros`, { method: "POST", body: JSON.stringify(dados) }),
+  atualizarTurnoEncontro: (cid: string, encontroId: string, dados: {
+    acao: "avancar" | "voltar" | "definir"; indice?: number;
+  }) => requisicao<{ encontro: EncontroCombateMesa }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/turno`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  encerrarEncontroCombate: (cid: string, encontroId: string, requestId: string) =>
+    requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+      `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/encerrar`,
+      { method: "POST", body: JSON.stringify({ requestId }) }),
   listarSessoes: (cid: string) =>
     requisicao<{ sessoes: Sessao[] }>(`/campaigns/${cid}/sessoes`),
   listarSessoesPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
