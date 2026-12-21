@@ -1002,12 +1002,18 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       const movimentoRequestId = "movimento:" + e.id + ":" + atorId + ":" + e.rodada;
       const movimentoHash = hashRequest(atorId, {
         encontroId: e.id, atorId, characterId: fichaMovimento.characterId,
-        tipo: "movimento", rodada: e.rodada,
+        tipo: "movimento", rodada: e.rodada, requestIdCliente: d.requestId ?? null,
       });
       const movimentoExistente = acoesAtuais
         .map((valor) => valor && typeof valor === "object" && !Array.isArray(valor) ? valor as Record<string, unknown> : null)
         .find((acao) => acao?.requestId === movimentoRequestId);
       if (movimentoExistente) {
+        // Sem requestId do cliente, uma segunda chamada é uma nova tentativa,
+        // não um replay comprovável. Com requestId, só repetição idêntica do
+        // pedido original pode receber ACK de replay.
+        if (!d.requestId || movimentoExistente.requestIdCliente !== d.requestId) {
+          fail(409, "movimento_ja_usado");
+        }
         if (movimentoExistente.hash !== movimentoHash) fail(409, "movimento_replay_divergente");
         return { encontro: e, replay: true };
       }
@@ -1023,6 +1029,7 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
         characterId: fichaMovimento.characterId,
         tipo: "movimento",
         rodada: e.rodada,
+        requestIdCliente: d.requestId ?? null,
         em: agora.toISOString(),
       };
       const [row] = tx.update(combatEncounters).set({
