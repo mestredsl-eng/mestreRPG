@@ -198,13 +198,16 @@ export interface EvidenciaEncontroXp {
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
     indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
-    metricasObservadas: Record<string, number | number[]> & { movimentos: number };
+    metricasObservadas: Record<string, number | number[]> & {
+      movimentos: number; acoesPorCategoria: Record<string, number>;
+    };
   }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];
   evidenciaPorRodada: {
     rodada: number; ataques: number; defesas: number; testesAcao: number;
-    testesAcaoBemSucedidos: number; movimentos: number; etapasD10: number;
+    testesAcaoBemSucedidos: number; acoesPorCategoria: Record<string, number>;
+    movimentos: number; etapasD10: number;
     danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
     poderesUsados: number; sangueGasto: number; personagensAtuantes: number;
   }[];
