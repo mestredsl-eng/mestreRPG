@@ -772,6 +772,17 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     if (estadoConfig.revisao !== proposta.configuracaoRevisao) {
       return { tipo: "falha", status: 409, erro: "A configuração da campanha mudou após a proposta; gere uma nova proposta" } as const;
     }
+    const snapshotAtual = avaliarSnapshotsXpEncontro(
+      data, participantesDoSnapshot(encontro.participantes), encontro.rodada,
+    );
+    const hashesSnapshotAtual = snapshotAtual.snapshots.map((snapshot) => ({
+      rodada: snapshot.rodada, hash: snapshot.hash,
+    }));
+    if (!snapshotAtual.ok
+      || !Array.isArray(proposta.avaliacao?.snapshotsRodada)
+      || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
+      return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
+    }
     const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId);
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
       return { tipo: "falha", status: 409, erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
