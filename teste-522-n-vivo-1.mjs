@@ -1169,6 +1169,21 @@ try {
     ? (await R("POST", `/companies/${appCompanyId}/contas`, { cookie: M,
         body: { type: "corrente", name: "Conta plataforma N-VIVO-5", balanceReais: 0 } })).json?.id
     : null;
+  // Isola o motorista do scheduler durante os ticks de preparação e de
+  // validação. Sem isso, a ordenação keyset pode executar a rotina do
+  // motorista antes do passageiro e criar uma viagem concorrente no próprio
+  // teste, tornando a seleção do app dependente da ordem aleatória dos UUIDs.
+  const avancaPreservandoMotorista = async (cmd, passageiroId, motoristaId) => {
+    const mundoAtual = (await R("GET", "/relogio", { cookie: M })).json?.mundoAgora;
+    if (!Number.isSafeInteger(mundoAtual)) throw new Error("relogio_sem_mundo_agora");
+    const dadosRaw = q1("select data from characters where id=?", motoristaId)?.data;
+    const dados = typeof dadosRaw === "string" ? JSON.parse(dadosRaw) : (dadosRaw ?? {});
+    exec("update characters set data=? where id=?", JSON.stringify({
+      ...dados,
+      __simulacao: { ...(dados.__simulacao ?? {}), mundoMs: mundoAtual + 60 * 60 * 1000 },
+    }), motoristaId);
+    return avancaFocandoNpc(cmd, passageiroId);
+  };
   const criarContaNpc = (characterId, nome, saldo = 100000) => {
     const id = crypto.randomUUID();
     exec("insert into financial_accounts (id,campaign_id,character_id,type,name,balance_cents,currency,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
@@ -1273,23 +1288,27 @@ try {
     place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
   });
   criarContaNpc(passengerRevogado, "Conta passageiro revogado", 100000);
-  r = await avancaFocandoNpc("nv5-app-revogacao-inicio", passengerRevogado);
+  await avancaPreservandoMotorista("nv5-app-revogacao-planejar", passengerRevogado, driverRevogado);
+  r = await avancaPreservandoMotorista("nv5-app-revogacao-inicio", passengerRevogado, driverRevogado);
   const viagemRevogacaoInicio = lerDados(passengerRevogado).__viagem;
-  const corridaRevogacaoId = viagemRevogacaoInicio?.rideId ?? null;
-  const motoristaEfetivoRevogacao = corridaRevogacaoId
-    ? q1("select motorista_character_id id from ride_requests where id=?", corridaRevogacaoId)?.id : null;
+  const corridaRevogacao = q1("select id, motorista_character_id, status from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
+    cid, passengerRevogado) ?? null;
+  const corridaRevogacaoId = corridaRevogacao?.id ?? null;
+  const motoristaEfetivoRevogacao = corridaRevogacao?.motorista_character_id ?? null;
+  const empregoRevogacao = q1("select id, status from employments where campaign_id=? and character_id=? and company_id=? order by created_at desc limit 1",
+    cid, driverRevogado, appCompanyId) ?? null;
   const saldoRevogacaoAntes = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
-  if (corridaRevogacaoId) exec("update employments set status='desligado' where campaign_id=? and character_id=? and company_id=?",
-    cid, driverRevogado, appCompanyId);
-  r = await avancaFocandoNpc("nv5-app-revogacao-durante", passengerRevogado);
+  if (corridaRevogacaoId && empregoRevogacao?.id) exec("update employments set status='desligado' where id=?",
+    empregoRevogacao.id);
+  r = await avancaPreservandoMotorista("nv5-app-revogacao-durante", passengerRevogado, driverRevogado);
   const viagemRevogacaoFim = lerDados(passengerRevogado).__viagem;
   const localRevogacaoPassageiro = q1("select current_place_id p from characters where id=?", passengerRevogado)?.p;
   const localRevogacaoMotorista = q1("select current_place_id p from characters where id=?", driverRevogado)?.p;
   const statusRevogacao = corridaRevogacaoId
     ? q1("select status from ride_requests where id=?", corridaRevogacaoId)?.status : null;
   const saldoRevogacaoDepois = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
-  const empregoRevogacaoDepois = q1("select status from employments where campaign_id=? and character_id=? and company_id=?",
-    cid, driverRevogado, appCompanyId)?.status ?? null;
+  const empregoRevogacaoDepois = empregoRevogacao?.id
+    ? q1("select status from employments where id=?", empregoRevogacao.id)?.status ?? null : null;
   const simulacaoRevogacaoDepois = q1("select data from characters where id=?", passengerRevogado)?.data;
   const mundoSimulacaoRevogacaoDepois = (() => {
     try { return JSON.parse(simulacaoRevogacaoDepois ?? "{}").__simulacao?.mundoMs ?? null; } catch { return null; }
@@ -1356,52 +1375,64 @@ try {
       place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
     });
     criarContaNpc(passenger, "Conta passageiro " + nome, 100000);
-    await avancaFocandoNpc("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-planejar", passenger);
-    await avancaFocandoNpc("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-inicio", passenger);
-    const rideId = q1("select id from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
-      cid, passenger)?.id;
-    return { driver, passenger, rideId, emprego };
+    await avancaPreservandoMotorista("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-planejar", passenger, driver);
+    await avancaPreservandoMotorista("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-inicio", passenger, driver);
+    const viagemInicio = lerDados(passenger).__viagem;
+    const ride = q1("select id, motorista_character_id, status from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
+      cid, passenger) ?? null;
+    const empregoPersistido = q1("select id, status from employments where campaign_id=? and character_id=? and company_id=? order by created_at desc limit 1",
+      cid, driver, appCompanyId) ?? null;
+    return { driver, passenger, rideId: ride?.id ?? null, ride, viagemInicio, emprego, empregoPersistido };
   };
   const corridaArquivamento = await prepararCorridaComMotorista("Motorista arquivado em trânsito");
   if (corridaArquivamento.rideId) exec("update characters set status='arquivado' where id=?", corridaArquivamento.driver);
-  r = await avancaFocandoNpc("nv5-app-motorista-arquivado", corridaArquivamento.passenger);
+  r = await avancaPreservandoMotorista("nv5-app-motorista-arquivado", corridaArquivamento.passenger, corridaArquivamento.driver);
   t("R2-1 motorista arquivado invalida app, cancela corrida e preserva origem do passageiro",
     corridaArquivamento.emprego.status < 300 && !!corridaArquivamento.rideId
+      && corridaArquivamento.ride?.motorista_character_id === corridaArquivamento.driver
+      && corridaArquivamento.ride?.status === "em_andamento"
+      && corridaArquivamento.viagemInicio?.rideId === corridaArquivamento.rideId
       && lerDados(corridaArquivamento.passenger).__viagem?.status === "cancelada"
       && lerDados(corridaArquivamento.passenger).__viagem?.motivo === "recurso_transporte_indisponivel"
       && !lerDados(corridaArquivamento.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaArquivamento.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaArquivamento.passenger)?.p === placeA,
-    JSON.stringify({ viagem: lerDados(corridaArquivamento.passenger).__viagem,
-      ride: corridaArquivamento.rideId && q1("select status from ride_requests where id=?", corridaArquivamento.rideId) }));
+    JSON.stringify({ preparacao: corridaArquivamento, viagem: lerDados(corridaArquivamento.passenger).__viagem,
+      ride: corridaArquivamento.rideId && q1("select id,motorista_character_id,status from ride_requests where id=?", corridaArquivamento.rideId) }));
   const corridaMotoristaDeslocado = await prepararCorridaComMotorista("Motorista saiu da origem");
   if (corridaMotoristaDeslocado.rideId) exec("update characters set current_place_id=? where id=?",
     destinoViagemPausada, corridaMotoristaDeslocado.driver);
-  r = await avancaFocandoNpc("nv5-app-motorista-saiu-da-origem", corridaMotoristaDeslocado.passenger);
+  r = await avancaPreservandoMotorista("nv5-app-motorista-saiu-da-origem", corridaMotoristaDeslocado.passenger, corridaMotoristaDeslocado.driver);
   t("R2-2 motorista que sai da origem invalida app sem mover passageiro",
     corridaMotoristaDeslocado.emprego.status < 300 && !!corridaMotoristaDeslocado.rideId
+      && corridaMotoristaDeslocado.ride?.motorista_character_id === corridaMotoristaDeslocado.driver
+      && corridaMotoristaDeslocado.ride?.status === "em_andamento"
+      && corridaMotoristaDeslocado.viagemInicio?.rideId === corridaMotoristaDeslocado.rideId
       && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.status === "cancelada"
       && lerDados(corridaMotoristaDeslocado.passenger).__viagem?.motivo === "recurso_transporte_indisponivel"
       && !lerDados(corridaMotoristaDeslocado.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.passenger)?.p === placeA
       && q1("select current_place_id p from characters where id=?", corridaMotoristaDeslocado.driver)?.p === destinoViagemPausada,
-    JSON.stringify({ viagem: lerDados(corridaMotoristaDeslocado.passenger).__viagem,
-      ride: corridaMotoristaDeslocado.rideId && q1("select status from ride_requests where id=?", corridaMotoristaDeslocado.rideId) }));
+    JSON.stringify({ preparacao: corridaMotoristaDeslocado, viagem: lerDados(corridaMotoristaDeslocado.passenger).__viagem,
+      ride: corridaMotoristaDeslocado.rideId && q1("select id,motorista_character_id,status from ride_requests where id=?", corridaMotoristaDeslocado.rideId) }));
   const corridaMorte = await prepararCorridaComMotorista("Motorista morto em trânsito");
   if (corridaMorte.rideId) exec("update characters set data=? where id=?", JSON.stringify({
     __morte: [{ em: new Date().toISOString(), causa: "regressao N-VIVO-5", revertidaEm: null }],
   }), corridaMorte.driver);
-  r = await avancaFocandoNpc("nv5-app-motorista-morto", corridaMorte.passenger);
+  r = await avancaPreservandoMotorista("nv5-app-motorista-morto", corridaMorte.passenger, corridaMorte.driver);
   t("R2-3 motorista morto invalida app, cancela corrida e preserva origem do passageiro",
     corridaMorte.emprego.status < 300 && !!corridaMorte.rideId
+      && corridaMorte.ride?.motorista_character_id === corridaMorte.driver
+      && corridaMorte.ride?.status === "em_andamento"
+      && corridaMorte.viagemInicio?.rideId === corridaMorte.rideId
       && lerDados(corridaMorte.passenger).__viagem?.status === "cancelada"
       && lerDados(corridaMorte.passenger).__viagem?.motivo === "recurso_transporte_indisponivel"
       && !lerDados(corridaMorte.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMorte.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMorte.passenger)?.p === placeA,
-    JSON.stringify({ viagem: lerDados(corridaMorte.passenger).__viagem,
-      ride: corridaMorte.rideId && q1("select status from ride_requests where id=?", corridaMorte.rideId) }));
+    JSON.stringify({ preparacao: corridaMorte, viagem: lerDados(corridaMorte.passenger).__viagem,
+      ride: corridaMorte.rideId && q1("select id,motorista_character_id,status from ride_requests where id=?", corridaMorte.rideId) }));
 
 
   sec("S — transporte público: reserva, lotação/duração e estorno no cancelamento");
