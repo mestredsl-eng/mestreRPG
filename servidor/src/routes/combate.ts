@@ -6,7 +6,6 @@
 // payloadHash na criação; mutações do mestre em audit_logs + eventos
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
-import { createHash } from "node:crypto";
 import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
@@ -417,22 +416,12 @@ function capturarAvaliacaoXpRodadaNaTx(
     });
   }
 
-  const participantesOrdenados = [...perfis].sort((a, b) =>
-    a.tipo.localeCompare(b.tipo) || a.characterId.localeCompare(b.characterId),
-  );
-  const baseHash = {
-    versao: 1, rodada, capturadaEm, origem,
-    participantes: participantesOrdenados,
-    motivosIncompletude: motivos,
-  };
-  const hash = createHash("sha256").update(JSON.stringify(baseHash)).digest("hex");
   return criarSnapshotAvaliacaoXpRodada({
     rodada,
     capturadaEm,
     origem,
-    participantes: participantesOrdenados,
+    participantes: perfis,
     motivosIncompletude: motivos,
-    hash,
   });
 }
 
