@@ -129,7 +129,7 @@ export function projetarInstalacaoNaTx(tx:Tx,ctx:ContextoVisaoInstalacao) {
       ? property??null
       : property?{
           tipo:property.tipo,
-          descricao:property.descricao,
+          // Grant de localização não libera a descrição privada do imóvel.
           // O endpoint da instalação não replica endereço bruto; o endereço autorizado
            // é entregue somente pela projeção imobiliária canônica.
            enderecoLivre:null,
