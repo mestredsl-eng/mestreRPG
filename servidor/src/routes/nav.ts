@@ -447,6 +447,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const projecaoMapa = req.query.projecao === "mapa";
   if (req.query.projecao !== undefined && !projecaoMapa) return erro(res, 400, "projecao_invalida");
   if (projecaoMapa && !mestre) return erro(res, 403, "projecao_mapa_exclusiva_mestre");
+  if (projecaoMapa) res.setHeader("Cache-Control", "private, no-store");
   const incluirOcupantes = req.query.incluirOcupantes === "true";
   if (req.query.incluirOcupantes !== undefined
       && req.query.incluirOcupantes !== "true" && req.query.incluirOcupantes !== "false") {
