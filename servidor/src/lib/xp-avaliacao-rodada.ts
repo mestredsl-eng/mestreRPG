@@ -47,7 +47,7 @@ export interface ArmaXp {
   equipada: boolean;
 }
 
-export interface EstoqueMuncaoXp {
+export interface EstoqueMunicaoXp {
   itemId: string;
   nome: string;
   tipo: string;
@@ -101,7 +101,7 @@ export interface PerfilPersonagemXpRodada {
     sangueSaldo: number | null;
     sangueCapacidade: number | null;
     sangueValido: boolean;
-    municoes: EstoqueMuncaoXp[];
+    municoes: EstoqueMunicaoXp[];
     acoes: AcaoRodadaXp;
   };
   capacidadesEspeciais: {
@@ -177,7 +177,46 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
     }
     atores.add(p.atorId);
     personagens.add(p.characterId);
+    if (p.tipo !== "jogador" && p.tipo !== "npc") throw new Error("snapshot_xp_tipo_participante_invalido");
+    if (!["comum", "boss", "mvp", "deus"].includes(p.tier)
+      || !["comum", "boss", "mvp", "deus"].includes(p.progressao.tier)
+      || p.progressao.tier !== p.tier) {
+      throw new Error("snapshot_xp_tier_invalido");
+    }
+    if (p.especie !== null && !["H", "MH", "V", "L"].includes(p.especie)) {
+      throw new Error("snapshot_xp_especie_invalida");
+    }
+    if (p.geracao !== null && (!Number.isSafeInteger(p.geracao) || p.geracao < 1)) {
+      throw new Error("snapshot_xp_geracao_invalida");
+    }
     if (!validarAcaoRodadaXp(p.recursos.acoes)) throw new Error("snapshot_xp_acoes_invalidas");
+    for (const valor of [p.recursos.sangueSaldo, p.recursos.sangueCapacidade]) {
+      if (valor !== null && (!Number.isFinite(valor) || valor < 0)) {
+        throw new Error("snapshot_xp_sangue_invalido");
+      }
+    }
+    if (typeof p.recursos.sangueValido !== "boolean") throw new Error("snapshot_xp_sangue_status_invalido");
+    for (const municao of p.recursos.municoes) {
+      if (!municao.itemId.trim() || !municao.nome.trim() || !municao.tipo.trim()
+        || !Number.isFinite(municao.quantidade) || municao.quantidade < 0) {
+        throw new Error("snapshot_xp_municao_invalida");
+      }
+    }
+    if (Object.values(p.ofensiva.pools).some((valor) =>
+      !Number.isSafeInteger(valor) || valor < 0,
+    )) throw new Error("snapshot_xp_pool_ofensivo_invalido");
+    for (const arma of p.ofensiva.armas) {
+      if (!arma.id.trim() || !arma.nome.trim()
+        || !Number.isFinite(arma.quantidade) || arma.quantidade < 0
+        || (arma.danoMaximo !== null && (!Number.isFinite(arma.danoMaximo) || arma.danoMaximo < 0))
+        || (arma.lados !== null && (!Number.isSafeInteger(arma.lados) || arma.lados < 2))) {
+        throw new Error("snapshot_xp_arma_invalida");
+      }
+    }
+    if ([...p.capacidadesEspeciais.imunidadesConhecidas, ...p.capacidadesEspeciais.fraquezasConhecidas]
+      .some((item) => typeof item !== "string" || item.length === 0 || item.length > 120)) {
+      throw new Error("snapshot_xp_capacidade_especial_invalida");
+    }
     if (p.sobrevivencia.hpMaximo !== null && !Number.isFinite(p.sobrevivencia.hpMaximo)) {
       throw new Error("snapshot_xp_hp_maximo_invalido");
     }
