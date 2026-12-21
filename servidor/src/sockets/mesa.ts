@@ -1397,21 +1397,26 @@ function socket_handlers(
             )).limit(1).all();
             if (!encontro || encontro.estado !== "ativo") throw new Error("encontro_nao_ativo");
             const participantes = Array.isArray(encontro.participantes)
-              ? encontro.participantes as { atorId?: string; tipo?: string; refId?: string }[] : [];
-            const participante = participantes.find((p) =>
-              p.tipo === "jogador" && p.refId === char.membershipId && p.atorId === char.membershipId
-              || p.tipo === "npc" && p.refId === char.id && p.atorId === "npc:" + char.id,
-            );
+              ? encontro.participantes as { atorId?: string; tipo?: string; refId?: string; characterId?: string }[] : [];
+            const dataAtual = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
+              ? encontro.data as Record<string, unknown> : {};
+            const identidadesXp = dataAtual.__xpPersonagens && typeof dataAtual.__xpPersonagens === "object"
+              && !Array.isArray(dataAtual.__xpPersonagens)
+              ? dataAtual.__xpPersonagens as Record<string, unknown> : {};
+            const participante = participantes.find((p) => {
+              if (p.tipo === "npc") return p.refId === char.id && p.atorId === "npc:" + char.id;
+              if (p.tipo !== "jogador" || p.refId !== char.membershipId) return false;
+              if (p.characterId) return p.characterId === char.id;
+              return p.atorId === char.membershipId && identidadesXp[p.atorId] === char.id;
+            });
             if (!participante || typeof participante.atorId !== "string") throw new Error("personagem_fora_do_encontro");
-            if (ctx.papel === "jogador" && participante.atorId !== ctx.membership.id) {
+            if (ctx.papel === "jogador" && (participante.tipo !== "jogador" || participante.refId !== ctx.membership.id)) {
               throw new Error("personagem_nao_pertence_ao_jogador");
             }
             const ordem = Array.isArray(encontro.ordem) ? encontro.ordem : [];
             if (!Number.isSafeInteger(encontro.atual) || ordem[encontro.atual!] !== participante.atorId) {
               throw new Error("nao_e_a_vez_do_personagem");
             }
-            const dataAtual = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
-              ? encontro.data as Record<string, unknown> : {};
             const econAtual = dataAtual.economia && typeof dataAtual.economia === "object" && !Array.isArray(dataAtual.economia)
               ? dataAtual.economia as Record<string, unknown> : {};
             const porAtorAtual = econAtual.rodada === encontro.rodada
