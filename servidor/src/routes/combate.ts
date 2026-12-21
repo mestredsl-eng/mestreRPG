@@ -340,6 +340,9 @@ function capturarAvaliacaoXpRodadaNaTx(
     const poderes = estatisticas.filter((item) =>
       item.regraKind === "poder" || item.semantico === "poder",
     );
+    const defeitos = estatisticas.filter((item) =>
+      item.regraKind === "defeito" || item.semantico === "defeito",
+    );
 
     const pools: Record<string, number> = {};
     const camposTeste = [
@@ -441,6 +444,7 @@ function capturarAvaliacaoXpRodadaNaTx(
         emTorpor,
         caixaoDestruido: !!estadoVampiro?.caixaoDestruidoEm,
         poderesAtivos: poderes,
+        defeitos,
       },
     });
   }
