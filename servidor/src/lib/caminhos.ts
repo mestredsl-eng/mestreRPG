@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { files, worldPlaces, worldRoutes } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 
@@ -39,8 +39,9 @@ const MAX_ARESTAS_POR_NO = 256;
 /** Retorna somente IDs de mapas que o solicitante ainda pode abrir.
  *  Ausência de mapa é válida; mapa privado, pendente ou com destinatários
  *  revogados falha fechado para jogadores. */
-function mapasVisiveisNaTx(
+export function mapasVisiveisNaTx(
   tx: Tx,
+  campaignId: string,
   fileIds: string[],
   membershipIds: string[] = [],
 ): Set<string> {
@@ -52,7 +53,10 @@ function mapasVisiveisNaTx(
     status: files.status,
     visibility: files.visibility,
     recipients: files.recipients,
-  }).from(files).where(inArray(files.id, ids)).all();
+  }).from(files).where(and(
+    eq(files.campaignId, campaignId),
+    inArray(files.id, ids),
+  )).all();
   const visiveis = new Set<string>();
   for (const arquivo of rows) {
     if (arquivo.status !== "aprovado") continue;
@@ -67,6 +71,140 @@ function mapasVisiveisNaTx(
     }
   }
   return visiveis;
+}
+
+/**
+ * Predicado SQL da mesma ACL aplicada por mapasVisiveisNaTx.
+ * Deve entrar no WHERE antes de LIMIT/OFFSET ou dos tetos BFS: filtrar
+ * somente depois permite que mapas privados consumam páginas/arestas e
+ * revelem sua quantidade por cursores ou pelo erro caminho_complexo.
+ */
+export function filtroMapaVisivelNaTxSql(
+  campaignId: string,
+  membershipIds: string[] = [],
+) {
+  const ids = [...new Set(membershipIds.filter((id) => typeof id === "string" && id.length > 0))];
+  const destinatarioPermitido = ids.length > 0
+    ? sql`destinatario.value IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`
+    : sql`0 = 1`;
+
+  return sql`(
+    ${worldRoutes.mapaFileId} IS NULL
+    OR EXISTS (
+      SELECT 1
+      FROM files AS mapa_acl
+      WHERE mapa_acl.id = ${worldRoutes.mapaFileId}
+        AND mapa_acl.campaign_id = ${campaignId}
+        AND mapa_acl.status = 'aprovado'
+        AND (
+          mapa_acl.visibility = 'publica'
+          OR (
+            mapa_acl.visibility = 'selecionada'
+            AND EXISTS (
+              SELECT 1
+              FROM json_each(
+                CASE
+                  WHEN json_valid(mapa_acl.recipients) = 1
+                    AND json_type(mapa_acl.recipients) = 'array'
+                  THEN mapa_acl.recipients
+                  ELSE '[]'
+                END
+              ) AS destinatario
+              WHERE destinatario.type = 'text'
+                AND ${destinatarioPermitido}
+            )
+          )
+        )
+    )
+  )`;
+}
+
+export interface TrechoParaAutorizacao {
+  routeId: string;
+  origemPlaceId: string;
+  destinoPlaceId: string;
+}
+
+/**
+ * Revalida em lote os trechos físicos antes de expor rota/modalidade.
+ * A aresta e seus dois endpoints devem pertencer à campanha; direção,
+ * acesso, visibilidade e ACL do arquivo de mapa também são revalidados.
+ */
+export function trechosAutorizadosNaTx(
+  tx: Tx,
+  campaignId: string,
+  trechos: readonly TrechoParaAutorizacao[],
+  visaoMestre: boolean,
+  membershipIds: string[] = [],
+): Set<number> {
+  const autorizados = new Set<number>();
+  if (trechos.length === 0) return autorizados;
+
+  const routeIds = [...new Set(trechos.map((trecho) => trecho.routeId))];
+  const rotas = tx.select({
+    id: worldRoutes.id,
+    origemPlaceId: worldRoutes.origemPlaceId,
+    destinoPlaceId: worldRoutes.destinoPlaceId,
+    sentido: worldRoutes.sentido,
+    acesso: worldRoutes.acesso,
+    visibilidade: worldRoutes.visibilidade,
+    arquivado: worldRoutes.arquivado,
+    mapaFileId: worldRoutes.mapaFileId,
+  }).from(worldRoutes).where(and(
+    eq(worldRoutes.campaignId, campaignId),
+    inArray(worldRoutes.id, routeIds),
+  )).all();
+  const rotaPorId = new Map(rotas.map((rota) => [rota.id, rota]));
+
+  const endpointIds = [...new Set(trechos.flatMap((trecho) => [
+    trecho.origemPlaceId, trecho.destinoPlaceId,
+  ]))];
+  const endpoints = tx.select({
+    id: worldPlaces.id,
+    arquivado: worldPlaces.arquivado,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.campaignId, campaignId),
+    inArray(worldPlaces.id, endpointIds),
+  )).all();
+  const endpointsAtivos = new Set(endpoints.filter((lugar) => !lugar.arquivado).map((lugar) => lugar.id));
+
+  const idsMapasRota = [...new Set(rotas.map((rota) => rota.mapaFileId).filter((id): id is string => !!id))];
+  const mapasDaCampanhaMestre = visaoMestre && idsMapasRota.length > 0
+    ? new Set(tx.select({ id: files.id }).from(files).where(and(
+        eq(files.campaignId, campaignId),
+        inArray(files.id, idsMapasRota),
+      )).all().map((arquivo) => arquivo.id))
+    : new Set<string>();
+  const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
+    tx,
+    campaignId,
+    idsMapasRota,
+    membershipIds,
+  );
+
+  for (const [indice, trecho] of trechos.entries()) {
+    const rota = rotaPorId.get(trecho.routeId);
+    if (!rota || !endpointsAtivos.has(trecho.origemPlaceId)
+      || !endpointsAtivos.has(trecho.destinoPlaceId)) continue;
+
+    const sentidoCorreto = rota.origemPlaceId === trecho.origemPlaceId
+      && rota.destinoPlaceId === trecho.destinoPlaceId
+      ? rota.sentido === "bidirecional" || rota.sentido === "origem_para_destino"
+      : rota.destinoPlaceId === trecho.origemPlaceId
+        && rota.origemPlaceId === trecho.destinoPlaceId
+        ? rota.sentido === "bidirecional" || rota.sentido === "destino_para_origem"
+        : false;
+    if (!sentidoCorreto) continue;
+    if (rota.mapaFileId && (visaoMestre
+      ? !mapasDaCampanhaMestre.has(rota.mapaFileId)
+      : !mapasVisiveis.has(rota.mapaFileId))) continue;
+
+    if (!visaoMestre && (rota.arquivado || rota.acesso !== "livre" || rota.visibilidade !== "publica")) {
+      continue;
+    }
+    autorizados.add(indice);
+  }
+  return autorizados;
 }
 
 /** Próximo endpoint de uma aresta dirigida; geometria não participa. */
@@ -129,6 +267,7 @@ export function caminhoAprovadoValidoNaTx(
   if (!visaoMestre) {
     const mapasVisiveis = mapasVisiveisNaTx(
       tx,
+      campaignId,
       arestas.map((aresta) => aresta.mapaFileId ?? ""),
       membershipIds,
     );
@@ -181,6 +320,9 @@ export function buscarCaminhoNaTx(
     return { ok: false, codigo: "caminho_inexistente" };
   }
 
+  const filtroMapa = visaoMestre
+    ? sql`1 = 1`
+    : filtroMapaVisivelNaTxSql(campaignId, membershipIds);
   const fila = [origemId];
   const visitados = new Set<string>([origemId]);
   const anterior = new Map<string, { placeId: string; routeId: string; profundidade: number }>();
@@ -196,14 +338,14 @@ export function buscarCaminhoNaTx(
         eq(worldRoutes.arquivado, false),
         eq(worldRoutes.origemPlaceId, atual),
         inArray(worldRoutes.sentido, ["bidirecional", "origem_para_destino"]),
-        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica"), filtroMapa]),
       )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
       tx.select().from(worldRoutes).where(and(
         eq(worldRoutes.campaignId, campaignId),
         eq(worldRoutes.arquivado, false),
         eq(worldRoutes.destinoPlaceId, atual),
         inArray(worldRoutes.sentido, ["bidirecional", "destino_para_origem"]),
-        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica")]),
+        ...(visaoMestre ? [] : [eq(worldRoutes.acesso, "livre"), eq(worldRoutes.visibilidade, "publica"), filtroMapa]),
       )).orderBy(asc(worldRoutes.id)).limit(maxArestasPorNo + 1).all(),
     ];
     const arestasPorId = new Map([...saidas, ...entradas].map((a) => [a.id, a]));
@@ -213,6 +355,7 @@ export function buscarCaminhoNaTx(
     const arestas = [...arestasPorId.values()];
     const mapasVisiveis = visaoMestre ? new Set<string>() : mapasVisiveisNaTx(
       tx,
+      campaignId,
       arestas.map((aresta) => aresta.mapaFileId ?? ""),
       membershipIds,
     );

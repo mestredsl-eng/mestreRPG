@@ -167,6 +167,32 @@ describe("N-VAMP — estado canônico de linhagem e caixão", () => {
       "retry de HP zero não pode iniciar o prazo sem entrada física no caixão");
   });
 
+  it("metadata vampírica reservada corrompida não cai na regra genérica de morte", () => {
+    const txSemInconsistenciaExistente = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: () => ({ all: () => [] }),
+          }),
+        }),
+      }),
+      insert: () => ({
+        values: () => ({ run: () => undefined }),
+      }),
+    } as never;
+    for (const metadata of [null, "corrompida", 1, [], true]) {
+      const resultado = avaliarMorteComRegraDoCaixaoNaTx(
+        txSemInconsistenciaExistente,
+        { id: "vampiro-corrompido", campaignId: "campanha-1", templateVersionId: null },
+        { [CHAVE_VAMPIRO]: metadata },
+        { hpAtual: 0, em: "2026-12-14T12:00:00.000Z", causa: "Dano letal" },
+      );
+      assert.equal(resultado.morteNova, null,
+        "metadata reservada presente, mas inválida, não confirma morte definitiva");
+      assert.equal((resultado.dados as Record<string, unknown>)[CHAVE_VAMPIRO], metadata);
+    }
+  });
+
   it("não interpreta timestamp legado de HP zero como prova de entrada no caixão", () => {
     const legado = {
       ...raiz(),

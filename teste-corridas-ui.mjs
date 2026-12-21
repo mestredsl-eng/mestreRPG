@@ -29,6 +29,41 @@ async function login(page, username, password) {
   await page.getByText("Servidor online").waitFor({ timeout: 15000 });
 }
 
+
+async function selecionarOpcaoDisponivel(page, rotulo, valor, termoBusca) {
+  const seletor = page.getByLabel(rotulo);
+  await seletor.waitFor({ state: "visible", timeout: 15000 });
+  if (termoBusca) {
+    await page.getByLabel("Buscar local").fill(termoBusca);
+    await page.getByRole("button", { name: "Buscar locais", exact: true }).click();
+    await seletor.locator(`option[value="${valor}"]`).waitFor({ state: "attached", timeout: 15000 });
+    await seletor.selectOption(valor);
+    return;
+  }
+  const botaoMais = page.getByRole("button", { name: "Carregar mais personagens", exact: true });
+
+  for (let pagina = 0; pagina < 200; pagina++) {
+    const opcao = seletor.locator(`option[value="${valor}"]`);
+    if (await opcao.count()) {
+      await seletor.selectOption(valor);
+      return;
+    }
+    await botaoMais.waitFor({ state: "visible", timeout: 20000 });
+    const opcoesAntes = await seletor.locator("option").count();
+    await botaoMais.click();
+    await page.waitForFunction(({ rotulo, quantidadeAntes, valor }) => {
+      const label = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.trim().startsWith(rotulo));
+      const select = label?.querySelector("select");
+      return !!select && (
+        [...select.options].some((option) => option.value === valor)
+        || select.options.length > quantidadeAntes
+      );
+    }, { rotulo, quantidadeAntes: opcoesAntes, valor }, { timeout: 20000 });
+  }
+  throw new Error(`Opção ${valor} não encontrada após paginar ${rotulo}.`);
+}
+
 async function abrirUber(page, nomePersonagem) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText(CAMPANHA, { exact: true }).first().click();
@@ -117,6 +152,22 @@ try {
   t("lugares de origem/destino com coordenadas criados", origem.status === 201 && destino.status === 201 && !!origemId && !!destinoId,
     JSON.stringify([origem.json, destino.json]).slice(0, 220));
 
+  // A projeção pública só libera coordenadas relativas a um mapa que o
+  // passageiro também pode abrir. O teste vincula os locais a um mapa público.
+  {
+    const db = abrirDb(BANCO);
+    const mapaPublicoId = crypto.randomUUID();
+    const agora = Date.now();
+    try {
+      db.prepare("insert into files (id,campaign_id,file_name,uploaded_by,status,visibility,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
+        .run(mapaPublicoId, campId, "Mapa público de homologação.png", c.adminId, "aprovado", "publica", agora, agora);
+      db.prepare("update world_places set mapa_file_id=? where campaign_id=? and id in (?,?)")
+        .run(mapaPublicoId, campId, origemId, destinoId);
+    } finally {
+      db.close();
+    }
+  }
+
   // Veículo do motorista-jogador.
   const veiculo = await req(BASE, "POST", `/characters/${motorista}/veiculos`, {
     cookie: jogadores.motorista.cookie,
@@ -150,9 +201,11 @@ try {
   vigiar(pageP, "passageiro");
   await login(pageP, "passageiro_ui", "senha-jogador-123");
   await abrirUber(pageP, "Passageiro Uber UI");
-  await pageP.getByLabel("Personagem passageiro").selectOption(passageiro);
-  await pageP.getByLabel("Local de partida").selectOption(origemId);
-  await pageP.getByLabel("Destino").selectOption(destinoId);
+  await selecionarOpcaoDisponivel(pageP, "Personagem passageiro", passageiro);
+  await selecionarOpcaoDisponivel(pageP, "Local de partida", origemId, "Origem Uber UI");
+  await selecionarOpcaoDisponivel(pageP, "Destino", destinoId, "Destino Uber UI");
+  t("buscar destino preserva a partida já selecionada",
+    await pageP.getByLabel("Local de partida").inputValue() === origemId);
   await pageP.getByRole("button", { name: "Solicitar Uber", exact: true }).click();
   const cardP = pageP.locator(".corrida-card").first();
   await cardP.getByText("Procurando motorista", { exact: true }).waitFor({ timeout: 15000 });
@@ -166,7 +219,7 @@ try {
   await login(pageD, "motorista_ui", "senha-jogador-123");
   await abrirUber(pageD, "Motorista Uber UI");
   await pageD.getByRole("tab", { name: "Motorista", exact: true }).click();
-  await pageD.getByLabel("Personagem motorista").selectOption(motorista);
+  await selecionarOpcaoDisponivel(pageD, "Personagem motorista", motorista);
   await pageD.getByRole("button", { name: "Ficar online para corridas", exact: true }).click();
   await pageD.getByRole("button", { name: "Atualizar chamadas", exact: true }).click();
   const chamada = pageD.locator(".corrida-card").filter({ hasText: "Origem Uber UI" });

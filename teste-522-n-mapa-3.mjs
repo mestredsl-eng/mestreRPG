@@ -165,9 +165,8 @@ try {
   dbLimparPaginacao.prepare("update world_routes set arquivado=1 where campaign_id=? and tipo='fixture_paginacao'").run(cid);
   dbLimparPaginacao.close();
 
-  // Cursor de jogador não pode devolver o ID de uma linha filtrada pelo ACL
-  // do mapa. A primeira página abaixo contém só rotas públicas com mapa
-  // mestre-only; a próxima página deve avançar sem revelar seus IDs.
+  // A ACL do mapa é aplicada antes do LIMIT/OFFSET: rotas privadas não
+  // consomem a página. O cursor do jogador é offset numérico, nunca ID de rota.
   const idsOcultosCursor = Array.from({ length: 500 }, (_, i) =>
     `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`);
   const idsVisiveisCursor = Array.from({ length: 500 }, (_, i) =>
@@ -205,9 +204,12 @@ try {
     paginasAcl++;
   }
   t("A-3c cursor do jogador não revela IDs de rotas filtradas e atravessa página oculta",
-    primeiraPaginaAcl.length === 0
-      && cursorAcl === "500"
-      && cursoresAcl.every((c) => Number.isSafeInteger(Number(c)) && Number(c) >= 0)
+    primeiraPaginaAcl.length === 500
+      && typeof cursorAcl === "string"
+      && Number.isSafeInteger(Number(cursorAcl)) && Number(cursorAcl) >= 0
+      && String(Number(cursorAcl)) === cursorAcl
+      && cursoresAcl.every((c) => Number.isSafeInteger(Number(c)) && Number(c) >= 0
+        && String(Number(c)) === c)
       && idsOcultosCursor.every((id) => !idsAclRecebidos.has(id))
       && idsVisiveisCursor.every((id) => idsAclRecebidos.has(id)),
     `primeira=${primeiraPaginaAcl.length},cursor=${cursorAcl},paginas=${paginasAcl},visiveis=${idsVisiveisCursor.filter((id) => idsAclRecebidos.has(id)).length}`);
