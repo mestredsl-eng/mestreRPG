@@ -43,8 +43,6 @@ const payloadProposta = {
   contribuicoes: [{
     characterId: PERSONAGEM_JOGADOR,
     valores: {
-      quantidade: 5,
-      impactoTatico: 4,
       objetivos: 3,
       momentoCritico: 2,
       resultadoColetivo: 1,
@@ -219,16 +217,39 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(respostaConfig.ok, true);
     assert.equal(respostaConfig.revisao, 1);
 
+    const payloadAdulterado = {
+      ...payloadProposta,
+      requestId: "proposta-xp-http-adulterada",
+      contribuicoes: [{
+        ...payloadProposta.contribuicoes[0],
+        valores: { ...payloadProposta.contribuicoes[0].valores, quantidade: 999, impactoTatico: 999 },
+      }],
+    };
+    const tentativaAdulterada = await requisicao("POST", base + "/propostas", payloadAdulterado);
+    assert.equal(tentativaAdulterada.status, 400, "cliente não pode escolher indicadores calculados do combate");
+
     const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(respostaProposta.status, 201, await respostaProposta.text());
     const criada = await respostaProposta.json() as {
       replay: boolean;
-      proposta: { id: string; status: string; calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number }[] } };
+      proposta: {
+        id: string;
+        status: string;
+        avaliacao: { origem: string; indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number }> };
+        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number } }[] };
+      };
     };
     assert.equal(criada.replay, false);
     assert.equal(criada.proposta.status, "pendente");
+    assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
+    assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
+      quantidade: 1,
+      impactoTatico: 10,
+    });
     assert.equal(criada.proposta.calculo.totalXp, 100);
-    assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [p.characterId, p.quantidade]), [[PERSONAGEM_JOGADOR, 100]]);
+    assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
+      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico,
+    ]), [[PERSONAGEM_JOGADOR, 100, 1, 10]]);
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
