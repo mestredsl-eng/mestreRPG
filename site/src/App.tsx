@@ -289,6 +289,18 @@ function Shell() {
     };
   }, [campanhaAberta, navegacaoCampanha?.abas.length, usuario?.isAdmin]);
 
+  // Ao navegar por teclado ou selecionar uma aba que está fora da janela
+  // horizontal (especialmente no mobile), manter a aba ativa enquadrada.
+  // O foco sozinho não é suficiente em todos os navegadores quando a
+  // tablist é atualizada pelo estado controlado do componente da campanha.
+  useEffect(() => {
+    const ativa = navegacaoCampanha?.ativa;
+    const nav = topoNavRef.current;
+    if (!campanhaAberta || !ativa || !nav) return;
+    const abaAtiva = nav.querySelector<HTMLElement>(`#aba-${CSS.escape(ativa)}`);
+    abaAtiva?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
+  }, [campanhaAberta, navegacaoCampanha?.ativa, navegacaoCampanha?.abas.length]);
+
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
     if (nav) nav.scrollBy({ left: direcao * Math.max(nav.clientWidth * 0.8, 120), behavior: "auto" });
