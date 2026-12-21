@@ -433,12 +433,16 @@ export function resumirContribuicaoCombate(
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || !Number.isSafeInteger(acao?.sangueGasto ?? 0) || (acao?.sangueGasto ?? 0) < 0
         || (acao?.curaAplicada !== undefined && (
-          !Number.isSafeInteger(acao.curaAplicada) || (acao.curaAplicada as number) < 0
+          !Number.isSafeInteger(acao.curaAplicada) || (acao.curaAplicada as number) <= 0
+          || !texto(acao.alvoCharacterId)
+          || acao.estado !== "decidida"
           || !["cura", "suporte"].includes(String(acao.categoria))
-          || !["acerto", "acerto_critico"].includes(String(acao.faixa))
+          || !["acerto", "acerto_critico"].includes(String(acao.outcomeMestre ?? acao.faixa))
         ))
         || (acao?.faixa !== null && acao?.faixa !== undefined
           && !["erro_critico", "erro", "acerto", "acerto_critico"].includes(String(acao.faixa)))
+        || (acao?.outcomeMestre !== null && acao?.outcomeMestre !== undefined
+          && !["erro_critico", "erro", "acerto", "acerto_critico"].includes(String(acao.outcomeMestre)))
       ))) {
       acoesInvalidas++;
       continue;
@@ -465,12 +469,14 @@ export function resumirContribuicaoCombate(
     } else {
       const sangueGasto = acao?.sangueGasto as number ?? 0;
       const curaAplicada = acao?.curaAplicada as number ?? 0;
+      const faixaFinal = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
+      const acaoBemSucedida = faixaFinal === "acerto" || faixaFinal === "acerto_critico";
       if (!Number.isSafeInteger(metrica.testesAcao + 1)
         || !Number.isSafeInteger(metrica.sangueGasto + sangueGasto)
         || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))
         || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)
         || !Number.isSafeInteger(resumoRodada.testesAcao + 1)
-        || !Number.isSafeInteger(resumoRodada.testesAcaoBemSucedidos + (acao?.faixa === "acerto" || acao?.faixa === "acerto_critico" ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.testesAcaoBemSucedidos + (acaoBemSucedida ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.poderesUsados + (sangueGasto > 0 ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.sangueGasto + sangueGasto)
         || !Number.isSafeInteger(resumoRodada.curaAplicada + curaAplicada)) {
@@ -478,14 +484,14 @@ export function resumirContribuicaoCombate(
         continue;
       }
       metrica.testesAcao++;
-      if (acao?.faixa === "acerto" || acao?.faixa === "acerto_critico") metrica.testesAcaoBemSucedidos++;
+      if (acaoBemSucedida) metrica.testesAcaoBemSucedidos++;
       if (sangueGasto > 0) {
         metrica.poderesUsados++;
         metrica.sangueGasto += sangueGasto;
       }
       if (curaAplicada > 0) metrica.curaAplicada += curaAplicada;
       resumoRodada.testesAcao++;
-      if (acao?.faixa === "acerto" || acao?.faixa === "acerto_critico") resumoRodada.testesAcaoBemSucedidos++;
+      if (acaoBemSucedida) resumoRodada.testesAcaoBemSucedidos++;
       if (sangueGasto > 0) resumoRodada.poderesUsados++;
       resumoRodada.sangueGasto += sangueGasto;
       resumoRodada.curaAplicada += curaAplicada;
