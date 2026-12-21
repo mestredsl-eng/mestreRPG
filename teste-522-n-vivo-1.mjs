@@ -1288,6 +1288,15 @@ try {
   const statusRevogacao = corridaRevogacaoId
     ? q1("select status from ride_requests where id=?", corridaRevogacaoId)?.status : null;
   const saldoRevogacaoDepois = q1("select balance_cents b from financial_accounts where character_id=?", passengerRevogado)?.b;
+  const empregoRevogacaoDepois = q1("select status from employments where campaign_id=? and character_id=? and company_id=?",
+    cid, driverRevogado, appCompanyId)?.status ?? null;
+  const simulacaoRevogacaoDepois = q1("select data from characters where id=?", passengerRevogado)?.data;
+  const mundoSimulacaoRevogacaoDepois = (() => {
+    try { return JSON.parse(simulacaoRevogacaoDepois ?? "{}").__simulacao?.mundoMs ?? null; } catch { return null; }
+  })();
+  const mundoRespostaRevogacao = r.json?.mundoDepois ?? null;
+  const corridaRevogacaoPersistida = corridaRevogacaoId
+    ? q1("select id, motorista_character_id, status from ride_requests where id=?", corridaRevogacaoId) ?? null : null;
   t("R-1 emprego revogado invalida viagem, cancela corrida e não cobra/teleporta",
     vinculoRevogado.status < 300 && viagemRevogacaoInicio?.modoTransporte === "app_transporte"
       && viagemRevogacaoInicio?.driverId === driverRevogado
@@ -1300,11 +1309,19 @@ try {
     JSON.stringify({ status: r.status, viagem: viagemRevogacaoFim, passageiro: localRevogacaoPassageiro,
       motorista: localRevogacaoMotorista, motoristaEsperado: driverRevogado,
       motoristaEfetivo: motoristaEfetivoRevogacao, corrida: statusRevogacao,
-      saldoAntes: saldoRevogacaoAntes, saldoDepois: saldoRevogacaoDepois, vehicleRevogado }));
+      saldoAntes: saldoRevogacaoAntes, saldoDepois: saldoRevogacaoDepois, vehicleRevogado,
+      empregoDepois: empregoRevogacaoDepois, mundoSimulacao: mundoSimulacaoRevogacaoDepois,
+      mundoResposta: mundoRespostaRevogacao, corridaPersistida: corridaRevogacaoPersistida }));
 
 
   // A invalidação encerra a viagem neste tick. Qualquer fallback só pode
   // ser planejado em um avanço posterior, sem mover o passageiro no cancelamento.
+  const settingsFallbackRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsFallback = typeof settingsFallbackRaw === "string" ? JSON.parse(settingsFallbackRaw) : (settingsFallbackRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsFallback,
+    transporte: { ...(settingsFallback.transporte ?? {}), velocidade_caminhada_kmh: 5 },
+  }), cid);
   r = await avancaFocandoNpc("nv5-app-revogacao-caminhada", passengerRevogado);
   const viagemRevogacaoFallback = lerDados(passengerRevogado).__viagem;
   t("R-1b após cancelar app, próxima fatia inicia caminhada sem motorista nem cobrança",
