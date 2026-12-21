@@ -506,6 +506,7 @@ interface ResolucaoGravada {
   atacante: { atorId: string; nome: string; characterId: string };
   alvo: { atorId: string; nome: string; characterId: string };
   arma: { tipo: string; rotulo: string | null; entryId: string | null };
+  municaoConsumida?: { itemId: string; tipo: string; quantidade: number } | null;
   resultado: unknown;
   cena?: DeclaracaoCenaCombate & {
     atorId: string;
@@ -1339,7 +1340,13 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       // inicial (Armas de Fogo) foi superada; falha nela = arma não
       // disparou, sem consumo (decisão documentada p/ revisão TG).
       const disparou = tipoArmaEfetivo === "arma_fogo" && resultado.testes[0]?.passou === true;
-      if (municao && disparou) consumirMuniçãoNaTx(tx, municao.id, municao.quantity);
+      let municaoConsumida: NonNullable<ResolucaoGravada["municaoConsumida"]> | null = null;
+      if (municao && disparou) {
+        const tipoConsumido = municaoTipoDaArma(municao.data);
+        if (!tipoConsumido) fail(422, "arma_sem_tipo_municao");
+        municaoConsumida = { itemId: municao.id, tipo: tipoConsumido, quantidade: 1 };
+        consumirMuniçãoNaTx(tx, municao.id, municao.quantity);
+      }
 
       // ---- Registro + economia ----
       const agora = new Date();
@@ -1353,6 +1360,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         atacante: { atorId, nome: atacanteP.nome, characterId: fichaAtacante.characterId },
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
         arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
+        municaoConsumida,
         resultado,
         ...(cenaParaRegistro ? { cena: cenaParaRegistro } : {}),
         danoHp,
