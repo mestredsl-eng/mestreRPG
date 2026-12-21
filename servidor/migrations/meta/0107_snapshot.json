@@ -8297,19 +8297,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "internet_publicacoes_responde_publicacao_id_internet_publicacoes_id_fk": {
-          "name": "internet_publicacoes_responde_publicacao_id_internet_publicacoes_id_fk",
-          "tableFrom": "internet_publicacoes",
-          "tableTo": "internet_publicacoes",
-          "columnsFrom": [
-            "responde_publicacao_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},

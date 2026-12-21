@@ -1824,7 +1824,7 @@ export const factionAccessGrants = sqliteTable("faction_access_grants", {
   payloadHash: text("payload_hash"),
   createdAt: createdAt(),
 }, (t) => [
-  check("faction_access_target_check", sql`(target_type='existencia' AND target_id='__existencia__') OR (target_type='conhecimento' AND target_id<>'__existencia__')`),
+  check("faction_access_target_check", sql`(target_type = 'existencia' AND target_id = '__existencia__') OR (target_type = 'conhecimento' AND target_id <> '__existencia__')`),
   check("faction_access_status_check", sql`status IN ('ativa','revogada')`),
   uniqueIndex("faction_access_grants_active_idx").on(t.factionMemberId, t.targetType, t.targetId).where(sql`status = 'ativa'`),
   uniqueIndex("faction_access_grants_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
