@@ -30,9 +30,10 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   movimentos: number;
   danoAplicado: number;
   danoAbsorvido: number;
+  curaAplicada: number;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.movimentos];
-  const impactos = [metrica.danoAplicado, metrica.danoAbsorvido];
+  const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
   if ([...contagens, ...impactos].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
   )) {
