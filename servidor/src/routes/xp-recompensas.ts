@@ -430,6 +430,15 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       }),
       poderesUsados: item.metrica.poderesUsados,
       sangueGasto: item.metrica.sangueGasto,
+      municaoConsumida: item.metrica.municaoConsumida,
+      municoesPorTipo: item.metrica.municoesPorTipo,
+      evidenciaContribuicaoMinima: {
+        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao,
+        reacao: item.metrica.defesasTentadas,
+        movimento: item.metrica.movimentos,
+        sangueConsumido: item.metrica.sangueGasto,
+        municaoConsumida: item.metrica.municaoConsumida,
+      },
       rodadas: item.metrica.rodadas,
       movimentos: item.metrica.movimentos,
       curaAplicada: item.metrica.curaAplicada,
@@ -480,7 +489,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
         acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
-        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
+        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0,
+        municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       return {
         ...metricasRodada,
