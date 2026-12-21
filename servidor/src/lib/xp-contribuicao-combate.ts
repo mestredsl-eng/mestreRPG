@@ -1,0 +1,371 @@
+/**
+ * Sumarização determinística de contribuição observável em encontros C1/C2.
+ * Não calcula valores de XP nem infere intenção/ mérito; produz somente
+ * evidência explicável para uma proposta que o Mestre ainda deverá aprovar.
+ */
+export interface ParticipanteEncontro {
+  atorId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  refId: string;
+}
+
+export interface MetricaContribuicao {
+  characterId: string;
+  nome: string;
+  atorIds: string[];
+  tipos: Array<"jogador" | "npc">;
+  ataquesRegistrados: number;
+  ataquesBemSucedidos: number;
+  etapasD10: number;
+  etapasD10Passaram: number;
+  danoAplicado: number;
+  danoRecebido: number;
+  /** Dano bruto efetivamente absorvido por armadura/proteção (limitado ao bruto). */
+  danoAbsorvido: number;
+  defesasTentadas: number;
+  esquivasBemSucedidas: number;
+  etapasD10Defesa: number;
+  etapasD10DefesaPassaram: number;
+  rodadas: number[];
+  primeiraAcaoEm: string | null;
+  ultimaAcaoEm: string | null;
+}
+
+export interface ResultadoContribuicaoCombate {
+  completa: boolean;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
+  resolucoesSemRequestId: number;
+  resolucoesSemHash: number;
+  resolucoesComRequestDivergente: number;
+  resolucoesInvalidas: number;
+  acumuladosForaIntervalo: number;
+  resolucoesLidas: number;
+  resolucoesContadas: number;
+  duplicatasIgnoradas: number;
+  participantes: MetricaContribuicao[];
+}
+
+type Objeto = Record<string, unknown>;
+const objeto = (v: unknown): Objeto | null =>
+  v && typeof v === "object" && !Array.isArray(v) ? v as Objeto : null;
+const texto = (v: unknown): string | null => typeof v === "string" && v.length ? v : null;
+function chaveResolucao(r: Objeto): string | null {
+  const requestId = texto(r.requestId);
+  return requestId ? "request:" + requestId : null;
+}
+
+/** Teste D10 persistido precisa manter ao menos etapa e resultado booleano. */
+function testeObservavel(value: unknown): boolean {
+  const teste = objeto(value);
+  return !!teste && texto(teste.etapa) !== null && typeof teste.passou === "boolean";
+}
+
+/** A rota grava toISOString(); rejeita datas ausentes ou não canônicas. */
+function instanteIsoCanonico(value: unknown): string | null {
+  const bruto = texto(value);
+  if (!bruto) return null;
+  const instante = new Date(bruto);
+  if (!Number.isFinite(instante.getTime())) return null;
+  return instante.toISOString() === bruto ? bruto : null;
+}
+
+function adicionarMapa(
+  mapa: Map<string, MetricaContribuicao>,
+  characterId: string,
+  participante: ParticipanteEncontro | undefined,
+  fallbackNome: string,
+): MetricaContribuicao {
+  const atual = mapa.get(characterId);
+  if (atual) {
+    if (participante && !atual.atorIds.includes(participante.atorId)) atual.atorIds.push(participante.atorId);
+    if (participante && !atual.tipos.includes(participante.tipo)) atual.tipos.push(participante.tipo);
+    return atual;
+  }
+  const nova: MetricaContribuicao = {
+    characterId,
+    nome: participante?.nome ?? fallbackNome,
+    atorIds: participante ? [participante.atorId] : [],
+    tipos: participante ? [participante.tipo] : [],
+    ataquesRegistrados: 0,
+    ataquesBemSucedidos: 0,
+    etapasD10: 0,
+    etapasD10Passaram: 0,
+    danoAplicado: 0,
+    danoRecebido: 0,
+    danoAbsorvido: 0,
+    defesasTentadas: 0,
+    esquivasBemSucedidas: 0,
+    etapasD10Defesa: 0,
+    etapasD10DefesaPassaram: 0,
+    rodadas: [],
+    primeiraAcaoEm: null,
+    ultimaAcaoEm: null,
+  };
+  mapa.set(characterId, nova);
+  return nova;
+}
+
+/** Extrai somente dano realmente gravado no HP, não dano bruto.
+ *  Morte/último golpe não gera qualquer peso ou bônus nesta métrica. */
+export function resumirContribuicaoCombate(
+  participantesEntrada: unknown,
+  resolucoesEntrada: unknown,
+): ResultadoContribuicaoCombate {
+  const participantes = Array.isArray(participantesEntrada)
+    ? participantesEntrada.map(objeto).filter((x): x is Objeto => !!x)
+    : [];
+  const porAtor = new Map<string, ParticipanteEncontro>();
+  for (const p of participantes) {
+    const atorId = texto(p.atorId);
+    const tipo = p.tipo === "npc" ? "npc" : p.tipo === "jogador" ? "jogador" : null;
+    if (!atorId || !tipo) continue;
+    porAtor.set(atorId, {
+      atorId,
+      nome: texto(p.nome) ?? atorId,
+      tipo,
+      refId: texto(p.refId) ?? "",
+    });
+  }
+
+  const resolucoesBrutas = Array.isArray(resolucoesEntrada) ? resolucoesEntrada : [];
+  const resolucoesLidas = resolucoesBrutas.length;
+  const resolucoes = resolucoesBrutas.map(objeto).filter((x): x is Objeto => !!x);
+  const contadas = new Map<string, string | null>();
+  const metricas = new Map<string, MetricaContribuicao>();
+  // Uma membership pode contribuir com mais de um personagem. O snapshot
+  // congela o ator (membershipId), enquanto cada resolução server-side grava
+  // o characterId efetivamente usado; as métricas permanecem separadas por
+  // ficha e ligadas à mesma membership para a seleção posterior do maior
+  // contribuidor (sem somar fichas).
+  let duplicatasIgnoradas = 0;
+  let resolucoesContadas = 0;
+  let resolucoesSemRequestId = 0;
+  let resolucoesSemHash = 0;
+  let resolucoesComRequestDivergente = 0;
+  // Entradas que não são objetos não podem ser silenciosamente descartadas:
+  // isso faria um recorte incompleto parecer uma evidência completa.
+  let resolucoesInvalidas = resolucoesLidas - resolucoes.length;
+  let acumuladosForaIntervalo = 0;
+
+  for (const resolucao of resolucoes) {
+    const chave = chaveResolucao(resolucao);
+    const fingerprint = texto(resolucao.hash);
+    if (!fingerprint) resolucoesSemHash++;
+    if (chave) {
+      if (contadas.has(chave)) {
+        duplicatasIgnoradas++;
+        const original = contadas.get(chave) ?? null;
+        if (original !== fingerprint) resolucoesComRequestDivergente++;
+        continue;
+      }
+      contadas.set(chave, fingerprint);
+    } else {
+      // Resoluções legadas sem requestId são contadas, mas impedem
+      // afirmar que a evidência é completa/deduplicada com segurança.
+      resolucoesSemRequestId++;
+    }
+    const atacante = objeto(resolucao.atacante);
+    const alvo = objeto(resolucao.alvo);
+    const atacanteId = texto(atacante?.characterId);
+    const alvoId = texto(alvo?.characterId);
+    const atorAtacante = texto(atacante?.atorId);
+    const atorAlvo = texto(alvo?.atorId);
+    const atacanteMeta = atorAtacante ? porAtor.get(atorAtacante) : undefined;
+    const alvoMeta = atorAlvo ? porAtor.get(atorAlvo) : undefined;
+    const resultado = objeto(resolucao.resultado);
+
+    // O ator precisa corresponder ao vínculo congelado no snapshot.
+    // Jogador: atorId/refId são o membershipId. NPC: atorId é npc:{id}
+    // e refId é o characterId. Sem essa checagem, um log inconsistente
+    // poderia creditar dano a um personagem que não participou do encontro.
+    const atacanteIdentidadeValida = atacanteMeta?.tipo === "npc"
+      ? atacanteMeta.refId === atacanteId && atorAtacante === `npc:${atacanteId}`
+      : atacanteMeta?.tipo === "jogador" && atacanteMeta.refId === atorAtacante;
+    const alvoIdentidadeValida = alvoMeta?.tipo === "npc"
+      ? alvoMeta.refId === alvoId && atorAlvo === `npc:${alvoId}`
+      : alvoMeta?.tipo === "jogador" && alvoMeta.refId === atorAlvo;
+
+    // Não atribua contribuição quando o log não identifica ambos os
+    // personagens/atores do encontro ou quando falta o resultado canônico.
+    // Sem esses vínculos não é possível provar a participação legítima.
+    if (!atacanteId || !alvoId || !atorAtacante || !atorAlvo
+      || !atacanteMeta || !alvoMeta || !atacanteIdentidadeValida || !alvoIdentidadeValida
+      || !resultado || typeof resultado.sucesso !== "boolean") {
+      resolucoesInvalidas++;
+      continue;
+    }
+
+    // A evidência só é completa se os campos usados na explicação existem
+    // e são coerentes com o shape emitido pela rota de combate. Não converta
+    // rodada/data inválida em zero nem conte etapas D10 malformadas como falhas.
+    const testesBrutos = resultado.testes;
+    const testes = Array.isArray(testesBrutos)
+      ? testesBrutos.map(objeto).filter((x): x is Objeto => !!x)
+      : [];
+    const testesValidos = Array.isArray(testesBrutos)
+      && testesBrutos.every(testeObservavel)
+      && (resultado.sucesso !== true || testesBrutos.length > 0);
+
+    const defesa = objeto(resultado.defesa);
+    const testeDefesaBruto = defesa?.teste;
+    const defesaValida = !!defesa
+      && typeof defesa.esquivou === "boolean"
+      && (testeDefesaBruto === null || testeObservavel(testeDefesaBruto));
+    const testeDefesa = defesa && testeDefesaBruto !== null
+      ? objeto(testeDefesaBruto)
+      : null;
+
+    const danoBruto = resultado.dano;
+    const dano = objeto(danoBruto);
+    const danoFinal = dano?.final;
+    const bruto = dano?.bruto;
+    const protecao = dano?.protecao;
+    const imunidade = resultado.imunidade;
+    const danoAusente = danoBruto === null || danoBruto === undefined;
+    // resolverAtaque registra esquiva como sucesso da cadeia, mas não há
+    // rolagem de dano nem delta de HP. Só aceite essa ausência quando os três
+    // sinais canônicos concordarem; sucesso sem dano por outro motivo segue
+    // inválido para não mascarar resolução truncada/corrompida.
+    const esquivaSemDano = resultado.sucesso === true
+      && resultado.motivo === "defesa_bem_sucedida"
+      && defesa?.esquivou === true;
+    const semDanoLegitimo = resultado.sucesso === false || esquivaSemDano;
+    // O resultado canônico sempre registra bruto, proteção e imunidade.
+    // Validar sua equação evita inventar absorção ou dano; imunidade por
+    // espécie não pode ser confundida com dano absorvido por armadura.
+    const estruturaDanoValida = dano !== null
+      && Number.isSafeInteger(bruto) && (bruto as number) >= 0
+      && Number.isSafeInteger(protecao) && (protecao as number) >= 0
+      && Number.isSafeInteger(danoFinal) && (danoFinal as number) >= 0
+      && typeof imunidade === "boolean"
+      && (imunidade
+        ? danoFinal === 0 && protecao === 0
+        : danoFinal === Math.max(0, (bruto as number) - (protecao as number)));
+    const danoValido = danoAusente
+      ? semDanoLegitimo
+      : estruturaDanoValida && (resultado.sucesso === true || danoFinal === 0);
+
+    const danoHpBruto = resolucao.danoHp;
+    const danoHp = objeto(danoHpBruto);
+    const hpAntes = danoHp?.antes;
+    const hpDepois = danoHp?.depois;
+    const danoHpValido = danoFinal === 0 || (danoAusente && semDanoLegitimo)
+      ? danoHpBruto === null || danoHpBruto === undefined
+      : typeof danoFinal === "number" && danoFinal > 0
+        && !!danoHp
+        && Number.isSafeInteger(hpAntes) && (hpAntes as number) >= 0
+        && Number.isSafeInteger(hpDepois) && (hpDepois as number) >= 0
+        && danoHp.morte !== undefined && typeof danoHp.morte === "boolean"
+        && hpDepois === Math.max(0, (hpAntes as number) - danoFinal);
+
+    const rodada = resolucao.rodada;
+    const em = instanteIsoCanonico(resolucao.em);
+    if (!testesValidos || !defesaValida || !danoValido || !danoHpValido
+      || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em) {
+      resolucoesInvalidas++;
+      continue;
+    }
+
+    // Não rejeitar uma membership que aparece com personagens diferentes:
+    // esse é o caso legítimo previsto pelo Dono. Cada characterId mantém sua
+    // métrica individual e o atorId comum permite escolher somente o melhor
+    // personagem depois que a contribuição for calculada com pesos válidos.
+    // Nunca somar essas métricas na etapa de evidência.
+    // Cada resolução pode conter valores seguros individualmente, mas a
+    // soma histórica também precisa permanecer exata. Nunca publique métricas
+    // arredondadas quando vários danos válidos ultrapassam MAX_SAFE_INTEGER.
+    const danoEfetivo = (danoFinal as number) > 0
+      ? (hpAntes as number) - (hpDepois as number)
+      : 0;
+    const danoAbsorvidoEfetivo = dano && !imunidade
+      ? Math.min(bruto as number, protecao as number)
+      : 0;
+    if (danoEfetivo > 0 || danoAbsorvidoEfetivo > 0) {
+      const danoAplicadoAtual = metricas.get(atacanteId)?.danoAplicado ?? 0;
+      const danoRecebidoAtual = metricas.get(alvoId)?.danoRecebido ?? 0;
+      const danoAbsorvidoAtual = metricas.get(alvoId)?.danoAbsorvido ?? 0;
+      if (!Number.isSafeInteger(danoAplicadoAtual + danoEfetivo)
+        || !Number.isSafeInteger(danoRecebidoAtual + danoEfetivo)
+        || !Number.isSafeInteger(danoAbsorvidoAtual + danoAbsorvidoEfetivo)) {
+        acumuladosForaIntervalo++;
+        continue;
+      }
+    }
+
+    resolucoesContadas++;
+    const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
+    const nomeAlvo = texto(alvo?.nome) ?? alvoId;
+    const metricaAtacante = adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
+    const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
+
+    metricaAtacante.ataquesRegistrados++;
+    // sucesso=true também é usado pelo resolvedor quando a cadeia do
+    // atacante passou, mas a defesa esquivou. Isso não é golpe bem-sucedido.
+    if (resultado.sucesso === true && !esquivaSemDano) metricaAtacante.ataquesBemSucedidos++;
+    metricaAtacante.etapasD10 += testes.length;
+    metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
+
+    if ((danoFinal as number) > 0) {
+      // O delta do HP prevalece sobre dano bruto/final; o alvo pode ter
+      // menos HP restante do que o dano rolado.
+      metricaAtacante.danoAplicado += danoEfetivo;
+      metricaAlvo.danoRecebido += danoEfetivo;
+    }
+    // Só a parcela de dano bruto realmente cancelada pela proteção conta
+    // como contribuição defensiva; proteção excedente não gera XP extra.
+    if (danoAbsorvidoEfetivo > 0) {
+      metricaAlvo.danoAbsorvido += danoAbsorvidoEfetivo;
+    }
+
+    if (testeDefesa) {
+      metricaAlvo.defesasTentadas++;
+      metricaAlvo.etapasD10Defesa++;
+      if (testeDefesa.passou === true) metricaAlvo.etapasD10DefesaPassaram++;
+      if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
+    }
+
+    // A resolução envolve atacante E alvo, mesmo quando a defesa não foi
+    // tentada (por regra, indisponibilidade ou outro caminho legítimo).
+    // Não condicione a presença temporal do alvo à existência de teste defensivo:
+    // o dano recebido já é evidência de participação naquela rodada.
+    const rodadaValida = rodada as number;
+    for (const metrica of [metricaAtacante, metricaAlvo]) {
+      if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
+      if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
+      if (!metrica.ultimaAcaoEm || em > metrica.ultimaAcaoEm) metrica.ultimaAcaoEm = em;
+    }
+  }
+
+  const motivoIncompleto = resolucoesLidas >= 500
+    ? "resolucoes_no_limite_retencao" as const
+    : resolucoesInvalidas > 0
+      ? "resolucoes_invalidas" as const
+      : acumuladosForaIntervalo > 0
+        ? "acumulado_fora_intervalo" as const
+        : resolucoesComRequestDivergente > 0
+          ? "request_id_payload_divergente" as const
+        : resolucoesSemHash > 0
+          ? "resolucoes_sem_hash" as const
+          : resolucoesSemRequestId > 0
+            ? "resolucoes_sem_request_id" as const
+            : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+  return {
+    completa: motivoIncompleto === null,
+    motivoIncompleto,
+    resolucoesLidas,
+    resolucoesContadas,
+    duplicatasIgnoradas,
+    resolucoesSemRequestId,
+    resolucoesSemHash,
+    resolucoesComRequestDivergente,
+    resolucoesInvalidas,
+    acumuladosForaIntervalo,
+    participantes: [...metricas.values()].map(m => ({
+      ...m,
+      atorIds: [...m.atorIds].sort(),
+      tipos: [...m.tipos].sort(),
+      rodadas: [...m.rodadas].sort((a,b) => a-b),
+    })).sort((a,b) => a.characterId.localeCompare(b.characterId)),
+  };
+}
