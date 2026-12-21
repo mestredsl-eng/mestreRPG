@@ -75,12 +75,14 @@ function PainelEncontrosCombate({
   personagens,
   encontros,
   aoCriado,
+  aoAtualizado,
   aoErro,
 }: {
   campaignId: string;
   personagens: PersonagemResumo[];
   encontros: EncontroCombateMesa[];
   aoCriado: (encontro: EncontroCombateMesa) => void;
+  aoAtualizado: (encontro: EncontroCombateMesa) => void;
   aoErro: (mensagem: string) => void;
 }) {
   const [nome, setNome] = useState("");
@@ -88,6 +90,7 @@ function PainelEncontrosCombate({
   const [dados, setDados] = useState("1");
   const [selecionados, setSelecionados] = useState<string[]>([]);
   const [salvando, setSalvando] = useState(false);
+  const [operacaoEncontro, setOperacaoEncontro] = useState<string | null>(null);
 
   const elegiveis = personagens.filter((p) =>
     p.status === "aprovada"
@@ -137,6 +140,32 @@ function PainelEncontrosCombate({
     }
   };
 
+  const atualizarTurno = async (encontro: EncontroCombateMesa, acao: "avancar" | "voltar") => {
+    if (operacaoEncontro) return;
+    setOperacaoEncontro(encontro.id);
+    try {
+      const resposta = await api.atualizarTurnoEncontro(campaignId, encontro.id, { acao });
+      aoAtualizado(resposta.encontro);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível avançar a rodada.");
+    } finally {
+      setOperacaoEncontro(null);
+    }
+  };
+
+  const encerrarEncontro = async (encontro: EncontroCombateMesa) => {
+    if (operacaoEncontro) return;
+    setOperacaoEncontro(encontro.id);
+    try {
+      const resposta = await api.encerrarEncontroCombate(campaignId, encontro.id, crypto.randomUUID());
+      aoAtualizado(resposta.encontro);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível encerrar o encontro.");
+    } finally {
+      setOperacaoEncontro(null);
+    }
+  };
+
   return (
     <section className="cartao">
       <h3>Encontros de combate</h3>
@@ -179,8 +208,20 @@ function PainelEncontrosCombate({
           : encontros.map((encontro) => (
             <article key={encontro.id} style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
               <strong>{encontro.nome ?? "Encontro sem nome"}</strong>
-              <p className="meta">Rodada {encontro.rodada} · {encontro.participantes.length} ficha(s)</p>
+              <p className="meta">Rodada {encontro.rodada} · {encontro.participantes.length} ficha(s)
+                {encontro.atual !== null && encontro.ordem[encontro.atual]
+                  ? " · Vez: " + (encontro.participantes.find((p) => p.atorId === encontro.ordem[encontro.atual])?.nome ?? "—")
+                  : " · Sem turno definido"}
+              </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
+              <div className="linha linha-botoes">
+                <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
+                  onClick={() => void atualizarTurno(encontro, "voltar")}>Voltar turno</button>
+                <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
+                  onClick={() => void atualizarTurno(encontro, "avancar")}>Avançar turno / rodada</button>
+                <button type="button" className="perigo" disabled={operacaoEncontro !== null}
+                  onClick={() => void encerrarEncontro(encontro)}>Encerrar encontro</button>
+              </div>
             </article>
           ))}
       </div>
@@ -1336,6 +1377,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                 encontro,
                 ...atuais.filter((atual) => atual.id !== encontro.id),
               ])}
+              aoAtualizado={(encontro) => setEncontrosCombate((atuais) => encontro.estado === "ativo"
+                ? [encontro, ...atuais.filter((atual) => atual.id !== encontro.id)]
+                : atuais.filter((atual) => atual.id !== encontro.id))}
               aoErro={reportarErro}
             />
           )}
