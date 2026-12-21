@@ -75,9 +75,9 @@ describe("N-MAPA-6 — validação em lote das rotas da população NPC", () => 
         arquivado: false, mapaFileId: null, geometria: [],
       },
       {
-        id: "rota-arquivada", origemPlaceId: "X", destinoPlaceId: "B",
+        id: "rota-arquivada", origemPlaceId: "A", destinoPlaceId: "B",
         sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
-        arquivado: false, mapaFileId: null, geometria: [],
+        arquivado: true, mapaFileId: null, geometria: [],
       },
     ];
     let leiturasLugares = 0;
@@ -114,6 +114,10 @@ describe("N-MAPA-6 — validação em lote das rotas da população NPC", () => 
       {
         chave: "npc-sentido-invalido", origemId: "A", destinoId: "B",
         snapshot: { placeIds: ["A", "B"], routeIds: ["rota-invertida"] },
+      },
+      {
+        chave: "npc-rota-arquivada", origemId: "A", destinoId: "B",
+        snapshot: { placeIds: ["A", "B"], routeIds: ["rota-arquivada"] },
       },
       {
         chave: "npc-lugar-arquivado", origemId: "A", destinoId: "B",
