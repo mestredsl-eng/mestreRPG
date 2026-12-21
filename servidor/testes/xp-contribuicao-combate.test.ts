@@ -543,6 +543,52 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.ultimaAcaoEm, "2026-12-14T12:08:00.000Z");
   });
 
+  it("conta ação D10 vinculada após rolagem e preserva uso de Poder/Sangue", () => {
+    const acao = {
+      requestId: "teste:encontro-1:teste-1",
+      hash: "hash-teste-acao-1",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "teste-1",
+      categoria: "suporte",
+      estado: "rolada",
+      faixa: "acerto_critico",
+      sangueGasto: 1,
+      rodada: 2,
+      em: "2026-12-14T12:09:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesContadas, 1);
+    assert.equal(jogador?.testesAcao, 1);
+    assert.equal(jogador?.testesAcaoBemSucedidos, 1);
+    assert.equal(jogador?.poderesUsados, 1);
+    assert.equal(jogador?.sangueGasto, 1);
+  });
+
+  it("não aceita teste ainda pendente como evidência completa do encontro", () => {
+    const acao = {
+      requestId: "teste:encontro-1:teste-pendente",
+      hash: "hash-teste-pendente",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "teste-pendente",
+      categoria: "objetivo",
+      estado: "pendente",
+      faixa: null,
+      sangueGasto: 0,
+      rodada: 2,
+      em: "2026-12-14T12:09:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 1);
+  });
+
   it("marca evidência incompleta para movimento com identidade que não pertence ao snapshot", () => {
     const acao = {
       requestId: "movimento:encontro-1:membership-errada:2",
