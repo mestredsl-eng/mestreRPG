@@ -167,6 +167,7 @@ describe("N-XP-1 — snapshots factuais e históricos por rodada", () => {
       sangueGasto: 1,
       curaAplicada: 0,
       acoesPorCategoria: { controle: 1, objetivo: 1 },
+      sucessosPorCategoria: { objetivo: 1 },
     });
   });
 });
