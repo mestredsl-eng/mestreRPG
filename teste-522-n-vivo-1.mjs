@@ -1362,7 +1362,12 @@ try {
     const settingsR2Raw = q1("select settings from campaigns where id=?", cid)?.settings;
     const settingsR2 = typeof settingsR2Raw === "string" ? JSON.parse(settingsR2Raw) : (settingsR2Raw ?? {});
     exec("update campaigns set settings=? where id=?", JSON.stringify({
-      ...settingsR2, npcSimBudget: 256,
+      // O cenário R2 precisa ser determinístico: NPCs antigos com viagens
+      // pendentes não podem capturar o motorista/veículo recém-criado no
+      // mesmo tick. O cursor é focado no passageiro e budget=1 processa
+      // somente ele; sem isso, a regressão testa concorrência acidental da
+      // própria fixture em vez da revalidação do motorista designado.
+      ...settingsR2, npcSimBudget: 1,
       transporte: { ...(settingsR2.transporte ?? {}), velocidade_caminhada_kmh: null },
       npcSimulacao: { ...(settingsR2.npcSimulacao ?? {}), cursorCharacterId: null },
     }), cid);
