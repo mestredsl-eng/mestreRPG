@@ -696,7 +696,7 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       const participantes = e.participantes as ParticipanteResolvido[];
       const participante = participantes.find((p) => p.atorId === atorId);
       if (!participante) fail(422, "participante_invalido");
-      const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante);
+      const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante, e.data);
       if (!fichaMovimento) fail(422, "ficha_indisponivel");
       if (Object.prototype.hasOwnProperty.call(fichaMovimento.dadosRow, "__vampiro")) {
         const estadoVampiro = lerEstadoVampiro(fichaMovimento.dadosRow);
@@ -922,8 +922,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const usoAtacante = econ.porAtor[atorId] ?? {};
       if (usoAtacante.acao) fail(409, "acao_ja_usada");
 
-      const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP);
-      const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP);
+      const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP, e.data);
+      const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP, e.data);
       if (!fichaAtacante || !fichaAlvo) fail(422, "ficha_indisponivel");
       const estadoVampiroAtacante = Object.prototype.hasOwnProperty.call(fichaAtacante.dadosRow, "__vampiro")
         ? lerEstadoVampiro(fichaAtacante.dadosRow) : null;
