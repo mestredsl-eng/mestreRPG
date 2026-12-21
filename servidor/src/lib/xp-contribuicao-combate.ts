@@ -17,6 +17,7 @@ export interface MetricaContribuicao {
   tipos: Array<"jogador" | "npc">;
   ataquesRegistrados: number;
   ataquesBemSucedidos: number;
+  movimentos: number;
   etapasD10: number;
   etapasD10Passaram: number;
   danoAplicado: number;
@@ -34,12 +35,16 @@ export interface MetricaContribuicao {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
   resolucoesSemRequestId: number;
   resolucoesSemHash: number;
   resolucoesComRequestDivergente: number;
   resolucoesInvalidas: number;
   acumuladosForaIntervalo: number;
+  acoesLidas: number;
+  acoesContadas: number;
+  acoesDuplicadas: number;
+  acoesInvalidas: number;
   resolucoesLidas: number;
   resolucoesContadas: number;
   duplicatasIgnoradas: number;
@@ -89,6 +94,7 @@ function adicionarMapa(
     tipos: participante ? [participante.tipo] : [],
     ataquesRegistrados: 0,
     ataquesBemSucedidos: 0,
+    movimentos: 0,
     etapasD10: 0,
     etapasD10Passaram: 0,
     danoAplicado: 0,
@@ -111,6 +117,7 @@ function adicionarMapa(
 export function resumirContribuicaoCombate(
   participantesEntrada: unknown,
   resolucoesEntrada: unknown,
+  acoesEntrada: unknown = [],
 ): ResultadoContribuicaoCombate {
   const participantes = Array.isArray(participantesEntrada)
     ? participantesEntrada.map(objeto).filter((x): x is Objeto => !!x)
@@ -337,6 +344,55 @@ export function resumirContribuicaoCombate(
     }
   }
 
+  const acoesBrutas = Array.isArray(acoesEntrada) ? acoesEntrada : [];
+  const acoesLidas = Array.isArray(acoesEntrada) ? acoesBrutas.length : acoesEntrada == null ? 0 : 1;
+  const acoesPorId = new Map<string, string>();
+  let acoesContadas = 0;
+  let acoesDuplicadas = 0;
+  let acoesInvalidas = Array.isArray(acoesEntrada) || acoesEntrada == null ? 0 : 1;
+
+  for (const brutoAcao of acoesBrutas) {
+    const acao = objeto(brutoAcao);
+    const requestId = texto(acao?.requestId);
+    const hash = texto(acao?.hash);
+    const atorId = texto(acao?.atorId);
+    const characterId = texto(acao?.characterId);
+    const rodada = acao?.rodada;
+    const em = instanteIsoCanonico(acao?.em);
+    const tipo = acao?.tipo;
+    const participante = atorId ? porAtor.get(atorId) : undefined;
+    const identidadeValida = participante?.tipo === "npc"
+      ? participante.refId === characterId && atorId === "npc:" + characterId
+      : participante?.tipo === "jogador" && participante.refId === atorId;
+
+    if (!acao || !requestId || !hash || !atorId || !characterId || !participante
+      || !identidadeValida || tipo !== "movimento"
+      || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
+      || !requestId.startsWith("movimento:")) {
+      acoesInvalidas++;
+      continue;
+    }
+    const hashAnterior = acoesPorId.get(requestId);
+    if (hashAnterior !== undefined) {
+      if (hashAnterior !== hash) acoesInvalidas++;
+      else acoesDuplicadas++;
+      continue;
+    }
+    acoesPorId.set(requestId, hash);
+
+    const metrica = adicionarMapa(metricas, characterId, participante, characterId);
+    if (!Number.isSafeInteger(metrica.movimentos + 1)) {
+      acoesInvalidas++;
+      continue;
+    }
+    metrica.movimentos++;
+    const rodadaValida = rodada as number;
+    if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
+    if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
+    if (!metrica.ultimaAcaoEm || em > metrica.ultimaAcaoEm) metrica.ultimaAcaoEm = em;
+    acoesContadas++;
+  }
+
   const motivoIncompleto = resolucoesLidas >= 500
     ? "resolucoes_no_limite_retencao" as const
     : resolucoesInvalidas > 0
@@ -361,6 +417,10 @@ export function resumirContribuicaoCombate(
     resolucoesComRequestDivergente,
     resolucoesInvalidas,
     acumuladosForaIntervalo,
+    acoesLidas,
+    acoesContadas,
+    acoesDuplicadas,
+    acoesInvalidas,
     participantes: [...metricas.values()].map(m => ({
       ...m,
       atorIds: [...m.atorIds].sort(),

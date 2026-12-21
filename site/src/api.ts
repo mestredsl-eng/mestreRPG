@@ -177,10 +177,10 @@ export interface EncontroRecompensaXp {
 }
 export interface EvidenciaEncontroXp {
   encontro: { id: string; nome: string; estado: string; rodada: number };
-  evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number };
+  evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
-    metricasObservadas: Record<string, number | number[]>;
+    metricasObservadas: Record<string, number | number[]> & { movimentos: number };
   }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];

@@ -356,7 +356,7 @@ export default function XpRecompensas({ campaignId }: Props) {
         </label>
         {evidencia && (
           <form onSubmit={gerarProposta}>
-            <p><strong>Integridade das resoluções:</strong> {evidencia.evidencia.completa ? "completa" : "incompleta"} · {evidencia.evidencia.resolucoesContadas}/{evidencia.evidencia.resolucoesLidas} registradas válidas</p>
+            <p><strong>Integridade das resoluções:</strong> {evidencia.evidencia.completa ? "completa" : "incompleta"} · {evidencia.evidencia.resolucoesContadas}/{evidencia.evidencia.resolucoesLidas} resoluções válidas · {evidencia.evidencia.acoesContadas}/{evidencia.evidencia.acoesLidas} ações registradas</p>
             {!evidencia.evidencia.completa && <p className="erro">Bloqueio: {evidencia.evidencia.motivoIncompleto ?? "evidência incompleta"}.</p>}
             <label>Desafio derrotado
               <select value={desafioId} onChange={(e) => setDesafioId(e.target.value)} required>
@@ -389,7 +389,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
-                <p className="meta">Observado: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.danoAplicado ?? 0} dano aplicado, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido, {p.metricasObservadas.esquivasBemSucedidas ?? 0} esquiva(s).</p>
+                <p className="meta">Observado: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.danoAplicado ?? 0} dano aplicado, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido, {p.metricasObservadas.esquivasBemSucedidas ?? 0} esquiva(s).</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   {CRITERIOS.map((criterio) => (
                     <label key={criterio.id}>{criterio.label}

@@ -493,4 +493,45 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.motivoIncompleto, "nenhuma_resolucao");
     assert.deepEqual(resumo.participantes, []);
   });
+
+  it("conta movimento efetivamente gasto, ligado à ficha e membership do snapshot", () => {
+    const acao = {
+      requestId: "movimento:encontro-1:membership-j1:2",
+      hash: "hash-movimento-1",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "movimento",
+      rodada: 2,
+      em: "2026-12-14T12:08:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({ rodada: 1, em: "2026-12-14T12:07:00.000Z" }),
+    ], [acao]);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesLidas, 1);
+    assert.equal(resumo.acoesContadas, 1);
+    assert.equal(jogador?.movimentos, 1);
+    assert.deepEqual(jogador?.rodadas, [1, 2]);
+    assert.equal(jogador?.primeiraAcaoEm, "2026-12-14T12:07:00.000Z");
+    assert.equal(jogador?.ultimaAcaoEm, "2026-12-14T12:08:00.000Z");
+  });
+
+  it("marca evidência incompleta para movimento com identidade que não pertence ao snapshot", () => {
+    const acao = {
+      requestId: "movimento:encontro-1:membership-errada:2",
+      hash: "hash-movimento-1",
+      atorId: "membership-errada",
+      characterId: "char-j1",
+      tipo: "movimento",
+      rodada: 2,
+      em: "2026-12-14T12:08:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 1);
+  });
+
+
 });

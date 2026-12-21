@@ -187,7 +187,8 @@ function participantesComEvidencia(
     const realizouAcao = metrica.ataquesRegistrados > 0
       || metrica.defesasTentadas > 0
       || metrica.esquivasBemSucedidas > 0
-      || metrica.danoAbsorvido > 0;
+      || metrica.danoAbsorvido > 0
+      || metrica.movimentos > 0;
     if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId) && p.refId === p.atorId,
@@ -301,7 +302,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
   const data = objeto(encontro.data) ?? {};
   const snapshot = participantesDoSnapshot(encontro.participantes);
-  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes);
+  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes);
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
     characterId: item.metrica.characterId,
@@ -318,6 +319,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       defesasTentadas: item.metrica.defesasTentadas,
       esquivasBemSucedidas: item.metrica.esquivasBemSucedidas,
       rodadas: item.metrica.rodadas,
+      movimentos: item.metrica.movimentos,
     },
   }));
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
@@ -344,6 +346,10 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       resolucoesContadas: resumo.resolucoesContadas,
       duplicatasIgnoradas: resumo.duplicatasIgnoradas,
       resolucoesInvalidas: resumo.resolucoesInvalidas,
+      acoesLidas: resumo.acoesLidas,
+      acoesContadas: resumo.acoesContadas,
+      acoesDuplicadas: resumo.acoesDuplicadas,
+      acoesInvalidas: resumo.acoesInvalidas,
     },
     participantes,
     desafios,

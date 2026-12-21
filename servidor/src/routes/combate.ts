@@ -681,21 +681,45 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
           fail(409, "vampiro_em_torpor_imovel");
         }
       }
+      const dataEncontro = (e.data ?? {}) as Record<string, unknown>;
+      const acoesAtuais = Array.isArray(dataEncontro.acoes) ? dataEncontro.acoes : [];
+      const movimentoRequestId = "movimento:" + e.id + ":" + atorId + ":" + e.rodada;
+      const movimentoHash = hashRequest(atorId, {
+        encontroId: e.id, atorId, characterId: fichaMovimento.characterId,
+        tipo: "movimento", rodada: e.rodada,
+      });
+      const movimentoExistente = acoesAtuais
+        .map((valor) => valor && typeof valor === "object" && !Array.isArray(valor) ? valor as Record<string, unknown> : null)
+        .find((acao) => acao?.requestId === movimentoRequestId);
+      if (movimentoExistente) {
+        if (movimentoExistente.hash !== movimentoHash) fail(409, "movimento_replay_divergente");
+        return { encontro: e, replay: true };
+      }
       const econ = economiaNaTx(e);
       const uso = econ.porAtor[atorId] ?? {};
       if (uso.movimento) fail(409, "movimento_ja_usado");
       econ.porAtor[atorId] = { ...uso, movimento: true };
+      const agora = new Date();
+      const acaoMovimento = {
+        requestId: movimentoRequestId,
+        hash: movimentoHash,
+        atorId,
+        characterId: fichaMovimento.characterId,
+        tipo: "movimento",
+        rodada: e.rodada,
+        em: agora.toISOString(),
+      };
       const [row] = tx.update(combatEncounters).set({
-        data: { ...(e.data as Record<string, unknown>), economia: econ },
-        updatedAt: new Date(),
+        data: { ...dataEncontro, economia: econ, acoes: [...acoesAtuais, acaoMovimento] },
+        updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.movimento", {
-        encontroId: e.id, atorId, rodada: e.rodada,
+        encontroId: e.id, atorId, characterId: fichaMovimento.characterId, rodada: e.rodada,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.movimento", row);
       return { encontro: row };
     });
-    res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre") });
+    res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre"), replay: out.replay ?? false });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
