@@ -3,7 +3,7 @@
  * Não calcula valores de XP nem infere intenção/ mérito; produz somente
  * evidência explicável para uma proposta que o Mestre ainda deverá aprovar.
  */
-import { atorIdJogador } from "./combate.js";
+import { atorIdJogador } from "./combate-identidade.js";
 
 export interface ParticipanteEncontro {
   atorId: string;
