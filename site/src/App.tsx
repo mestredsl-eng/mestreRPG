@@ -315,7 +315,16 @@ function Shell() {
     // Usa a mesma largura de conteúdo medida para habilitar os controles.
     // scrollWidth do nav externo subestima o grupo de abas da campanha em 320px.
     const maximo = Math.max(0, larguraConteudo - nav.clientWidth);
+    // Uma regra global de scroll-behavior suave pode deixar scrollLeft
+    // animando enquanto o teste/usuário repete o comando. A seta é um
+    // comando de navegação discreto: aplica-o instantaneamente e restaura
+    // o estilo original no próximo frame.
+    const comportamentoAnterior = nav.style.scrollBehavior;
+    nav.style.scrollBehavior = "auto";
     nav.scrollLeft = direcao > 0 ? maximo : 0;
+    window.requestAnimationFrame(() => {
+      nav.style.scrollBehavior = comportamentoAnterior;
+    });
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
