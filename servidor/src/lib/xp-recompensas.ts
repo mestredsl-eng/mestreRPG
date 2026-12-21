@@ -1,0 +1,304 @@
+import { z } from "zod";
+
+export const CRITERIOS_XP_RECOMPENSA = [
+  "quantidade",
+  "impactoTatico",
+  "objetivos",
+  "momentoCritico",
+  "resultadoColetivo",
+] as const;
+
+export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
+
+const numeroNaoNegativo = z.number().finite().min(0);
+const multiplicadorPositivo = z.number().finite().gt(0).max(1000);
+
+const pesosSchema = z.object({
+  quantidade: numeroNaoNegativo,
+  impactoTatico: numeroNaoNegativo,
+  objetivos: numeroNaoNegativo,
+  momentoCritico: numeroNaoNegativo,
+  resultadoColetivo: numeroNaoNegativo,
+}).strict().refine(
+  (p) => CRITERIOS_XP_RECOMPENSA.some((criterio) => p[criterio] > 0),
+  { message: "Ao menos um peso precisa ser maior que zero" },
+);
+
+export const configuracaoXpRecompensaSchema = z.object({
+  versao: z.literal(1),
+  pesos: pesosSchema,
+  bases: z.object({
+    boss: z.number().int().min(1).max(1_000_000),
+    mvp: z.number().int().min(1).max(1_000_000),
+    deus: z.number().int().min(1).max(1_000_000),
+  }).strict().refine(
+    (b) => b.boss < b.mvp && b.mvp < b.deus,
+    { message: "As bases precisam respeitar Boss < MVP < DEUS" },
+  ),
+  multiplicadores: z.object({
+    dificuldade: multiplicadorPositivo,
+    risco: multiplicadorPositivo,
+  }).strict(),
+  arredondamentoTotal: z.enum(["floor", "ceil", "round"]),
+}).strict();
+
+export type ConfiguracaoXpRecompensa = z.infer<typeof configuracaoXpRecompensaSchema>;
+
+export interface FatorRodadaXp {
+  rodada: number;
+  dificuldade: number;
+  risco: number;
+}
+
+export interface ContribuicaoXpPersonagem {
+  membershipId: string;
+  characterId: string;
+  primeiraParticipacaoEm: string;
+  valores: Record<CriterioXpRecompensa, number>;
+}
+
+export interface ParcelaXpPersonagem {
+  membershipId: string;
+  characterId: string;
+  primeiraParticipacaoEm: string;
+  pontuacao: number;
+  quantidade: number;
+  valores: Record<CriterioXpRecompensa, number>;
+}
+
+export interface ResultadoCalculoXpRecompensa {
+  tier: "boss" | "mvp" | "deus";
+  base: number;
+  mediaDificuldade: number;
+  mediaRisco: number;
+  multiplicadorDificuldadeConfigurado: number;
+  multiplicadorRiscoConfigurado: number;
+  totalAntesArredondamento: number;
+  totalXp: number;
+  pesosNormalizados: Record<CriterioXpRecompensa, number>;
+  personagensDescartadosPorMembership: Array<{
+    membershipId: string;
+    characterId: string;
+    selecionadoCharacterId: string;
+    motivo: "menor_contribuicao" | "desempate_primeira_participacao";
+  }>;
+  parcelas: ParcelaXpPersonagem[];
+}
+
+export class ErroCalculoXpRecompensa extends Error {
+  constructor(readonly codigo: string, message: string) {
+    super(message);
+    this.name = "ErroCalculoXpRecompensa";
+  }
+}
+
+function exigirDataCanonica(value: string): number {
+  const data = new Date(value);
+  if (!Number.isFinite(data.getTime()) || data.toISOString() !== value) {
+    throw new ErroCalculoXpRecompensa("participacao_data_invalida", "Primeira participação precisa ser ISO-8601 canônico");
+  }
+  return data.getTime();
+}
+
+function arredondarTotal(valor: number, regra: ConfiguracaoXpRecompensa["arredondamentoTotal"]): number {
+  if (regra === "floor") return Math.floor(valor);
+  if (regra === "ceil") return Math.ceil(valor);
+  return Math.round(valor);
+}
+
+function pontuar(
+  valores: Record<CriterioXpRecompensa, number>,
+  pesos: ConfiguracaoXpRecompensa["pesos"],
+): number {
+  return CRITERIOS_XP_RECOMPENSA.reduce((total, criterio) => {
+    const valor = valores[criterio];
+    if (!Number.isFinite(valor) || valor < 0) {
+      throw new ErroCalculoXpRecompensa("contribuicao_invalida", "Contribuição deve ser finita e não negativa");
+    }
+    return total + valor * pesos[criterio];
+  }, 0);
+}
+
+function selecionarUmPorMembership(
+  entradas: ContribuicaoXpPersonagem[],
+  pesos: ConfiguracaoXpRecompensa["pesos"],
+) {
+  const porMembership = new Map<string, Array<{
+    entrada: ContribuicaoXpPersonagem;
+    pontuacao: number;
+    primeiraParticipacaoMs: number;
+  }>>();
+
+  for (const entrada of entradas) {
+    if (!entrada.membershipId.trim() || !entrada.characterId.trim()) {
+      throw new ErroCalculoXpRecompensa("identidade_ausente", "Membership e personagem são obrigatórios");
+    }
+    const primeiraParticipacaoMs = exigirDataCanonica(entrada.primeiraParticipacaoEm);
+    const pontuacao = pontuar(entrada.valores, pesos);
+    const lista = porMembership.get(entrada.membershipId) ?? [];
+    if (lista.some((item) => item.entrada.characterId === entrada.characterId)) {
+      throw new ErroCalculoXpRecompensa("personagem_duplicado", "A mesma ficha foi informada mais de uma vez");
+    }
+    lista.push({ entrada, pontuacao, primeiraParticipacaoMs });
+    porMembership.set(entrada.membershipId, lista);
+  }
+
+  const selecionados: Array<{
+    entrada: ContribuicaoXpPersonagem;
+    pontuacao: number;
+    primeiraParticipacaoMs: number;
+  }> = [];
+  const descartados: ResultadoCalculoXpRecompensa["personagensDescartadosPorMembership"] = [];
+
+  for (const [membershipId, lista] of porMembership) {
+    lista.sort((a, b) =>
+      b.pontuacao - a.pontuacao
+      || a.primeiraParticipacaoMs - b.primeiraParticipacaoMs
+      || a.entrada.characterId.localeCompare(b.entrada.characterId),
+    );
+    const vencedor = lista[0];
+    selecionados.push(vencedor);
+    for (const perdedor of lista.slice(1)) {
+      descartados.push({
+        membershipId,
+        characterId: perdedor.entrada.characterId,
+        selecionadoCharacterId: vencedor.entrada.characterId,
+        motivo: perdedor.pontuacao < vencedor.pontuacao
+          ? "menor_contribuicao"
+          : "desempate_primeira_participacao",
+      });
+    }
+  }
+  return { selecionados, descartados };
+}
+
+/** Distribui exatamente o total inteiro usando os maiores restos. */
+function distribuirMaioresRestos(
+  totalXp: number,
+  selecionados: Array<{
+    entrada: ContribuicaoXpPersonagem;
+    pontuacao: number;
+    primeiraParticipacaoMs: number;
+  }>,
+): ParcelaXpPersonagem[] {
+  const totalPontuacao = selecionados.reduce((soma, item) => soma + item.pontuacao, 0);
+  if (!Number.isFinite(totalPontuacao) || totalPontuacao <= 0) {
+    throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há contribuição positiva para distribuir XP");
+  }
+
+  const quotas = selecionados.map((item) => {
+    const exata = totalXp * item.pontuacao / totalPontuacao;
+    const inteira = Math.floor(exata);
+    return {
+      item,
+      exata,
+      inteira,
+      resto: exata - inteira,
+    };
+  });
+
+  let restantes = totalXp - quotas.reduce((soma, item) => soma + item.inteira, 0);
+  const ordemRestos = [...quotas].sort((a, b) =>
+    b.resto - a.resto
+    || a.item.primeiraParticipacaoMs - b.item.primeiraParticipacaoMs
+    || a.item.entrada.characterId.localeCompare(b.item.entrada.characterId),
+  );
+  for (let i = 0; i < ordemRestos.length && restantes > 0; i++, restantes--) {
+    ordemRestos[i].inteira++;
+  }
+  if (restantes !== 0) {
+    throw new ErroCalculoXpRecompensa("rateio_invalido", "Não foi possível fechar o rateio inteiro");
+  }
+
+  return quotas
+    .map(({ item, inteira }) => ({
+      membershipId: item.entrada.membershipId,
+      characterId: item.entrada.characterId,
+      primeiraParticipacaoEm: item.entrada.primeiraParticipacaoEm,
+      pontuacao: item.pontuacao,
+      quantidade: inteira,
+      valores: item.entrada.valores,
+    }))
+    .filter((parcela) => parcela.quantidade > 0)
+    .sort((a, b) =>
+      a.primeiraParticipacaoEm.localeCompare(b.primeiraParticipacaoEm)
+      || a.characterId.localeCompare(b.characterId),
+    );
+}
+
+/**
+ * Calcula a proposta usando fatores registrados em CADA rodada.
+ * Os fatores de dificuldade/risco são entradas explícitas do motor de
+ * avaliação por rodada; a função nunca inventa escala, valor ou fallback.
+ */
+export function calcularRecompensaXp(input: {
+  tier: "boss" | "mvp" | "deus";
+  configuracao: unknown;
+  fatoresRodada: FatorRodadaXp[];
+  contribuicoes: ContribuicaoXpPersonagem[];
+}): ResultadoCalculoXpRecompensa {
+  const configParsed = configuracaoXpRecompensaSchema.safeParse(input.configuracao);
+  if (!configParsed.success) {
+    throw new ErroCalculoXpRecompensa("configuracao_ausente_ou_invalida", "Configure pesos, bases, multiplicadores e arredondamento da campanha antes de calcular XP");
+  }
+  const config = configParsed.data;
+  if (!Array.isArray(input.fatoresRodada) || input.fatoresRodada.length === 0) {
+    throw new ErroCalculoXpRecompensa("fatores_rodada_ausentes", "Cada rodada precisa fornecer dificuldade e risco calculados");
+  }
+  const fatores = [...input.fatoresRodada].sort((a, b) => a.rodada - b.rodada);
+  for (let i = 0; i < fatores.length; i++) {
+    const fator = fatores[i];
+    if (!Number.isSafeInteger(fator.rodada) || fator.rodada !== i + 1
+      || !Number.isFinite(fator.dificuldade) || fator.dificuldade <= 0
+      || !Number.isFinite(fator.risco) || fator.risco <= 0) {
+      throw new ErroCalculoXpRecompensa("fator_rodada_invalido", "Dificuldade e risco precisam existir, ser positivos e cobrir todas as rodadas em sequência");
+    }
+  }
+
+  const somaPesos = CRITERIOS_XP_RECOMPENSA.reduce((soma, criterio) => soma + config.pesos[criterio], 0);
+  const pesosNormalizados = Object.fromEntries(
+    CRITERIOS_XP_RECOMPENSA.map((criterio) => [criterio, config.pesos[criterio] / somaPesos]),
+  ) as Record<CriterioXpRecompensa, number>;
+
+  const base = config.bases[input.tier];
+  const mediaDificuldade = fatores.reduce((s, fator) => s + fator.dificuldade, 0) / fatores.length;
+  const mediaRisco = fatores.reduce((s, fator) => s + fator.risco, 0) / fatores.length;
+  const totalAntesArredondamento = base
+    * mediaDificuldade
+    * mediaRisco
+    * config.multiplicadores.dificuldade
+    * config.multiplicadores.risco;
+
+  if (!Number.isFinite(totalAntesArredondamento) || totalAntesArredondamento <= 0
+    || totalAntesArredondamento > Number.MAX_SAFE_INTEGER) {
+    throw new ErroCalculoXpRecompensa("total_fora_intervalo", "O total calculado está fora do intervalo seguro");
+  }
+  const totalXp = arredondarTotal(totalAntesArredondamento, config.arredondamentoTotal);
+  if (!Number.isSafeInteger(totalXp) || totalXp <= 0) {
+    throw new ErroCalculoXpRecompensa("total_arredondado_invalido", "O total precisa resultar em ao menos um XP inteiro");
+  }
+
+  const { selecionados, descartados } = selecionarUmPorMembership(input.contribuicoes, config.pesos);
+  const positivas = selecionados.filter((item) => item.pontuacao > 0);
+  if (positivas.length === 0) {
+    throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há participantes com contribuição positiva");
+  }
+  const parcelas = distribuirMaioresRestos(totalXp, positivas);
+  if (parcelas.reduce((soma, item) => soma + item.quantidade, 0) !== totalXp) {
+    throw new ErroCalculoXpRecompensa("rateio_inconsistente", "A soma das parcelas não corresponde ao total do encontro");
+  }
+
+  return {
+    tier: input.tier,
+    base,
+    mediaDificuldade,
+    mediaRisco,
+    multiplicadorDificuldadeConfigurado: config.multiplicadores.dificuldade,
+    multiplicadorRiscoConfigurado: config.multiplicadores.risco,
+    totalAntesArredondamento,
+    totalXp,
+    pesosNormalizados,
+    personagensDescartadosPorMembership: descartados,
+    parcelas,
+  };
+}

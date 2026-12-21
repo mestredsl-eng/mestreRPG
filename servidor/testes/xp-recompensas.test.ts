@@ -1,0 +1,175 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  ErroCalculoXpRecompensa,
+  calcularRecompensaXp,
+  configuracaoXpRecompensaSchema,
+} from "../src/lib/xp-recompensas.js";
+
+const configuracao = {
+  versao: 1,
+  pesos: {
+    quantidade: 1,
+    impactoTatico: 1,
+    objetivos: 1,
+    momentoCritico: 1,
+    resultadoColetivo: 1,
+  },
+  bases: { boss: 100, mvp: 150, deus: 250 },
+  multiplicadores: { dificuldade: 1, risco: 1 },
+  arredondamentoTotal: "round",
+} as const;
+
+const contribuicao = (
+  membershipId: string,
+  characterId: string,
+  quantidade: number,
+  primeiraParticipacaoEm: string,
+) => ({
+  membershipId,
+  characterId,
+  primeiraParticipacaoEm,
+  valores: {
+    quantidade,
+    impactoTatico: 0,
+    objetivos: 0,
+    momentoCritico: 0,
+    resultadoColetivo: 0,
+  },
+});
+
+describe("N-XP-1 — configuração e cálculo de recompensas", () => {
+  it("exige todos os pesos e ao menos um peso positivo", () => {
+    assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
+    assert.equal(configuracaoXpRecompensaSchema.safeParse({
+      ...configuracao,
+      pesos: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+    }).success, false);
+    assert.equal(configuracaoXpRecompensaSchema.safeParse({
+      ...configuracao,
+      pesos: { ...configuracao.pesos, extra: 1 },
+    }).success, false);
+  });
+
+  it("exige base positiva e ordem Boss < MVP < DEUS", () => {
+    assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
+    assert.equal(configuracaoXpRecompensaSchema.safeParse({
+      ...configuracao,
+      bases: { boss: 200, mvp: 200, deus: 300 },
+    }).success, false);
+    assert.equal(configuracaoXpRecompensaSchema.safeParse({
+      ...configuracao,
+      bases: { boss: 0, mvp: 200, deus: 300 },
+    }).success, false);
+  });
+
+  it("bloqueia cálculo sem configuração e sem fatores válidos para cada rodada", () => {
+    assert.throws(
+      () => calcularRecompensaXp({
+        tier: "boss",
+        configuracao: null,
+        fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+        contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+      }),
+      (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "configuracao_ausente_ou_invalida",
+    );
+    assert.throws(
+      () => calcularRecompensaXp({
+        tier: "boss",
+        configuracao,
+        fatoresRodada: [{ rodada: 2, dificuldade: 1, risco: 1 }],
+        contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+      }),
+      (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "fator_rodada_invalido",
+    );
+  });
+
+  it("usa média da dificuldade e risco de todas as rodadas e o tier configurado", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "mvp",
+      configuracao,
+      fatoresRodada: [
+        { rodada: 2, dificuldade: 3, risco: 1 },
+        { rodada: 1, dificuldade: 1, risco: 3 },
+      ],
+      contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+    });
+    assert.equal(resultado.base, 150);
+    assert.equal(resultado.mediaDificuldade, 2);
+    assert.equal(resultado.mediaRisco, 2);
+    assert.equal(resultado.totalXp, 600);
+    assert.equal(resultado.parcelas[0].quantidade, 600);
+  });
+
+  it("seleciona somente a ficha de maior contribuição de cada membership", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        contribuicao("m1", "ficha-fraca", 3, "2026-12-19T10:00:00.000Z"),
+        contribuicao("m1", "ficha-forte", 9, "2026-12-19T10:05:00.000Z"),
+        contribuicao("m2", "ficha-outro", 9, "2026-12-19T10:10:00.000Z"),
+      ],
+    });
+    assert.equal(resultado.parcelas.some((p) => p.characterId === "ficha-fraca"), false);
+    assert.equal(resultado.parcelas.find((p) => p.characterId === "ficha-forte")?.quantidade, 50);
+    assert.equal(resultado.parcelas.find((p) => p.characterId === "ficha-outro")?.quantidade, 50);
+    assert.equal(resultado.personagensDescartadosPorMembership[0].motivo, "menor_contribuicao");
+  });
+
+  it("em empate de contribuição, seleciona a ficha que participou primeiro", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        contribuicao("m1", "ficha-tardia", 5, "2026-12-19T10:05:00.000Z"),
+        contribuicao("m1", "ficha-primeira", 5, "2026-12-19T10:01:00.000Z"),
+      ],
+    });
+    assert.equal(resultado.parcelas.length, 1);
+    assert.equal(resultado.parcelas[0].characterId, "ficha-primeira");
+    assert.equal(resultado.personagensDescartadosPorMembership[0].motivo, "desempate_primeira_participacao");
+  });
+
+  it("distribui XP inteiro pelo método dos maiores restos com desempate cronológico", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao: {
+        ...configuracao,
+        bases: { boss: 10, mvp: 20, deus: 30 },
+      },
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        contribuicao("m2", "c2", 1, "2026-12-19T10:02:00.000Z"),
+        contribuicao("m1", "c1", 1, "2026-12-19T10:01:00.000Z"),
+        contribuicao("m3", "c3", 1, "2026-12-19T10:03:00.000Z"),
+      ],
+    });
+    assert.deepEqual(
+      resultado.parcelas.map((p) => [p.characterId, p.quantidade]),
+      [["c1", 4], ["c2", 3], ["c3", 3]],
+    );
+    assert.equal(resultado.parcelas.reduce((s, p) => s + p.quantidade, 0), 10);
+  });
+
+  it("usa o arredondamento explicitamente configurado e recusa total menor que um XP", () => {
+    const arredondaCima = calcularRecompensaXp({
+      tier: "boss",
+      configuracao: { ...configuracao, bases: { boss: 1, mvp: 2, deus: 3 }, arredondamentoTotal: "ceil" },
+      fatoresRodada: [{ rodada: 1, dificuldade: 0.1, risco: 1 }],
+      contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+    });
+    assert.equal(arredondaCima.totalXp, 1);
+    assert.throws(
+      () => calcularRecompensaXp({
+        tier: "boss",
+        configuracao: { ...configuracao, bases: { boss: 1, mvp: 2, deus: 3 }, arredondamentoTotal: "floor" },
+        fatoresRodada: [{ rodada: 1, dificuldade: 0.1, risco: 1 }],
+        contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+      }),
+      (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "total_arredondado_invalido",
+    );
+  });
+});
