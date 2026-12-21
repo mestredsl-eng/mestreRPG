@@ -26,6 +26,8 @@ export interface MetricaContribuicao {
   etapasD10: number;
   etapasD10Passaram: number;
   danoAplicado: number;
+  /** Recuperação real de HP registrada a partir de ação de cura vinculada. */
+  curaAplicada: number;
   danoRecebido: number;
   /** Dano bruto efetivamente absorvido por armadura/proteção (limitado ao bruto). */
   danoAbsorvido: number;
@@ -107,6 +109,7 @@ function adicionarMapa(
     etapasD10: 0,
     etapasD10Passaram: 0,
     danoAplicado: 0,
+    curaAplicada: 0,
     danoRecebido: 0,
     danoAbsorvido: 0,
     defesasTentadas: 0,
@@ -385,6 +388,11 @@ export function resumirContribuicaoCombate(
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || !Number.isSafeInteger(acao?.sangueGasto ?? 0) || (acao?.sangueGasto ?? 0) < 0
+        || (acao?.curaAplicada !== undefined && (
+          !Number.isSafeInteger(acao.curaAplicada) || (acao.curaAplicada as number) < 0
+          || !["cura", "suporte"].includes(String(acao.categoria))
+          || !["acerto", "acerto_critico"].includes(String(acao.faixa))
+        ))
         || (acao?.faixa !== null && acao?.faixa !== undefined
           && !["erro_critico", "erro", "acerto", "acerto_critico"].includes(String(acao.faixa)))
       ))) {
@@ -409,9 +417,11 @@ export function resumirContribuicaoCombate(
       metrica.movimentos++;
     } else {
       const sangueGasto = acao?.sangueGasto as number ?? 0;
+      const curaAplicada = acao?.curaAplicada as number ?? 0;
       if (!Number.isSafeInteger(metrica.testesAcao + 1)
         || !Number.isSafeInteger(metrica.sangueGasto + sangueGasto)
-        || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))) {
+        || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))
+        || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)) {
         acoesInvalidas++;
         continue;
       }
@@ -421,6 +431,7 @@ export function resumirContribuicaoCombate(
         metrica.poderesUsados++;
         metrica.sangueGasto += sangueGasto;
       }
+      if (curaAplicada > 0) metrica.curaAplicada += curaAplicada;
     }
     if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
     if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
