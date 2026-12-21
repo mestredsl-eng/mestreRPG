@@ -48,6 +48,7 @@ interface PropostaXpPersistida {
     fatoresRodada: FatorRodadaXp[];
     justificativas: Record<string, string>;
     indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
+    snapshotsRodada: Array<{ rodada: number; hash: string }>;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -489,12 +490,21 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const dataEncontro = objeto(encontro.data) ?? {};
+    const snapshot = participantesDoSnapshot(encontro.participantes);
+    const avaliacaoXp = avaliarSnapshotsXpEncontro(dataEncontro, snapshot, encontro.rodada);
     const existente = propostaDoEncontro(dataEncontro);
     if (existente) {
       if (existente.requestId === dados.requestId && existente.payloadHash === payloadHash) {
         return { replay: true, proposta: existente } as const;
       }
       return { erro: "Este encontro já possui proposta; ajuste, aprove ou rejeite a proposta existente", codigo: "proposta_existente", status: 409 } as const;
+    }
+    if (!avaliacaoXp.ok) {
+      return {
+        erro: "Os snapshots automáticos por rodada estão ausentes, incompletos ou divergentes; não é seguro criar proposta XP",
+        codigo: avaliacaoXp.motivo ?? "snapshots_xp_invalidos",
+        status: 409,
+      } as const;
     }
 
     const desafio = buscarDesafioNaTx(tx, campaignId, encontro, dados.desafioCharacterId);
@@ -506,7 +516,6 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       } as const;
     }
 
-    const snapshot = participantesDoSnapshot(encontro.participantes);
     const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes, dataEncontro.acoes);
     if (!metricas.completa) {
       return {
@@ -582,6 +591,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         fatoresRodada: dados.fatoresRodada,
         justificativas,
         indicadoresAutomaticos,
+        snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
+          rodada: snapshot.rodada,
+          hash: snapshot.hash,
+        })),
       },
       calculo,
     };
