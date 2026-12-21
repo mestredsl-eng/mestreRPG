@@ -23,6 +23,9 @@ interface FormLugar {
   posX: string;
   posY: string;
   descricao: string;
+  imagemCenaFileId: string;
+  imagemCenaArquivo: File | null;
+  removerImagemCena: boolean;
 }
 
 interface Arrasto {
@@ -63,7 +66,8 @@ const slugDe = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 
 function formVazio(): FormLugar {
   return { alvo: null, nome: "", placeTypeId: "", tipoCustom: "", territoryId: "", parentId: "",
-    acesso: "livre", acessoRegra: "", posX: "", posY: "", descricao: "" };
+    acesso: "livre", acessoRegra: "", posX: "", posY: "", descricao: "",
+    imagemCenaFileId: "", imagemCenaArquivo: null, removerImagemCena: false };
 }
 
 function formMarcadorVazio(): FormMarcadorMapa {
@@ -179,6 +183,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
   const [caminhoAcesso, setCaminhoAcesso] = useState<"livre" | "condicionado" | "restrito">("livre");
   const [caminhoRegra, setCaminhoRegra] = useState("");
   const [caminhoVisibilidade, setCaminhoVisibilidade] = useState<"publica" | "mestre">("publica");
+  const [caminhoDistanciaMetros, setCaminhoDistanciaMetros] = useState("");
   const [pontosIntermediarios, setPontosIntermediarios] = useState<PontoCaminho[]>([]);
   // Mantém a mesma chave caso o POST seja gravado e a atualização da lista falhe.
   const caminhoRequestPendente = useRef<{ assinatura: string; requestId: string } | null>(null);
@@ -1016,6 +1021,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCaminhoAcesso("livre");
     setCaminhoRegra("");
     setCaminhoVisibilidade("publica");
+    setCaminhoDistanciaMetros("");
     setPontosIntermediarios([]);
     setCaminhoFormAberto(true);
     setEditorStatus({ tipo: null, mensagem: "" });
@@ -1046,6 +1052,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
     setCaminhoAcesso(caminho.acesso ?? "livre");
     setCaminhoRegra(caminho.acessoRegra ?? "");
     setCaminhoVisibilidade(caminho.visibilidade ?? "publica");
+    setCaminhoDistanciaMetros(caminho.distanciaMetros == null ? "" : String(caminho.distanciaMetros));
     setPontosIntermediarios((caminho.geometria ?? []).slice(1, -1));
     setCaminhoFormAberto(true);
     setEditorStatus({ tipo: null, mensagem: "" });
@@ -1073,6 +1080,14 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       setEditorStatus({ tipo: "erro", mensagem: "Informe a condição de acesso." });
       return;
     }
+    const distanciaInformada = caminhoDistanciaMetros.trim();
+    const distanciaMetros = distanciaInformada === "" ? null : Number(distanciaInformada);
+    if (distanciaMetros !== null
+      && (!/^\d+$/.test(distanciaInformada) || !Number.isSafeInteger(distanciaMetros)
+        || distanciaMetros <= 0 || distanciaMetros > 100_000_000)) {
+      setEditorStatus({ tipo: "erro", mensagem: "Informe uma distância física inteira entre 1 e 100.000.000 metros, ou deixe em branco se for desconhecida." });
+      return;
+    }
     setSalvandoEditor(true);
     try {
       const original = caminhoEditandoId ? caminhos.find((r) => r.id === caminhoEditandoId) : null;
@@ -1097,6 +1112,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         // conexão existente. Um caminho novo sem geometria continua sem mapa.
         mapaFileId: mapaFinal,
         geometria: geometriaFinal,
+        distanciaMetros,
       };
       if (caminhoEditandoId) {
         const { caminho } = await api.caminhoAtualizar(campaignId, caminhoEditandoId, payload);
@@ -1341,6 +1357,9 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       acessoRegra: l.acessoRegra ?? "", posX: l.posX == null ? "" : String(l.posX),
       posY: l.posY == null ? "" : String(l.posY),
       descricao: typeof l.data?.descricao === "string" ? l.data.descricao : "",
+      imagemCenaFileId: l.imagemCenaFileId ?? "",
+      imagemCenaArquivo: null,
+      removerImagemCena: false,
     });
   };
 
@@ -1369,6 +1388,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       const data = { ...(form.alvo?.data ?? {}) };
       if (form.descricao.trim()) data.descricao = form.descricao.trim();
       else delete data.descricao;
+      let imagemCenaFileId = form.removerImagemCena ? null : form.imagemCenaFileId || null;
+      if (form.imagemCenaArquivo) {
+        const arquivoCena = await api.enviarArquivo(campaignId, form.imagemCenaArquivo, {
+          displayName: `Cena - ${form.nome.trim()}`,
+          description: `Imagem panorâmica da cena em ${form.nome.trim()}`,
+          category: "imagem-cena",
+          visibility: "publica",
+        });
+        imagemCenaFileId = arquivoCena.id;
+      }
       const payload: LugarInput = {
         nome: form.nome.trim(), tipo,
         placeTypeId: tipoSelecionado?.id ?? null,
@@ -1376,7 +1405,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         parentId: form.parentId || null,
         acesso: form.acesso,
         acessoRegra: form.acesso === "condicionado" ? form.acessoRegra.trim() : null,
-        posX: x, posY: y, data,
+        posX: x, posY: y, data, imagemCenaFileId,
       };
       if (form.alvo) {
         const { tipo: _tipoImutavel, ...patch } = payload;
@@ -1712,6 +1741,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
                 </select>
               </label>
             </div>
+            <label>
+              Distância física real (metros)
+              <input type="number" min={1} max={100000000} step={1}
+                value={caminhoDistanciaMetros}
+                onChange={(e) => setCaminhoDistanciaMetros(e.target.value)}
+                placeholder="Vazio = distância desconhecida" />
+            </label>
+            <p className="meta">
+              Informe a medida física da conexão. O traçado e as coordenadas do mapa servem apenas para desenho e nunca são convertidos em quilômetros ou ETA.
+            </p>
             {caminhoAcesso === "condicionado" && (
               <label>Condição de acesso
                 <input value={caminhoRegra} onChange={(e) => setCaminhoRegra(e.target.value)} maxLength={500} required />
@@ -1741,7 +1780,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
               const destino = lugaresPorEndpoint.get(r.destinoPlaceId)?.nome ?? "Destino desconhecido";
               return (
                 <div className="linha-entre caminho-registro" key={r.id}>
-                  <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"}</small></span>
+                  <span><strong>{origem}</strong> {r.sentido === "bidirecional" ? "↔" : r.sentido === "destino_para_origem" ? "←" : "→"} <strong>{destino}</strong><small>{r.tipo} · {r.acesso ?? "livre"} · {r.visibilidade === "mestre" ? "Mestre" : "público"} · {r.distanciaMetros == null ? "distância não medida" : `${r.distanciaMetros.toLocaleString("pt-BR")} m`}</small></span>
                   <div className="linha">
                     <button type="button" className="mini secundario" disabled={salvandoEditor} onClick={() => editarCaminho(r)}>Editar</button>
                     <button type="button" className="mini perigo" disabled={salvandoEditor} onClick={() => void arquivarCaminho(r)}>Arquivar</button>
@@ -2064,6 +2103,26 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             </label>
             {form.acesso === "condicionado" && <label>Condição de entrada<input value={form.acessoRegra} onChange={(e) => setForm({ ...form, acessoRegra: e.target.value })} maxLength={500} required /></label>}
             <label>Descrição<textarea value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} rows={3} maxLength={2000} /></label>
+            <fieldset className="campo-imagem-cena">
+              <legend>Imagem da visão do personagem</legend>
+              <p className="meta">Envie uma imagem panorâmica que represente o que um personagem vê ao entrar neste local. Ela será exibida somente quando o local estiver no alcance de percepção e o arquivo estiver autorizado.</p>
+              {form.imagemCenaFileId && !form.removerImagemCena && !form.imagemCenaArquivo && (
+                <img className="previa-imagem-cena" src={api.urlArquivo(campaignId, form.imagemCenaFileId)} alt="Imagem panorâmica atual da cena" />
+              )}
+              {form.imagemCenaArquivo && <p className="meta">Nova imagem selecionada: {form.imagemCenaArquivo.name}</p>}
+              <label>Selecionar imagem da cena
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(evento) => {
+                  const arquivo = evento.target.files?.[0] ?? null;
+                  setForm({ ...form, imagemCenaArquivo: arquivo, removerImagemCena: false });
+                }} />
+              </label>
+              {(form.imagemCenaFileId || form.imagemCenaArquivo) && (
+                <button type="button" className="secundario" disabled={ocupado}
+                  onClick={() => setForm({ ...form, imagemCenaFileId: "", imagemCenaArquivo: null, removerImagemCena: true })}>
+                  Remover imagem da cena
+                </button>
+              )}
+            </fieldset>
             <fieldset>
               <legend>Posição no mapa (opcional)</legend>
               <p className="meta">Use valores normalizados de 0 a 1. A posição é usada para estimar distâncias do Uber. Deixe os dois campos vazios se o local ainda não tiver posição.</p>

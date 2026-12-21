@@ -1290,7 +1290,7 @@ function ModalElemento({
   };
 
   return (
-    <div className="modal-fundo" onClick={onFechar}>
+    <button type="button" className="modal-fundo" onClick={onFechar}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>{elemento ? `Editar: ${elemento.name}` : "Novo elemento"}</h3>
         <form onSubmit={submit} className="formulario">
@@ -1370,7 +1370,7 @@ function ModalElemento({
           </div>
         </form>
       </div>
-    </div>
+    </button>
   );
 }
 

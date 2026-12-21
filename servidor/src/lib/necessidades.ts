@@ -37,6 +37,7 @@ import type { ConfigSangue } from "./sangue.js";
 import { mundoAgoraNaTx } from "./relogio-mundo-tx.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import type { Tx } from "./titularidade.js";
+import { ehItemCaixaoPessoal } from "./caixao-inventario.js";
 
 const HORA_MUNDO_MS = 60 * 60 * 1000;
 const LIMITE_PEDIDOS = 100;
@@ -363,6 +364,22 @@ function classificarItemNecessidade(
 export function primeiroItemCompativelComNecessidadeNaTx(
   tx: Tx, characterId: string, tipo: "comer" | "beber",
 ): string | null {
+  const [personagem] = tx.select({ data: characters.data }).from(characters)
+    .where(eq(characters.id, characterId)).limit(1).all();
+  if (!personagem) return null;
+  const dadosPersonagem = personagem.data && typeof personagem.data === "object" && !Array.isArray(personagem.data)
+    ? personagem.data as Record<string, unknown> : {};
+  const estadoVampiro = dadosPersonagem.__vampiro && typeof dadosPersonagem.__vampiro === "object"
+    && !Array.isArray(dadosPersonagem.__vampiro)
+    ? dadosPersonagem.__vampiro as Record<string, unknown> : {};
+  const caixaoId = typeof estadoVampiro.caixaoInventoryEntryId === "string"
+    ? estadoVampiro.caixaoInventoryEntryId : null;
+  // json_type distingue chave ausente de chave presente com valor JSON null.
+  // A reserva é a própria presença da chave, não o formato/conteúdo do valor.
+  const semMarcadorCaixao = sql`json_type(${inventoryEntries.data}, '$.__caixaoVampirico') IS NULL`;
+  const semVinculoCaixao = caixaoId
+    ? sql`${inventoryEntries.id} <> ${caixaoId}`
+    : sql`true`;
   const padroes = tipo === "comer"
     ? ["%comida%", "%alimento%", "%comest%", "%racao%", "%lanche%", "%refeicao%", "%merenda%"]
     : ["%bebida%", "%drink%", "%agua%", "%refrigerante%", "%suco%", "%cerveja%", "%vinho%", "%cafe%", "%whisky%", "%gin%", "%vodka%", "%destilado%"];
@@ -387,16 +404,19 @@ export function primeiroItemCompativelComNecessidadeNaTx(
   }).from(inventoryEntries).where(and(
     eq(inventoryEntries.characterId, characterId),
     sql`${inventoryEntries.quantity} >= 1`,
+    semMarcadorCaixao,
+    semVinculoCaixao,
     compativel,
   )).orderBy(asc(inventoryEntries.id)).limit(1).all();
-  if (!item || classificarItemNecessidade(item, { comer: 0, beber: 0 })?.tipo !== tipo) return null;
+  if (!item || ehItemCaixaoPessoal(personagem.data, item)
+      || classificarItemNecessidade(item, { comer: 0, beber: 0 })?.tipo !== tipo) return null;
   return item.id;
 }
 
 /** Lugar atual permite ação sanitária: place_type da categoria
  *  'saneamento' (catálogo da campanha) ou slug canônico 'esgoto', OU
  *  data.sanitario=true no world_place (contrato §7). */
-function lugarPermiteSanitarioNaTx(
+export function lugarPermiteSanitarioNaTx(
   tx: Tx, place: typeof worldPlaces.$inferSelect,
 ): boolean {
   const dados = place.data && typeof place.data === "object" && !Array.isArray(place.data)
@@ -510,6 +530,11 @@ export function satisfazerNecessidadeNaTx(
       .where(and(eq(inventoryEntries.id, pedido.itemId), eq(inventoryEntries.characterId, p.id)))
       .limit(1).all();
     if (!item || item.quantity <= 0) throw new NecessidadeErro(422, "item_inexistente");
+    const [personagemAtual] = tx.select({ data: characters.data }).from(characters)
+      .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId))).limit(1).all();
+    if (ehItemCaixaoPessoal(personagemAtual?.data ?? p.data, item)) {
+      throw new NecessidadeErro(409, "caixao_pessoal_protegido");
+    }
     const cls = classificarItemNecessidade(item, cfg.pontos);
     const medidor = pedido.tipo === "comer" ? "fome" : "hidratacao";
     const tipoItem = pedido.tipo === "comer" ? "comer" : "beber";

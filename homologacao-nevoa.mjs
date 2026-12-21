@@ -65,11 +65,22 @@ async function irMesa(page) {
   await page.getByText("Campanha Teste", { exact: true }).first().click();
   await page.locator(".abas button", { hasText: "Mesa" }).first().click();
 }
-async function abrirSessao(page, nome) {
+async function abrirSessao(page, nome, aguardarPresenca = true) {
   const linha = page.locator("tr.clicavel", { hasText: nome });
   await linha.first().waitFor({ timeout: 15000 });
   await linha.first().click();
   await page.locator(".mesa-vtt").first().waitFor({ timeout: 15000 });
+  // O card da mesa aparece antes de o ACK mesa:entrar confirmar o join
+  // Socket.IO. Aguardar presença evita emitir mutações antes da entrada.
+  // Em cenários de servidor offline, a presença só pode ser aguardada
+  // depois da reconexão; nesse caso o teste valida o connect mais adiante.
+  if (aguardarPresenca) {
+    await page.waitForFunction(() => {
+      const resumo = [...document.querySelectorAll(".mesa-view p.meta")]
+        .find((el) => el.textContent?.includes("Online:"));
+      return !!resumo && !/Online:\s*ninguém\b/.test(resumo.textContent ?? "");
+    }, null, { timeout: 20000 });
+  }
 }
 const temControle = (page) => page.getByRole("button", { name: /pincel de névoa/i }).count();
 const statusNevoa = async (page) =>
@@ -565,10 +576,10 @@ try {
 
   // mapa pelo mestre (sessão A)
   await pgM.locator(".mesa-vtt input[type=file]").setInputFiles(PNG_PATH);
-  await pgM.locator(".vtt-tabuleiro").waitFor({ timeout: 10000 });
-  await pgJ.locator(".vtt-tabuleiro").waitFor({ timeout: 10000 });
-  await pgE.locator(".vtt-tabuleiro").waitFor({ timeout: 10000 });
-  await pgM2.locator(".vtt-tabuleiro").waitFor({ timeout: 10000 });
+  await pgM.locator(".vtt-tabuleiro").waitFor({ timeout: 15000 });
+  await pgJ.locator(".vtt-tabuleiro").waitFor({ timeout: 15000 });
+  await pgE.locator(".vtt-tabuleiro").waitFor({ timeout: 15000 });
+  await pgM2.locator(".vtt-tabuleiro").waitFor({ timeout: 15000 });
   t("mapa visível aos 4 participantes", true);
 
   // tokens: Ana (dono jogador1) e Beto (dono jogador2)
@@ -1153,7 +1164,7 @@ try {
   // derruba o servidor ANTES de abrir a sessão: pgX monta a tela com o
   // socket morto — a entrada só pode ocorrer quando o connect acontecer
   await encerrarServidor(proc);
-  await abrirSessao(pgX, "Mesa Névoa Alfa");
+  await abrirSessao(pgX, "Mesa Névoa Alfa", false);
   proc = subirServidor(PORTA, { banco: BANCO, arquivos: ARQ, backups: BKS, env: ENV_PAUSA });
   proc.stderr.on("data", () => {});
   await esperarSaudavel(BASE, proc);

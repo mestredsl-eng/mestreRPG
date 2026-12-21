@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
+      - docs/v114-exp1-celulas-secretas # base empilhada da PR #563 (N-VIVO-5)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
@@ -12,7 +14,6 @@ on:
       - feat/mesa-virtual-mapas-tokens
       - feat/mesa-virtual-nevoa-backend
       - feat/mesa-virtual-nevoa-frontend
-      - feat/n-mapa-5-mapa-cena-jogadores-npcs # base da visão mundial NPC empilhada sobre N-MAPA-5
       - feat/convites-internos-guilda-api
       - feat/guilda-responsavel-backend
       - feat/issue-186-sangue-core
@@ -61,6 +62,7 @@ on:
     branches:
       - main
       - integracao/acervo
+      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
   workflow_dispatch:
     inputs:
       pr_number:
@@ -144,6 +146,16 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Integridade da cadeia e geração de migrations SQLite (Drizzle v6/v7)
+        run: |
+          npm run test:db-migrations --workspace servidor
+          npm run db:check --workspace servidor
+          npm run db:verify-generate --workspace servidor
+          npm run db:generate --workspace servidor
+      - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
+        run: npx tsx --test servidor/testes/geocodificacao.test.ts
+      - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
+        run: node teste-522-mapa-residencia.mjs
       - name: Testes da configuração inicial da população NPC N2a (#522)
         run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
       - name: Testes da validação de Poder por natureza na ficha (#522)
@@ -252,6 +264,10 @@ jobs:
         run: npx tsx --test servidor/testes/combate-cenas.test.ts
       - name: Testes unitários da regeneração natural do Lobisomem (#522 ESP-R1)
         run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
+      - name: Testes unitários da linhagem e condição de caixão Vampírico (#522 N-VAMP)
+        run: npx tsx --test servidor/testes/vampiros.test.ts
+      - name: Homologação HTTP/SQLite do ciclo de vida Vampírico (#522 N-VAMP)
+        run: node teste-522-vampiros-http.mjs
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
         run: node teste-286-combate-c2.mjs
       - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
@@ -264,12 +280,29 @@ jobs:
         run: npx tsx --test servidor/testes/npc-tier.test.ts
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
+      - name: Testes de ETA, escolha e transporte público NPC (N-VIVO-5)
+        run: npx tsx --test servidor/testes/npc-transporte.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
         run: node teste-286-n1-detalhe.mjs
       - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
         run: node teste-522-n-vivo-1.mjs
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
+      - name: Testes de ACL transacional das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes.test.ts
+      - name: Testes de ACL transacional das instalações compartimentadas (EXP-1)
+        run: |
+          if [ -f servidor/testes/instalacoes-experimentais.test.ts ]; then
+            npx tsx --test servidor/testes/instalacoes-experimentais.test.ts
+          else
+            echo "Teste EXP-1 ausente nesta ref — será executado na PR dependente"
+          fi
+      - name: Testes de ACL por observador de facções (SOC-1)
+        run: npm run test:faccoes --workspace servidor
+      - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
+        run: node teste-522-soc1-http.mjs
+      - name: Testes de exportação e restauração das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes-export.test.ts
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
@@ -401,7 +434,8 @@ jobs:
 
   auto_update_windows:
     name: Auto-update — Windows (npm.cmd + Git)
-    runs-on: windows-latest
+    # Keep node-gyp's supported VS 2022 toolchain if better-sqlite3 prebuild download times out.
+    runs-on: windows-2022
     timeout-minutes: 30
     steps:
       - name: Resolver alvo da execução
@@ -633,18 +667,24 @@ jobs:
             homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
           )
+          # As suítes compartilham recursos pesados do runner (Chromium, CPU e memória).
+          # Executá-las sequencialmente evita timeouts/races sob contenção, sem retirar cobertura.
           falhas=()
           for s in "${arquivos[@]}"; do
             if [ ! -f "$s" ]; then
               echo "::error::Suíte obrigatória da v1.0.8 ausente: $s"
-              exit 1
+              falhas+=("$s (arquivo ausente)")
+              continue
             fi
-            echo "===== $s ====="
-            if ! node "$s"; then
+            echo "===== INÍCIO $s ====="
+            if node "$s"; then
+              echo "===== FIM OK $s ====="
+            else
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
           done
+
           if [ "${#falhas[@]}" -gt 0 ]; then
             echo "::error::Suítes obrigatórias com falha: ${falhas[*]}"
             exit 1

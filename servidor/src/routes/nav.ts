@@ -2,23 +2,29 @@
 // Contrato TG rev3 `7251267792` + rev3.1 `7299170814` (adendo INTER).
 // Visibilidade universal na campanha — `acesso` rege ENTRADA, não
 // visibilidade; `data` é mestre-only; projeção allowlist p/ demais.
-// Socket: ZERO emissão (N6) — navegação é REST-only no MVP.
+// Socket: apenas invalidação `mapa:atualizado` sem payload sensível; leituras continuam REST com ACL.
 import { Router, type Request, type Response } from "express";
 import { createHash, randomUUID } from "node:crypto";
 import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
-  characters, files, memberships, placeTypes, publicOrgans, shops, territories, territoryUtilities,
+  characters, files, inventoryEntries, memberships, placeTypes, publicOrgans, shops, territories, territoryUtilities,
   tests, travelRequests, vehicles, worldPlaces, worldRoutes,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { emitirCampanha } from "../lib/io.js";
 import { postUtilidadeStatus } from "./territorios.js";
-import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "../lib/caminhos.js";
+import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx, filtroMapaVisivelNaTxSql } from "../lib/caminhos.js";
+import { geocodificadorNominatim, GeocodificadorError } from "../lib/geocodificacao.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
+import {
+  lerEstadoVampiro, lerMarcadorCaixaoVampirico, retirarVampiroDoCaixao,
+  type EstadoVampiro,
+} from "../lib/vampiros.js";
 
 const db = getDb();
 export const navRouter = Router({ mergeParams: true });
@@ -35,6 +41,63 @@ const PROFUNDIDADE_MAX = 8;
 
 type Lugar = typeof worldPlaces.$inferSelect;
 type Pedido = typeof travelRequests.$inferSelect;
+type TxNav = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+type ResultadoTorporMovimento =
+  | { ok: true; torporInterrompido: boolean; caixaoAcompanhou: boolean }
+  | { ok: false; erro: string };
+
+function aplicarRegraTorporAoMoverNaTx(
+  tx: TxNav,
+  campaignId: string,
+  characterId: string,
+  transportaCaixaoPessoal: boolean,
+  aplicar: boolean,
+): ResultadoTorporMovimento {
+  const personagem = tx.select({ data: characters.data }).from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+  )).limit(1).get();
+  if (!personagem) return { ok: false, erro: "personagem_inexistente" };
+
+  const dados = (personagem.data ?? {}) as Record<string, unknown>;
+  if (!Object.prototype.hasOwnProperty.call(dados, "__vampiro")) {
+    return transportaCaixaoPessoal
+      ? { ok: false, erro: "caixao_sem_vinculo_vampirico" }
+      : { ok: true, torporInterrompido: false, caixaoAcompanhou: false };
+  }
+
+  const estado: EstadoVampiro | null = lerEstadoVampiro(dados);
+  if (!estado) return { ok: false, erro: "estado_vampirico_invalido" };
+  if (!estado.torporDentroCaixao) {
+    return transportaCaixaoPessoal
+      ? { ok: false, erro: "vampiro_fora_do_caixao" }
+      : { ok: true, torporInterrompido: false, caixaoAcompanhou: false };
+  }
+
+  const item = tx.select().from(inventoryEntries).where(and(
+    eq(inventoryEntries.id, estado.caixaoInventoryEntryId),
+    eq(inventoryEntries.characterId, characterId),
+  )).limit(1).get();
+  const marcador = item ? lerMarcadorCaixaoVampirico(item.data) : null;
+  if (!item || !marcador
+    || marcador.ownerCharacterId !== characterId
+    || marcador.inventoryEntryId !== item.id
+    || estado.caixaoDestruidoEm) {
+    return { ok: false, erro: "caixao_pessoal_indisponivel" };
+  }
+
+  if (transportaCaixaoPessoal) {
+    return { ok: true, torporInterrompido: false, caixaoAcompanhou: true };
+  }
+  if (aplicar) {
+    const novoEstado = retirarVampiroDoCaixao(estado);
+    const novosDados = { ...dados, __vampiro: novoEstado };
+    tx.update(characters).set({ data: novosDados, updatedAt: new Date() })
+      .where(eq(characters.id, characterId)).run();
+  }
+  return { ok: true, torporInterrompido: true, caixaoAcompanhou: false };
+}
 
 // ---------- schemas ----------
 const lugarCreateSchema = z.object({
@@ -49,6 +112,7 @@ const lugarCreateSchema = z.object({
   posX: z.number().min(0).max(1).nullish(),
   posY: z.number().min(0).max(1).nullish(),
   mapaFileId: z.string().min(1).nullish(),
+  imagemCenaFileId: z.string().min(1).nullish(),
   placeTypeId: z.number().int().positive().nullish(),
   data: z.record(z.string(), z.unknown()).optional(),
 }).strict();
@@ -74,6 +138,8 @@ const deslocamentoSchema = z.object({
 const decidirSchema = z.object({
   acao: z.enum(["autorizar", "negar"]),
   motivo: z.string().max(500).nullish(),
+  /** Declaração do Mestre; nunca aceita do contexto livre do solicitante. */
+  transportaCaixaoPessoal: z.boolean().optional(),
 });
 const motivoSchema = z.object({ motivo: z.string().max(500).nullish() });
 
@@ -91,6 +157,8 @@ const caminhoCreateSchema = z.object({
   visibilidade: z.enum(["publica", "mestre"]).default("publica"),
   mapaFileId: z.string().min(1).nullish(),
   geometria: z.array(pontoCaminhoSchema).max(256).default([]),
+  // Medida física em metros; NULL significa que ainda não foi medida.
+  distanciaMetros: z.number().int().min(1).max(100_000_000).nullable().optional(),
   requestId: z.string().min(1).max(120).nullish(),
 }).strict();
 const caminhoPatchSchema = z.object({
@@ -103,6 +171,7 @@ const caminhoPatchSchema = z.object({
   visibilidade: z.enum(["publica", "mestre"]).optional(),
   mapaFileId: z.string().min(1).nullish(),
   geometria: z.array(pontoCaminhoSchema).max(256).optional(),
+  distanciaMetros: z.number().int().min(1).max(100_000_000).nullable().optional(),
 }).strict();
 
 const vincularSchema = z.object({ testeId: z.string().min(1) });
@@ -118,15 +187,28 @@ function lugarPublico(l: Lugar, mapaOk: boolean) {
     id: l.id, nome: l.nome, tipo: l.tipo, placeTypeId: l.placeTypeId,
     territoryId: l.territoryId, parentId: l.parentId,
     acesso: l.acesso, acessoRegra: l.acessoRegra,
-    posX: l.posX, posY: l.posY,
+    // Coordenadas são relativas à imagem e não podem sobreviver à ACL dela.
+    posX: mapaOk ? l.posX : null, posY: mapaOk ? l.posY : null,
     createdAt: l.createdAt,
   };
   if (mapaOk && l.mapaFileId) out.mapaFileId = l.mapaFileId;
   return out;
 }
 
-function lugarMestre(l: Lugar) {
-  return { ...lugarPublico(l, true), organId: l.organId, shopId: l.shopId, mapaFileId: l.mapaFileId, data: l.data, arquivado: l.arquivado, updatedAt: l.updatedAt };
+function lugarMestre(l: Lugar, mapaOk = true) {
+  return {
+    ...lugarPublico(l, mapaOk),
+    organId: l.organId,
+    shopId: l.shopId,
+    // Mestre mantém coordenadas órfãs para poder reparar/vincular o mapa.
+    posX: l.posX, posY: l.posY,
+    ...(mapaOk ? { mapaFileId: l.mapaFileId } : {}),
+    data: l.data,
+    imagemCenaFileId: typeof (l.data as Record<string, unknown> | null)?.imagemCenaFileId === "string"
+      ? (l.data as Record<string, unknown>).imagemCenaFileId as string : null,
+    arquivado: l.arquivado,
+    updatedAt: l.updatedAt,
+  };
 }
 
 function pedidoPublico(p: Pedido) {
@@ -147,11 +229,12 @@ function pedidoMestre(p: Pedido) {
  *  Para visibility=selecionada, aplica a mesma regra de destinatários usada
  *  por arquivoVisivel: usuário ou membership consta em recipients. */
 function mapaVisivel(
-  file: { status: string; visibility: string; recipients: unknown } | undefined,
+  file: { campaignId: string; status: string; visibility: string; recipients: unknown } | undefined,
+  campaignId: string,
   mestre: boolean,
   membershipIds: Set<string>,
 ): boolean {
-  if (!file) return false;
+  if (!file || file.campaignId !== campaignId) return false;
   if (mestre) return true;
   if (file.status !== "aprovado") return false;
   if (file.visibility === "publica") return true;
@@ -160,19 +243,24 @@ function mapaVisivel(
   return recipients.some((id) => typeof id === "string" && membershipIds.has(id));
 }
 
-async function arquivosPorId(ids: (string | null)[]): Promise<Map<string, { status: string; visibility: string; recipients: unknown }>> {
+async function arquivosPorId(campaignId: string, ids: (string | null)[]): Promise<Map<string, { campaignId: string; status: string; visibility: string; recipients: unknown }>> {
   const unicos = [...new Set(ids.filter((x): x is string => !!x))];
-  const mapa = new Map<string, { status: string; visibility: string; recipients: unknown }>();
+  const mapa = new Map<string, { campaignId: string; status: string; visibility: string; recipients: unknown }>();
   if (unicos.length === 0) return mapa;
-  const rows = await db.select({ id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients })
-    .from(files).where(sql`${files.id} in (${sql.join(unicos.map((i) => sql`${i}`), sql`, `)})`).all();
+  const rows = await db.select({
+    id: files.id, campaignId: files.campaignId, status: files.status,
+    visibility: files.visibility, recipients: files.recipients,
+  }).from(files).where(and(
+    eq(files.campaignId, campaignId),
+    inArray(files.id, unicos),
+  )).all();
   for (const r of rows) mapa.set(r.id, r);
   return mapa;
 }
 
 
-function caminhoMestre(r: typeof worldRoutes.$inferSelect) {
-  return { ...r };
+function caminhoMestre(r: typeof worldRoutes.$inferSelect, mapaOk = true) {
+  return mapaOk ? { ...r } : { ...r, mapaFileId: null };
 }
 
 function caminhoPublico(r: typeof worldRoutes.$inferSelect, mapaOk: boolean) {
@@ -182,7 +270,9 @@ function caminhoPublico(r: typeof worldRoutes.$inferSelect, mapaOk: boolean) {
     destinoPlaceId: r.destinoPlaceId,
     tipo: r.tipo,
     sentido: r.sentido,
-    geometria: r.geometria,
+    // Coordenadas são relativas à imagem: jogador sem mapa autorizado
+    // não deve receber geometria órfã que não pode posicionar/renderizar.
+    geometria: mapaOk ? r.geometria : [],
     ...(mapaOk && r.mapaFileId ? { mapaFileId: r.mapaFileId } : {}),
   };
 }
@@ -235,7 +325,7 @@ async function validarCaminhoNaCampanha(
   return null;
 }
 
-async function validarRefs(cid: string, b: { organId?: string | null; shopId?: string | null; territoryId?: string | null; mapaFileId?: string | null }): Promise<string | null> {
+async function validarRefs(cid: string, b: { organId?: string | null; shopId?: string | null; territoryId?: string | null; mapaFileId?: string | null; imagemCenaFileId?: string | null }): Promise<string | null> {
   if (b.organId) {
     const o = await db.select({ id: publicOrgans.id }).from(publicOrgans)
       .where(and(eq(publicOrgans.id, b.organId), eq(publicOrgans.campaignId, cid))).get();
@@ -255,6 +345,14 @@ async function validarRefs(cid: string, b: { organId?: string | null; shopId?: s
     const f = await db.select({ id: files.id }).from(files)
       .where(and(eq(files.id, b.mapaFileId), eq(files.campaignId, cid))).get();
     if (!f) return "mapaFileId_invalido";
+  }
+  if (b.imagemCenaFileId) {
+    const f = await db.select({ id: files.id, fileName: files.fileName, mimeType: files.mimeType })
+      .from(files).where(and(eq(files.id, b.imagemCenaFileId), eq(files.campaignId, cid))).get();
+    if (!f) return "imagemCenaFileId_invalido";
+    const pareceImagem = (f.mimeType ?? "").startsWith("image/")
+      || /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(f.fileName);
+    if (!pareceImagem) return "imagem_cena_precisa_ser_imagem";
   }
   return null;
 }
@@ -323,7 +421,10 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
         acesso: b.acesso, acessoRegra: b.acesso === "condicionado" ? b.acessoRegra!.trim() : null,
         posX: b.posX ?? null, posY: b.posY ?? null,
         mapaFileId: b.mapaFileId ?? null, placeTypeId: b.placeTypeId ?? null,
-        data: b.data ?? {},
+        data: {
+          ...(b.data ?? {}),
+          ...(b.imagemCenaFileId !== undefined ? { imagemCenaFileId: b.imagemCenaFileId } : {}),
+        },
         createdAt: agora, updatedAt: agora,
       }).run();
       registrarEventoCivil(tx, {
@@ -336,6 +437,7 @@ navRouter.post("/lugares", requirePapel("mestre"), async (req, res) => {
     return erro(res, 409, "lugar_conflito");
   }
   const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.status(201).json({ lugar: lugarMestre(lugar!) });
 });
 
@@ -431,8 +533,12 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
           id: paginaMapa[paginaMapa.length - 1].id,
         })).toString("base64url")
       : null;
+    const arquivosMapa = await arquivosPorId(cid, paginaMapa.map((l) => l.mapaFileId));
     return res.json({
-      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => lugar),
+      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => ({
+        ...lugar,
+        mapaFileId: lugar.mapaFileId && arquivosMapa.has(lugar.mapaFileId) ? lugar.mapaFileId : null,
+      })),
       nextCursor: nextCursorMapa,
     });
   }
@@ -443,15 +549,15 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
     .limit(limite + 1).all();
   const pagina = rows.slice(0, limite);
   const temMais = rows.length > limite;
-  const arquivos = mestre ? null : await arquivosPorId(pagina.map((l) => l.mapaFileId));
+  const arquivos = await arquivosPorId(cid, pagina.map((l) => l.mapaFileId));
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
   const nextCursor = temMais && pagina.length
     ? Buffer.from(JSON.stringify({ ms: pagina[pagina.length - 1].createdAt.getTime(), id: pagina[pagina.length - 1].id })).toString("base64url")
     : null;
   res.json({
     lugares: pagina.map((l) => mestre
-      ? lugarMestre(l)
-      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos?.get(l.mapaFileId) : undefined, false, membershipIdsMapa))),
+      ? lugarMestre(l, !l.mapaFileId || arquivos.has(l.mapaFileId))
+      : lugarPublico(l, mapaVisivel(l.mapaFileId ? arquivos.get(l.mapaFileId) : undefined, cid, false, membershipIdsMapa))),
     nextCursor,
   });
 });
@@ -464,10 +570,14 @@ navRouter.get("/lugares/:id", requirePapel(...LEITURA), async (req, res) => {
   const mestre = isMestre(req);
   // P3 TG 7320984498: arquivado some também do detalhe p/ não-mestre
   if (!mestre && lugar.arquivado) return erro(res, 404, "lugar_inexistente");
-  if (mestre) return res.json({ lugar: lugarMestre(lugar) });
-  const arq = lugar.mapaFileId ? (await arquivosPorId([lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
+  if (mestre) {
+    const arquivoValido = !lugar.mapaFileId
+      || (await arquivosPorId(cid, [lugar.mapaFileId])).has(lugar.mapaFileId);
+    return res.json({ lugar: lugarMestre(lugar, arquivoValido) });
+  }
+  const arq = lugar.mapaFileId ? (await arquivosPorId(cid, [lugar.mapaFileId])).get(lugar.mapaFileId) : undefined;
   const membershipIdsMapa = new Set([req.usuario!.id, req.membership!.id]);
-  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, false, membershipIdsMapa)) });
+  res.json({ lugar: lugarPublico(lugar, mapaVisivel(arq, cid, false, membershipIdsMapa)) });
 });
 
 // I1: alias literal do contrato — POST /utilities/:id/status (o
@@ -555,7 +665,17 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
     const invC = validarCoords({ posX: b.posX !== undefined ? b.posX : atual.posX, posY: b.posY !== undefined ? b.posY : atual.posY });
     if (invC) return erro(res, 400, invC);
   }
-  const refs = { organId: b.organId ?? atual.organId, shopId: b.shopId ?? atual.shopId, territoryId: b.territoryId ?? atual.territoryId, mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId };
+  const dadosAtuais = atual.data && typeof atual.data === "object" && !Array.isArray(atual.data)
+    ? atual.data as Record<string, unknown> : {};
+  const refs = {
+    organId: b.organId ?? atual.organId,
+    shopId: b.shopId ?? atual.shopId,
+    territoryId: b.territoryId ?? atual.territoryId,
+    mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
+    imagemCenaFileId: b.imagemCenaFileId !== undefined
+      ? b.imagemCenaFileId
+      : typeof dadosAtuais.imagemCenaFileId === "string" ? dadosAtuais.imagemCenaFileId : null,
+  };
   const invR = await validarRefs(cid, refs); if (invR) return erro(res, 404, invR);
   if (b.placeTypeId !== undefined) {
     const invT = await validarPlaceType(b.placeTypeId); if (invT) return erro(res, 400, invT);
@@ -572,8 +692,15 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
       posY: b.posY !== undefined ? b.posY : atual.posY,
       mapaFileId: refs.mapaFileId,
       ...(b.placeTypeId !== undefined ? { placeTypeId: b.placeTypeId } : {}),
-      ...(b.data !== undefined || b.servicos !== undefined
-        ? { data: { ...(atual.data ?? {}), ...(b.data ?? {}), ...(b.servicos !== undefined ? { servicos: b.servicos } : {}) } }
+      ...(b.data !== undefined || b.servicos !== undefined || b.imagemCenaFileId !== undefined
+        ? {
+            data: {
+              ...dadosAtuais,
+              ...(b.data ?? {}),
+              ...(b.servicos !== undefined ? { servicos: b.servicos } : {}),
+              ...(b.imagemCenaFileId !== undefined ? { imagemCenaFileId: b.imagemCenaFileId } : {}),
+            },
+          }
         : {}),
       updatedAt: agora,
     }).where(eq(worldPlaces.id, atual.id)).run();
@@ -585,6 +712,7 @@ navRouter.patch("/lugares/:id", requirePapel("mestre"), async (req, res) => {
     });
   });
   const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, atual.id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ lugar: lugarMestre(lugar!) });
 });
 
@@ -604,6 +732,7 @@ navRouter.post("/lugares/:id/arquivar", requirePapel("mestre"), async (req, res)
     });
   });
   const lugar = await db.select().from(worldPlaces).where(eq(worldPlaces.id, atual.id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ lugar: lugarMestre(lugar!) });
 });
 
@@ -648,8 +777,9 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
     )).orderBy(asc(worldRoutes.id)).limit(limite + 1).all();
     const temMais = pagina.length > limite;
     const rows = pagina.slice(0, limite);
+    const arquivosMapa = await arquivosPorId(cid, rows.map((r) => r.mapaFileId));
     return res.json({
-      caminhos: rows.map(caminhoMestre),
+      caminhos: rows.map((r) => caminhoMestre(r, !r.mapaFileId || arquivosMapa.has(r.mapaFileId))),
       visao: "mestre",
       nextCursor: temMais ? rows[rows.length - 1]?.id ?? null : null,
     });
@@ -699,23 +829,30 @@ navRouter.get("/caminhos", requirePapel(...LEITURA), async (req, res) => {
       eq(worldRoutes.visibilidade, "publica"),
       inArray(worldRoutes.origemPlaceId, alcance),
       inArray(worldRoutes.destinoPlaceId, alcance),
+      // A mesma ACL do motor BFS entra antes de LIMIT/OFFSET, impedindo
+      // que mapas privados consumam páginas ou revelem quantidade pelo cursor.
+      filtroMapaVisivelNaTxSql(cid, [req.usuario!.id, membership.id]),
     )).orderBy(asc(worldRoutes.id)).limit(limite + 1).offset(offsetJogador).all();
     const temMais = pagina.length > limite;
     const rows = pagina.slice(0, limite);
     const idsArquivos = [...new Set(rows.flatMap((r) => r.mapaFileId ? [r.mapaFileId] : []))];
     const arquivos = idsArquivos.length
       ? tx.select({
-          id: files.id, status: files.status, visibility: files.visibility, recipients: files.recipients,
-        }).from(files).where(inArray(files.id, idsArquivos)).all()
+          id: files.id, campaignId: files.campaignId, status: files.status,
+          visibility: files.visibility, recipients: files.recipients,
+        }).from(files).where(and(
+          eq(files.campaignId, cid),
+          inArray(files.id, idsArquivos),
+        )).all()
       : [];
     const arquivosPorId = new Map(arquivos.map((arquivo) => [arquivo.id, arquivo]));
     const membershipIdsMapa = new Set([req.usuario!.id, membership.id]);
     const visiveis = rows.filter((r) => !r.mapaFileId
-      || mapaVisivel(arquivosPorId.get(r.mapaFileId), false, membershipIdsMapa));
+      || mapaVisivel(arquivosPorId.get(r.mapaFileId), cid, false, membershipIdsMapa));
     return {
       ok: true as const,
       caminhos: visiveis.map((r) => caminhoPublico(
-        r, !!r.mapaFileId && mapaVisivel(arquivosPorId.get(r.mapaFileId), false, membershipIdsMapa),
+        r, !!r.mapaFileId && mapaVisivel(arquivosPorId.get(r.mapaFileId), cid, false, membershipIdsMapa),
       )),
       nextCursor: temMais ? String(offsetJogador + rows.length) : null,
     };
@@ -778,6 +915,7 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
         acessoRegra: acessoRegraGravada,
         visibilidade: b.visibilidade,
         mapaFileId: b.mapaFileId ?? null,
+        distanciaMetros: b.distanciaMetros ?? null,
         geometria: b.geometria,
         arquivado: false,
         requestId: b.requestId ?? null,
@@ -795,6 +933,7 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
         tipo: resultado.caminho.tipo,
         sentido: resultado.caminho.sentido,
       }, { campaignId: cid });
+      emitirCampanha(cid, "mapa:atualizado", {});
     }
     res.status(resultado.replay ? 200 : 201).json({
       caminho: caminhoMestre(resultado.caminho),
@@ -842,6 +981,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
       arquivado: true,
     }, { campaignId: cid });
     const atualizado = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
+    emitirCampanha(cid, "mapa:atualizado", {});
     return res.json({ caminho: caminhoMestre(atualizado!) });
   }
   const dadosNovo = {
@@ -853,6 +993,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     acessoRegra: b.acessoRegra !== undefined ? b.acessoRegra?.trim() ?? null : atual.acessoRegra,
     visibilidade: b.visibilidade ?? atual.visibilidade,
     mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
+    distanciaMetros: b.distanciaMetros !== undefined ? b.distanciaMetros : atual.distanciaMetros,
     geometria: b.geometria ?? atual.geometria,
   };
   const invalido = await validarCaminhoNaCampanha(cid, {
@@ -875,6 +1016,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     depois: { origemPlaceId: novo.origemPlaceId, destinoPlaceId: novo.destinoPlaceId },
   }, { campaignId: cid });
   const caminho = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
+  emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ caminho: caminhoMestre(caminho!) });
 });
 
@@ -890,6 +1032,7 @@ navRouter.post("/caminhos/:id/arquivar", requirePapel("mestre"), async (req, res
         .where(and(eq(worldRoutes.id, atual.id), eq(worldRoutes.campaignId, cid))).run();
     });
     await audit(req, "nav.caminho_arquivar", { id: atual.id }, { campaignId: cid });
+      emitirCampanha(cid, "mapa:atualizado", {});
   }
   const caminho = await db.select().from(worldRoutes).where(eq(worldRoutes.id, atual.id)).get();
   res.json({ caminho: caminhoMestre(caminho!) });
@@ -1086,7 +1229,12 @@ navRouter.get("/deslocamentos/:id", requirePapel("mestre", "jogador"), async (re
   res.json({ deslocamento: isMestre(req) ? pedidoMestre(p) : pedidoPublico(p) });
 });
 
-async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], p: Pedido) => { status?: number; erro?: string } | null) {
+async function transicaoPedido(
+  req: Request,
+  res: Response,
+  fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], p: Pedido) => { status?: number; erro?: string } | null,
+  depoisCommit?: () => void,
+) {
   const cid = campanhaId(req);
   const p0 = await carregarPedido(cid, req.params.id);
   if (!p0) return erro(res, 404, "deslocamento_inexistente");
@@ -1113,6 +1261,8 @@ async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<
     deslocamento: isMestre(req) ? pedidoMestre(atual!) : pedidoPublico(atual!),
     ...(dadosAtuais.destinoArquivado ? { destinoArquivado: true } : {}),
   });
+  // Executa efeitos externos somente depois do commit SQLite confirmado.
+  depoisCommit?.();
 }
 
 const acoesDeslocamento = {
@@ -1120,16 +1270,40 @@ const acoesDeslocamento = {
     const parsed = decidirSchema.safeParse(req.body ?? {});
     if (!parsed.success) return erro(res, 400, "dados_invalidos");
     const acao = parsed.data.acao;
+    if (acao === "negar" && parsed.data.transportaCaixaoPessoal !== undefined) {
+      return erro(res, 400, "caixao_so_pode_ser_declarado_em_viagem_autorizada");
+    }
+    const transportaCaixaoPessoal = acao === "autorizar"
+      && parsed.data.transportaCaixaoPessoal === true;
     const novoStatus = acao === "autorizar" ? "autorizado" : "indeferido";
     await transicaoPedido(req, res, (tx, p) => {
       if (p.status !== "pendente") return { status: 409, erro: "transicao_invalida" };
+      if (transportaCaixaoPessoal) {
+        const validacao = aplicarRegraTorporAoMoverNaTx(
+          tx, p.campaignId, p.characterId, true, false,
+        );
+        if (!validacao.ok) return { status: 409, erro: validacao.erro };
+      }
+      const dadosPedido = (p.data ?? {}) as Record<string, unknown>;
+      const dataNova = {
+        ...dadosPedido,
+        __torporTransporte: {
+          transportaCaixaoPessoal,
+          definidoPor: req.usuario!.id,
+        },
+      };
       tx.update(travelRequests).set({
-        status: novoStatus, decididoPor: req.usuario!.id, motivo: parsed.data.motivo ?? null, updatedAt: new Date(),
+        status: novoStatus,
+        decididoPor: req.usuario!.id,
+        motivo: parsed.data.motivo ?? null,
+        data: dataNova,
+        updatedAt: new Date(),
       }).where(eq(travelRequests.id, p.id)).run();
       registrarEventoCivil(tx, {
         campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
         acao: "deslocamento.decidir", entidade: "travel_request", entidadeId: p.id,
-        antes: { status: p.status }, depois: { status: novoStatus },
+        antes: { status: p.status },
+        depois: { status: novoStatus, transportaCaixaoPessoal },
       });
       return null;
     });
@@ -1137,11 +1311,25 @@ const acoesDeslocamento = {
   iniciar: async (req: Request, res: Response) => {
     await transicaoPedido(req, res, (tx, p) => {
       if (p.status !== "autorizado") return { status: 409, erro: "transicao_invalida" };
+      const dadosPedido = (p.data ?? {}) as Record<string, unknown>;
+      const torpor = dadosPedido.__torporTransporte;
+      const transportaCaixaoPessoal = !!torpor && typeof torpor === "object"
+        && !Array.isArray(torpor)
+        && (torpor as Record<string, unknown>).transportaCaixaoPessoal === true;
+      const movimentoTorpor = aplicarRegraTorporAoMoverNaTx(
+        tx, p.campaignId, p.characterId, transportaCaixaoPessoal, true,
+      );
+      if (!movimentoTorpor.ok) return { status: 409, erro: movimentoTorpor.erro };
       tx.update(travelRequests).set({ status: "em_andamento", updatedAt: new Date() }).where(eq(travelRequests.id, p.id)).run();
       registrarEventoCivil(tx, {
         campaignId: p.campaignId, atorId: req.usuario!.id, characterId: p.characterId,
         acao: "deslocamento.iniciar", entidade: "travel_request", entidadeId: p.id,
-        antes: { status: p.status }, depois: { status: "em_andamento" },
+        antes: { status: p.status },
+        depois: {
+          status: "em_andamento",
+          caixaoAcompanhou: movimentoTorpor.caixaoAcompanhou,
+          torporInterrompido: movimentoTorpor.torporInterrompido,
+        },
       });
       return null;
     });
@@ -1216,7 +1404,7 @@ const acoesDeslocamento = {
         antes: { status: p.status }, depois: { status: "concluido", toPlaceId: p.toPlaceId },
       });
       return null;
-    });
+    }, () => emitirCampanha(campanhaId(req), "mapa:atualizado", {}));
   },
   interromper: async (req: Request, res: Response) => {
     const parsed = motivoSchema.safeParse(req.body ?? {});
@@ -1361,14 +1549,173 @@ navRouter.post("/deslocamentos/:id/conducao/vincular", requirePapel("mestre", "j
   res.json({ deslocamento: pedidoMestre((await carregarPedido(cid, p.id))!) });
 });
 
+// ---------- RESIDÊNCIA GEOGRÁFICA DE PERSONAGEM (N-MAPA-5) ----------
+const residenciaDefinirSchema = z.object({
+  anchorPlaceId: z.string().min(1).max(128),
+  displayName: z.string().trim().min(3).max(500),
+  city: z.string().trim().max(160).nullish(),
+  country: z.string().trim().max(120).nullish(),
+  lat: z.number().finite().min(-90).max(90),
+  lon: z.number().finite().min(-180).max(180),
+  osmType: z.string().trim().min(1).max(20),
+  osmId: z.string().trim().min(1).max(40),
+  osmClass: z.string().trim().max(80).nullish(),
+  osmCategory: z.string().trim().max(80).nullish(),
+}).strict();
+
+type ResidenciaRow = {
+  id: string; campaign_id: string; character_id: string; anchor_place_id: string;
+  display_name: string; city: string | null; country: string | null; lat: number; lon: number;
+  osm_type: string; osm_id: string; osm_class: string | null; osm_category: string | null;
+  created_by: string; created_at: number; updated_at: number; anchor_place_name?: string | null;
+};
+function projetarResidencia(row: ResidenciaRow) {
+  return {
+    id: row.id, campaignId: row.campaign_id, characterId: row.character_id,
+    anchorPlaceId: row.anchor_place_id, anchorPlaceName: row.anchor_place_name ?? null,
+    displayName: row.display_name, city: row.city, country: row.country,
+    lat: row.lat, lon: row.lon, osmType: row.osm_type, osmId: row.osm_id,
+    osmClass: row.osm_class, osmCategory: row.osm_category,
+    createdAt: row.created_at, updatedAt: row.updated_at,
+    source: "OpenStreetMap", etapaFinal: "aproximada",
+  };
+}
+function lerResidenciaAutorizadaNaTx(
+  cid: string,
+  characterId: string,
+  req: Request,
+): { autorizada: boolean; residencia?: ResidenciaRow } {
+  return db.$client.transaction(() => {
+    const personagem = db.$client.prepare(
+      "SELECT membership_id, is_npc, status FROM characters WHERE id = ? AND campaign_id = ?",
+    ).get(characterId, cid) as {
+      membership_id: string | null; is_npc: number; status: string;
+    } | undefined;
+    if (!personagem) return { autorizada: false };
+
+    if (!isMestre(req)) {
+      if (personagem.is_npc || !(STATUS_PERSONAGEM_OK as readonly string[]).includes(personagem.status)) {
+        return { autorizada: false };
+      }
+      const membership = db.$client.prepare(
+        "SELECT user_id, role, status FROM memberships WHERE id = ? AND campaign_id = ?",
+      ).get(personagem.membership_id, cid) as {
+        user_id: string; role: string; status: string;
+      } | undefined;
+      if (membership?.user_id !== req.usuario!.id
+        || membership.role !== "jogador"
+        || membership.status !== "ativo"
+        || req.membership?.id !== personagem.membership_id) {
+        return { autorizada: false };
+      }
+    }
+
+    const residencia = db.$client.prepare(
+      "SELECT cr.*, wp.nome AS anchor_place_name FROM character_residences cr LEFT JOIN world_places wp ON wp.id = cr.anchor_place_id AND wp.campaign_id = cr.campaign_id WHERE cr.campaign_id = ? AND cr.character_id = ?",
+    ).get(cid, characterId) as ResidenciaRow | undefined;
+    return { autorizada: true, ...(residencia ? { residencia } : {}) };
+  })();
+}
+
+navRouter.get("/geocodificar", requirePapel("mestre"), async (req, res) => {
+  const consulta = typeof req.query.q === "string" ? req.query.q : "";
+  try {
+    const resultados = await geocodificadorNominatim.buscar(consulta);
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json({ resultados, atribuicao: "© OpenStreetMap contributors · ODbL" });
+  } catch (e) {
+    if (e instanceof GeocodificadorError) {
+      const status = e.code === "consulta_invalida" ? 400
+        : e.code === "provedor_limite" ? 429 : 503;
+      return erro(res, status, e.code, { mensagem: e.message });
+    }
+    throw e;
+  }
+});
+
+navRouter.get("/personagens/:characterId/residencia", requirePapel("mestre", "jogador"), async (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  const leitura = lerResidenciaAutorizadaNaTx(cid, characterId, req);
+  if (!leitura.autorizada) return erro(res, 404, "personagem_inexistente");
+  res.setHeader("Cache-Control", "private, no-store");
+  return res.json({ residencia: leitura.residencia ? projetarResidencia(leitura.residencia) : null });
+});
+
+navRouter.put("/personagens/:characterId/residencia", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  const parsed = residenciaDefinirSchema.safeParse(req.body);
+  if (!parsed.success) return erro(res, 400, "dados_invalidos", { detalhes: parsed.error.issues });
+  const personagem = await carregarPersonagem(cid, characterId);
+  if (!personagem) return erro(res, 404, "personagem_inexistente");
+  const anchor = await db.select({
+    id: worldPlaces.id, nome: worldPlaces.nome, acesso: worldPlaces.acesso, arquivado: worldPlaces.arquivado,
+  }).from(worldPlaces).where(and(
+    eq(worldPlaces.id, parsed.data.anchorPlaceId),
+    eq(worldPlaces.campaignId, cid),
+  )).get();
+  if (!anchor) return erro(res, 404, "ponto_de_acesso_inexistente");
+  if (anchor.arquivado) return erro(res, 409, "ponto_de_acesso_arquivado");
+  if (anchor.acesso !== "livre") return erro(res, 409, "ponto_de_acesso_nao_publico");
+  const b = parsed.data;
+  const agora = Date.now();
+  const id = randomUUID();
+  db.$client.prepare(`
+    INSERT INTO character_residences
+      (id,campaign_id,character_id,anchor_place_id,display_name,city,country,lat,lon,
+       osm_type,osm_id,osm_class,osm_category,created_by,created_at,updated_at)
+    VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    ON CONFLICT(campaign_id,character_id) DO UPDATE SET
+      anchor_place_id=excluded.anchor_place_id, display_name=excluded.display_name,
+      city=excluded.city, country=excluded.country, lat=excluded.lat, lon=excluded.lon,
+      osm_type=excluded.osm_type, osm_id=excluded.osm_id, osm_class=excluded.osm_class,
+      osm_category=excluded.osm_category, created_by=excluded.created_by, updated_at=excluded.updated_at
+  `).run(
+    id,cid,characterId,b.anchorPlaceId,b.displayName,b.city ?? null,b.country ?? null,
+    b.lat,b.lon,b.osmType,b.osmId,b.osmClass ?? null,b.osmCategory ?? null,
+    req.usuario!.id,agora,agora,
+  );
+  const row = db.$client.prepare(
+    "SELECT cr.*, wp.nome AS anchor_place_name FROM character_residences cr LEFT JOIN world_places wp ON wp.id = cr.anchor_place_id AND wp.campaign_id = cr.campaign_id WHERE cr.campaign_id = ? AND cr.character_id = ?",
+  ).get(cid, characterId) as ResidenciaRow;
+  await audit(req, "nav.residencia_definir", {
+    characterId, anchorPlaceId: b.anchorPlaceId, osmType: b.osmType, osmId: b.osmId,
+  }, { campaignId: cid });
+  emitirCampanha(cid, "mapa:atualizado", {});
+  return res.status(200).json({ residencia: projetarResidencia(row) });
+});
+
+navRouter.delete("/personagens/:characterId/residencia", requirePapel("mestre"), async (req, res) => {
+  const cid = campanhaId(req);
+  const characterId = req.params.characterId;
+  const personagem = await carregarPersonagem(cid, characterId);
+  if (!personagem) return erro(res, 404, "personagem_inexistente");
+  const resultado = db.$client.prepare(
+    "DELETE FROM character_residences WHERE campaign_id = ? AND character_id = ?",
+  ).run(cid, characterId);
+  if (resultado.changes > 0) {
+    await audit(req, "nav.residencia_remover", { characterId }, { campaignId: cid });
+    emitirCampanha(cid, "mapa:atualizado", {});
+  }
+  return res.json({ ok: true, removida: resultado.changes > 0 });
+});
+
 // ---------- LOCALIZAÇÃO / REPOSICIONAR ----------
 navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"), async (req, res) => {
   const cid = campanhaId(req);
-  const parsed = z.object({ placeId: z.string().min(1) }).strict().safeParse(req.body ?? {});
+  const parsed = z.object({
+    placeId: z.string().min(1),
+    transportaCaixaoPessoal: z.boolean().optional(),
+  }).strict().safeParse(req.body ?? {});
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
   const char = await carregarPersonagem(cid, req.params.characterId);
   if (!char) return erro(res, 404, "personagem_inexistente");
   const agora = new Date();
+
+  // Movimento, validação do local, regra de torpor e currentPlaceId são
+  // aplicados no mesmo snapshot SQLite. A leitura anterior de carregarPersonagem
+  // serve apenas para localizar o registro; a decisão usa o registro atual.
   const resultado = db.transaction((tx) => {
     const atual = tx.select().from(characters).where(and(
       eq(characters.id, char.id),
@@ -1391,22 +1738,49 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
     )).get();
     if (!lugar) return { ok: false as const, status: 404, erro: "lugar_inexistente" };
 
+    const localizacaoAlterada = atual.currentPlaceId !== lugar.id;
+    let movimento: ResultadoTorporMovimento | undefined;
+    if (localizacaoAlterada) {
+      movimento = aplicarRegraTorporAoMoverNaTx(
+        tx, cid, atual.id, parsed.data.transportaCaixaoPessoal === true, true,
+      );
+      if (!movimento.ok) {
+        return { ok: false as const, status: 409, erro: movimento.erro };
+      }
+    }
+
     tx.update(characters).set({ currentPlaceId: lugar.id, updatedAt: agora })
-      .where(eq(characters.id, atual.id)).run();
+      .where(and(eq(characters.id, atual.id), eq(characters.campaignId, cid))).run();
     registrarEventoCivil(tx, {
       campaignId: cid, atorId: req.usuario!.id, characterId: atual.id,
       acao: "deslocamento.reposicionar", entidade: "world_place", entidadeId: lugar.id,
       antes: { characterId: atual.id, placeId: atual.currentPlaceId },
-      depois: { characterId: atual.id, placeId: lugar.id },
+      depois: {
+        characterId: atual.id,
+        placeId: lugar.id,
+        caixaoAcompanhou: movimento?.ok ? movimento.caixaoAcompanhou : false,
+        torporInterrompido: movimento?.ok ? movimento.torporInterrompido : false,
+      },
     });
-    return { ok: true as const, characterId: atual.id, previousPlaceId: atual.currentPlaceId, placeId: lugar.id };
+    return {
+      ok: true as const,
+      characterId: atual.id,
+      previousPlaceId: atual.currentPlaceId,
+      placeId: lugar.id,
+      localizacaoAlterada,
+      movimento,
+    };
   });
+
   if (!resultado.ok) return erro(res, resultado.status, resultado.erro);
   await audit(req, "nav.reposicionar", {
     characterId: resultado.characterId,
     previousPlaceId: resultado.previousPlaceId,
     placeId: resultado.placeId,
+    caixaoAcompanhou: resultado.movimento?.ok ? resultado.movimento.caixaoAcompanhou : false,
+    torporInterrompido: resultado.movimento?.ok ? resultado.movimento.torporInterrompido : false,
   }, { campaignId: cid });
+  if (resultado.localizacaoAlterada) emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ personagem: { id: resultado.characterId, currentPlaceId: resultado.placeId } });
 });
 

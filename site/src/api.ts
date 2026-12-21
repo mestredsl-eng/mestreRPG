@@ -257,7 +257,9 @@ export const api = {
     requisicao<{ campanha: CampanhaResumo }>("/campaigns", { method: "POST", body: JSON.stringify(dados) }),
   obterCampanha: (id: string) =>
     requisicao<{ campanha: CampanhaResumo }>(`/campaigns/${id}`),
-  atualizarCampanha: (id: string, dados: Partial<{ name: string; description: string; system: string; status: string; coverImage: string | null; summary: string | null }>) =>
+  atualizarCampanha: (id: string, dados: Partial<{ name: string; description: string; system: string; status: string; coverImage: string | null; summary: string | null }> & {
+    transporte?: { velocidadeCaminhadaKmh: number | null };
+  }) =>
     requisicao<{ campanha: Campanha }>(`/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(dados) }),
   listarMembros: (id: string) =>
     requisicao<{ membros: Membro[] }>(`/campaigns/${id}/members`),
@@ -368,8 +370,17 @@ export const api = {
     requisicao<{ pontos: ResultadoPontos; validacao?: { ok: boolean; erros: { campoId?: string; codigo: string; mensagem: string }[] } | null }>(`/characters/${charId}/pontos-previa`, { method: "POST", body: JSON.stringify({ dados }) }),
   atualizarPersonagem: (charId: string, dados: { name?: string; data?: Record<string, unknown>; status?: string; overrides?: Record<string, unknown>; ignorarPontos?: boolean; baseUpdatedAt?: string }) =>
     requisicao<PersonagemDetalhe>(`/characters/${charId}`, { method: "PATCH", body: JSON.stringify(dados) }),
-  alterarHp: (charId: string, dados: { acao: "dano" | "recuperar" | "ajuste"; quantidade?: number; motivo?: string }) =>
+  alterarHp: (charId: string, dados: {
+    acao: "dano" | "recuperar" | "ajuste";
+    quantidade?: number;
+    motivo?: string;
+    naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural";
+  }) =>
     requisicao<{ ok: boolean; hp: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["hp"]; vitalidade?: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["vitalidade"]; ferimento?: { de: number; para: number } }>(`/characters/${charId}/hp`, { method: "POST", body: JSON.stringify(dados) }),
+  alterarTorporVampiro: (charId: string, acao: "colocar" | "retirar") =>
+    requisicao<{ ok: boolean; dentroCaixao: boolean; inicioMundoMs: number | null; alterado: boolean }>(
+      `/characters/${charId}/vampiro/torpor`, { method: "POST", body: JSON.stringify({ acao }) },
+    ),
   alterarVitalidade: (charId: string, nivel: number, motivo?: string) =>
     requisicao<{ ok: boolean; vitalidade: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["vitalidade"] }>(`/characters/${charId}/vitalidade`, { method: "POST", body: JSON.stringify({ nivel, motivo }) }),
   /** Bônus individual de pontos — somente mestre. */
@@ -1023,6 +1034,37 @@ export const api = {
     );
   },
 
+  // Geocodificação e residência de personagem (#600): moradia é registro
+  // próprio; não escreve em characters.data nem altera residencePropertyId.
+  geocodificarEndereco: (cid: string, consulta: string) =>
+    requisicao<{ resultados: ResultadoGeocodificacaoEndereco[]; atribuicao: string }>(
+      `/campaigns/${cid}/geocodificar?q=${encodeURIComponent(consulta)}`,
+    ),
+  personagemResidencia: (cid: string, characterId: string) =>
+    requisicao<{ residencia: ResidenciaPersonagem | null }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+    ),
+  personagemResidenciaDefinir: (cid: string, characterId: string, dados: {
+    anchorPlaceId: string; displayName: string; city?: string | null; country?: string | null;
+    lat: number; lon: number; osmType: string; osmId: string;
+    osmClass?: string | null; osmCategory?: string | null;
+  }) => requisicao<{ residencia: ResidenciaPersonagem }>(
+    `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+    { method: "PUT", body: JSON.stringify(dados) },
+  ),
+  personagemResidenciaRemover: (cid: string, characterId: string) =>
+    requisicao<{ ok: boolean; removida: boolean }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+      { method: "DELETE" },
+    ),
+  deslocamentoCriar: (cid: string, characterId: string, dados: {
+    toPlaceId: string; modo: "caminhada" | "veiculo_proprio" | "transporte_publico";
+    requestId: string; contexto?: Record<string, unknown>;
+  }) => requisicao<{ deslocamento: { id: string; status: string } }>(
+    `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/deslocamento`,
+    { method: "POST", body: JSON.stringify(dados) },
+  ),
+
   // Marcadores narrativos do mapa (#555) — gestão exclusiva do Mestre.
   listarMarcadoresMapa: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
     const params = new URLSearchParams();
@@ -1032,11 +1074,19 @@ export const api = {
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
   // Projeção completa da cena por personagem — o servidor aplica alcance e ACL.
-  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number; visaoMestre?: boolean } = {}) => {
+  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: {
+    cursorMarcadores?: string;
+    limiteMarcadores?: number;
+    cursorPersonagens?: string;
+    limitePersonagens?: number;
+    visaoMestre?: boolean;
+  } = {}) => {
     const params = new URLSearchParams({ personagem: characterId });
-    if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
+    if (opcoes.cursorMarcadores) params.set("cursorMarcadores", opcoes.cursorMarcadores);
+    if (opcoes.cursorPersonagens !== undefined) params.set("cursorPersonagens", opcoes.cursorPersonagens);
     if (opcoes.visaoMestre) params.set("visao", "mestre");
-    params.set("limiteMarcadores", String(opcoes.limite ?? 100));
+    params.set("limiteMarcadores", String(opcoes.limiteMarcadores ?? 100));
+    params.set("limitePersonagens", String(opcoes.limitePersonagens ?? 50));
     return requisicao<MapaCenaPersonagem>(`/campaigns/${cid}/mapa?${params.toString()}`);
   },
   // Compatibilidade do editor: mantém o retorno de marcadores da projeção de habitante.
@@ -1092,8 +1142,14 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/contas`, { method: "POST", body: JSON.stringify(dados) }),
 
   // ---- Transporte por aplicativo (F9g) ----
-  corridasLugares: (cid: string) =>
-    requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
+  corridasLugares: (cid: string, cursor?: string, busca?: string) => {
+    const params = new URLSearchParams({ limite: "50", comPosicao: "true" });
+    if (cursor) params.set("cursor", cursor);
+    if (busca?.trim()) params.set("busca", busca.trim());
+    return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/lugares?${params.toString()}`,
+    );
+  },
   corridasMinhas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
     const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
     return requisicao<{
@@ -1352,6 +1408,10 @@ export interface FichaRenderizada {
     vitalidade: { nivel: number; nome: string; penalidadeDados: number; bloqueiaAcoes: boolean; niveis: { indice: number; nome: string; penalidadeDados: number; bloqueiaAcoes: boolean }[]; alteradoEm: string | null; alteradoPor: string | null; historico: { em: string; nivelAnterior: number; nivelNovo: number; motivo: string | null; autorNome: string | null; origem?: string | null }[] } | null;
     podeEditarHp: boolean;
     podeEditarVitalidade: boolean;
+    /** Controles e estado do torpor são projetados apenas ao Mestre. */
+    podeGerenciarTorpor?: boolean;
+    torporDentroCaixao?: boolean;
+    podeClassificarDanoEspecial?: boolean;
   } | null;
   /** Bônus individual de pontos concedido pelo mestre (__pontos). */
   pontosBonus?: { bonus: number; selado: boolean; historico?: { em: string; quantidade: number; motivo: string; autorNome: string | null }[] };
@@ -2566,6 +2626,7 @@ export interface LugarCampanha {
   organId?: string | null;
   shopId?: string | null;
   mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
   data?: Record<string, unknown>;
   arquivado?: boolean;
 }
@@ -2590,6 +2651,7 @@ export interface LugarInput {
   posX?: number | null;
   posY?: number | null;
   mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
   data?: Record<string, unknown>;
 }
 
@@ -2606,7 +2668,39 @@ export interface CaminhoCampanha {
   visibilidade?: "publica" | "mestre";
   mapaFileId?: string | null;
   geometria: PontoCaminho[];
+  distanciaMetros?: number | null;
   arquivado?: boolean;
+}
+export interface ResultadoGeocodificacaoEndereco {
+  displayName: string;
+  lat: number;
+  lon: number;
+  osmType: string;
+  osmId: string;
+  osmClass: string | null;
+  osmCategory: string | null;
+  city: string | null;
+  country: string | null;
+}
+export interface ResidenciaPersonagem {
+  id: string;
+  campaignId: string;
+  characterId: string;
+  anchorPlaceId: string;
+  anchorPlaceName?: string | null;
+  displayName: string;
+  city: string | null;
+  country: string | null;
+  lat: number;
+  lon: number;
+  osmType: string;
+  osmId: string;
+  osmClass: string | null;
+  osmCategory: string | null;
+  createdAt: number;
+  updatedAt: number;
+  source: "OpenStreetMap";
+  etapaFinal: "aproximada";
 }
 export interface CaminhoInput {
   origemPlaceId: string;
@@ -2618,6 +2712,7 @@ export interface CaminhoInput {
   visibilidade?: "publica" | "mestre";
   mapaFileId?: string | null;
   geometria?: PontoCaminho[];
+  distanciaMetros?: number | null;
   requestId?: string;
 }
 
@@ -2675,6 +2770,7 @@ export interface PersonagemMapaVisivel {
   especie?: string | null;
   especieCategoria?: string | null;
   emprego?: string | null;
+  retrato?: RetratoPersonagem | null;
   deslocamento: DeslocamentoMapaVisivel | null;
 }
 
@@ -2692,12 +2788,13 @@ export interface MarcadorCenaMapa {
 
 export interface MapaCenaPersonagem {
   alcance: string[];
-  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null }[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null; imagemCenaFileId?: string | null }[];
   npcs: PersonagemMapaVisivel[];
   jogadores: PersonagemMapaVisivel[];
   proprio: PersonagemMapaVisivel | null;
   marcadores: MarcadorCenaMapa[];
   proximoCursorMarcadores: string | null;
+  proximoCursorPersonagens: string | null;
   fase?: unknown;
   visao: "mestre" | "habitante";
 }

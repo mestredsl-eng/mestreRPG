@@ -6,9 +6,13 @@ import {
   type MapaCenaPersonagem,
   type PersonagemMapaVisivel,
   type PersonagemResumo,
+  type ResultadoGeocodificacaoEndereco,
+  type ResidenciaPersonagem,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
 import MapaPopulacaoMestre from "./MapaPopulacaoMestre";
+import AvatarRetrato from "../AvatarRetrato";
+import ModalRetrato from "../ModalRetrato";
 import "./MapaCampanha.css";
 
 interface Props {
@@ -17,7 +21,10 @@ interface Props {
 }
 
 type Ponto = { x: number; y: number };
-type LugarCena = MapaCenaPersonagem["lugares"][number] & { mapaFileId?: string | null };
+type LugarCena = MapaCenaPersonagem["lugares"][number] & {
+  mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
+};
 type Selecao =
   | { tipo: "lugar"; id: string }
   | { tipo: "personagem"; id: string }
@@ -67,19 +74,37 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
   const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
   const [personagemId, setPersonagemId] = useState<string | null>(null);
+  const [residencia, setResidencia] = useState<ResidenciaPersonagem | null>(null);
+  const [buscaEndereco, setBuscaEndereco] = useState("");
+  const [resultadosEndereco, setResultadosEndereco] = useState<ResultadoGeocodificacaoEndereco[]>([]);
+  const [enderecoSelecionado, setEnderecoSelecionado] = useState<ResultadoGeocodificacaoEndereco | null>(null);
+  const [geocodificando, setGeocodificando] = useState(false);
+  const [buscaAncora, setBuscaAncora] = useState("");
+  const [resultadosAncora, setResultadosAncora] = useState<LugarCampanha[]>([]);
+  const [ancoraSelecionada, setAncoraSelecionada] = useState<LugarCampanha | null>(null);
+  const [salvandoResidencia, setSalvandoResidencia] = useState(false);
+  const [retornandoCasa, setRetornandoCasa] = useState(false);
+  const [erroResidencia, setErroResidencia] = useState<string | null>(null);
+  const [mensagemResidencia, setMensagemResidencia] = useState<string | null>(null);
+
   const [projecao, setProjecao] = useState<MapaCenaPersonagem | null>(null);
   const [lugares, setLugares] = useState<LugarCena[]>([]);
   const [caminhos, setCaminhos] = useState<CaminhoCampanha[]>([]);
   const [cursorCaminhos, setCursorCaminhos] = useState<string | null>(null);
   const [cursorMarcadores, setCursorMarcadores] = useState<string | null>(null);
+  const [cursorOcupantes, setCursorOcupantes] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(false);
   const [carregandoMais, setCarregandoMais] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
   const [atualizacao, setAtualizacao] = useState(0);
   const [mapaId, setMapaId] = useState<string | null>(null);
   const [nomesMapas, setNomesMapas] = useState<Map<string, string>>(new Map());
-  const [erroImagem, setErroImagem] = useState(false);
+  const [imagemCarregadaId, setImagemCarregadaId] = useState<string | null>(null);
+  const [erroImagemId, setErroImagemId] = useState<string | null>(null);
+  const mapaIdAtualRef = useRef<string | null>(mapaId);
+  mapaIdAtualRef.current = mapaId;
   const [selecao, setSelecao] = useState<Selecao>(null);
+  const [personagemRetrato, setPersonagemRetrato] = useState<PersonagemMapaVisivel | null>(null);
   const [camadaLugares, setCamadaLugares] = useState(true);
   const [camadaNpcs, setCamadaNpcs] = useState(true);
   const [camadaJogadores, setCamadaJogadores] = useState(true);
@@ -94,8 +119,12 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   );
 
   const carregarPersonagens = useCallback(async (
-    cursor?: string, acumular = false, minhaGeracao = geracaoPersonagens.current,
+    cursor?: string, acumular = false, geracaoExplicita?: number,
   ) => {
+    // Toda recarga raiz invalida respostas antigas (ex.: Socket.IO durante
+    // uma página anterior); paginação continua pertencendo à geração atual.
+    const minhaGeracao = geracaoExplicita
+      ?? (acumular ? geracaoPersonagens.current : ++geracaoPersonagens.current);
     setCarregandoPersonagens(true);
     try {
       const pagina = await api.listarPersonagens(campaignId, false, {
@@ -144,12 +173,15 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     void carregarPersonagens(undefined, false, minhaGeracao);
   }, [carregarPersonagens]);
 
-  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
+  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado", "mapa:atualizado", "personagens:atualizados"], (evento, payload) => {
     if (evento === "campanha:restaurada") {
       if (!payload || typeof payload !== "object"
         || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
     }
     setAtualizacao((n) => n + 1);
+    if (evento === "mapa:atualizado" || evento === "personagens:atualizados" || evento === "campanha:restaurada") {
+      void carregarPersonagens(undefined, false);
+    }
   });
 
   useEffect(() => {
@@ -158,6 +190,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       setLugares([]);
       setCaminhos([]);
       setCursorMarcadores(null);
+      setCursorOcupantes(null);
       setCursorCaminhos(null);
       return;
     }
@@ -172,7 +205,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setMapaId(null);
     void (async () => {
       const resposta = await api.mapaCenaPersonagem(campaignId, personagemId, {
-        limite: 100,
+        limiteMarcadores: 100,
+        limitePersonagens: 50,
         visaoMestre: souMestre,
       });
       const idsLugares = [...new Set(resposta.alcance)];
@@ -192,6 +226,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       if (!ativo || minhaGeracao !== geracao.current) return;
       setProjecao(resposta);
       setCursorMarcadores(resposta.proximoCursorMarcadores);
+      setCursorOcupantes(resposta.proximoCursorPersonagens);
       setLugares(lugaresComMapa);
       setCaminhos(paginaCaminhos.caminhos);
       setCursorCaminhos(paginaCaminhos.nextCursor ?? null);
@@ -207,6 +242,123 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       if (minhaGeracao === geracao.current) geracao.current += 1;
     };
   }, [campaignId, personagemId, souMestre, atualizacao]);
+
+
+  useEffect(() => {
+    let ativo = true;
+    setResidencia(null);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    setResultadosEndereco([]);
+    setEnderecoSelecionado(null);
+    setResultadosAncora([]);
+    setAncoraSelecionada(null);
+    if (!personagemId) return () => { ativo = false; };
+    void api.personagemResidencia(campaignId, personagemId).then((resposta) => {
+      if (ativo) setResidencia(resposta.residencia);
+    }).catch((e) => {
+      if (ativo) setErroResidencia(e instanceof Error ? e.message : "Não foi possível carregar a residência.");
+    });
+    return () => { ativo = false; };
+  }, [campaignId, personagemId, atualizacao]);
+
+  const buscarEnderecoResidencia = async () => {
+    setGeocodificando(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    setResultadosEndereco([]);
+    setEnderecoSelecionado(null);
+    try {
+      const resposta = await api.geocodificarEndereco(campaignId, buscaEndereco);
+      setResultadosEndereco(resposta.resultados);
+      if (resposta.resultados.length === 0) setMensagemResidencia("Nenhum resultado encontrado. Tente incluir cidade e país.");
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível geocodificar o endereço.");
+    } finally {
+      setGeocodificando(false);
+    }
+  };
+
+  const buscarAncoraResidencia = async () => {
+    setErroResidencia(null);
+    setResultadosAncora([]);
+    setAncoraSelecionada(null);
+    try {
+      const resposta = await api.lugares(campaignId, { busca: buscaAncora, limite: 50 });
+      setResultadosAncora(resposta.lugares.filter((lugar) => !lugar.arquivado));
+      if (resposta.lugares.length === 0) setMensagemResidencia("Nenhum ponto da malha encontrado. Cadastre um lugar ou ajuste a busca.");
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível consultar os pontos da malha.");
+    }
+  };
+
+  const definirResidencia = async () => {
+    if (!personagemId || !enderecoSelecionado || !ancoraSelecionada) return;
+    setSalvandoResidencia(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    try {
+      const resposta = await api.personagemResidenciaDefinir(campaignId, personagemId, {
+        anchorPlaceId: ancoraSelecionada.id,
+        displayName: enderecoSelecionado.displayName,
+        city: enderecoSelecionado.city,
+        country: enderecoSelecionado.country,
+        lat: enderecoSelecionado.lat,
+        lon: enderecoSelecionado.lon,
+        osmType: enderecoSelecionado.osmType,
+        osmId: enderecoSelecionado.osmId,
+        osmClass: enderecoSelecionado.osmClass,
+        osmCategory: enderecoSelecionado.osmCategory,
+      });
+      setResidencia(resposta.residencia);
+      setMensagemResidencia("Residência definida para este personagem nesta campanha.");
+      setEnderecoSelecionado(null);
+      setResultadosEndereco([]);
+      setAncoraSelecionada(null);
+      setResultadosAncora([]);
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível definir a residência.");
+    } finally {
+      setSalvandoResidencia(false);
+    }
+  };
+
+  const removerResidencia = async () => {
+    if (!personagemId) return;
+    setSalvandoResidencia(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    try {
+      await api.personagemResidenciaRemover(campaignId, personagemId);
+      setResidencia(null);
+      setMensagemResidencia("Residência removida.");
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível remover a residência.");
+    } finally {
+      setSalvandoResidencia(false);
+    }
+  };
+
+  const voltarParaCasa = async () => {
+    if (!personagemId || !residencia) return;
+    setRetornandoCasa(true);
+    setErroResidencia(null);
+    setMensagemResidencia(null);
+    try {
+      const resposta = await api.deslocamentoCriar(campaignId, personagemId, {
+        toPlaceId: residencia.anchorPlaceId,
+        modo: "caminhada",
+        requestId: `voltar-casa-${globalThis.crypto.randomUUID()}`,
+        contexto: { finalidade: "voltar_para_casa", residenciaId: residencia.id },
+      });
+      setMensagemResidencia(`Pedido de retorno criado (${resposta.deslocamento.status}). O trajeto final entre o ponto de acesso e o endereço é aproximado.`);
+      setAtualizacao((n) => n + 1);
+    } catch (e) {
+      setErroResidencia(e instanceof Error ? e.message : "Não foi possível solicitar o retorno para casa.");
+    } finally {
+      setRetornandoCasa(false);
+    }
+  };
 
   const idsMapas = useMemo(() => [...new Set([
     ...lugares.map((l) => l.mapaFileId).filter((id): id is string => !!id),
@@ -238,10 +390,23 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [campaignId, idsMapas, souMestre]);
 
   useEffect(() => {
-    setErroImagem(false);
+    // O ID do mapa faz parte do estado de carregamento; não zere o ID
+    // carregado aqui, pois uma imagem em cache pode disparar onLoad antes
+    // deste efeito passivo.
+    setErroImagemId(null);
   }, [mapaId]);
 
+  // Nenhuma camada espacial é exibida antes de a imagem correspondente
+  // realmente carregar; um ID de arquivo, sozinho, não prova que há mapa.
+  const mapaDisponivel = !!mapaId
+    && imagemCarregadaId === mapaId
+    && erroImagemId !== mapaId;
+
   const lugarPorId = useMemo(() => new Map(lugares.map((l) => [l.id, l])), [lugares]);
+  const lugarAtualVisao = projecao?.proprio?.placeId
+    ? lugarPorId.get(projecao.proprio.placeId) ?? null
+    : null;
+  const imagemCenaAtualId = lugarAtualVisao?.imagemCenaFileId ?? null;
   const alcance = useMemo(() => new Set(projecao?.alcance ?? []), [projecao]);
   const marcadores = useMemo(() => (projecao?.marcadores ?? []).filter((m) => {
     if (m.arquivado) return false;
@@ -261,7 +426,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [projecao]);
 
   const marcadoresNaCena = marcadores.filter((m) => !m.placeId || alcance.has(m.placeId));
-  const marcadoresPosicionados = marcadoresNaCena.flatMap((m) => {
+  const marcadoresPosicionados = !mapaDisponivel ? [] : marcadoresNaCena.flatMap((m) => {
     if (!m.placeId) return [];
     const lugar = lugarPorId.get(m.placeId);
     if (!mapaId || !lugar || lugar.mapaFileId !== mapaId) return [];
@@ -272,6 +437,38 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     return ponto ? [{ marcador: m, ponto }] : [];
   });
 
+  const carregarMaisOcupantes = async () => {
+    const characterId = personagemId;
+    const requestGeneration = geracao.current;
+    const cursor = cursorOcupantes;
+    if (!characterId || !cursor || carregandoMais) return;
+    setCarregandoMais(true);
+    setErro(null);
+    try {
+      const pagina = await api.mapaCenaPersonagem(campaignId, characterId, {
+        cursorPersonagens: cursor,
+        limitePersonagens: 50,
+        limiteMarcadores: 1,
+        visaoMestre: souMestre,
+      });
+      if (requestGeneration !== geracao.current || characterId !== personagemId) return;
+      setProjecao((anterior) => anterior ? {
+        ...anterior,
+        npcs: [...anterior.npcs, ...pagina.npcs.filter((p) =>
+          !anterior.npcs.some((existente) => existente.id === p.id))],
+        jogadores: [...anterior.jogadores, ...pagina.jogadores.filter((p) =>
+          !anterior.jogadores.some((existente) => existente.id === p.id))],
+      } : anterior);
+      setCursorOcupantes(pagina.proximoCursorPersonagens);
+    } catch (e) {
+      if (requestGeneration === geracao.current && characterId === personagemId) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais personagens da cena.");
+      }
+    } finally {
+      if (requestGeneration === geracao.current) setCarregandoMais(false);
+    }
+  };
+
   const carregarMaisMarcadores = async () => {
     const characterId = personagemId;
     const requestGeneration = geracao.current;
@@ -281,8 +478,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setErro(null);
     try {
       const pagina = await api.mapaCenaPersonagem(campaignId, characterId, {
-        cursor,
-        limite: 100,
+        cursorMarcadores: cursor,
+        limiteMarcadores: 100,
+        limitePersonagens: 1,
         visaoMestre: souMestre,
       });
       if (requestGeneration !== geracao.current || characterId !== personagemId) return;
@@ -330,17 +528,17 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     }
   };
 
-  const pontosPersonagens = personagensVisiveis.flatMap((p) => {
+  const pontosPersonagens = !mapaDisponivel ? [] : personagensVisiveis.flatMap((p) => {
     if (!p.placeId) return [];
     const ponto = coordenadaLugar(lugarPorId.get(p.placeId), mapaId);
     return ponto ? [{ personagem: p, ponto }] : [];
   });
 
-  const caminhosNaCena = caminhos.filter((caminho) =>
+  const caminhosNaCena = mapaDisponivel ? caminhos.filter((caminho) =>
     alcance.has(caminho.origemPlaceId) && alcance.has(caminho.destinoPlaceId)
-      && (caminho.mapaFileId ?? null) === mapaId
+      && caminho.mapaFileId === mapaId
       && Array.isArray(caminho.geometria) && caminho.geometria.length >= 2,
-  );
+  ) : [];
 
   const detalheSelecionado = useMemo(() => {
     if (!selecao) return null;
@@ -380,10 +578,13 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [selecao, lugarPorId, marcadoresNaCena, personagensVisiveis]);
 
   const personagemSelecionado = personagensElegiveis.find((p) => p.id === personagemId);
+  const personagemSelecionadoMapa = selecao?.tipo === "personagem"
+    ? personagensVisiveis.find((p) => p.id === selecao.id) ?? null
+    : null;
   const nomeMapa = mapaId ? nomesMapas.get(mapaId) ?? `Mapa ${mapaId.slice(0, 8)}` : null;
 
   const atualizar = useCallback(() => {
-    setErroImagem(false);
+    setErroImagemId(null);
     setAtualizacao((n) => n + 1);
   }, []);
 
@@ -435,6 +636,93 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         )}
       </section>
 
+      {personagemSelecionado && (
+        <section className="cartao mapa-cena-residencia" aria-label="Residência do personagem">
+          <div className="mapa-cena-residencia-topo">
+            <div>
+              <h3>Residência de {personagemSelecionado.name}</h3>
+              <p className="meta">Registro separado da ficha do personagem e exclusivo desta campanha.</p>
+            </div>
+            {residencia && (
+              <button type="button" className="secundario" onClick={() => void voltarParaCasa()} disabled={retornandoCasa || carregando}>
+                {retornandoCasa ? "Solicitando…" : "Voltar para casa"}
+              </button>
+            )}
+          </div>
+          {residencia ? (
+            <div className="mapa-cena-residencia-detalhe">
+              <strong>{residencia.displayName}</strong>
+              <span>{[residencia.city, residencia.country].filter(Boolean).join(", ")}</span>
+              <small>Ponto de acesso da malha: {residencia.anchorPlaceName ?? residencia.anchorPlaceId}</small>
+              <small>Rota calculada até o ponto de acesso. O trecho final até o endereço é aproximado e não cria ruas ou conexões no grafo.</small>
+              {souMestre && (
+                <button type="button" className="mini secundario" onClick={() => void removerResidencia()} disabled={salvandoResidencia}>
+                  Remover residência
+                </button>
+              )}
+            </div>
+          ) : (
+            <p className="meta">Nenhuma residência definida para este personagem.</p>
+          )}
+          {souMestre && (
+            <div className="mapa-cena-residencia-editor">
+              <label>
+                Buscar endereço, bairro ou ponto público
+                <input value={buscaEndereco} maxLength={160} onChange={(e) => setBuscaEndereco(e.target.value)}
+                  placeholder="Ex.: Praça dos Três Poderes, Brasília, Brasil" />
+              </label>
+              <button type="button" className="secundario" onClick={() => void buscarEnderecoResidencia()}
+                disabled={geocodificando || buscaEndereco.trim().length < 3}>
+                {geocodificando ? "Consultando OpenStreetMap…" : "Buscar endereço"}
+              </button>
+              {resultadosEndereco.length > 0 && (
+                <div className="mapa-cena-residencia-resultados" aria-label="Resultados geográficos">
+                  {resultadosEndereco.map((resultado) => (
+                    <button key={`${resultado.osmType}-${resultado.osmId}`} type="button"
+                      className={enderecoSelecionado?.osmId === resultado.osmId && enderecoSelecionado?.osmType === resultado.osmType ? "selecionado" : ""}
+                      onClick={() => setEnderecoSelecionado(resultado)}>
+                      <strong>{resultado.displayName}</strong>
+                      <small>{[resultado.city, resultado.country].filter(Boolean).join(", ")}</small>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {enderecoSelecionado && (
+                <>
+                  <label>
+                    Lugar da malha usado como ponto de acesso
+                    <input value={buscaAncora} maxLength={120} onChange={(e) => setBuscaAncora(e.target.value)}
+                      placeholder="Nome do lugar cadastrado na campanha" />
+                  </label>
+                  <button type="button" className="secundario" onClick={() => void buscarAncoraResidencia()}
+                    disabled={buscaAncora.trim().length < 1}>
+                    Buscar ponto de acesso
+                  </button>
+                  {resultadosAncora.length > 0 && (
+                    <div className="mapa-cena-residencia-resultados" aria-label="Pontos da malha">
+                      {resultadosAncora.map((lugar) => (
+                        <button key={lugar.id} type="button"
+                          className={ancoraSelecionada?.id === lugar.id ? "selecionado" : ""}
+                          onClick={() => setAncoraSelecionada(lugar)}>
+                          <strong>{lugar.nome}</strong>
+                          <small>{lugar.tipo} · {lugar.id.slice(0, 8)}</small>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button type="button" onClick={() => void definirResidencia()}
+                    disabled={!ancoraSelecionada || salvandoResidencia}>
+                    {salvandoResidencia ? "Salvando…" : "Definir residência"}
+                  </button>
+                </>
+              )}
+              <p className="meta">Fonte: © OpenStreetMap contributors · ODbL. Use apenas endereços públicos ou fictícios do jogo; não envie endereços pessoais ou confidenciais. A pesquisa ocorre somente quando você clicar no botão.</p>
+            </div>
+          )}
+          {erroResidencia && <p className="estado-feedback estado-erro" role="alert">{erroResidencia}</p>}
+          {mensagemResidencia && <p className="estado-feedback" role="status">{mensagemResidencia}</p>}
+        </section>
+      )}
       {erro && <div className="estado-feedback estado-erro" role="alert">{erro}</div>}
       {carregandoPersonagens && <section className="cartao"><p role="status">Carregando personagens autorizados…</p></section>}
       {carregando && !projecao && <section className="cartao"><p role="status">Carregando a cena e aplicando as permissões do personagem…</p></section>}
@@ -448,6 +736,43 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
 
       {projecao && (
         <>
+          <section className="cartao mapa-cena-visao" aria-label="Visão do personagem">
+            <header className="mapa-cena-visao-cabecalho">
+              <div>
+                <h3>Visão do Personagem</h3>
+                <p className="meta">O que {souMestre ? "o personagem de referência" : "seu personagem"} está vendo em {lugarAtualVisao?.nome ?? "sua localização atual"}.</p>
+              </div>
+              {lugarAtualVisao && <span className="mapa-cena-visao-local">{lugarAtualVisao.nome}</span>}
+            </header>
+            {imagemCenaAtualId ? (
+              <div className="mapa-cena-visao-imagem">
+                <img
+                  src={api.urlArquivo(campaignId, imagemCenaAtualId)}
+                  alt={`Visão da cena: ${lugarAtualVisao?.nome ?? "local atual"}`}
+                />
+                <div className="mapa-cena-visao-pessoas">
+                  <strong>Pessoas no seu campo de visão</strong>
+                  <div className="mapa-cena-visao-pessoas-lista">
+                    {personagensVisiveis.filter((p) => !p.self).map((p) => (
+                      <button key={p.id} type="button" className={`mapa-cena-visao-pessoa mapa-cena-visao-pessoa-${p.papel}`}
+                        onClick={() => setSelecao({ tipo: "personagem", id: p.id })}>
+                        <AvatarRetrato retrato={p.retrato} nome={p.nome} tamanho={34} />
+                        <span><strong>{p.nome}</strong><small>{p.papel === "npc" ? "NPC visível" : "Jogador visível"}</small></span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <div className="mapa-cena-visao-vazia">
+                <strong>{lugarAtualVisao ? "Este local ainda não tem uma imagem de cena." : "Seu personagem não está em um local definido."}</strong>
+                <span>{souMestre
+                  ? "Abra Lugares, edite o local e envie uma imagem panorâmica para representar a visão do personagem."
+                  : "O Mestre ainda não configurou uma ilustração panorâmica para este local."}</span>
+              </div>
+            )}
+          </section>
+
           <section className="cartao mapa-cena-camadas" aria-label="Camadas do mapa">
             <strong>Camadas</strong>
             <label><input type="checkbox" checked={camadaLugares} onChange={(e) => setCamadaLugares(e.target.checked)} /> Lugares</label>
@@ -460,12 +785,20 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
           <div className="mapa-cena-layout">
             <section className="cartao mapa-cena-canvas-cartao" aria-label="Mapa e marcadores da cena">
               <div className="mapa-cena-canvas">
-                {mapaId && !erroImagem ? (
+                {mapaId && erroImagemId !== mapaId ? (
                   <img
+                    key={mapaId}
                     className="mapa-cena-imagem"
                     src={api.urlArquivo(campaignId, mapaId)}
                     alt={nomeMapa ?? "Mapa da campanha"}
-                    onError={() => setErroImagem(true)}
+                    onLoad={() => {
+                      if (mapaIdAtualRef.current === mapaId) setImagemCarregadaId(mapaId);
+                    }}
+                    onError={() => {
+                      if (mapaIdAtualRef.current !== mapaId) return;
+                      setImagemCarregadaId(null);
+                      setErroImagemId(mapaId);
+                    }}
                   />
                 ) : (
                   <div className="mapa-cena-sem-imagem">
@@ -489,7 +822,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                   </svg>
                 )}
 
-                {camadaLugares && lugares.map((lugar) => {
+                {camadaLugares && mapaDisponivel && lugares.map((lugar) => {
                   const ponto = coordenadaLugar(lugar, mapaId);
                   if (!ponto) return null;
                   return (
@@ -512,7 +845,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                       style={{ left: `${ponto.x * 100}%`, top: `${ponto.y * 100}%` }}
                       title={personagem.self ? `Você — ${personagem.nome}` : personagem.nome}
                       onClick={() => setSelecao({ tipo: "personagem", id: personagem.id })}>
-                      <span aria-hidden="true">{personagem.papel === "npc" ? "N" : personagem.self ? "◎" : "J"}</span>
+                      <AvatarRetrato retrato={personagem.retrato} nome={personagem.nome} tamanho={32} />
                       <small>{personagem.self ? "Você" : personagem.nome}{personagem.deslocamento?.estado === "em_transito" ? " · em trânsito" : personagem.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}</small>
                     </button>
                   );
@@ -529,7 +862,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                 ))}
               </div>
               <p className="meta mapa-cena-legenda">
-                {pontosPersonagens.length} personagem(ns) com posição no mapa · {lugares.filter((l) => !!coordenadaLugar(l, mapaId)).length} lugar(es) posicionado(s) · {marcadoresPosicionados.length} pista(s) posicionada(s)
+                {pontosPersonagens.length} personagem(ns) com posição no mapa · {mapaDisponivel ? lugares.filter((l) => !!coordenadaLugar(l, mapaId)).length : 0} lugar(es) posicionado(s) · {marcadoresPosicionados.length} pista(s) posicionada(s)
               </p>
             </section>
 
@@ -539,6 +872,12 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                 <>
                   <p className="meta">{detalheSelecionado.subtitulo}</p>
                   <p>{detalheSelecionado.texto}</p>
+                  {souMestre && personagemSelecionadoMapa && (
+                    <button type="button" className="mini secundario"
+                      onClick={() => setPersonagemRetrato(personagemSelecionadoMapa)}>
+                      Definir imagem
+                    </button>
+                  )}
                   <button type="button" className="mini secundario" onClick={() => setSelecao(null)}>Limpar seleção</button>
                 </>
               ) : (
@@ -550,10 +889,19 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
               {personagensVisiveis.map((p) => (
                 <button key={p.id} type="button" className="mapa-cena-lista-item"
                   onClick={() => setSelecao({ tipo: "personagem", id: p.id })}>
-                  <span>{p.self ? "Você" : p.nome}</span>
+                  <span className="mapa-cena-lista-identidade">
+                    <AvatarRetrato retrato={p.retrato} nome={p.nome} tamanho={36} />
+                    <span className="mapa-cena-lista-nome">{p.self ? "Você" : p.nome}</span>
+                  </span>
                   <small>{p.papel === "npc" ? "NPC" : "Jogador"}{p.deslocamento?.estado === "em_transito" ? " · em trânsito" : p.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}{p.deslocamento?.modoTransporte ? ` · ${ROTULO_MODO_TRANSPORTE[p.deslocamento.modoTransporte] ?? p.deslocamento.modoTransporte}` : ""}{p.placeId && !coordenadaLugar(lugarPorId.get(p.placeId), mapaId) ? " · sem posição neste mapa" : ""}</small>
                 </button>
               ))}
+              {cursorOcupantes && (
+                <button type="button" className="mini secundario" disabled={carregandoMais}
+                  onClick={() => void carregarMaisOcupantes()}>
+                  {carregandoMais ? "Carregando…" : "Carregar mais ocupantes"}
+                </button>
+              )}
               <h4>Pistas conhecidas</h4>
               {marcadoresNaCena.length === 0 && <p className="meta">Nenhuma pista autorizada nesta cena.</p>}
               {marcadoresNaCena.map((m) => (
@@ -578,6 +926,29 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         </>
       )}
       {souMestre && <MapaPopulacaoMestre campaignId={campaignId} />}
+      {personagemRetrato && (
+        <ModalRetrato
+          characterId={personagemRetrato.id}
+          campaignId={campaignId}
+          retratoAtual={personagemRetrato.retrato}
+          nome={personagemRetrato.nome}
+          aoMudar={(retrato) => {
+            setProjecao((anterior) => {
+              if (!anterior) return anterior;
+              const atualizarRetrato = (p: PersonagemMapaVisivel) =>
+                p.id === personagemRetrato.id ? { ...p, retrato } : p;
+              return {
+                ...anterior,
+                proprio: anterior.proprio ? atualizarRetrato(anterior.proprio) : null,
+                npcs: anterior.npcs.map(atualizarRetrato),
+                jogadores: anterior.jogadores.map(atualizarRetrato),
+              };
+            });
+            setPersonagemRetrato(null);
+          }}
+          aoFechar={() => setPersonagemRetrato(null)}
+        />
+      )}
     </main>
   );
 }
