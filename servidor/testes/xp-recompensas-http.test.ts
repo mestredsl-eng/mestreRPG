@@ -23,6 +23,7 @@ const ATOR_JOGADOR_B = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR_B);
 const ENCONTRO_MULTIFICHAS_ID = "enc-xp-multifichas-http";
 const NPC_BOSS = "npc-xp-boss";
 const NPC_BOSS_REJEICAO_ID = "npc-xp-boss-rejeicao";
+const NPC_BOSS_MULTIFICHAS_ID = "npc-xp-boss-multifichas";
 const ENCONTRO_ID = "enc-xp-http";
 const ENCONTRO_DUPLICADO_ID = "enc-xp-duplicado-http";
 const ENCONTRO_REJEICAO_ID = "enc-xp-rejeicao-http";
@@ -190,7 +191,7 @@ function snapshotXpMultifichasDoEncontro() {
         nome: "Personagem B", tipo: "jogador", tier: "comum",
       }),
       perfilSnapshotXp({
-        atorId: "npc:" + NPC_BOSS, characterId: NPC_BOSS,
+        atorId: "npc:" + NPC_BOSS_MULTIFICHAS_ID, characterId: NPC_BOSS_MULTIFICHAS_ID,
         nome: "Boss Teste", tipo: "npc", tier: "boss",
       }),
     ],
@@ -215,9 +216,9 @@ function resolucaoMultificha(input: {
       characterId: input.characterId,
     },
     alvo: {
-      atorId: "npc:" + NPC_BOSS,
+      atorId: "npc:" + NPC_BOSS_MULTIFICHAS_ID,
       nome: "Boss Teste",
-      characterId: NPC_BOSS,
+      characterId: NPC_BOSS_MULTIFICHAS_ID,
     },
     resultado: {
       sucesso: true,
@@ -345,6 +346,15 @@ before(async () => {
       },
       createdAt: new Date(agora.getTime() + 1), updatedAt: new Date(agora.getTime() + 1),
     },
+    {
+      id: NPC_BOSS_MULTIFICHAS_ID, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Boss do cenário multifichas", status: "aprovada", isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no cenário multifichas", revertidaEm: null }],
+      },
+      createdAt: new Date(agora.getTime() + 2), updatedAt: new Date(agora.getTime() + 2),
+    },
   ]).run();
 
 
@@ -380,12 +390,12 @@ before(async () => {
     estado: "encerrado",
     rodada: 1,
     iniciativa: [],
-    ordem: [ATOR_JOGADOR_A, ATOR_JOGADOR_B, "npc:" + NPC_BOSS],
+    ordem: [ATOR_JOGADOR_A, ATOR_JOGADOR_B, "npc:" + NPC_BOSS_MULTIFICHAS_ID],
     atual: 0,
     participantes: [
       { atorId: ATOR_JOGADOR_A, nome: "Personagem A", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR },
       { atorId: ATOR_JOGADOR_B, nome: "Personagem B", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR_B },
-      { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+      { atorId: "npc:" + NPC_BOSS_MULTIFICHAS_ID, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS_MULTIFICHAS_ID },
     ],
     data: {
       resolucoes: [
@@ -408,7 +418,7 @@ before(async () => {
       __xpPersonagens: {
         [ATOR_JOGADOR_A]: PERSONAGEM_JOGADOR,
         [ATOR_JOGADOR_B]: PERSONAGEM_JOGADOR_B,
-        ["npc:" + NPC_BOSS]: NPC_BOSS,
+        ["npc:" + NPC_BOSS_MULTIFICHAS_ID]: NPC_BOSS_MULTIFICHAS_ID,
       },
       __xpRodadas: [snapshotXpMultifichasDoEncontro()],
     },
@@ -759,7 +769,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const propostaResp = await requisicao("POST", base + "/propostas", {
       requestId: "proposta-xp-duas-fichas-0001",
       encontroId: ENCONTRO_MULTIFICHAS_ID,
-      desafioCharacterId: NPC_BOSS,
+      desafioCharacterId: NPC_BOSS_MULTIFICHAS_ID,
       fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
       contribuicoes: [
         {
