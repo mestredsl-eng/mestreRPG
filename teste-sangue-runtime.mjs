@@ -64,8 +64,8 @@ const CONFIG_SANGUE = {
   campoNaturezaId: "nat",
   capacidade: { modo: "valor" },
   naturezas: {
-    Humano: { recuperacao: "descansar" },
-    Vampiro: { recuperacao: "alimentar" },
+    Humano: { recuperacao: "descansar", categoriaContador: "H" },
+    Vampiro: { recuperacao: "alimentar", categoriaContador: "V" },
   },
   recuperacaoSangue: {
     habilitado: true,
@@ -263,7 +263,7 @@ try {
     t("replay recuperação", rV2?.ok === true && rV2?.replay === true && saldoSangue(charHumano) === 8);
 
     const reqA = crypto.randomUUID();
-    const rA = await emitir(sockJ1, "sangue:recuperar", { characterId: charVampiro, requestId: reqA });
+    const rA = await emitir(sockJ1, "sangue:recuperar", { characterId: charVampiro, requestId: reqA, doadorCharacterId: charHumano });
     // Vampiro → alimentar +3, saldo 3 + 3 = 6 (cap 10)
     t("Vampiro alimenta +3", rA?.ok === true && saldoSangue(charVampiro) === 6, JSON.stringify(rA).slice(0, 200));
     t("usoId recuperar vampiro", usosSangue(charVampiro).includes(`recuperar:${reqA}`));
@@ -273,7 +273,7 @@ try {
 
     // já no teto: registrar usoId mesmo sem ganho
     const reqCheio = crypto.randomUUID();
-    const rCheio = await emitir(sockJ1, "sangue:recuperar", { characterId: charCheio, requestId: reqCheio });
+    const rCheio = await emitir(sockJ1, "sangue:recuperar", { characterId: charCheio, requestId: reqCheio, doadorCharacterId: charHumano });
     t("no teto → ok sem ganho", rCheio?.ok === true && saldoSangue(charCheio) === 10, JSON.stringify(rCheio).slice(0, 200));
     t("usoId registrado mesmo no teto", usosSangue(charCheio).includes(`recuperar:${reqCheio}`));
   }
@@ -489,7 +489,7 @@ try {
     t("personagem inexistente → nao_encontrado", rInex?.ok === false && rInex?.codigo === "nao_encontrado", JSON.stringify(rInex).slice(0, 150));
     // recuperação não depende de possuir Poder — charSemPoder recupera normal
     const saldoSP = saldoSangue(charSemPoder);
-    const rSemPoder2 = await emitir(sockJ1, "sangue:recuperar", { characterId: charSemPoder, requestId: crypto.randomUUID() });
+    const rSemPoder2 = await emitir(sockJ1, "sangue:recuperar", { characterId: charSemPoder, requestId: crypto.randomUUID(), doadorCharacterId: charHumano });
     t("recuperar independe de Poder → ok +3", rSemPoder2?.ok === true && saldoSangue(charSemPoder) === saldoSP + 3, JSON.stringify(rSemPoder2).slice(0, 150));
   }
 } finally {

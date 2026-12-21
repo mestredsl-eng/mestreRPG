@@ -59,6 +59,42 @@ try {
   });
   t("mestre edita campanha (nome+status)", patch.status === 200 && patch.json?.campanha?.status === "andamento",
     `status=${patch.status}`);
+
+  // A configuração de deslocamento é estreita e preserva settings de outros domínios.
+  {
+    const db = abrirDb(BANCO);
+    try {
+      db.prepare("update campaigns set settings=? where id=?")
+        .run(JSON.stringify({ npcSimBudget: 19, regras: { teste: true }, transporte: { velocidade_caminhada_kmh: 3, custo_legado: 7 } }), campId);
+    } finally { db.close(); }
+  }
+  const velocidade = await req(BASE, "PATCH", `/campaigns/${campId}`, {
+    cookie: cookieMestre, body: { transporte: { velocidadeCaminhadaKmh: 5 } },
+  });
+  t("Mestre configura caminhada em 5 km/h", velocidade.status === 200
+    && velocidade.json?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 5,
+    `status=${velocidade.status}`);
+  t("configuração de caminhada preserva settings preexistentes",
+    velocidade.json?.campanha?.settings?.npcSimBudget === 19
+      && velocidade.json?.campanha?.settings?.regras?.teste === true
+      && velocidade.json?.campanha?.settings?.transporte?.custo_legado === 7);
+  const velocidadeInvalida = await req(BASE, "PATCH", `/campaigns/${campId}`, {
+    cookie: cookieMestre, body: { transporte: { velocidadeCaminhadaKmh: 0 } },
+  });
+  const transporteExtra = await req(BASE, "PATCH", `/campaigns/${campId}`, {
+    cookie: cookieMestre, body: { transporte: { velocidadeCaminhadaKmh: 5, settings: {} } },
+  });
+  t("velocidade zero e campos arbitrários são rejeitados", velocidadeInvalida.status === 400 && transporteExtra.status === 400,
+    `zero=${velocidadeInvalida.status} extra=${transporteExtra.status}`);
+  const limparVelocidade = await req(BASE, "PATCH", `/campaigns/${campId}`, {
+    cookie: cookieMestre, body: { transporte: { velocidadeCaminhadaKmh: null } },
+  });
+  t("Mestre pode desativar caminhada removendo a velocidade",
+    limparVelocidade.status === 200
+      && limparVelocidade.json?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null
+      && limparVelocidade.json?.campanha?.settings?.npcSimBudget === 19,
+    `status=${limparVelocidade.status}`);
+
   const lista = await req(BASE, "GET", "/campaigns", { cookie: cookieMestre });
   const campsLista = lista.json?.campanhas;
   t("campanha aparece na lista do mestre",

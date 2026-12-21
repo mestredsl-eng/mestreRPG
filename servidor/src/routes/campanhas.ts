@@ -17,6 +17,7 @@ import { gerarObrigacoesFolhaNaTx } from "../lib/folha.js";
 import { materializarNecessidadesNaTx } from "../lib/necessidades.js";
 import { materializarRegeneracaoLobisomemNaTx } from "../lib/regeneracao-lobisomem.js";
 import { materializarSimulacaoNpcNaTx, type TelemetriaSimulacaoNpc } from "../lib/npc-simulacao.js";
+import { materializarTorporVampiricoNaTx, type ResultadoTorporMaterializado } from "../lib/vampiros.js";
 import { materializarBookingsNaTx } from "../lib/bookings.js";
 import { materializarCorridasNaTx } from "../lib/corridas.js";
 import { materializarEmergenciasNaTx } from "../lib/emergencia.js";
@@ -55,10 +56,15 @@ const criarSchema = z.object({
   guildId: z.string().optional(),
 });
 
+const transporteCampanhaSchema = z.object({
+  velocidadeCaminhadaKmh: z.number().finite().min(0.1).max(30).nullable(),
+}).strict();
+
 const atualizarSchema = criarSchema.partial().extend({
   status: z.enum(STATUS).optional(),
   coverImage: z.string().max(500).nullable().optional(),
   summary: z.string().max(20000).nullable().optional(),
+  transporte: transporteCampanhaSchema.optional(),
 });
 
 /** Resolve nomes de guilda em lote para exibição do escopo (Issue #65). */
@@ -188,17 +194,36 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
   if (body.data.summary !== undefined) dados.summary = body.data.summary;
   const cid = req.params.campaignId;
   // campaigns.status é entrada do predicado mundo-vivo: mudança de status
-  // exige fechamento exato do segmento do relógio lógico NA MESMA TX
-  // (contrato TG 7271009273 §1) — sem isso o tempo congelado contaria.
+  // exige fechamento exato do segmento do relógio lógico NA MESMA TX.
   let statusAnterior: string | undefined;
-  if (dados.status !== undefined) {
+  let velocidadeCaminhadaAnterior: number | null | undefined;
+  if (dados.status !== undefined || body.data.transporte !== undefined) {
     db.transaction((tx) => {
-      const [antes] = tx.select({ status: campaigns.status }).from(campaigns)
+      const [antes] = tx.select({ status: campaigns.status, settings: campaigns.settings }).from(campaigns)
         .where(eq(campaigns.id, cid)).limit(1).all();
       statusAnterior = antes?.status;
-      transicionarPredicadoNaTx(tx, cid, () => {
+      if (body.data.transporte !== undefined) {
+        const settingsAtuais = antes?.settings !== null && typeof antes?.settings === "object" && !Array.isArray(antes.settings)
+          ? antes.settings as Record<string, unknown> : {};
+        const transporteAtual = settingsAtuais.transporte !== null
+          && typeof settingsAtuais.transporte === "object" && !Array.isArray(settingsAtuais.transporte)
+          ? settingsAtuais.transporte as Record<string, unknown> : {};
+        const valorAnterior = transporteAtual.velocidade_caminhada_kmh;
+        velocidadeCaminhadaAnterior = typeof valorAnterior === "number" && Number.isFinite(valorAnterior)
+          ? valorAnterior : valorAnterior === null ? null : undefined;
+        dados.settings = {
+          ...settingsAtuais,
+          transporte: {
+            ...transporteAtual,
+            velocidade_caminhada_kmh: body.data.transporte.velocidadeCaminhadaKmh,
+          },
+        };
+      }
+      const persistir = () => {
         tx.update(campaigns).set(dados).where(eq(campaigns.id, cid)).run();
-      });
+      };
+      if (dados.status !== undefined) transicionarPredicadoNaTx(tx, cid, persistir);
+      else persistir();
     });
   } else {
     await db.update(campaigns).set(dados).where(eq(campaigns.id, cid));
@@ -208,6 +233,15 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
   // sem trilha, janelas de elegibilidade passadas eram irreconstruíveis).
   if (statusAnterior !== undefined && atualizada?.status !== statusAnterior) {
     await audit(req, "campanha.status", { de: statusAnterior, para: atualizada?.status }, { campaignId: cid });
+  }
+  if (body.data.transporte !== undefined
+    && velocidadeCaminhadaAnterior !== body.data.transporte.velocidadeCaminhadaKmh) {
+    await audit(req, "campanha.transporte", {
+      velocidadeCaminhadaKmh: {
+        de: velocidadeCaminhadaAnterior ?? null,
+        para: body.data.transporte.velocidadeCaminhadaKmh,
+      },
+    }, { campaignId: cid });
   }
   emitirCampanha(cid, "campanha:atualizada", campanhaPublica(atualizada));
   res.json({ campanha: campanhaPublica(atualizada) });
@@ -419,6 +453,7 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
 
   let r: AvancoRelogio;
   let npcSim: TelemetriaSimulacaoNpc | null = null;
+  const torporResultado: { valor?: ResultadoTorporMaterializado } = {};
   try {
     r = db.transaction((tx) => {
       const res = avancarTempoNaTx(tx, cid, duracaoMs, body.data.comandoId, req.usuario!.id, body.data.tipo);
@@ -529,6 +564,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
       // replay já foi aplicado atomicamente na transação original.
       if (!res.replay) {
         materializarRegeneracaoLobisomemNaTx(tx, cid, res.mundoAntes, res.mundoDepois);
+        // N-VAMP: noites completas e despertar são materializados no mesmo
+        // avanço do relógio; sem timer paralelo, sem catch-up offline.
+        torporResultado.valor = materializarTorporVampiricoNaTx(tx, cid, res.mundoDepois);
         // N-VIVO-1 (#522, contrato TG 7506791566): fatia orçamentada
         // de NPCs ativos — ação V1 = ocioso(motivo), cursor round-robin
         // em campaigns.settings, telemetria exposta na resposta.
@@ -546,6 +584,9 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
   }
 
   if (r.replay) { res.status(200).json({ ...(r.resultado as object), replay: true }); return; }
+  for (const characterId of torporResultado.valor?.despertados ?? []) {
+    emitirCampanha(cid, "personagens:atualizados", { characterId });
+  }
 
   // Pós-commit: data_alvo que maturaram DENTRO do salto, ordenados por
   // em_mundo asc — cada um em tx própria (CAS+requestId, zero duplicata).
@@ -570,7 +611,16 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
     } catch { /* transitório — próximo gatilho retenta */ }
   }
   if (liquidou) emitirCampanha(cid, "patrimonio:atualizado", {});
-  res.status(200).json({ ok: true, mundoAntes: r.mundoAntes, mundoDepois: r.mundoDepois, duracaoMs, replay: false, npcSim });
+  res.status(200).json({
+    ok: true, mundoAntes: r.mundoAntes, mundoDepois: r.mundoDepois, duracaoMs,
+    replay: false, npcSim,
+    torpor: torporResultado.valor ? {
+      examinados: torporResultado.valor.examinados,
+      despertados: torporResultado.valor.despertados.length,
+      aguardandoSangue: torporResultado.valor.aguardandoSangue.length,
+      bloqueados: torporResultado.valor.bloqueados,
+    } : null,
+  });
 });
 
 // ---- Participantes ----

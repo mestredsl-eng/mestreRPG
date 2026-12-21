@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
+      - docs/v114-exp1-celulas-secretas # base empilhada da PR #563 (N-VIVO-5)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
@@ -60,6 +62,7 @@ on:
     branches:
       - main
       - integracao/acervo
+      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
   workflow_dispatch:
     inputs:
       pr_number:
@@ -255,6 +258,10 @@ jobs:
         run: npx tsx --test servidor/testes/combate-cenas.test.ts
       - name: Testes unitários da regeneração natural do Lobisomem (#522 ESP-R1)
         run: npx tsx --test servidor/testes/regeneracao-lobisomem.test.ts
+      - name: Testes unitários da linhagem e condição de caixão Vampírico (#522 N-VAMP)
+        run: npx tsx --test servidor/testes/vampiros.test.ts
+      - name: Homologação HTTP/SQLite do ciclo de vida Vampírico (#522 N-VAMP)
+        run: node teste-522-vampiros-http.mjs
       - name: Homologação HTTP C2/C3 — seleção real da pilha de munição (#522)
         run: node teste-286-combate-c2.mjs
       - name: Testes unitários de direção/acesso do grafo físico (N-MAPA-3)
@@ -267,12 +274,29 @@ jobs:
         run: npx tsx --test servidor/testes/npc-tier.test.ts
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
+      - name: Testes de ETA, escolha e transporte público NPC (N-VIVO-5)
+        run: npx tsx --test servidor/testes/npc-transporte.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
         run: node teste-286-n1-detalhe.mjs
       - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
         run: node teste-522-n-vivo-1.mjs
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
+      - name: Testes de ACL transacional das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes.test.ts
+      - name: Testes de ACL transacional das instalações compartimentadas (EXP-1)
+        run: |
+          if [ -f servidor/testes/instalacoes-experimentais.test.ts ]; then
+            npx tsx --test servidor/testes/instalacoes-experimentais.test.ts
+          else
+            echo "Teste EXP-1 ausente nesta ref — será executado na PR dependente"
+          fi
+      - name: Testes de ACL por observador de facções (SOC-1)
+        run: npm run test:faccoes --workspace servidor
+      - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
+        run: node teste-522-soc1-http.mjs
+      - name: Testes de exportação e restauração das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes-export.test.ts
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |
@@ -404,9 +428,7 @@ jobs:
 
   auto_update_windows:
     name: Auto-update — Windows (npm.cmd + Git)
-    # better-sqlite3 may fall back to node-gyp after a prebuild download timeout.
-    # windows-2022 keeps the supported VS 2022 toolchain; windows-latest now
-    # resolves to VS 18, which node-gyp 11.5 does not recognize reliably.
+    # Keep node-gyp's supported VS 2022 toolchain if better-sqlite3 prebuild download times out.
     runs-on: windows-2022
     timeout-minutes: 30
     steps:

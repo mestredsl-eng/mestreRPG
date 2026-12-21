@@ -17,6 +17,7 @@ import RelogioMundo from "../RelogioMundo";
 import TerritorioPagina from "./Territorio";
 import Lugares from "./Lugares";
 import Trabalho from "./Trabalho";
+import InstalacoesExperimentais from "./InstalacoesExperimentais";
 import type { NomeIconeInterface } from "../IconeInterface";
 import EstadoVazio from "../EstadoVazio";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
@@ -30,7 +31,7 @@ const STATUS_OPCOES = [
 ] as const;
 
 const PAPEL_LABEL: Record<string, string> = { mestre: "Mestre", jogador: "Jogador", espectador: "Espectador" };
-type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "lugares" | "trabalho" | "fichas" | "regras" | "participantes" | "convites";
+type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "lugares" | "trabalho" | "fichas" | "regras" | "participantes" | "convites" | "instalacoes";
 
 export interface NavegacaoCampanha {
   abas: { id: string; rotulo: string; icone: NomeIconeInterface }[];
@@ -63,6 +64,13 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
   const [erro, setErro] = useState<string | null>(null);
   const [editando, setEditando] = useState(false);
   const [form, setForm] = useState({ name: "", description: "", system: "", status: "preparacao" });
+  const [velocidadeCaminhada, setVelocidadeCaminhada] = useState("");
+  const [salvandoTransporte, setSalvandoTransporte] = useState(false);
+  // Evita que um resync iniciado pelo evento campanha:atualizada sobrescreva
+  // um valor que o Mestre está editando localmente.
+  const transporteEditadoRef = useRef(false);
+  // Invalidates GETs that started before an edit/save, even after the PATCH clears dirty state.
+  const transporteEdicaoVersaoRef = useRef(0);
   const [conviteCriado, setConviteCriado] = useState<{ code: string } | null>(null);
   const [conviteForm, setConviteForm] = useState({ role: "jogador", maxUses: "", expiresInHours: "", requiresApproval: false });
   const [confirmando, setConfirmando] = useState<{ m: Membro; acao: "remover" | "transferir" } | null>(null);
@@ -93,6 +101,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
           { id: "regras" as Aba, rotulo: "Regras", icone: "regras" as NomeIconeInterface },
           { id: "participantes" as Aba, rotulo: "Participantes", icone: "participantes" as NomeIconeInterface },
           { id: "convites" as Aba, rotulo: "Convites", icone: "convites" as NomeIconeInterface },
+          { id: "instalacoes" as Aba, rotulo: "Instalações", icone: "orgaos" as NomeIconeInterface },
         ])
       : []),
   ], [vePersonagens, souMestre]);
@@ -123,8 +132,14 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
 
   // A entrada da campanha carrega somente seus metadados. Participantes e
   // convites são consultados quando a respectiva aba é aberta.
+  useEffect(() => {
+    transporteEdicaoVersaoRef.current += 1;
+    transporteEditadoRef.current = false;
+  }, [id]);
+
   const carregar = useCallback(async () => {
     const g = ++geracao.current;
+    const versaoTransporte = transporteEdicaoVersaoRef.current;
     try {
       const { campanha } = await api.obterCampanha(id);
       if (g !== geracao.current) return;
@@ -135,6 +150,14 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
         system: campanha.system ?? "",
         status: campanha.status,
       });
+      const settings = campanha.settings !== null && typeof campanha.settings === "object" && !Array.isArray(campanha.settings)
+        ? campanha.settings as Record<string, unknown> : {};
+      const transporte = settings.transporte !== null && typeof settings.transporte === "object" && !Array.isArray(settings.transporte)
+        ? settings.transporte as Record<string, unknown> : {};
+      const velocidade = transporte.velocidade_caminhada_kmh;
+      if (versaoTransporte === transporteEdicaoVersaoRef.current && !transporteEditadoRef.current) {
+        setVelocidadeCaminhada(typeof velocidade === "number" && Number.isFinite(velocidade) ? String(velocidade) : "");
+      }
       setErro(null);
       registrarSyncOk(id, "info");
     } catch (e) {
@@ -267,6 +290,31 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
     }
   };
 
+  const salvarTransporte = async (e: FormEvent) => {
+    e.preventDefault();
+    if (salvandoTransporte) return;
+    const valor = velocidadeCaminhada.trim() === "" ? null : Number(velocidadeCaminhada);
+    if (valor !== null && (!Number.isFinite(valor) || valor < 0.1 || valor > 30)) {
+      setErro("A velocidade de caminhada deve estar entre 0,1 e 30 km/h.");
+      return;
+    }
+    setSalvandoTransporte(true);
+    try {
+      const { campanha: atualizada } = await api.atualizarCampanha(id, {
+        transporte: { velocidadeCaminhadaKmh: valor },
+      });
+      setCampanha((anterior) => anterior ? { ...anterior, settings: atualizada.settings, updatedAt: atualizada.updatedAt } : anterior);
+      transporteEdicaoVersaoRef.current += 1;
+      transporteEditadoRef.current = false;
+      setVelocidadeCaminhada(valor === null ? "" : String(valor));
+      setErro(null);
+    } catch (err) {
+      setErro(err instanceof Error ? err.message : "Erro ao salvar transporte");
+    } finally {
+      setSalvandoTransporte(false);
+    }
+  };
+
   const mudarMembro = async (m: Membro, dados: { role?: string; status?: string; permissions?: PermissoesMembro }) => {
     try {
       await api.atualizarMembro(id, m.membershipId, dados);
@@ -344,6 +392,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       {aba === "territorio" && <div role="tabpanel" id="painel-territorio" aria-labelledby="aba-territorio"><TerritorioPagina campaignId={id} souMestre={souMestre} /></div>}
       {aba === "lugares" && <div role="tabpanel" id="painel-lugares" aria-labelledby="aba-lugares"><Lugares campaignId={id} souMestre={souMestre} /></div>}
       {aba === "trabalho" && vePersonagens && <div role="tabpanel" id="painel-trabalho" aria-labelledby="aba-trabalho"><Trabalho campaignId={id} souMestre={souMestre} meuPapel={campanha.meuPapel} /></div>}
+      {aba === "instalacoes" && souMestre && <div role="tabpanel" id="painel-instalacoes" aria-labelledby="aba-instalacoes"><InstalacoesExperimentais campaignId={id} /></div>}
       {aba === "fichas" && souMestre && <div role="tabpanel" id="painel-fichas" aria-labelledby="aba-fichas"><ModelosFicha campaignId={id} /></div>}
       {aba === "regras" && souMestre && <div role="tabpanel" id="painel-regras" aria-labelledby="aba-regras"><Regras campaignId={id} /></div>}
 
@@ -377,6 +426,42 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
             </form>
           )}
         </section>
+        {souMestre && (
+          <section className="cartao" aria-labelledby="config-transporte-titulo">
+            <h3 id="config-transporte-titulo">Deslocamento cotidiano</h3>
+            <p className="meta">Configure a velocidade média de caminhada usada quando o Mestre cadastrar distância física nas rotas do mapa. Deixe em branco para não oferecer caminhada automaticamente.</p>
+            <form className="formulario" onSubmit={salvarTransporte}>
+              <label>
+                Velocidade de caminhada (km/h)
+                <input
+                  aria-label="Velocidade de caminhada em quilômetros por hora"
+                  type="number" min="0.1" max="30" step="0.1"
+                  value={velocidadeCaminhada}
+                  onChange={(e) => {
+                    transporteEdicaoVersaoRef.current += 1;
+                    transporteEditadoRef.current = true;
+                    setVelocidadeCaminhada(e.target.value);
+                  }}
+                  placeholder="Não configurada"
+                />
+              </label>
+              <div className="linha">
+                <button type="submit" disabled={salvandoTransporte}>
+                  {salvandoTransporte ? "Salvando…" : "Salvar transporte"}
+                </button>
+                <button type="button" className="secundario" disabled={salvandoTransporte || velocidadeCaminhada === ""}
+                  onClick={() => {
+                    transporteEdicaoVersaoRef.current += 1;
+                    transporteEditadoRef.current = true;
+                    setVelocidadeCaminhada("");
+                  }}>
+                  Limpar campo
+                </button>
+              </div>
+              <p className="meta">Faixa aceita: 0,1 a 30 km/h. O campo vazio desativa essa modalidade até o Mestre configurá-la.</p>
+            </form>
+          </section>
+        )}
         </div>
       )}
 

@@ -18,6 +18,8 @@
     "test:editor-cartografico": "tsx --test testes/editor-cartografico.test.ts",
     "test:editor-cartografico-http": "tsx --test testes/editor-cartografico-http.test.ts",
     "test:config-env": "tsx --test testes/config-env.test.ts",
+    "test:faccoes": "tsx --test testes/faccoes.test.ts",
+    "test:instalacoes": "tsx --test testes/instalacoes-experimentais.test.ts",
     "db:check": "node scripts/validar-migrations.mjs && node scripts/db-check.mjs",
     "db:verify-generate": "node scripts/validar-geracao-migrations.mjs",
     "test:db-migrations": "node --test testes/migrations-integrity.test.mjs testes/drizzle-snapshot-bridge.test.mjs"

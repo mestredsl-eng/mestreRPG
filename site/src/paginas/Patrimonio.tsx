@@ -527,7 +527,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
         </p>
       )}
       <div className="linha">
-        <input placeholder="Buscar item…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <input aria-label="Buscar item" placeholder="Buscar item…" value={busca} onChange={(e) => setBusca(e.target.value)} />
         <select aria-label="Filtrar por categoria" value={filtroCat} onChange={(e) => setFiltroCat(e.target.value)}>
           <option value="">Todas as categorias</option>
           {categorias.map((c) => <option key={c} value={c}>{c}</option>)}
@@ -630,7 +630,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
                       catch (err) { aoErro(err); }
                     }} />
                 ) : (
-                  <span className="clicavel" onClick={() => setEditando(item.id)}>{item.quantity}</span>
+                  <button type="button" className="clicavel" onClick={() => setEditando(item.id)}>{item.quantity}</button>
                 )}
               </td>
               <td>{item.category ?? "—"}</td>
@@ -684,7 +684,7 @@ function Inventario({ characterId, campaignId, souMestre, somenteLeitura = false
                     catch (err) { aoErro(err); }
                   }} />
               ) : (
-                <span className="clicavel" onClick={() => setEditando(item.id)}>{item.quantity}</span>
+                <button type="button" className="clicavel" onClick={() => setEditando(item.id)}>{item.quantity}</button>
               )}
             </div>
             <div className="registro-campo"><span className="registro-rotulo">Categoria</span><span>{item.category ?? "—"}</span></div>
@@ -848,7 +848,7 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
         setAberto(true);
       }}>Transferir</button>
       {aberto && (
-        <div className="modal-fundo" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>
+        <button type="button" className="modal-fundo" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>
           <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
             <h4>Transferir "{item.name}"</h4>
             <label>Buscar personagem
@@ -889,7 +889,7 @@ function TransferirButton({ item, campaignId, proprioId, souMestre, podeReceberD
               <button className="secundario" onClick={() => { invalidarBuscaDestinos(); setAberto(false); }}>Cancelar</button>
             </div>
           </div>
-        </div>
+        </button>
       )}
     </>
   );
@@ -988,7 +988,7 @@ function ModalCompra({ characterId, catalogo, acervo = [], requisitos = {}, fin,
     } catch (err) { aoErro(err); } finally { setOcupado(false); }
   };
   return (
-    <div className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
+    <button type="button" className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
       <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
         <h4>Comprar item</h4>
         <form className="formulario" onSubmit={submeter}>
@@ -1110,7 +1110,7 @@ function ModalCompra({ characterId, catalogo, acervo = [], requisitos = {}, fin,
           </div>
         </form>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -1168,7 +1168,7 @@ function ModalVenda({ characterId, item, fin, aoErro, aoOk, aoFechar }: {
     } catch (err) { aoErro(err); } finally { setOcupado(false); }
   };
   return (
-    <div className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
+    <button type="button" className="modal-fundo" onClick={() => { if (!ocupado) aoFechar(); }}>
       <div className="modal cartao" onClick={(e) => e.stopPropagation()}>
         <h4>Vender "{item.name}"</h4>
         <p className="meta">Disponível: {item.quantity} un.</p>
@@ -1200,7 +1200,7 @@ function ModalVenda({ characterId, item, fin, aoErro, aoOk, aoFechar }: {
           </div>
         </form>
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -1281,13 +1281,13 @@ function Equipamentos({ characterId, souMestre, somenteLeitura = false, permisso
           await carregar();
         } catch (err) { aoErro(err); }
       }}>
-        <input placeholder="Nome do equipamento" value={nome} onChange={(e) => setNome(e.target.value)} required />
+        <input aria-label="Nome do equipamento" placeholder="Nome do equipamento" value={nome} onChange={(e) => setNome(e.target.value)} required />
         <select aria-label="Posição do equipamento" value={slot} onChange={(e) => setSlot(e.target.value)}>
           <option value="">Sem posição</option>
           {slots.map((s) => <option key={s} value={s}>{s}</option>)}
           {!slots.includes(slot) && slot && <option value={slot}>{slot}</option>}
         </select>
-        <input placeholder="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
+        <input aria-label="Descrição" placeholder="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
         <button type="submit">Adicionar</button>
       </form>
       )}
@@ -1993,8 +1993,8 @@ function Transferir({ characterId, campaignId, contas, souMestre, podePix, podeM
               {carregandoDestinos ? "Carregando…" : "Carregar mais destinatários PIX"}
             </button>
           )}
-          <input placeholder="Valor" type="number" min="0.01" step="0.01" value={valor || ""} onChange={(e) => setValor(Number(e.target.value))} required style={{ width: 100 }} />
-          <input placeholder="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
+          <input aria-label="Valor" placeholder="Valor" type="number" min="0.01" step="0.01" value={valor || ""} onChange={(e) => setValor(Number(e.target.value))} required style={{ width: 100 }} />
+          <input aria-label="Descrição" placeholder="Descrição" value={descricao} onChange={(e) => setDescricao(e.target.value)} />
           <button type="submit" disabled={!origem || !destino || carregandoDestinos}>Enviar</button>
         </form>
       )}
@@ -2076,7 +2076,7 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
         </div>
       )}
       <div className="linha">
-        <input placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
+        <input aria-label="Buscar" placeholder="Buscar…" value={busca} onChange={(e) => setBusca(e.target.value)} />
       </div>
       {souMestre && !somenteLeitura && (
       <form className="formulario linha" onSubmit={async (e: FormEvent) => {
@@ -2153,10 +2153,10 @@ function Catalogo({ campaignId, souMestre, somenteLeitura = false, aoErro, recar
               <span className="meta">
                 Ref. Acervo{pesoRef !== undefined ? `: ${pesoRef} kg` : ""}{precoRef !== undefined ? ` · ~R$ ${precoRef.toFixed(2)}` : ""}
               </span>
-              <input placeholder="Peso override (kg)" type="number" min="0" step="any" style={{ width: 120 }}
+              <input aria-label="Peso override (kg)" placeholder="Peso override (kg)" type="number" min="0" step="any" style={{ width: 120 }}
                 value={typeof d.weight === "number" ? d.weight : ""}
                 onChange={(e) => definirPeso(e.target.value === "" ? undefined : Number(e.target.value))} />
-              <input placeholder="Preço override (R$)" type="number" min="0" step="0.01" style={{ width: 120 }}
+              <input aria-label="Preço override (R$)" placeholder="Preço override (R$)" type="number" min="0" step="0.01" style={{ width: 120 }}
                 value={precoDataReais !== undefined ? precoDataReais : ""}
                 onChange={(e) => definirPreco(e.target.value === "" ? undefined : Number(e.target.value))} />
               <button type="button" className="secundario" onClick={restaurarReferencia}

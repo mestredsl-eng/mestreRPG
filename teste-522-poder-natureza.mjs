@@ -147,7 +147,9 @@ try {
   assert.equal(lobisomemExistenteEditavel.status, 200, "Lobisomem existente pode continuar editando sua ficha");
 
   // O campo de natureza pode ser privado ao Mestre; o dono não recebe seu
-  // valor, mas recebe apenas os gates efetivos necessários à edição da ficha.
+  // valor nem gates que particionem a classe (P1 INTER 7883062904): com o
+  // campo oculto o servidor emite gates neutros, indistinguíveis entre
+  // Humano/Meta-humano/Vampiro/Lobisomem.
   const estruturaNaturezaOculta = structuredClone(estrutura);
   estruturaNaturezaOculta.secoes[0].campos.find((campo) => campo.id === "nat").visibilidade = "mestre";
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estruturaNaturezaOculta), versionId);
@@ -162,8 +164,11 @@ try {
   const detalheHumanoNaturezaOculta = await req(base, "GET", `/characters/${id}`, { cookie });
   assert.equal(detalheHumanoNaturezaOculta.status, 200, JSON.stringify(detalheHumanoNaturezaOculta.json));
   assert.equal(Object.hasOwn(detalheHumanoNaturezaOculta.json.ficha.campos, "nat"), false);
-  assert.equal(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarPoder, false,
-    "Humano continua sem acesso a Poder mesmo com natureza privada");
+  assert.deepEqual(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza,
+    detalheMetaNaturezaOculta.json.ficha.permissoesNatureza,
+    "P1: gates neutros tornam o payload indistinguível entre Humano e Meta-humano com natureza privada");
+  assert.equal(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarPoder, true,
+    "gate neutro não pode revelar que a natureza oculta é Humano");
   assert.equal(detalheHumanoNaturezaOculta.json.ficha.permissoesNatureza?.podeSelecionarDefeito, true);
   dbRun("update sheet_versions set structure=? where id=?", JSON.stringify(estrutura), versionId);
 

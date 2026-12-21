@@ -194,6 +194,9 @@ export interface EventoSangue {
   saldoResultante: number;
   /** Chave de idempotência que originou o evento (display). */
   usoId?: string;
+  /** Proveniência auditável do crédito de alimentação, quando conhecida. */
+  doadorCharacterId?: string;
+  categoriaDoador?: "H" | "MH" | "L" | "OUTRO";
 }
 
 /** Entrada do ledger de idempotência — schema discriminado por
@@ -209,6 +212,9 @@ export interface UsoSangue {
   poderKey?: string;
   /** Somente prefixo recuperar:. */
   quantidade?: number;
+  /** Somente recuperação por alimentação: origem validada no servidor. */
+  doadorCharacterId?: string;
+  categoriaDoador?: "H" | "MH" | "L" | "OUTRO";
   /** Somente prefixo ajustar: — delta aplicado (fingerprint de
    *  payload: requestId reaproveitado com delta/motivo divergente
    *  é rejeitado como `uso_conflito`, nunca replay silencioso). */
@@ -217,6 +223,29 @@ export interface UsoSangue {
    *  parte do fingerprint de payload. */
   motivo?: string | null;
 }
+
+export interface FonteCreditoSangue {
+  tipo: "alimentacao";
+  doadorCharacterId: string;
+  categoriaDoador: "H" | "MH" | "L" | "OUTRO";
+}
+
+/** Lote interno de saldo: créditos antigos/sem prova são desconhecidos. */
+export type FonteSaldoSangue =
+  | {
+      origem: "alimentacao";
+      doadorCharacterId: string;
+      categoriaDoador: "H" | "MH" | "L" | "OUTRO";
+      quantidade: number;
+      restante: number;
+      em: string;
+    }
+  | {
+      origem: "desconhecida";
+      quantidade: number;
+      restante: number;
+      em: string;
+    };
 
 export interface EstadoSangue {
   saldo: number;
@@ -230,6 +259,8 @@ export interface EstadoSangue {
   /** Saldo anterior ao primeiro evento retido quando o histórico
    *  foi truncado (mesma semântica da âncora de __xp). */
   ancora?: number;
+  /** Lotes que comprovam a origem dos pontos armazenados. Ausente em ledgers legados. */
+  fontes?: FonteSaldoSangue[];
 }
 
 const num = (v: unknown): number | null =>
@@ -281,6 +312,10 @@ export function usoSangueValido(chave: string, valor: unknown): boolean {
   // recuperar:
   const q = num(u.quantidade);
   if (q === null || q <= 0) return false;
+  if (u.doadorCharacterId !== undefined || u.categoriaDoador !== undefined) {
+    if (typeof u.doadorCharacterId !== "string" || !UUID_RE.test(u.doadorCharacterId)) return false;
+    if (u.categoriaDoador !== "H" && u.categoriaDoador !== "MH" && u.categoriaDoador !== "L" && u.categoriaDoador !== "OUTRO") return false;
+  }
   return true;
 }
 
@@ -301,6 +336,10 @@ function eventoSangueValido(e: unknown): boolean {
   if (!isoValida(ev.em)) return false;
   if (!["inicial", "uso", "recuperacao", "ajuste"].includes(ev.tipo as string)) return false;
   if (num(ev.quantidade) === null || num(ev.saldoResultante) === null) return false;
+  if (ev.doadorCharacterId !== undefined || ev.categoriaDoador !== undefined) {
+    if (typeof ev.doadorCharacterId !== "string" || !UUID_RE.test(ev.doadorCharacterId)) return false;
+    if (ev.categoriaDoador !== "H" && ev.categoriaDoador !== "MH" && ev.categoriaDoador !== "L" && ev.categoriaDoador !== "OUTRO") return false;
+  }
   return true;
 }
 
@@ -454,6 +493,13 @@ export function lerSangue(dados: Record<string, unknown>): {
   const historico = ((b.historico ?? []) as unknown[]).filter(eventoSangueValido) as EventoSangue[];
   const usos = (b.usos ?? {}) as Record<string, UsoSangue>;
   const ancora = num(b.ancora);
+  let fontes: FonteSaldoSangue[] | undefined;
+  if (b.fontes !== undefined) {
+    if (!Array.isArray(b.fontes) || !fontesSaldoValidas(b.fontes, saldo)) {
+      return { estado: vazio, valido: false, motivo: "fontes_sangue_invalidas" };
+    }
+    fontes = b.fontes as FonteSaldoSangue[];
+  }
   const saldoReconstruido = saldoDecimalComprovadoPeloHistorico(
     saldo,
     historico,
@@ -467,6 +513,7 @@ export function lerSangue(dados: Record<string, unknown>): {
       usos,
       historico,
       ...(ancora !== null && ancora !== undefined && ancora >= 0 ? { ancora } : {}),
+      ...(fontes !== undefined ? { fontes } : {}),
     },
     valido: true,
   };
@@ -495,6 +542,8 @@ interface ContextoEvento {
   autorId: string | null;
   autorNome: string | null;
   motivo?: string | null;
+  fonteCredito?: FonteCreditoSangue | null;
+  consumirFonteElegivel?: boolean;
 }
 
 function truncarHistorico(historico: EventoSangue[]): {
@@ -509,6 +558,119 @@ function truncarHistorico(historico: EventoSangue[]): {
     ? subtrairDecimalSangue(lista[0].saldoResultante, lista[0].quantidade)
     : undefined;
   return { historico: lista, ancora };
+}
+
+function fonteSaldoValida(v: unknown): v is FonteSaldoSangue {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const fonte = v as Record<string, unknown>;
+  if (!isoValida(fonte.em) || num(fonte.quantidade) === null || num(fonte.restante) === null) return false;
+  const quantidade = fonte.quantidade as number;
+  const restante = fonte.restante as number;
+  const comparacao = compararDecimalSangue(restante, quantidade);
+  if (quantidade <= 0 || restante < 0 || comparacao === null || comparacao > 0) return false;
+  if (fonte.origem === "desconhecida") {
+    return fonte.doadorCharacterId === undefined && fonte.categoriaDoador === undefined;
+  }
+  return fonte.origem === "alimentacao"
+    && typeof fonte.doadorCharacterId === "string"
+    && UUID_RE.test(fonte.doadorCharacterId)
+    && (fonte.categoriaDoador === "H" || fonte.categoriaDoador === "MH" || fonte.categoriaDoador === "L" || fonte.categoriaDoador === "OUTRO");
+}
+
+function fontesSaldoValidas(fontes: unknown[], saldo: number): boolean {
+  let total = 0;
+  for (const fonte of fontes) {
+    if (!fonteSaldoValida(fonte)) return false;
+    total = somarDecimalSangue(total, fonte.restante);
+    if (!Number.isFinite(total)) return false;
+  }
+  return compararDecimalSangue(total, saldo) === 0;
+}
+
+function fonteElegivelDespertar(fonte: FonteSaldoSangue): boolean {
+  return fonte.origem === "alimentacao"
+    && (fonte.categoriaDoador === "H" || fonte.categoriaDoador === "MH" || fonte.categoriaDoador === "L" || fonte.categoriaDoador === "OUTRO");
+}
+
+/** Saldo armazenado sem lotes é legado/desconhecido e nunca prova doador permitido. */
+function fontesNormalizadas(estado: EstadoSangue): FonteSaldoSangue[] {
+  if (estado.fontes) return estado.fontes.map((fonte) => ({ ...fonte }));
+  return estado.saldo > 0
+    ? [{ origem: "desconhecida", quantidade: estado.saldo, restante: estado.saldo, em: "1970-01-01T00:00:00.000Z" }]
+    : [];
+}
+
+export function temSangueElegivelParaDespertar(estado: EstadoSangue, quantidade = 1): boolean {
+  if (!Number.isFinite(quantidade) || quantidade <= 0) return false;
+  let elegivel = 0;
+  for (const fonte of fontesNormalizadas(estado)) {
+    if (fonteElegivelDespertar(fonte)) elegivel = somarDecimalSangue(elegivel, fonte.restante);
+  }
+  const comparacao = compararDecimalSangue(elegivel, quantidade);
+  return Number.isFinite(elegivel) && comparacao !== null && comparacao >= 0;
+}
+
+function atualizarFontesSangue(
+  fontesAtuais: FonteSaldoSangue[],
+  delta: number,
+  fonteCredito?: FonteCreditoSangue | null,
+  consumirElegivel = false,
+): FonteSaldoSangue[] | null {
+  const fontes = fontesAtuais.map((fonte) => ({ ...fonte }));
+  if (delta > 0) {
+    if (fonteCredito) {
+      // Só agrega ao último lote idêntico: fundir um crédito antigo com
+      // crédito posterior apagaria a ordem FIFO entre fontes diferentes.
+      const ultimo = fontes.at(-1);
+      if (ultimo?.origem === "alimentacao"
+        && ultimo.doadorCharacterId === fonteCredito.doadorCharacterId
+        && ultimo.categoriaDoador === fonteCredito.categoriaDoador) {
+        ultimo.quantidade = somarDecimalSangue(ultimo.quantidade, delta);
+        ultimo.restante = somarDecimalSangue(ultimo.restante, delta);
+      } else {
+        fontes.push({
+          origem: "alimentacao",
+          doadorCharacterId: fonteCredito.doadorCharacterId,
+          categoriaDoador: fonteCredito.categoriaDoador,
+          quantidade: delta,
+          restante: delta,
+          em: new Date().toISOString(),
+        });
+      }
+    } else {
+      const ultimo = fontes.at(-1);
+      if (ultimo?.origem === "desconhecida") {
+        ultimo.quantidade = somarDecimalSangue(ultimo.quantidade, delta);
+        ultimo.restante = somarDecimalSangue(ultimo.restante, delta);
+      } else {
+        fontes.push({ origem: "desconhecida", quantidade: delta, restante: delta, em: new Date().toISOString() });
+      }
+    }
+    return fontes.every((fonte) => fonteSaldoValida(fonte)) ? fontes : null;
+  }
+  if (delta === 0) return fontes;
+  let pendente = -delta;
+  for (let i = 0; i < fontes.length && pendente > 0; i++) {
+    const fonte = fontes[i];
+    if (consumirElegivel && !fonteElegivelDespertar(fonte)) continue;
+    if (fonte.restante <= 0) continue;
+    const comparacao = compararDecimalSangue(fonte.restante, pendente);
+    if (comparacao === null) return null;
+    if (comparacao >= 0) {
+      fonte.restante = subtrairDecimalSangue(fonte.restante, pendente);
+      pendente = 0;
+    } else {
+      pendente = subtrairDecimalSangue(pendente, fonte.restante);
+      fonte.restante = 0;
+    }
+  }
+  if (compararDecimalSangue(pendente, 0) !== 0) return null;
+  return fontes.filter((fonte) => fonte.restante > 0);
+}
+
+/** Consumo de despertar nunca usa saldo legado, ajuste manual ou origem desconhecida. */
+export function temFonteSangueElegivelParaDespertar(estado: EstadoSangue): boolean {
+  return temSangueElegivelParaDespertar(estado, 1);
 }
 
 function avisoUsos(usos: Record<string, UsoSangue>): void {
@@ -580,6 +742,17 @@ function registrarOperacao(
       existente.poderKey !== params.extra.poderKey
     ) {
       return { ok: false, codigo: "uso_conflito" };
+    }
+    // A alimentação tem fingerprint próprio: um retry só é replay quando
+    // mantém o mesmo doador e a mesma categoria gravada originalmente.
+    if (
+      params.extra?.doadorCharacterId !== undefined
+      || existente.doadorCharacterId !== undefined
+    ) {
+      if (existente.doadorCharacterId !== params.extra?.doadorCharacterId
+        || existente.categoriaDoador !== params.extra?.categoriaDoador) {
+        return { ok: false, codigo: "uso_conflito" };
+      }
     }
     // Replay idempotente: mesmo usoId/personagem/payload → nada muda.
     return { ok: true, dados, estado, jaRegistrado: true };
@@ -670,6 +843,20 @@ function aplicarDeltaComEstado(
   const saldoNegativo = compararDecimalSangue(saldo, 0);
   if (saldoNegativo === null) return { ok: false, codigo: "quantidade_invalida", saldo: estado.saldo };
   if (saldoNegativo < 0) return { ok: false, codigo: "saldo_insuficiente", saldo: estado.saldo };
+  if (ctx.fonteCredito && (ctx.fonteCredito.tipo !== "alimentacao"
+    || !UUID_RE.test(ctx.fonteCredito.doadorCharacterId)
+    || !["H", "MH", "L", "OUTRO"].includes(ctx.fonteCredito.categoriaDoador))) {
+    return { ok: false, codigo: "uso_invalido", motivo: "proveniência de sangue inválida" };
+  }
+  const fontesNovas = atualizarFontesSangue(
+    fontesNormalizadas(estado),
+    delta,
+    ctx.fonteCredito,
+    ctx.consumirFonteElegivel === true,
+  );
+  if (!fontesNovas || !fontesSaldoValidas(fontesNovas, saldo)) {
+    return { ok: false, codigo: "saldo_insuficiente", saldo: estado.saldo };
+  }
   const historicoNovo: EventoSangue[] = [
     ...estado.historico,
     {
@@ -681,6 +868,10 @@ function aplicarDeltaComEstado(
       autorNome: ctx.autorNome,
       saldoResultante: saldo,
       ...(ctx.usoId ? { usoId: ctx.usoId } : {}),
+      ...(ctx.fonteCredito ? {
+        doadorCharacterId: ctx.fonteCredito.doadorCharacterId,
+        categoriaDoador: ctx.fonteCredito.categoriaDoador,
+      } : {}),
     },
   ];
   const { historico, ancora } = truncarHistorico(historicoNovo);
@@ -689,6 +880,7 @@ function aplicarDeltaComEstado(
     ...(estado.capacidade !== undefined ? { capacidade: estado.capacidade } : {}),
     usos: estado.usos,
     historico,
+    fontes: fontesNovas,
     // R2/P2: a âncora é persistida sempre que o truncamento a
     // produziu — inclusive quando o valor correto é 0 (saldo que
     // cresceu de zero dentro da janela). Omitir 0 apagaria a prova
@@ -803,7 +995,13 @@ export function registrarRecuperacaoSangue(
     tipoEvento: "recuperacao",
     personagemId: params.personagemId,
     requestId,
-    extra: { quantidade: params.quantidade },
+    extra: {
+      quantidade: params.quantidade,
+      ...(params.fonteCredito ? {
+        doadorCharacterId: params.fonteCredito.doadorCharacterId,
+        categoriaDoador: params.fonteCredito.categoriaDoador,
+      } : {}),
+    },
     capacidadeMax: params.capacidadeMax,
     ctx: params,
   });
@@ -828,6 +1026,9 @@ export function registrarAjusteSangue(
   }
   if (!params.motivo?.trim()) {
     return { ok: false, codigo: "quantidade_invalida", motivo: "ajuste exige motivo" };
+  }
+  if (params.consumirFonteElegivel === true && params.delta >= 0) {
+    return { ok: false, codigo: "quantidade_invalida", motivo: "consumo elegível exige débito" };
   }
   const requestId = params.requestId ?? null;
   if (requestId !== null && (typeof requestId !== "string" || !UUID_RE.test(requestId))) {
