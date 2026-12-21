@@ -52,6 +52,38 @@ const payloadProposta = {
   }],
 };
 
+const resolucao = {
+  requestId: "atk-xp-http-0001",
+  hash: "hash-atk-xp-http-0001",
+  em: "2026-12-20T10:20:00.000Z",
+  rodada: 1,
+  atacante: {
+    atorId: MEM_JOGADOR, nome: "Jogador", characterId: PERSONAGEM_JOGADOR,
+  },
+  alvo: {
+    atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", characterId: NPC_BOSS,
+  },
+  resultado: {
+    sucesso: true,
+    testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
+    defesa: { teste: null, esquivou: false, motivo: null },
+    imunidade: false,
+    dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+  },
+  danoHp: { antes: 30, depois: 20, morte: false },
+  arma: { tipo: "arma_fogo", entryId: "arma-teste" },
+};
+
+const movimento = {
+  requestId: "movimento:" + ENCONTRO_ID + ":" + MEM_JOGADOR + ":1",
+  hash: "hash-movimento-xp-http-0001",
+  atorId: MEM_JOGADOR,
+  characterId: PERSONAGEM_JOGADOR,
+  tipo: "movimento",
+  rodada: 1,
+  em: "2026-12-20T10:15:00.000Z",
+};
+
 async function requisicao(
   method: string,
   path: string,
@@ -142,37 +174,6 @@ before(async () => {
     },
   ]).run();
 
-  const resolucao = {
-    requestId: "atk-xp-http-0001",
-    hash: "hash-atk-xp-http-0001",
-    em: "2026-12-20T10:20:00.000Z",
-    rodada: 1,
-    atacante: {
-      atorId: MEM_JOGADOR, nome: "Jogador", characterId: PERSONAGEM_JOGADOR,
-    },
-    alvo: {
-      atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", characterId: NPC_BOSS,
-    },
-    resultado: {
-      sucesso: true,
-      testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
-      defesa: { teste: null, esquivou: false, motivo: null },
-      imunidade: false,
-      dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
-    },
-    danoHp: { antes: 30, depois: 20, morte: false },
-    arma: { tipo: "arma_fogo", entryId: "arma-teste" },
-  };
-
-  const movimento = {
-    requestId: "movimento:" + ENCONTRO_ID + ":" + MEM_JOGADOR + ":1",
-    hash: "hash-movimento-xp-http-0001",
-    atorId: MEM_JOGADOR,
-    characterId: PERSONAGEM_JOGADOR,
-    tipo: "movimento",
-    rodada: 1,
-    em: "2026-12-20T10:15:00.000Z",
-  };
 
   db.insert(schema.combatEncounters).values({
     id: ENCONTRO_ID,
