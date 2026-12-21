@@ -393,8 +393,8 @@ export default function XpRecompensas({ campaignId }: Props) {
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
-                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s) e {p.indicadoresAutomaticos.impactoTatico} unidade(s) de HP efetivamente removido ou absorvido.</p>
-                <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s) tentado(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s) tentada(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido.</p>
+                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s) e {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável (dano aplicado, absorção e cura efetiva).</p>
+                <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.testesAcao ?? 0} ação(ões) D10 vinculada(s), {p.metricasObservadas.testesAcaoBemSucedidos ?? 0} êxito(s), {p.metricasObservadas.poderesUsados ?? 0} Poder(es), {p.metricasObservadas.sangueGasto ?? 0} Sangue gasto, {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido e {p.metricasObservadas.curaAplicada ?? 0} recuperado.</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   {CRITERIOS_COMPLEMENTARES.map((criterio) => (
                     <label key={criterio.id}>{criterio.label}
