@@ -42,7 +42,9 @@ function perfil(input: {
     },
     recursos: {
       sangueSaldo: 4,
+      sangueCapacidade: 8,
       sangueValido: true,
+      municoes: [{ itemId: "mun-1", nome: "Munição", tipo: "calibre-teste", quantidade: 6 }],
       acoes: acoesRodadaXpVazias(),
     },
     capacidadesEspeciais: {
