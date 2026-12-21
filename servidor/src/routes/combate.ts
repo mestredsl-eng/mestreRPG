@@ -26,7 +26,7 @@ import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
-  nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
+  nivelCampoFicha, poolDefesa, resolverAtaque, tipoArmaDoCadastro,
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
@@ -135,9 +135,9 @@ interface FichaCarregada extends FichaCombatente {
 }
 
 /** Personagem da ficha de um participante: NPC usa refId direto;
- *  jogador resolve o personagem aprovado mais recente da membership
- *  (LIMIT-1 ⇒ no máximo 1 ativo; legado pode ter >1 — escolhe o de
- *  updatedAt mais recente, lacuna documentada). */
+ *  jogador congela a ficha aprovada escolhida ao criar o encontro. Encontros
+ *  legados sem o mapa histórico continuam usando o fallback anterior, mas
+ *  seus snapshots XP ficam incompletos e não podem originar proposta. */
 function fichaDoParticipanteNaTx(
   tx: Tx, campaignId: string, p: ParticipanteResolvido, dadosEncontro?: unknown,
 ): FichaCarregada | null {
