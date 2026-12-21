@@ -48,6 +48,7 @@ interface PropostaXpPersistida {
     fatoresRodada: FatorRodadaXp[];
     justificativas: Record<string, string>;
     indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
+    objetivosAutomaticos?: Record<string, number>;
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
   };
   calculo: ResultadoCalculoXpRecompensa;
@@ -428,6 +429,10 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
         characterId: item.metrica.characterId,
         atorIds: item.metrica.atorIds,
       }),
+      objetivosD10Concluidos: sucessosPorCategoriaXp(data.acoes, {
+        characterId: item.metrica.characterId,
+        atorIds: item.metrica.atorIds,
+      }).objetivo ?? 0,
       poderesUsados: item.metrica.poderesUsados,
       sangueGasto: item.metrica.sangueGasto,
       municaoConsumida: item.metrica.municaoConsumida,
@@ -608,6 +613,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     const contribuicoes: ContribuicaoXpPersonagem[] = [];
     const justificativas: Record<string, string> = {};
     const indicadoresAutomaticos: Record<string, IndicadoresAutomaticosXp> = {};
+    const objetivosAutomaticos: Record<string, number> = {};
     for (const entrada of dados.contribuicoes) {
       const candidato = candidatos.find((p) => p.metrica.characterId === entrada.characterId);
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
@@ -615,6 +621,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       }
       const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
       indicadoresAutomaticos[entrada.characterId] = indicadores;
+      const sucessosCategoria = sucessosPorCategoriaXp(dataEncontro.acoes, {
+        characterId: candidato.metrica.characterId,
+        atorIds: candidato.metrica.atorIds,
+      });
+      const objetivosObservados = sucessosCategoria.objetivo ?? 0;
+      objetivosAutomaticos[entrada.characterId] = objetivosObservados;
       contribuicoes.push({
         membershipId: candidato.membershipId,
         characterId: candidato.metrica.characterId,
@@ -622,6 +634,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         valores: {
           ...indicadores,
           ...entrada.valores,
+          // Um teste D10 de Objetivo decidido como acerto é evidência
+          // mensurável mínima; o complemento do Mestre pode ampliar, nunca
+          // apagar o que já foi confirmado no encontro.
+          objetivos: Math.max(entrada.valores.objetivos, objetivosObservados),
         },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
@@ -655,6 +671,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         fatoresRodada: dados.fatoresRodada,
         justificativas,
         indicadoresAutomaticos,
+        objetivosAutomaticos,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
           hash: snapshot.hash,
@@ -676,6 +693,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       configuracaoRevisao: estadoConfig.revisao,
       origemAvaliacao: proposta.avaliacao.origem,
       indicadoresAutomaticos,
+      objetivosAutomaticos,
     }, agora);
     return { replay: false, proposta } as const;
   });
