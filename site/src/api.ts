@@ -192,15 +192,33 @@ export interface EncontroRecompensaXp {
   desafios: { characterId: string; nome: string; tier: TierRecompensaXp; derrotadoDefinitivamente: boolean }[];
   propostaStatus: "pendente" | "rejeitada" | "aprovada" | null;
 }
+export interface MetricasObservadasXp {
+  ataquesRegistrados: number;
+  ataquesBemSucedidos: number;
+  etapasD10: number;
+  etapasD10Passaram: number;
+  danoAplicado: number;
+  danoRecebido: number;
+  danoAbsorvido: number;
+  defesasTentadas: number;
+  esquivasBemSucedidas: number;
+  testesAcao: number;
+  testesAcaoBemSucedidos: number;
+  acoesPorCategoria: Record<string, number>;
+  poderesUsados: number;
+  sangueGasto: number;
+  rodadas: number[];
+  movimentos: number;
+  curaAplicada: number;
+}
+
 export interface EvidenciaEncontroXp {
   encontro: { id: string; nome: string; estado: string; rodada: number };
   evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
     indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
-    metricasObservadas: Record<string, number | number[]> & {
-      movimentos: number; acoesPorCategoria: Record<string, number>;
-    };
+    metricasObservadas: MetricasObservadasXp;
   }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];
