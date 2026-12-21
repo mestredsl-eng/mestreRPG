@@ -599,19 +599,16 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(estadoXp.historico[0].loteRequestId, "xp-encontro-" + ENCONTRO_ID);
     const bossAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, NPC_BOSS)).get();
-    assert.deepEqual(
-      (bossAtualizado?.data as Record<string, unknown>).__xpRecompensaDefinitiva,
-      {
-        campanhaId: CAMPANHA_ID,
-        encontroId: ENCONTRO_ID,
-        propostaId: criada.proposta.id,
-        tier: "boss",
-        aprovadoEm: assert.match ? ((
-          (bossAtualizado?.data as Record<string, unknown>).__xpRecompensaDefinitiva as Record<string, unknown>
-        ).aprovadoEm as string) : "",
-        loteRequestId: "xp-encontro-" + ENCONTRO_ID,
-      },
-    );
+    const marcadorDesafio = (bossAtualizado?.data as Record<string, unknown>).__xpRecompensaDefinitiva as {
+      campanhaId: string; encontroId: string; propostaId: string; tier: string;
+      aprovadoEm: string; loteRequestId: string;
+    };
+    assert.equal(marcadorDesafio.campanhaId, CAMPANHA_ID);
+    assert.equal(marcadorDesafio.encontroId, ENCONTRO_ID);
+    assert.equal(marcadorDesafio.propostaId, criada.proposta.id);
+    assert.equal(marcadorDesafio.tier, "boss");
+    assert.equal(Number.isFinite(new Date(marcadorDesafio.aprovadoEm).getTime()), true);
+    assert.equal(marcadorDesafio.loteRequestId, "xp-encontro-" + ENCONTRO_ID);
 
     const lotes = db.select().from(schema.xpLotes).all();
     assert.equal(lotes.length, 1);
