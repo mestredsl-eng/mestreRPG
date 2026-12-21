@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * Snapshot factual da avaliação XP de um encontro.
  *
@@ -267,3 +269,44 @@ export function resumirAcoesPersonagemXp(
   }
   return resumo;
 }
+/** Recalcula o hash e valida a forma do snapshot antes de ele alimentar XP. */
+export function validarSnapshotAvaliacaoXpRodada(valor: unknown): valor is SnapshotAvaliacaoXpRodada {
+  const bruto = objeto(valor);
+  if (!bruto || bruto.versao !== 1
+    || !Number.isSafeInteger(bruto.rodada) || (bruto.rodada as number) < 1
+    || typeof bruto.capturadaEm !== "string"
+    || (bruto.origem !== "inicio_encontro" && bruto.origem !== "inicio_rodada")
+    || typeof bruto.completa !== "boolean"
+    || typeof bruto.hash !== "string"
+    || !Array.isArray(bruto.participantes)
+    || !Array.isArray(bruto.motivosIncompletude)
+    || !bruto.motivosIncompletude.every((x) => typeof x === "string")
+  ) return false;
+  try {
+    const normalizado = criarSnapshotAvaliacaoXpRodada({
+      rodada: bruto.rodada as number,
+      capturadaEm: bruto.capturadaEm,
+      origem: bruto.origem,
+      participantes: bruto.participantes as PerfilPersonagemXpRodada[],
+      motivosIncompletude: bruto.motivosIncompletude as string[],
+      hash: bruto.hash,
+    });
+    const payload = {
+      versao: 1,
+      rodada: normalizado.rodada,
+      capturadaEm: normalizado.capturadaEm,
+      origem: normalizado.origem,
+      participantes: normalizado.participantes,
+      motivosIncompletude: normalizado.motivosIncompletude,
+    };
+    const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    return bruto.hash === hash
+      && bruto.completa === normalizado.completa
+      && bruto.quantidadeJogadores === normalizado.quantidadeJogadores
+      && bruto.quantidadeNpcs === normalizado.quantidadeNpcs
+      && JSON.stringify(bruto.participantes) === JSON.stringify(normalizado.participantes);
+  } catch {
+    return false;
+  }
+}
+
