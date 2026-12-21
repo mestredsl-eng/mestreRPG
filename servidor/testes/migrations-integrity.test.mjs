@@ -14,6 +14,18 @@ import {
   exigirSemPublicacaoPendente,
 } from "../scripts/recuperar-publicacao-migrations.mjs";
 
+
+test("snapshots v7 persistem defaults inteiros como números para o Drizzle 0.31.11", () => {
+  for (const nome of ["0107_snapshot.json", "0108_snapshot.json"]) {
+    const snapshot = JSON.parse(fs.readFileSync(
+      new URL(`../migrations/meta/${nome}`, import.meta.url), "utf8",
+    ));
+    const valor = snapshot.tables.experimental_installation_tasks.columns.priority.default;
+    assert.equal(typeof valor, "number", `${nome}: priority.default deve ser numérico`);
+    assert.equal(valor, 0, `${nome}: priority.default`);
+  }
+});
+
 test("snapshot 0105 preserva a FK de resposta criada pela migration 0104", () => {
   const fkName = "internet_publicacoes_responde_publicacao_id_internet_publicacoes_id_fk";
   const anterior = JSON.parse(fs.readFileSync(

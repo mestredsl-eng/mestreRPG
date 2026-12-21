@@ -146,29 +146,9 @@ try {
       const sql = fs.existsSync(arquivoSql) ? fs.readFileSync(arquivoSql, "utf8") : "<SQL ausente>";
       return `tag=${entry.tag} idx=${entry.idx}\\n${sql.slice(0, 12000)}`;
     });
-    const ultimaOriginal = journalGerado.entries[inicial.total - 1];
-    const snapshotBasePath = path.join(semDriftDir, "meta", `${String(ultimaOriginal.idx).padStart(4, "0")}_snapshot.json`);
-    const snapshotNovoPath = path.join(semDriftDir, "meta", `${String(novasEntradas[0].idx).padStart(4, "0")}_snapshot.json`);
-    const snapshotBase = JSON.parse(fs.readFileSync(snapshotBasePath, "utf8"));
-    const snapshotNovo = JSON.parse(fs.readFileSync(snapshotNovoPath, "utf8"));
-    const diferencasSnapshot = [];
-    for (const tabela of new Set([...Object.keys(snapshotBase.tables), ...Object.keys(snapshotNovo.tables)])) {
-      const antes = snapshotBase.tables[tabela];
-      const depois = snapshotNovo.tables[tabela];
-      if (!antes || !depois) {
-        diferencasSnapshot.push({ tabela, antes: Boolean(antes), depois: Boolean(depois) });
-        continue;
-      }
-      for (const propriedade of new Set([...Object.keys(antes), ...Object.keys(depois)])) {
-        if (JSON.stringify(antes[propriedade]) !== JSON.stringify(depois[propriedade])) {
-          diferencasSnapshot.push({ tabela, propriedade, antes: antes[propriedade] ?? null, depois: depois[propriedade] ?? null });
-        }
-      }
-    }
     throw new Error(
       "Schema real produziu migration inesperada na cópia sem drift.\\n"
-      + diagnosticos.join("\\n--- migration adicional ---\\n")
-      + `\\nDiferenças do snapshot por tabela/propriedade:\\n${JSON.stringify(diferencasSnapshot, null, 2)}`,
+      + diagnosticos.join("\\n--- migration adicional ---\\n"),
     );
   }
   verificarSemAlteracoes(antesSemDrift, manifestarArquivos(semDriftDir), "Validação sem drift");

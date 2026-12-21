@@ -19846,7 +19846,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "0"
+          "default": 0
         },
         "request_id": {
           "name": "request_id",
