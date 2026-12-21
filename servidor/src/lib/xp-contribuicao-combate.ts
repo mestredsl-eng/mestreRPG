@@ -435,9 +435,15 @@ export function resumirContribuicaoCombate(
         || !texto(acao?.outcomeMestre)
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
-        || !Number.isSafeInteger(acao?.sangueGasto ?? 0) || (acao?.sangueGasto ?? 0) < 0
+        || (acao?.sangueGasto !== undefined && (
+          typeof acao.sangueGasto !== "number"
+          || !Number.isSafeInteger(acao.sangueGasto)
+          || acao.sangueGasto < 0
+        ))
         || (acao?.curaAplicada !== undefined && (
-          !Number.isSafeInteger(acao.curaAplicada) || (acao.curaAplicada as number) <= 0
+          typeof acao.curaAplicada !== "number"
+          || !Number.isSafeInteger(acao.curaAplicada)
+          || acao.curaAplicada <= 0
           || !texto(acao.alvoCharacterId)
           || acao.estado !== "decidida"
           || !["cura", "suporte"].includes(String(acao.categoria))
