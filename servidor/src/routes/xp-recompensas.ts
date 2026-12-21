@@ -779,7 +779,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     return { tipo: "ok", totalXp, parcelas: itensAplicados } as const;
   });
 
-  if (resultado.tipo === "falha") return erro(res, resultado.status, resultado.erro);
+  if (resultado.tipo === "falha") return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro);
   if (resultado.tipo === "ok") {
     for (const item of resultado.parcelas) emitirCampanha(campaignId, "personagens:atualizados", { characterId: item.characterId });
     emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "aprovada", totalXp: resultado.totalXp });
