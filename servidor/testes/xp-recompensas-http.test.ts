@@ -664,6 +664,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.equal(tentativaFarm.status, 409, await tentativaFarm.clone().text());
     assert.equal((await tentativaFarm.json() as { codigo: string }).codigo, "desafio_ja_recompensado");
+    assert.equal(db.select().from(schema.xpLotes).all().length, 1,
+      "um encontro novo do mesmo Boss não pode criar lote XP adicional");
 
     db.insert(schema.combatEncounters).values({
       id: ENCONTRO_REJEICAO_ID,
