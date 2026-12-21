@@ -211,6 +211,16 @@ try {
         await rolarAteItem(page, ultimo);
         if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
           await rolarAteFim(page);
+          // A posição geométrica muda no clique; o estado disabled das setas
+          // é reconciliado pelo listener scroll/React no ciclo seguinte.
+          await page.waitForFunction(() => {
+            const nav = document.querySelector("nav.topo-nav");
+            const esquerda = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a esquerda']");
+            const direita = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+            if (!nav || !(esquerda instanceof HTMLButtonElement) || !(direita instanceof HTMLButtonElement)) return false;
+            const maximo = nav.scrollWidth - nav.clientWidth;
+            return nav.scrollLeft >= maximo - 1 && !esquerda.disabled && direita.disabled;
+          }, null, { timeout: 5000 });
           const diagnostico = await page.evaluate((el) => {
             const nav = document.querySelector("nav.topo-nav");
             const nr = nav?.getBoundingClientRect();
