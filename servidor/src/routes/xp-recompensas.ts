@@ -357,6 +357,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
   const data = objeto(encontro.data) ?? {};
   const snapshot = participantesDoSnapshot(encontro.participantes);
+  const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
   const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes);
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
@@ -401,6 +402,14 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   });
   return res.json({
     encontro: { id: encontro.id, nome: encontro.nome ?? "Encontro sem nome", estado: encontro.estado, rodada: encontro.rodada },
+    avaliacaoXp: {
+      snapshotsCompletos: avaliacaoXp.ok,
+      motivo: avaliacaoXp.motivo,
+      snapshotsEncontrados: avaliacaoXp.encontrados,
+      snapshotsInvalidos: avaliacaoXp.invalidos,
+      snapshotsEsperados: encontro.rodada,
+    },
+    snapshotsAvaliacaoXp: avaliacaoXp.snapshots,
     evidencia: {
       completa: resumo.completa,
       motivoIncompleto: resumo.motivoIncompleto,
