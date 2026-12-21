@@ -259,7 +259,7 @@ function sucessosPorCategoriaXp(
 ): Record<string, number> {
   const acoes = Array.isArray(acoesValue) ? acoesValue : [];
   const contagens: Record<string, number> = {};
-  const ids = new Map<string, string>();
+  const ids = new Set<string>();
   for (const raw of acoes) {
     const acao = objeto(raw);
     if (!acao || acao.tipo !== "teste" || acao.estado !== "decidida"
@@ -268,13 +268,9 @@ function sucessosPorCategoriaXp(
       || (filtro.rodada !== undefined && acao.rodada !== filtro.rodada)
       || typeof acao.requestId !== "string" || typeof acao.hash !== "string"
       || typeof acao.categoria !== "string" || acao.categoria.length === 0
-      || !["acerto", "acerto_critico"].includes(String(acao.outcomeMestre))) continue;
-    const anterior = ids.get(acao.requestId);
-    if (anterior !== undefined) {
-      if (anterior !== acao.hash) delete contagens[acao.categoria];
-      continue;
-    }
-    ids.set(acao.requestId, acao.hash);
+      || !["acerto", "acerto_critico"].includes(String(acao.outcomeMestre))
+      || ids.has(acao.requestId)) continue;
+    ids.add(acao.requestId);
     contagens[acao.categoria] = (contagens[acao.categoria] ?? 0) + 1;
   }
   return contagens;
@@ -466,10 +462,10 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       };
       return {
         ...metricasRodada,
-        sucessosPorCategoria: Object.assign({}, ...participantes.map((p) =>
+        sucessosPorCategoria: Object.assign({}, ...resumo.participantes.map((p) =>
           sucessosPorCategoriaXp(data.acoes, {
             characterId: p.characterId,
-            atorIds: snapshot.filter((s) => s.tipo === "jogador" && s.refId === s.atorId || s.tipo === "npc" && s.refId === p.characterId).map((s) => s.atorId),
+            atorIds: p.atorIds,
             rodada,
           }),
         )),
@@ -498,11 +494,12 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
 });
 
 /**
- * Esta entrada ainda exige complemento explícito do Mestre: as resoluções
- * atuais não registram cura, controle, suporte, objetivos nem avaliação
- * automática de dificuldade/risco por rodada. Os valores fornecidos ficam
- * identificados como complemento e são auditados; não são apresentados
- * como métricas capturadas automaticamente pelo combate.
+ * As ações de Cura, Controle, Suporte, Objetivo e Interação vinculadas ao
+ * encontro têm tentativas, categoria, recursos e resultado final persistidos.
+ * A cura efetiva é medida pelo HP realmente aplicado. Ainda não existe uma
+ * fonte canônica para a magnitude dos efeitos não-HP, nem escala numérica
+ * adjudicada para converter os snapshots de combate em dificuldade/risco;
+ * esses complementos permanecem explícitos e justificados pelo Mestre.
  */
 xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("mestre"), (req, res) => {
   const parsed = proporSchema.safeParse(req.body);
