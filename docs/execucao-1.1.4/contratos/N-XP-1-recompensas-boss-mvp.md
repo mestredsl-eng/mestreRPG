@@ -173,3 +173,11 @@ Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade
 - A proposta conserva métricas separadas por ficha e a função de cálculo seleciona a maior contribuição dentro da membership; empate exato usa a primeira participação cronológica. Nunca soma fichas e nunca paga mais de uma parcela para a mesma membership.
 - Encontros legados sem `characterId` explícito seguem o ator antigo baseado na membership; o mapa de identidade ausente é tratado como legado, e não como prova de seleção múltipla. Novos encontros com seleção múltipla usam o identificador por ficha.
 - Homologação HTTP/SQLite em `servidor/testes/combate-participantes-http.test.ts` cobre duas fichas da mesma membership, identidade congelada, ficha pertencente a outra membership e duplicação da mesma ficha. Testes do sumarizador validam a separação das duas identidades explícitas e rejeitam ficha divergente.
+
+### Proteção de contribuição mínima e anti-farm por desafio definitivo
+
+- A configuração segue o ruling original: cada um dos cinco pesos é não negativo e a soma precisa ser positiva; nenhum peso individual é forçado a ser maior que zero.
+- O cálculo normaliza os pesos, mas não descarta silenciosamente uma ficha com evidência legítima: se sua pontuação resultar em zero, bloqueia a proposta com `contribuicao_minima_pendente_parametros`.
+- Depois do método dos maiores restos, se alguma parcela inteira ficar em zero apesar de contribuição positiva, o motor também bloqueia com `contribuicao_minima_pendente_parametros`. O sistema não inventa um piso de XP nem altera o total para acomodar participantes; é preciso adjudicar a escala mínima antes de distribuir.
+- Na aprovação, o NPC derrotado recebe o marcador `__xpRecompensaDefinitiva` na mesma transação do lote e dos saldos dos jogadores. Proposta e aprovação verificam o marcador, bloqueando recompensa de novo encontro para o mesmo Boss/MVP/DEUS na mesma campanha. O selo, a concessão de XP e o lote são atômicos.
+- A homologação HTTP cria outro encontro com ID diferente para o mesmo Boss já premiado e comprova que a proposta é recusada; o fluxo de rejeição usa outro NPC, preservando o teste de rejeição.
