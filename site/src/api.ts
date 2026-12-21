@@ -259,7 +259,9 @@ export interface SnapshotPersonagemXp {
   };
   recursos: {
     sangueSaldo: number | null;
+    sangueCapacidade: number | null;
     sangueValido: boolean;
+    municoes: { itemId: string; nome: string; tipo: string; quantidade: number }[];
     acoes: {
       ataques: number; defesas: number; movimentos: number; testesD10: number;
       testesD10Sucesso: number; poderesUsados: number; sangueGasto: number;
