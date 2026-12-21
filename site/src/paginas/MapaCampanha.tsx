@@ -11,6 +11,7 @@ import {
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
 import AvatarRetrato from "../AvatarRetrato";
+import ModalRetrato from "../ModalRetrato";
 import "./MapaCampanha.css";
 
 interface Props {
@@ -99,6 +100,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const mapaIdAtualRef = useRef<string | null>(mapaId);
   mapaIdAtualRef.current = mapaId;
   const [selecao, setSelecao] = useState<Selecao>(null);
+  const [personagemRetrato, setPersonagemRetrato] = useState<PersonagemMapaVisivel | null>(null);
   const [camadaLugares, setCamadaLugares] = useState(true);
   const [camadaNpcs, setCamadaNpcs] = useState(true);
   const [camadaJogadores, setCamadaJogadores] = useState(true);
@@ -568,6 +570,9 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   }, [selecao, lugarPorId, marcadoresNaCena, personagensVisiveis]);
 
   const personagemSelecionado = personagensElegiveis.find((p) => p.id === personagemId);
+  const personagemSelecionadoMapa = selecao?.tipo === "personagem"
+    ? personagensVisiveis.find((p) => p.id === selecao.id) ?? null
+    : null;
   const nomeMapa = mapaId ? nomesMapas.get(mapaId) ?? `Mapa ${mapaId.slice(0, 8)}` : null;
 
   const atualizar = useCallback(() => {
@@ -822,6 +827,12 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                 <>
                   <p className="meta">{detalheSelecionado.subtitulo}</p>
                   <p>{detalheSelecionado.texto}</p>
+                  {souMestre && personagemSelecionadoMapa && (
+                    <button type="button" className="mini secundario"
+                      onClick={() => setPersonagemRetrato(personagemSelecionadoMapa)}>
+                      Definir imagem
+                    </button>
+                  )}
                   <button type="button" className="mini secundario" onClick={() => setSelecao(null)}>Limpar seleção</button>
                 </>
               ) : (
@@ -868,6 +879,29 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
             </aside>
           </div>
         </>
+      )}
+      {personagemRetrato && (
+        <ModalRetrato
+          characterId={personagemRetrato.id}
+          campaignId={campaignId}
+          retratoAtual={personagemRetrato.retrato}
+          nome={personagemRetrato.nome}
+          aoMudar={(retrato) => {
+            setProjecao((anterior) => {
+              if (!anterior) return anterior;
+              const atualizarRetrato = (p: PersonagemMapaVisivel) =>
+                p.id === personagemRetrato.id ? { ...p, retrato } : p;
+              return {
+                ...anterior,
+                proprio: anterior.proprio ? atualizarRetrato(anterior.proprio) : null,
+                npcs: anterior.npcs.map(atualizarRetrato),
+                jogadores: anterior.jogadores.map(atualizarRetrato),
+              };
+            });
+            setPersonagemRetrato(null);
+          }}
+          aoFechar={() => setPersonagemRetrato(null)}
+        />
       )}
     </main>
   );

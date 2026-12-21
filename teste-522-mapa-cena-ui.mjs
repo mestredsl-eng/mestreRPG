@@ -42,9 +42,10 @@ try {
   const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena", {
     __retrato: { tipo: "galeria", id: "homem-01" },
   });
-  const personagemAmigo = c.novoPersonagem(amigo.membershipId, "Companheiro da Cena", {
+  const personagemAmigoTemporario = c.novoPersonagem(amigo.membershipId, "Companheiro da Cena", {
     __retrato: { tipo: "galeria", id: "homem-02" },
   });
+  const personagemAmigo = "00000000-0000-4000-8000-000000000001";
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
   const npcPrivadoNaCena = crypto.randomUUID();
@@ -86,6 +87,8 @@ try {
   const agora = Date.now();
   const db = abrirDb(BANCO);
   try {
+    db.prepare("update characters set id=? where id=?")
+      .run(personagemAmigo, personagemAmigoTemporario);
     const inserirLugar = db.prepare(`insert into world_places
       (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
       values (?,?,?,?,?,?,?,?,?)`);
@@ -874,6 +877,8 @@ try {
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
+  t("jogador não recebe ação para alterar imagem de outros personagens",
+    await pageMestre.getByRole("button", { name: "Definir imagem", exact: true }).count() === 0);
   const opcaoNpcOculto = seletorReferencia.locator(`option[value="${npcSecreto}"]`);
   const opcaoPersonagemJogador = seletorReferencia.locator(`option[value="${personagemJogador}"]`);
   let paginasAdicionaisReferencia = 0;
@@ -911,6 +916,16 @@ try {
   await opcaoPersonagemJogador.waitFor({ state: "attached", timeout: 10000 });
   await seletorReferencia.selectOption(personagemJogador);
   await pageMestre.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("button", { name: /NPC Visível da Cena/ }).click();
+  await pageMestre.getByRole("button", { name: "Definir imagem", exact: true }).waitFor({ timeout: 10000 });
+  await pageMestre.getByRole("button", { name: "Definir imagem", exact: true }).click();
+  await pageMestre.getByRole("dialog", { name: "Retrato de NPC Visível da Cena", exact: true })
+    .waitFor({ timeout: 10000 });
+  t("Mestre consegue abrir o campo de imagem de inimigos e NPCs pelo mapa",
+    await pageMestre.getByRole("button", { name: "Enviar imagem própria…" }).count() === 1
+      && await pageMestre.getByRole("button", { name: "Galeria", exact: true }).count() === 1
+      && await pageMestre.getByRole("button", { name: "Biblioteca", exact: true }).count() === 1);
+  await pageMestre.getByRole("button", { name: "Fechar", exact: true }).click();
   t("Mestre recebe controles para pesquisar endereço e ponto de acesso",
     await pageMestre.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 1
       && await pageMestre.getByLabel("Buscar endereço, bairro ou ponto público").count() === 1
