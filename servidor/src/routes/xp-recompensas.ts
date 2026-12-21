@@ -184,7 +184,8 @@ function avaliarSnapshotsXpEncontro(
         : participante.refId;
       if (!perfil || perfil.tipo !== participante.tipo
         || typeof characterIdEsperado !== "string"
-        || perfil.characterId !== characterIdEsperado) {
+        || perfil.characterId !== characterIdEsperado
+        || (participante.characterId !== undefined && participante.characterId !== characterIdEsperado)) {
         return { ok: false, motivo: "snapshot_xp_identidade_divergente", snapshots, encontrados: brutos.length, invalidos };
       }
     }
