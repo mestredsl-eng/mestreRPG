@@ -162,6 +162,16 @@ before(async () => {
     arma: { tipo: "arma_fogo", entryId: "arma-teste" },
   };
 
+  const movimento = {
+    requestId: "movimento:" + ENCONTRO_ID + ":" + MEM_JOGADOR + ":1",
+    hash: "hash-movimento-xp-http-0001",
+    atorId: MEM_JOGADOR,
+    characterId: PERSONAGEM_JOGADOR,
+    tipo: "movimento",
+    rodada: 1,
+    em: "2026-12-20T10:15:00.000Z",
+  };
+
   db.insert(schema.combatEncounters).values({
     id: ENCONTRO_ID,
     campaignId: CAMPANHA_ID,
@@ -175,7 +185,7 @@ before(async () => {
       { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
       { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
     ],
-    data: { resolucoes: [resolucao] },
+    data: { resolucoes: [resolucao], acoes: [movimento] },
     createdBy: MESTRE_ID,
     createdAt: agora,
     updatedAt: agora,
@@ -243,13 +253,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.proposta.status, "pendente");
     assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
     assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
-      quantidade: 1,
+      quantidade: 2,
       impactoTatico: 10,
     });
     assert.equal(criada.proposta.calculo.totalXp, 100);
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
       p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico,
-    ]), [[PERSONAGEM_JOGADOR, 100, 1, 10]]);
+    ]), [[PERSONAGEM_JOGADOR, 100, 2, 10]]);
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
