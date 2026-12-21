@@ -304,21 +304,11 @@ function Shell() {
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    const retanguloNav = nav.getBoundingClientRect();
-    const botoes = Array.from(nav.querySelectorAll<HTMLElement>(".topo-grupo button"));
-    const proximo = direcao > 0
-      ? botoes.find((botao) => botao.getBoundingClientRect().left >= retanguloNav.right - 1)
-      : [...botoes].reverse().find((botao) => botao.getBoundingClientRect().right <= retanguloNav.left + 1);
+    // Os controles levam diretamente ao limite. Em telas muito estreitas
+    // o grupo de abas da campanha pode ser bem mais largo que a nav; passos
+    // por item ou por viewport deixam a última aba parcialmente inacessível.
     const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
-    const atual = nav.scrollLeft;
-    const alvo = proximo
-      ? atual + (direcao > 0
-          ? proximo.getBoundingClientRect().left - retanguloNav.left
-          : proximo.getBoundingClientRect().right - retanguloNav.right)
-      : atual + direcao * Math.max(nav.clientWidth * 0.8, 120);
-    // Alinha o próximo item ainda fora da janela; evita passos fixos que
-    // não alcançam a última aba quando o grupo de campanha é muito largo.
-    nav.scrollLeft = Math.max(0, Math.min(maximo, alvo));
+    nav.scrollLeft = direcao > 0 ? maximo : 0;
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
