@@ -26,11 +26,12 @@ export interface IndicadoresAutomaticosXp {
 export function calcularIndicadoresAutomaticosXp(metrica: {
   ataquesRegistrados: number;
   defesasTentadas: number;
+  testesAcao: number;
   movimentos: number;
   danoAplicado: number;
   danoAbsorvido: number;
 }): IndicadoresAutomaticosXp {
-  const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.movimentos];
+  const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido];
   if ([...contagens, ...impactos].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
