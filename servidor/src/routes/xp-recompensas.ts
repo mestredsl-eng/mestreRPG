@@ -428,7 +428,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const snapshot = participantesDoSnapshot(encontro.participantes);
-    const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes);
+    const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes, dataEncontro.acoes);
     if (!metricas.completa) {
       return {
         erro: "A evidência de combate está incompleta; corrija retenção/identidade das resoluções antes de propor XP",
