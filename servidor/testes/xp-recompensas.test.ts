@@ -87,20 +87,16 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_fora_intervalo");
   });
 
-  it("exige peso de quantidade positivo para garantir contribuição mínima", () => {
+  it("exige pesos não negativos e soma positiva, sem restringir critério individual", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
       pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
-    }).success, false, "peso de impacto isolado não pode zerar a contribuição mínima");
-    assert.equal(configuracaoXpRecompensaSchema.safeParse({
-      ...configuracao,
-      pesos: { quantidade: 0.000001, impactoTatico: 0, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
-    }).success, true, "um peso de quantidade positivo basta mesmo com os demais zerados");
+    }).success, true, "um critério individual pode ser zero quando a soma é positiva");
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
       pesos: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
-    }).success, false);
+    }).success, false, "a soma de todos os pesos não pode ser zero");
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
       pesos: { ...configuracao.pesos, extra: 1 },
@@ -109,7 +105,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       ...configuracao,
       pesos: { quantidade: Number.MAX_VALUE, impactoTatico: Number.MAX_VALUE, objetivos: Number.MAX_VALUE, momentoCritico: 1, resultadoColetivo: 1 },
     }).success, false, "a soma dos pesos não pode transbordar para Infinity");
-  });
+  });;
 
   it("exige base positiva e ordem Boss < MVP < DEUS", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
