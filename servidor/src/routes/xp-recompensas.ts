@@ -129,7 +129,7 @@ function propostaDoEncontro(data: unknown): PropostaXpPersistida | null {
 }
 
 function participantesDoSnapshot(value: unknown): Array<{
-  atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string;
+  atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
 }> {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item) => {
@@ -141,6 +141,7 @@ function participantesDoSnapshot(value: unknown): Array<{
       nome: typeof p.nome === "string" ? p.nome : p.atorId,
       tipo: p.tipo,
       refId: p.refId,
+      ...(typeof p.characterId === "string" ? { characterId: p.characterId } : {}),
     }];
   });
 }
@@ -247,7 +248,8 @@ function participantesComEvidencia(
       || metrica.testesAcao > 0;
     if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
-      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId) && p.refId === p.atorId,
+      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
+        && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
     );
     return vinculo ? [{ metrica, membershipId: vinculo.refId }] : [];
   });
