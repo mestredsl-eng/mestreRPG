@@ -408,7 +408,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               {evidencia.evidenciaPorRodada.map((r) => (
                 <p className="meta" key={r.rodada}>
                   <strong>Rodada {r.rodada}:</strong> {r.personagensAtuantes} personagem(ns) atuante(s), {r.ataques} ataque(s), {r.defesas} defesa(s), {r.testesAcao} teste(s) de ação ({r.testesAcaoBemSucedidos} êxito(s)), {r.movimentos} movimento(s), {r.danoAplicado} HP removido, {r.danoAbsorvido} absorvido, {r.curaAplicada} recuperado, {r.poderesUsados} Poder(es), {r.sangueGasto} Sangue gasto.
-                  <span className="meta"> Categorias: {Object.entries(r.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma ação D10 vinculada"}.</span>
+                  <span className="meta"> Categorias tentadas: {Object.entries(r.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(r.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</span>
                 </p>
               ))}
             </div>
@@ -433,7 +433,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
                 <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s) e {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável (dano aplicado, absorção e cura efetiva).</p>
                 <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.testesAcao ?? 0} ação(ões) D10 vinculada(s), {p.metricasObservadas.testesAcaoBemSucedidos ?? 0} êxito(s), {p.metricasObservadas.poderesUsados ?? 0} Poder(es), {p.metricasObservadas.sangueGasto ?? 0} Sangue gasto, {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido e {p.metricasObservadas.curaAplicada ?? 0} recuperado.</p>
-                <p className="meta">Categorias D10: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma ação vinculada"}.</p>
+                <p className="meta">Categorias D10 tentadas: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(p.metricasObservadas.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   {CRITERIOS_COMPLEMENTARES.map((criterio) => (
                     <label key={criterio.id}>{criterio.label}
