@@ -22,7 +22,9 @@ const ATOR_JOGADOR_A = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR);
 const ATOR_JOGADOR_B = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR_B);
 const ENCONTRO_MULTIFICHAS_ID = "enc-xp-multifichas-http";
 const NPC_BOSS = "npc-xp-boss";
+const NPC_BOSS_REJEICAO_ID = "npc-xp-boss-rejeicao";
 const ENCONTRO_ID = "enc-xp-http";
+const ENCONTRO_DUPLICADO_ID = "enc-xp-duplicado-http";
 const ENCONTRO_REJEICAO_ID = "enc-xp-rejeicao-http";
 const TOKEN_MESTRE = "token-xp-mestre-secreto";
 const TOKEN_JOGADOR = "token-xp-jogador-secreto";
@@ -154,7 +156,7 @@ function perfilSnapshotXp(input: {
   };
 }
 
-function snapshotXpDoEncontro() {
+function snapshotXpDoEncontro(npcId = NPC_BOSS) {
   return criarSnapshotAvaliacaoXpRodada({
     rodada: 1,
     capturadaEm: "2026-12-20T10:00:00.000Z",
@@ -165,7 +167,7 @@ function snapshotXpDoEncontro() {
         nome: "Jogador", tipo: "jogador", tier: "comum",
       }),
       perfilSnapshotXp({
-        atorId: "npc:" + NPC_BOSS, characterId: NPC_BOSS,
+        atorId: "npc:" + npcId, characterId: npcId,
         nome: "Boss Teste", tipo: "npc", tier: "boss",
       }),
     ],
@@ -333,6 +335,15 @@ before(async () => {
         __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no encontro de teste", revertidaEm: null }],
       },
       createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: NPC_BOSS_REJEICAO_ID, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Boss da rejeição", status: "aprovada", isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no encontro de rejeição", revertidaEm: null }],
+      },
+      createdAt: new Date(agora.getTime() + 1), updatedAt: new Date(agora.getTime() + 1),
     },
   ]).run();
 
@@ -609,10 +620,15 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       atual: 0,
       participantes: [
         { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
-        { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+        { atorId: "npc:" + NPC_BOSS_REJEICAO_ID, nome: "Boss da rejeição", tipo: "npc", refId: NPC_BOSS_REJEICAO_ID },
       ],
       data: {
-        resolucoes: [resolucao],
+        resolucoes: [{
+          ...resolucao,
+          requestId: "atk-xp-http-rejeicao-0001",
+          hash: "hash-atk-xp-http-rejeicao-0001",
+          alvo: { atorId: "npc:" + NPC_BOSS_REJEICAO_ID, nome: "Boss da rejeição", characterId: NPC_BOSS_REJEICAO_ID },
+        }],
         acoes: [{
           ...movimento,
           requestId: "movimento:" + ENCONTRO_REJEICAO_ID + ":" + MEM_JOGADOR + ":1",
@@ -622,8 +638,11 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           requestId: "teste:" + ENCONTRO_REJEICAO_ID + ":test-xp-objetivo",
           hash: "hash-teste-xp-objetivo-rejeicao-0001",
         }],
-        __xpPersonagens: identidadesXpEncontro,
-        __xpRodadas: [snapshotXpDoEncontro()],
+        __xpPersonagens: {
+          [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+          ["npc:" + NPC_BOSS_REJEICAO_ID]: NPC_BOSS_REJEICAO_ID,
+        },
+        __xpRodadas: [snapshotXpDoEncontro(NPC_BOSS_REJEICAO_ID)],
       },
       createdBy: MESTRE_ID,
       createdAt: new Date(),
@@ -633,6 +652,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       ...payloadProposta,
       requestId: "proposta-xp-rejeicao-0001",
       encontroId: ENCONTRO_REJEICAO_ID,
+      desafioCharacterId: NPC_BOSS_REJEICAO_ID,
     });
     assert.equal(propostaRejeicao.status, 201, await propostaRejeicao.clone().text());
     const corpoRejeicao = { requestId: "rejeicao-xp-http-0001", motivo: "Motivo original." };
