@@ -136,6 +136,7 @@ async function requisicao<T>(caminho: string, opcoes: RequestInit = {}): Promise
 
 
 export type XpCriterioRecompensa = "quantidade" | "impactoTatico" | "objetivos" | "momentoCritico" | "resultadoColetivo";
+export type XpCriterioComplementar = "objetivos" | "momentoCritico" | "resultadoColetivo";
 export type TierRecompensaXp = "boss" | "mvp" | "deus";
 export type ConfiguracaoRecompensaXp = {
   versao: 1;
@@ -151,7 +152,12 @@ export interface PropostaRecompensaXp {
   criadaEm: string;
   configuracaoRevisao: number;
   desafio: { characterId: string; nome: string; tier: TierRecompensaXp };
-  avaliacao: { origem: "complemento_mestre"; fatoresRodada: { rodada: number; dificuldade: number; risco: number }[]; justificativas: Record<string, string> };
+  avaliacao: {
+     origem: "complemento_mestre" | "automatica_parcial";
+     fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
+     justificativas: Record<string, string>;
+     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number }>;
+   };
   calculo: {
     tier: TierRecompensaXp;
     base: number;
@@ -159,7 +165,10 @@ export interface PropostaRecompensaXp {
     mediaRisco: number;
     totalAntesArredondamento: number;
     totalXp: number;
-    parcelas: { membershipId: string; characterId: string; primeiraParticipacaoEm: string; pontuacao: number; quantidade: number }[];
+    parcelas: {
+       membershipId: string; characterId: string; primeiraParticipacaoEm: string;
+       pontuacao: number; quantidade: number; valores: Record<XpCriterioRecompensa, number>;
+     }[];
     personagensDescartadosPorMembership: { membershipId: string; characterId: string; selecionadoCharacterId: string; motivo: string }[];
   };
   parcelasAjustadas?: { membershipId: string; characterId: string; quantidade: number }[];
@@ -180,6 +189,7 @@ export interface EvidenciaEncontroXp {
   evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
+    indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
     metricasObservadas: Record<string, number | number[]> & { movimentos: number };
   }[];
   desafios: EncontroRecompensaXp["desafios"];
@@ -206,7 +216,7 @@ export const api = {
   criarPropostaRecompensaXp: (cid: string, dados: {
     requestId: string; encontroId: string; desafioCharacterId: string;
     fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
-    contribuicoes: { characterId: string; valores: Record<XpCriterioRecompensa, number>; justificativa: string }[];
+    contribuicoes: { characterId: string; valores: Record<XpCriterioComplementar, number>; justificativa: string }[];
   }) => requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
     "/campaigns/" + cid + "/xp-recompensas/propostas", { method: "POST", body: JSON.stringify(dados) }),
   ajustarPropostaRecompensaXp: (cid: string, encontroId: string, dados: {
