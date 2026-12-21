@@ -296,6 +296,7 @@ export interface SnapshotPersonagemXp {
     emTorpor: boolean;
     caixaoDestruido: boolean;
     poderesAtivos: EstatisticaSnapshotXp[];
+    defeitos: EstatisticaSnapshotXp[];
   };
 }
 
