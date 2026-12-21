@@ -868,20 +868,14 @@ try {
   t("jogador recebe ocupantes além da primeira página sem duplicação",
     await ocupanteLote60.count() === 1);
 
-  const viagemRealtime = await req(BASE, "POST",
-    `/campaigns/${c.campId}/personagens/${personagemJogador}/deslocamento`, {
-      cookie: jogador.cookie,
-      body: {
-        toPlaceId: lugarC,
-        modo: "caminhada",
-        requestId: crypto.randomUUID(),
-        contexto: { finalidade: "voltar_para_casa" },
-      },
-    });
-  t("jogador solicita viagem válida para testar sincronização de cena",
-    viagemRealtime.status === 201, JSON.stringify(viagemRealtime.json));
-  if (viagemRealtime.status === 201 && viagemRealtime.json?.deslocamento?.id) {
-    const viagemId = viagemRealtime.json.deslocamento.id;
+  // Reutiliza o pedido criado pela regressão BFS acima. Criar outro deslocamento
+  // para o mesmo personagem deixaria o primeiro pendente e seria rejeitado como
+  // deslocamento_em_andamento, impedindo testar a conclusão em tempo real.
+  const viagemRealtime = movimentoBfsComMapasPrivados;
+  t("pedido BFS válido é reutilizado para testar sincronização de cena",
+    viagemRealtime.status === 201 && Boolean(idPedidoBfs), JSON.stringify(viagemRealtime.json));
+  if (viagemRealtime.status === 201 && idPedidoBfs) {
+    const viagemId = idPedidoBfs;
     const autorizacaoRealtime = await req(BASE, "POST",
       `/campaigns/${c.campId}/deslocamentos/${viagemId}/decidir`,
       { cookie: c.cookieMestre, body: { acao: "autorizar" } });
