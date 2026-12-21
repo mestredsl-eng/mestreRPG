@@ -139,15 +139,21 @@ async function rolarAteItem(page, item) {
 
 async function rolarAteFim(page) {
   const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
+  const nav = page.locator("nav.topo-nav");
   for (let i = 0; i < 24 && await seguir.isVisible().catch(() => false); i++) {
-    if (await seguir.isDisabled()) break;
-    const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
+    const chegouAoFim = await nav.evaluate((el) =>
+      el.scrollLeft >= el.scrollWidth - el.clientWidth - 1,
+    );
+    // O scrollLeft muda antes de o React propagar disabled para a seta.
+    // Consultar o limite geométrico evita tentar clicar nesse intervalo.
+    if (chegouAoFim || await seguir.isDisabled()) break;
+    const anterior = await nav.evaluate((el) => el.scrollLeft);
     await seguir.click();
     await page.waitForFunction((left) => {
-      const nav = document.querySelector("nav.topo-nav");
+      const elemento = document.querySelector("nav.topo-nav");
       const next = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
-      return !!nav && (
-        (nav.scrollLeft ?? 0) > left + 1 ||
+      return !!elemento && (
+        (elemento.scrollLeft ?? 0) > left + 1 ||
         (next instanceof HTMLButtonElement && next.disabled)
       );
     }, anterior);
