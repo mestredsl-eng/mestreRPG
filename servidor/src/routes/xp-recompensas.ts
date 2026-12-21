@@ -596,7 +596,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
     return { proposta: novaProposta, replay: false } as const;
   });
 
-  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta");
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta", resultado.codigo);
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "pendente" });
   return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
@@ -643,7 +643,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/reje
     return { proposta: novaProposta, replay: false } as const;
   });
 
-  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta");
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta", resultado.codigo);
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "rejeitada" });
   return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
