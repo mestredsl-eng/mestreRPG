@@ -266,6 +266,7 @@ export interface SnapshotPersonagemXp {
       ataques: number; defesas: number; movimentos: number; testesD10: number;
       testesD10Sucesso: number; poderesUsados: number; sangueGasto: number;
       curaAplicada: number; acoesPorCategoria: Record<string, number>;
+      sucessosPorCategoria: Record<string, number>;
     };
   };
   capacidadesEspeciais: {
