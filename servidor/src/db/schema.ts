@@ -2847,7 +2847,7 @@ export const fireStationCrew = sqliteTable("fire_station_crew", {
   fimMundoMs: integer("fim_mundo_ms"),
   requestId: text("request_id"),
   payloadHash: text("payload_hash"),
-  data: text("data", { mode: "json" }).notNull().default({}),
+  data: text("data", { mode: "json" }).notNull(),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
