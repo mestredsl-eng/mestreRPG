@@ -466,7 +466,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           municoesPorTipo: Record<string, number>;
           evidenciaContribuicaoMinima: {
             acaoPrincipal: number; reacao: number; movimento: number;
-            sangueConsumido: number; municaoConsumida: number;
+            sangueConsumido: number; municaoConsumida: number; poderesUsados: number;
           };
         };
       }[];
@@ -484,7 +484,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(participanteXp?.metricasObservadas.municoesPorTipo, { "calibre-xp-http": 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
       acaoPrincipal: 2, reacao: 0, movimento: 1,
-      sangueConsumido: 1, municaoConsumida: 1,
+      sangueConsumido: 1, municaoConsumida: 1, poderesUsados: 1,
     });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 10,
