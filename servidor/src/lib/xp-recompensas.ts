@@ -10,6 +10,41 @@ export const CRITERIOS_XP_RECOMPENSA = [
 
 export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
 
+
+/**
+ * Extrai apenas indicadores cuja ocorrência já está comprovada no encontro.
+ * Quantidade conta cada ataque tentado, defesa tentada e movimento efetivado;
+ * esquiva bem-sucedida é parte da defesa e não pode ser contada duas vezes.
+ * Impacto tático observável soma o HP realmente removido e o dano absorvido.
+ * Não atribui nota subjetiva, bônus por último golpe nem escala arbitrária.
+ */
+export interface IndicadoresAutomaticosXp {
+  quantidade: number;
+  impactoTatico: number;
+}
+
+export function calcularIndicadoresAutomaticosXp(metrica: {
+  ataquesRegistrados: number;
+  defesasTentadas: number;
+  movimentos: number;
+  danoAplicado: number;
+  danoAbsorvido: number;
+}): IndicadoresAutomaticosXp {
+  const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.movimentos];
+  const impactos = [metrica.danoAplicado, metrica.danoAbsorvido];
+  if ([...contagens, ...impactos].some((valor) =>
+    !Number.isSafeInteger(valor) || valor < 0
+  )) {
+    throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A evidência automática precisa conter contagens e deltas inteiros não negativos");
+  }
+  const quantidade = contagens.reduce((soma, valor) => soma + valor, 0);
+  const impactoTatico = impactos.reduce((soma, valor) => soma + valor, 0);
+  if (!Number.isSafeInteger(quantidade) || !Number.isSafeInteger(impactoTatico)) {
+    throw new ErroCalculoXpRecompensa("evidencia_automatica_fora_intervalo", "A soma dos indicadores automáticos excede o intervalo inteiro seguro");
+  }
+  return { quantidade, impactoTatico };
+}
+
 const numeroNaoNegativo = z.number().finite().min(0);
 const multiplicadorPositivo = z.number().finite().gt(0).max(1000);
 
