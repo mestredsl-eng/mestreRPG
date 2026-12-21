@@ -232,9 +232,30 @@ try {
           check(`${prefixo}: teclado retorna a navegacao`, true);
         }
         await rolarAteItem(page, ultima);
+        const diagnosticoNav = await page.locator("nav.topo-nav").evaluate((nav) => {
+          const retangulo = nav.getBoundingClientRect();
+          const grupos = [...nav.children].map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              className: el.className,
+              left: r.left, right: r.right, width: r.width,
+              clientWidth: el.clientWidth, scrollWidth: el.scrollWidth,
+            };
+          });
+          const botoes = [...nav.querySelectorAll('[role="tab"]')].map((el) => {
+            const r = el.getBoundingClientRect();
+            return { id: el.id, left: r.left, right: r.right, width: r.width, offsetLeft: el.offsetLeft };
+          });
+          return {
+            left: retangulo.left, right: retangulo.right,
+            scrollLeft: nav.scrollLeft, clientWidth: nav.clientWidth, scrollWidth: nav.scrollWidth,
+            maxScroll: nav.scrollWidth - nav.clientWidth,
+            grupos, primeiro: botoes[0], ultimo: botoes[botoes.length - 1],
+          };
+        });
         check(`${prefixo}: ultima aba alcançável e enquadrada`,
           await itemEnquadrado(page, ultima),
-          JSON.stringify({ count: await abas.count(), controls: medicao.controls }));
+          JSON.stringify({ count: await abas.count(), controls: medicao.controls, diagnosticoNav }));
         const ultimaId = await ultima.getAttribute("id");
         await abas.first().focus();
         await abas.first().press("End");
