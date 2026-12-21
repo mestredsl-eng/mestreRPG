@@ -234,8 +234,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const evidencia = await evidenciaResp.json() as {
       evidencia: { acoesContadas: number };
       evidenciaPorRodada: {
-        rodada: number; ataques: number; movimentos: number; danoAplicado: number;
-        danoAbsorvido: number; curaAplicada: number; personagensAtuantes: number;
+        rodada: number; ataques: number; defesas: number; testesAcao: number;
+        testesAcaoBemSucedidos: number; movimentos: number; etapasD10: number;
+        danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
+        poderesUsados: number; sangueGasto: number; personagensAtuantes: number;
       }[];
       participantes: { characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }[];
     };
