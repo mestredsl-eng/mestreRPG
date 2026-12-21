@@ -52,9 +52,7 @@ const numeroNaoNegativo = z.number().finite().min(0);
 const multiplicadorPositivo = z.number().finite().gt(0).max(1000);
 
 const pesosSchema = z.object({
-  // Peso estritamente positivo garante contribuição mínima > 0 para toda
-  // oportunidade legítima registrada, inclusive tentativa sem efeito.
-  quantidade: z.number().finite().gt(0),
+  quantidade: numeroNaoNegativo,
   impactoTatico: numeroNaoNegativo,
   objetivos: numeroNaoNegativo,
   momentoCritico: numeroNaoNegativo,
