@@ -81,6 +81,7 @@ import { emitirCampanha } from "../lib/io.js";
 import { audit } from "../lib/audit.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { retratoGaleriaPorId, urlRetratoGaleria } from "../lib/retratos.js";
+import { personagemPerceptivelNaTx } from "../lib/percepcao.js";
 import { arquivoVisivel, assinaturaImagemOk, caminhoFisico, caminhoLixeira, garantirDir } from "./arquivos.js";
 
 const db = getDb();
@@ -2276,8 +2277,21 @@ async function acessoLeituraRetrato(req: Request) {
     if (acesso.erro === 403) {
       const [p] = await db.select().from(characters).where(eq(characters.id, req.params.characterId)).limit(1);
       const membership = p ? await getMembership(p.campaignId, req.usuario!.id) : null;
-      if (p && p.isNpc && membership?.status === "ativo" && npcExpostoPublicamente(p)) {
-        return { personagem: p, somenteLeitura: true };
+      if (p && membership?.status === "ativo") {
+        if (p.isNpc && npcExpostoPublicamente(p)) {
+          return { personagem: p, somenteLeitura: true };
+        }
+        const observadorId = typeof req.query.observador === "string" ? req.query.observador : "";
+        if (!p.isNpc && membership.role === "jogador" && observadorId.length > 0 && observadorId.length <= 128) {
+          const perceptivel = db.transaction((tx) => personagemPerceptivelNaTx(tx, {
+            campaignId: p.campaignId,
+            personagemId: p.id,
+            observadorId,
+            membershipId: membership.id,
+            membershipIds: [req.usuario!.id, membership.id],
+          }));
+          if (perceptivel) return { personagem: p, somenteLeitura: true };
+        }
       }
     }
     return acesso;

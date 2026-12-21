@@ -35,10 +35,16 @@ try {
     campanha: NOME_CAMPANHA,
     ficha: false,
     personagemMestre: false,
-    jogadores: { j1: "mapa_cena_jogador" },
+    jogadores: { j1: "mapa_cena_jogador", j2: "mapa_cena_amigo" },
   });
   const jogador = c.jogadores.j1;
-  const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena");
+  const amigo = c.jogadores.j2;
+  const personagemJogador = c.novoPersonagem(jogador.membershipId, "Explorador da Cena", {
+    __retrato: { tipo: "galeria", id: "homem-01" },
+  });
+  const personagemAmigo = c.novoPersonagem(amigo.membershipId, "Companheiro da Cena", {
+    __retrato: { tipo: "galeria", id: "homem-02" },
+  });
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
   const npcPrivadoNaCena = crypto.randomUUID();
@@ -94,6 +100,8 @@ try {
 
     db.prepare("update characters set current_place_id=? where id=?")
       .run(lugarA, personagemJogador);
+    db.prepare("update characters set current_place_id=? where id=?")
+      .run(lugarB, personagemAmigo);
 
     const inserirNpc = db.prepare(`insert into characters
       (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
@@ -103,6 +111,7 @@ try {
       npcVisivel, c.campId, c.membMestre, null, "NPC Visível da Cena",
       JSON.stringify({
         __npcVisivel: { visivel: true },
+        __retrato: { tipo: "galeria", id: "criatura-mumia-02" },
         segredoInterno: "SEGREDO-NAO-PODE-VAZAR",
         destinoSecreto: "LOCAL-ULTRA-PRIVADO",
         __viagem: {
@@ -518,9 +527,21 @@ try {
   t("API do jogador retorna apenas a cena autorizada", projJogador.status === 200
     && dadosJogador.proprio?.id === personagemJogador
     && dadosJogador.npcs?.some((x) => x.id === npcVisivel)
+    && dadosJogador.jogadores?.some((x) => x.id === personagemAmigo)
     && !dadosJogador.npcs?.some((x) => x.id === npcSecreto)
     && !dadosJogador.npcs?.some((x) => x.id === npcPrivadoNaCena),
   JSON.stringify({ status: projJogador.status, npcs: dadosJogador.npcs?.map((x) => x.nome) }));
+  const retratoDoJogador = dadosJogador.proprio?.retrato;
+  const retratoDoAmigo = dadosJogador.jogadores?.find((x) => x.id === personagemAmigo)?.retrato;
+  const retratoDoNpc = dadosJogador.npcs?.find((x) => x.id === npcVisivel)?.retrato;
+  t("projeção fornece retratos do próprio personagem, aliado e NPC",
+    retratoDoJogador?.url === "/retratos/homem-01.svg"
+      && retratoDoAmigo?.url === "/retratos/homem-02.svg"
+      && retratoDoNpc?.url === "/retratos/criatura-mumia-02.svg");
+  t("projeção não inclui retrato de NPC privado",
+    !JSON.stringify(dadosJogador).includes("NPC Privado Dentro do Alcance")
+      && !JSON.stringify(dadosJogador).includes("criatura-mumia-02.svg"));
+
   const lugarComMapaPrivadoJogador = dadosJogador.lugares?.find((x) => x.id === lugarMapaPrivado);
   t("jogador não recebe mapa nem coordenadas relativas a arquivo privado",
     !!lugarComMapaPrivadoJogador
@@ -743,6 +764,13 @@ try {
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
   t("jogador vê NPC perceptível no painel de personagens",
     await pageJogador.getByText("NPC Visível da Cena", { exact: true }).count() > 0);
+  await pageJogador.locator('img[alt="Retrato de NPC Visível da Cena"]').first()
+    .waitFor({ state: "visible", timeout: 10000 });
+  await pageJogador.locator('img[alt="Retrato de Companheiro da Cena"]').first()
+    .waitFor({ state: "visible", timeout: 10000 });
+  t("mapa exibe os retratos do aliado e do NPC visível",
+    await pageJogador.locator('img[alt="Retrato de NPC Visível da Cena"]').count() >= 1
+      && await pageJogador.locator('img[alt="Retrato de Companheiro da Cena"]').count() >= 1);
   t("jogador vê o estado e a modalidade fisicamente observáveis da viagem",
     await pageJogador.getByText(/em trânsito/).count() > 0
       && await pageJogador.getByText(/por aplicativo/).count() > 0
@@ -797,6 +825,35 @@ try {
   t("jogador recebe ocupantes além da primeira página sem duplicação",
     await pageJogador.getByText("NPC de Lote 60", { exact: true }).count() === 1);
   t("sem erros de página para jogador", errosJogador.length === 0, errosJogador.join(" | "));
+
+  const dbRetratoArquivo = abrirDb(BANCO);
+  const arquivoRetratoId = crypto.randomUUID();
+  try {
+    const atual = dbRetratoArquivo.prepare("select data from characters where id=?").get(personagemAmigo);
+    const dadosRetrato = typeof atual?.data === "string" ? JSON.parse(atual.data) : (atual?.data ?? {});
+    dadosRetrato.__retrato = { tipo: "arquivo", arquivoId: arquivoRetratoId };
+    dbRetratoArquivo.prepare("update characters set data=? where id=?")
+      .run(JSON.stringify(dadosRetrato), personagemAmigo);
+  } finally {
+    dbRetratoArquivo.close();
+  }
+  const projRetratoArquivo = await req(BASE, "GET",
+    `/campaigns/${c.campId}/mapa?personagem=${personagemJogador}`, { cookie: jogador.cookie });
+  const urlRetratoArquivo = projRetratoArquivo.json?.jogadores
+    ?.find((x) => x.id === personagemAmigo)?.retrato?.url;
+  const leituraRetratoVisivel = urlRetratoArquivo
+    ? await fetch(`${BASE}${urlRetratoArquivo}`, { headers: { cookie: jogador.cookie } })
+    : null;
+  const leituraRetratoForaDaCena = await fetch(
+    `${BASE}/api/characters/${personagemAmigo}/retrato/imagem?observador=${crypto.randomUUID()}`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("imagem privada de outro jogador exige personagem observador perceptível",
+    typeof urlRetratoArquivo === "string"
+      && urlRetratoArquivo.includes(`observador=${personagemJogador}`)
+      && leituraRetratoVisivel?.status === 404
+      && leituraRetratoForaDaCena.status === 403,
+    JSON.stringify({ urlRetratoArquivo, visivel: leituraRetratoVisivel?.status, fora: leituraRetratoForaDaCena.status }));
   await ctxJogador.close();
 
   const ctxMestre = await browser.newContext({ viewport: { width: 1366, height: 900 } });

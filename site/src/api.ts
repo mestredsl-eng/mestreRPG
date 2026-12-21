@@ -2745,6 +2745,7 @@ export interface PersonagemMapaVisivel {
   especie?: string | null;
   especieCategoria?: string | null;
   emprego?: string | null;
+  retrato?: RetratoPersonagem | null;
   deslocamento: DeslocamentoMapaVisivel | null;
 }
 

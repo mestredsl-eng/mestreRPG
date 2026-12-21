@@ -10,6 +10,7 @@ import {
   type ResidenciaPersonagem,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
+import AvatarRetrato from "../AvatarRetrato";
 import "./MapaCampanha.css";
 
 interface Props {
@@ -794,7 +795,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
                       style={{ left: `${ponto.x * 100}%`, top: `${ponto.y * 100}%` }}
                       title={personagem.self ? `Você — ${personagem.nome}` : personagem.nome}
                       onClick={() => setSelecao({ tipo: "personagem", id: personagem.id })}>
-                      <span aria-hidden="true">{personagem.papel === "npc" ? "N" : personagem.self ? "◎" : "J"}</span>
+                      <AvatarRetrato retrato={personagem.retrato} nome={personagem.nome} tamanho={32} />
                       <small>{personagem.self ? "Você" : personagem.nome}{personagem.deslocamento?.estado === "em_transito" ? " · em trânsito" : personagem.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}</small>
                     </button>
                   );
@@ -832,7 +833,10 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
               {personagensVisiveis.map((p) => (
                 <button key={p.id} type="button" className="mapa-cena-lista-item"
                   onClick={() => setSelecao({ tipo: "personagem", id: p.id })}>
-                  <span>{p.self ? "Você" : p.nome}</span>
+                  <span className="mapa-cena-lista-identidade">
+                    <AvatarRetrato retrato={p.retrato} nome={p.nome} tamanho={36} />
+                    <span className="mapa-cena-lista-nome">{p.self ? "Você" : p.nome}</span>
+                  </span>
                   <small>{p.papel === "npc" ? "NPC" : "Jogador"}{p.deslocamento?.estado === "em_transito" ? " · em trânsito" : p.deslocamento?.estado === "aguardando" ? " · aguardando transporte" : ""}{p.deslocamento?.modoTransporte ? ` · ${ROTULO_MODO_TRANSPORTE[p.deslocamento.modoTransporte] ?? p.deslocamento.modoTransporte}` : ""}{p.placeId && !coordenadaLugar(lugarPorId.get(p.placeId), mapaId) ? " · sem posição neste mapa" : ""}</small>
                 </button>
               ))}

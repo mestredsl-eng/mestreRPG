@@ -40,6 +40,7 @@ import { categoriaEspecieMorte, type CategoriaMorte } from "./mortes.js";
 import { carregarRegrasSincrono } from "./regras.js";
 import { morteVigente } from "./morte.js";
 import { npcExpostoPublicamente } from "./npc-visibility.js";
+import { retratoGaleriaPorId, urlRetratoGaleria } from "./retratos.js";
 import { mapasVisiveisNaTx, trechosAutorizadosNaTx, type TrechoParaAutorizacao } from "./caminhos.js";
 import type { Tx } from "./titularidade.js";
 
@@ -125,6 +126,7 @@ export interface PersonagemVisivel {
   especie: string | null;          // null quando não autorizada
   especieCategoria: CategoriaMorte | null;
   emprego: string | null;          // cargo ativo resumido ou null
+  retrato: { tipo: "galeria" | "arquivo"; url: string } | null;
   deslocamento: DeslocamentoVisivel | null;
 }
 
@@ -176,6 +178,26 @@ interface LugarRow {
 function dadosDe(data: unknown): Record<string, unknown> {
   return data && typeof data === "object" && !Array.isArray(data)
     ? data as Record<string, unknown> : {};
+}
+
+/** Retrato seguro para a projeção espacial. Arquivos próprios continuam
+ * protegidos pelo endpoint; o observador é incluído para validar que
+ * personagens de terceiros permanecem perceptíveis à cena consultada. */
+function retratoMapaDe(data: unknown, personagemId: string, observadorId: string) {
+  const referencia = dadosDe(data).__retrato;
+  if (!referencia || typeof referencia !== "object" || Array.isArray(referencia)) return null;
+  const retrato = referencia as Record<string, unknown>;
+  if (retrato.tipo === "galeria" && typeof retrato.id === "string") {
+    const item = retratoGaleriaPorId(retrato.id);
+    return item ? { tipo: "galeria" as const, url: urlRetratoGaleria(item) } : null;
+  }
+  if (retrato.tipo === "arquivo" && typeof retrato.arquivoId === "string" && retrato.arquivoId.trim()) {
+    return {
+      tipo: "arquivo" as const,
+      url: `/api/characters/${encodeURIComponent(personagemId)}/retrato/imagem?observador=${encodeURIComponent(observadorId)}`,
+    };
+  }
+  return null;
 }
 
 const MODOS_TRANSPORTE_VALIDOS = new Set([
@@ -495,6 +517,7 @@ export function entidadesVisiveisNaTx(
       papel: l.isNpc ? "npc" : "jogador", self,
       especie: esp.especie, especieCategoria: esp.categoria,
       emprego: cargoDe.get(l.id) ?? null,
+      retrato: retratoMapaDe(l.data, l.id, e.characterId),
       deslocamento: deslocamentoVisivelDe(
         l, alcance, visaoMestre, rotaAutorizadaPorPersonagem.get(l.id) ?? false,
       ),
@@ -518,6 +541,53 @@ export function entidadesVisiveisNaTx(
       ? String(cursorPersonagens + limitePersonagens)
       : null,
   };
+}
+
+/** Confirma acesso à imagem de um personagem de terceiro pela mesma
+ * fronteira espacial usada pelo mapa. Não depende da página atual de
+ * ocupantes: lugares são verificados pela projeção canônica e o alvo
+ * precisa estar ativo, vivo e (se NPC) publicamente revelado. */
+export function personagemPerceptivelNaTx(
+  tx: Tx,
+  e: {
+    campaignId: string;
+    personagemId: string;
+    observadorId: string;
+    membershipId: string;
+    membershipIds: string[];
+  },
+): boolean {
+  const [observador] = tx.select({
+    id: characters.id, status: characters.status, isNpc: characters.isNpc,
+    data: characters.data,
+  }).from(characters).where(and(
+    eq(characters.id, e.observadorId),
+    eq(characters.campaignId, e.campaignId),
+    eq(characters.membershipId, e.membershipId),
+    eq(characters.isNpc, false),
+  )).limit(1).all();
+  if (!observador || !STATUS_PERCEPTIVEIS.includes(observador.status as never)
+      || morteVigente(dadosDe(observador.data))) return false;
+
+  const [alvo] = tx.select({
+    id: characters.id, name: characters.name, isNpc: characters.isNpc,
+    status: characters.status, currentPlaceId: characters.currentPlaceId,
+    templateVersionId: characters.templateVersionId, data: characters.data,
+  }).from(characters).where(and(
+    eq(characters.id, e.personagemId),
+    eq(characters.campaignId, e.campaignId),
+  )).limit(1).all() as unknown as LinhaPersonagem[];
+  if (!alvo || alvo.id === e.observadorId || !alvo.currentPlaceId
+      || !STATUS_PERCEPTIVEIS.includes(alvo.status as never)
+      || morteVigente(dadosDe(alvo.data))
+      || (alvo.isNpc && !npcExpostoPublicamente(alvo))) return false;
+
+  const projecao = entidadesVisiveisNaTx(tx, {
+    campaignId: e.campaignId,
+    characterId: e.observadorId,
+    opcoes: { membershipIds: e.membershipIds, limitePersonagens: 1 },
+  });
+  return !!projecao && projecao.alcance.includes(alvo.currentPlaceId);
 }
 
 /** Mapa characterId → conjunto de lugares perceptíveis — para projeções
