@@ -330,10 +330,6 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       sangueGasto: item.metrica.sangueGasto,
       rodadas: item.metrica.rodadas,
       movimentos: item.metrica.movimentos,
-      testesAcao: item.metrica.testesAcao,
-      testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
-      poderesUsados: item.metrica.poderesUsados,
-      sangueGasto: item.metrica.sangueGasto,
       curaAplicada: item.metrica.curaAplicada,
     },
   }));
