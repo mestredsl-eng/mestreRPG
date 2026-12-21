@@ -50,7 +50,12 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const requestIdCampo = z.string().trim().min(8).max(100).optional();
 
 const participanteSchema = z.discriminatedUnion("tipo", [
-  z.object({ tipo: z.literal("jogador"), membershipId: z.string().trim().min(1).max(200) }).strict(),
+  z.object({
+    tipo: z.literal("jogador"),
+    membershipId: z.string().trim().min(1).max(200),
+    /** Ficha aprovada escolhida explicitamente; permite vários personagens da mesma membership. */
+    characterId: z.string().trim().min(1).max(200).optional(),
+  }).strict(),
   z.object({ tipo: z.literal("npc"), characterId: z.string().trim().min(1).max(200) }).strict(),
 ]);
 
@@ -148,6 +153,8 @@ function fichaDoParticipanteNaTx(
     && !Array.isArray(dataSnapshot.__xpPersonagens)
     ? dataSnapshot.__xpPersonagens as Record<string, unknown> : {};
   const characterIdCongelado = identidadesXp[p.atorId];
+  if (p.tipo === "jogador" && typeof characterIdCongelado === "string"
+    && p.characterId && p.characterId !== characterIdCongelado) return null;
   if (p.tipo === "npc") {
     const id = typeof characterIdCongelado === "string" ? characterIdCongelado : p.refId;
     if (id !== p.refId) return null;
@@ -157,14 +164,15 @@ function fichaDoParticipanteNaTx(
     }).from(characters).where(and(
       eq(characters.id, id), eq(characters.campaignId, campaignId), eq(characters.isNpc, true),
     )).limit(1).all();
-  } else if (typeof characterIdCongelado === "string") {
-    // A primeira ficha aprovada é congelada ao criar o encontro. A ficha
-    // não pode trocar silenciosamente entre ataques/rodadas via updatedAt.
+  } else if (typeof characterIdCongelado === "string" || typeof p.characterId === "string") {
+    // Ficha explicitamente escolhida ou congelada ao criar o encontro.
+    // A membership continua sendo conferida em todas as leituras.
+    const characterId = typeof characterIdCongelado === "string" ? characterIdCongelado : p.characterId!;
     [charRow] = tx.select({
       id: characters.id, name: characters.name, data: characters.data,
       templateVersionId: characters.templateVersionId,
     }).from(characters).where(and(
-      eq(characters.id, characterIdCongelado),
+      eq(characters.id, characterId),
       eq(characters.campaignId, campaignId),
       eq(characters.membershipId, p.refId),
       eq(characters.isNpc, false), eq(characters.status, "aprovada"),
@@ -957,12 +965,12 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       const atorId = atorDaVez(e);
       if (!atorId) fail(409, "sem_vez");
-      if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
-        fail(403, "nao_e_sua_vez");
-      }
       const participantes = e.participantes as ParticipanteResolvido[];
       const participante = participantes.find((p) => p.atorId === atorId);
       if (!participante) fail(422, "participante_invalido");
+      if (req.membership!.role === "jogador" && (participante.tipo !== "jogador" || participante.refId !== req.membership!.id)) {
+        fail(403, "nao_e_sua_vez");
+      }
       const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante, e.data);
       if (!fichaMovimento) fail(422, "ficha_indisponivel");
       if (Object.prototype.hasOwnProperty.call(fichaMovimento.dadosRow, "__vampiro")) {
@@ -1143,7 +1151,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
       const atorId = atorDaVez(e);
       if (!atorId) fail(409, "sem_vez");
-      if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
+      const participanteDaVez = (e.participantes as ParticipanteResolvido[]).find((p) => p.atorId === atorId);
+      if (!participanteDaVez) fail(422, "participante_invalido");
+      if (req.membership!.role === "jogador" && (participanteDaVez.tipo !== "jogador" || participanteDaVez.refId !== req.membership!.id)) {
         fail(403, "nao_e_sua_vez");
       }
       // Idempotência por requestId: replay devolve a resolução gravada.
