@@ -37,6 +37,7 @@ import { internetLiveRouter } from "./routes/internet-live.js";
 import { territoriosRouter } from "./routes/territorios.js";
 import { civilRouter } from "./routes/civil.js";
 import { orgaosRouter } from "./routes/orgaos.js";
+import { instituicoesRouter } from "./routes/instituicoes.js";
 import { empresasRouter } from "./routes/empresas.js";
 import { trabalhoRouter } from "./routes/trabalho.js";
 import { npcLotesRouter } from "./routes/npc-lotes.js";
@@ -174,6 +175,8 @@ app.use("/api/campaigns/:campaignId/internet", internetPublicaRouter);
 app.use("/api/campaigns/:campaignId/territorios", territoriosRouter);
 app.use("/api/campaigns/:campaignId/civil", civilRouter);
 app.use("/api/campaigns/:campaignId/orgaos", orgaosRouter);
+// COMUNIDADE-2 (v1.1.4, contrato-mãe COMUNIDADE-1 #623): instituições e instalações
+app.use("/api/campaigns/:campaignId/instituicoes", instituicoesRouter);
 app.use("/api/campaigns/:campaignId/companies", empresasRouter);
 // F6c (#411): board global + descoberta trabalho (contrato TG 7296072821)
 app.use("/api/campaigns/:campaignId/trabalho", trabalhoRouter);

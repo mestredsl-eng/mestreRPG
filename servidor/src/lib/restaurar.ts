@@ -21,6 +21,7 @@ import {
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
+  institutions, institutionInstallations, institutionRequests,
 } from "../db/schema.js";
 import { CHAVE_MORTE } from "./morte.js";
 import { avaliarMorteComRegraDoCaixaoNaTx, CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO } from "./vampiros.js";
@@ -547,6 +548,11 @@ type FiscalOrcamentoRow = typeof fiscalOrcamentos.$inferSelect;
 type FiscalCompetenciaRow = typeof fiscalCompetencias.$inferSelect;
 type RecipeRow = typeof recipes.$inferSelect;
 type ProductionJobRow = typeof productionJobs.$inferSelect;
+// COMUNIDADE-2 (v1.1.4, contrato-mãe COMUNIDADE-1 #623): instituições e
+// instalações são domínio civil preservado (fora do EstadoCampanha).
+type InstitutionRow = typeof institutions.$inferSelect;
+type InstitutionInstallationRow = typeof institutionInstallations.$inferSelect;
+type InstitutionRequestRow = typeof institutionRequests.$inferSelect;
 
 interface DominioCivilPreservado {
   territories: TerritoryRow[];
@@ -558,6 +564,12 @@ interface DominioCivilPreservado {
   properties: PropertyRow[];
   // Idempotência por operação (TG 7335234514): property_id ref fraca.
   propertyRequests: PropertyRequestRow[];
+  // COMUNIDADE-2: cadastro institucional + instalações + idempotência
+  // por operação. Refs a territórios/lugares/empresas/órgãos/personagens
+  // são fracas e validadas na captura/recriação (mesma campanha).
+  institutions: InstitutionRow[];
+  institutionInstallations: InstitutionInstallationRow[];
+  institutionRequests: InstitutionRequestRow[];
   // B+C (#286): produção unificada — recipes antes de production_jobs
   // (FK recipe_id); empresa_id/executor são refs validadas/fracas.
   recipes: RecipeRow[];
@@ -646,6 +658,11 @@ function capturarDominioCivil(tx: Tx, campaignId: string): DominioCivilPreservad
     travelRequests: tx.select().from(travelRequests).where(eq(travelRequests.campaignId, campaignId)).all(),
     properties: tx.select().from(properties).where(eq(properties.campaignId, campaignId)).all(),
     propertyRequests: tx.select().from(propertyRequests).where(eq(propertyRequests.campaignId, campaignId)).all(),
+    institutions: tx.select().from(institutions).where(eq(institutions.campaignId, campaignId)).all(),
+    institutionInstallations: tx.select().from(institutionInstallations)
+      .where(eq(institutionInstallations.campaignId, campaignId)).all(),
+    institutionRequests: tx.select().from(institutionRequests)
+      .where(eq(institutionRequests.campaignId, campaignId)).all(),
     recipes: tx.select().from(recipes).where(eq(recipes.campaignId, campaignId)).all(),
     productionJobs: tx.select().from(productionJobs).where(eq(productionJobs.campaignId, campaignId)).all(),
     bookings: tx.select().from(bookings).where(eq(bookings.campaignId, campaignId)).all(),
@@ -749,6 +766,42 @@ function validarIntegridadeDominioCivil(d: DominioCivilPreservado, campaignId: s
   // FRACA — órfão (imóvel descartado) é tolerado com warn na inserção.
   for (const pr of d.propertyRequests) {
     if (pr.campaignId !== campaignId) falha("property_requests.campaign_id", pr.campaignId);
+  }
+  // COMUNIDADE-2: instituições — campaign_id e refs fracas precisam resolver
+  // DENTRO do conjunto da campanha capturado; ponteiro para outra campanha =
+  // corrupção (abort). Pontas da mesma campanha ausentes no pacote de destino
+  // viram NULL na recriação (mesmo critério SET NULL das FKs opcionais).
+  const institutionIds = new Set(d.institutions.map((i) => i.id));
+  for (const i of d.institutions) {
+    if (i.campaignId !== campaignId) falha("institutions.campaign_id", i.campaignId);
+    if (i.territoryId && !terrIds.has(i.territoryId)) falha("institutions.territory_id", i.territoryId);
+    if (i.worldPlaceId && !placeIds.has(i.worldPlaceId)) falha("institutions.world_place_id", i.worldPlaceId);
+    if (i.mantenedoraCompanyId && !companyIds.has(i.mantenedoraCompanyId)) {
+      falha("institutions.mantenedora_company_id", i.mantenedoraCompanyId);
+    }
+    if (i.mantenedoraOrganId && !organIds.has(i.mantenedoraOrganId)) {
+      falha("institutions.mantenedora_organ_id", i.mantenedoraOrganId);
+    }
+    if (i.responsavelCharacterId && !charIds.has(i.responsavelCharacterId)) {
+      falha("institutions.responsavel_character_id", i.responsavelCharacterId);
+    }
+    if (i.mantenedoraCompanyId && i.mantenedoraOrganId) {
+      falha("institutions.mantenedora_xor", i.id);
+    }
+  }
+  for (const inst of d.institutionInstallations) {
+    if (inst.campaignId !== campaignId) {
+      falha("institution_installations.campaign_id", inst.campaignId);
+    }
+    if (!institutionIds.has(inst.institutionId)) {
+      falha("institution_installations.institution_id", inst.institutionId);
+    }
+    if (inst.worldPlaceId && !placeIds.has(inst.worldPlaceId)) {
+      falha("institution_installations.world_place_id", inst.worldPlaceId);
+    }
+  }
+  for (const rq of d.institutionRequests) {
+    if (rq.campaignId !== campaignId) falha("institution_requests.campaign_id", rq.campaignId);
   }
   // B+C: recipes — campaign_id deve bater; empresa_id é FK real
   // (set null) → empresa fora do conjunto vira NULL na inserção.
@@ -960,6 +1013,7 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"], pacotesRotas: EstadoCampanha["worldRoutes"]) {
   const vazio = !pacotesLugares?.length && !pacotesRotas?.length && !d.territories.length && !d.worldPlaces?.length && !d.worldRoutes.length && !d.travelRequests.length &&
     !d.properties.length && !d.propertyRequests.length &&
+    !d.institutions.length && !d.institutionInstallations.length && !d.institutionRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
     !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
@@ -1374,6 +1428,53 @@ function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreser
     console.warn(`restore: ${membrosDescartados} vínculo(s) de órgão descartados — órgão ou personagem ausente no estado restaurado (campanha ${campaignId})`);
   }
   inserir(tx, orgMembers, membrosOk);
+
+  // COMUNIDADE-2: cadastro institucional preservado — recriado após
+  // world_places/territories/companies/characters/public_organs já estarem
+  // no lugar (inserirEstado + blocos acima). Refs fracas para pontas
+  // ausentes no estado restaurado viram NULL com warn (mesmo critério
+  // SET NULL das FKs opcionais), nunca descartam a instituição.
+  const compsPresentes = new Set(
+    tx.select({ id: companies.id }).from(companies)
+      .where(eq(companies.campaignId, campaignId)).all().map((r) => r.id),
+  );
+  let refsInstituicaoAnuladas = 0;
+  const instituicoesOk: InstitutionRow[] = d.institutions.map((i) => {
+    const manterTerritorio = !!i.territoryId && terrIds.has(i.territoryId);
+    const manterLugar = !!i.worldPlaceId && placeIdsOk.has(i.worldPlaceId);
+    const manterEmpresa = !!i.mantenedoraCompanyId && compsPresentes.has(i.mantenedoraCompanyId);
+    const manterOrgao = !!i.mantenedoraOrganId && organIds.has(i.mantenedoraOrganId);
+    const manterResponsavel = !!i.responsavelCharacterId && charsPresentes.has(i.responsavelCharacterId);
+    if ((i.territoryId && !manterTerritorio) || (i.worldPlaceId && !manterLugar)
+      || (i.mantenedoraCompanyId && !manterEmpresa) || (i.mantenedoraOrganId && !manterOrgao)
+      || (i.responsavelCharacterId && !manterResponsavel)) refsInstituicaoAnuladas++;
+    return {
+      ...i,
+      territoryId: manterTerritorio ? i.territoryId : null,
+      worldPlaceId: manterLugar ? i.worldPlaceId : null,
+      mantenedoraCompanyId: manterEmpresa ? i.mantenedoraCompanyId : null,
+      mantenedoraOrganId: manterOrgao ? i.mantenedoraOrganId : null,
+      responsavelCharacterId: manterResponsavel ? i.responsavelCharacterId : null,
+    };
+  });
+  if (refsInstituicaoAnuladas) {
+    console.warn(`restore: ${refsInstituicaoAnuladas} referência(s) de instituição anulada(s) — ponta ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, institutions, instituicoesOk);
+  const instituicoesIdsOk = new Set(instituicoesOk.map((i) => i.id));
+  let refsInstalacaoAnuladas = 0;
+  const instalacoesOk: InstitutionInstallationRow[] = [];
+  for (const it of d.institutionInstallations) {
+    if (!instituicoesIdsOk.has(it.institutionId)) continue;
+    const manterLugar = !!it.worldPlaceId && placeIdsOk.has(it.worldPlaceId);
+    if (it.worldPlaceId && !manterLugar) refsInstalacaoAnuladas++;
+    instalacoesOk.push({ ...it, worldPlaceId: manterLugar ? it.worldPlaceId : null });
+  }
+  if (refsInstalacaoAnuladas) {
+    console.warn(`restore: ${refsInstalacaoAnuladas} referência(s) de instalação anulada(s) — lugar ausente no estado restaurado (campanha ${campaignId})`);
+  }
+  inserir(tx, institutionInstallations, instalacoesOk);
+  inserir(tx, institutionRequests, d.institutionRequests);
 
   // NAV: travel_requests após world_places e orgMembers (adjudicação:
   // FK física to/from_place_id resolve aqui; characterId já existe —
@@ -2035,6 +2136,11 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // operação) — domínio civil preservado, limpos antes dos pais.
     limpar(propertyRequests, eq(propertyRequests.campaignId, campaignId));
     limpar(properties, eq(properties.campaignId, campaignId));
+    // COMUNIDADE-2: instalações (FK institution_id) antes de instituições;
+    // requests sem FK real — capturados e recriados preservados.
+    limpar(institutionRequests, eq(institutionRequests.campaignId, campaignId));
+    limpar(institutionInstallations, eq(institutionInstallations.campaignId, campaignId));
+    limpar(institutions, eq(institutions.campaignId, campaignId));
     // B+C: production_jobs (FK recipe) antes de recipes; recipes
     // referencia companies — sai antes delas também (companies é
     // limpa adiante nesta tx).
