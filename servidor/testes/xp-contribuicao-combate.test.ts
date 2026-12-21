@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
 import { hpAtualEfetivo } from "../src/lib/vida.js";
+import { calcularIndicadoresAutomaticosXp } from "../src/lib/xp-recompensas.js";
 import type { EstruturaFicha } from "../src/lib/ficha.js";
 import type { ConfigRegras } from "../src/lib/regras.js";
 
@@ -33,6 +34,31 @@ const ataque = (overrides: Record<string, unknown> = {}) => ({
 });
 
 describe("N-XP-1 — evidência observável de contribuição em combate", () => {
+  it("conta defesa/esquiva legítima mesmo quando evita todo o dano", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          motivo: "defesa_bem_sucedida",
+          testes: [{ etapa: "armas_de_fogo", passou: true }],
+          defesa: { teste: { etapa: "esquiva", passou: true }, esquivou: true, motivo: null },
+          imunidade: false,
+          dano: null,
+        },
+        danoHp: null,
+      }),
+    ]);
+    const defensor = resumo.participantes.find((p) => p.characterId === "boss-1");
+    assert.equal(resumo.completa, true);
+    assert.equal(defensor?.defesasTentadas, 1);
+    assert.equal(defensor?.esquivasBemSucedidas, 1);
+    assert.equal(defensor?.danoRecebido, 0);
+    assert.deepEqual(calcularIndicadoresAutomaticosXp(defensor!), {
+      quantidade: 1,
+      impactoTatico: 0,
+    });
+  });
+
   it("usa HP inicial virtual como antes do dano quando __hp ainda não existe", () => {
     const estrutura = {
       versao: 1,
