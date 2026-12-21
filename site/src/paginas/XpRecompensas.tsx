@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type ConfiguracaoRecompensaXp, type EncontroRecompensaXp, type EvidenciaEncontroXp, type PropostaRecompensaXp, type XpCriterioRecompensa } from "../api";
+import { api, type ConfiguracaoRecompensaXp, type EncontroRecompensaXp, type EvidenciaEncontroXp, type PropostaRecompensaXp, type XpCriterioComplementar, type XpCriterioRecompensa } from "../api";
 
 type Props = { campaignId: string };
 type FormConfig = {
@@ -8,7 +8,6 @@ type FormConfig = {
   multiplicadores: { dificuldade: string; risco: string };
   arredondamentoTotal: "" | "floor" | "ceil" | "round";
 };
-type XpCriterioComplementar = "objetivos" | "momentoCritico" | "resultadoColetivo";
 type FormContribuicao = {
   valores: Record<XpCriterioComplementar, string>;
   justificativa: string;
