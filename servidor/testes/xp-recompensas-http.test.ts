@@ -116,7 +116,9 @@ function perfilSnapshotXp(input: {
     ofensiva: { pools: {}, armas: [], poderes: [] },
     recursos: {
       sangueSaldo: 0,
+      sangueCapacidade: 0,
       sangueValido: true,
+      municoes: [],
       acoes: acoesRodadaXpVazias(),
     },
     capacidadesEspeciais: {
