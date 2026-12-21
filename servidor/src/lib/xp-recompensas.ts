@@ -253,6 +253,12 @@ function distribuirMaioresRestos(
   if (restantes !== 0) {
     throw new ErroCalculoXpRecompensa("rateio_invalido", "Não foi possível fechar o rateio inteiro");
   }
+  if (quotas.some((quota) => quota.inteira <= 0)) {
+    throw new ErroCalculoXpRecompensa(
+      "contribuicao_minima_pendente_parametros",
+      "O total do encontro é insuficiente para atribuir XP inteiro positivo a todos os participantes com contribuição. A proposta foi bloqueada para não remover silenciosamente um participante do rateio.",
+    );
+  }
 
   return quotas
     .map(({ item, inteira }) => ({
@@ -263,7 +269,6 @@ function distribuirMaioresRestos(
       quantidade: inteira,
       valores: item.entrada.valores,
     }))
-    .filter((parcela) => parcela.quantidade > 0)
     .sort((a, b) =>
       a.primeiraParticipacaoEm.localeCompare(b.primeiraParticipacaoEm)
       || a.characterId.localeCompare(b.characterId),
