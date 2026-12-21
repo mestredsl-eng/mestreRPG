@@ -47,6 +47,13 @@ export interface ArmaXp {
   equipada: boolean;
 }
 
+export interface EstoqueMuncaoXp {
+  itemId: string;
+  nome: string;
+  tipo: string;
+  quantidade: number;
+}
+
 export interface AcaoRodadaXp {
   ataques: number;
   defesas: number;
@@ -91,7 +98,9 @@ export interface PerfilPersonagemXpRodada {
   };
   recursos: {
     sangueSaldo: number | null;
+    sangueCapacidade: number | null;
     sangueValido: boolean;
+    municoes: EstoqueMuncaoXp[];
     acoes: AcaoRodadaXp;
   };
   capacidadesEspeciais: {
