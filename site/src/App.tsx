@@ -266,13 +266,19 @@ function Shell() {
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
 
-  // A inicialização da faixa ocorre antes da pintura: a lista de abas da
-  // campanha é publicada de forma assíncrona e um useEffect passivo poderia
-  // zerar o scroll depois de o usuário já ter acionado uma seta.
+  // Zera a posição somente ao trocar entre a navegação global e uma
+  // campanha. A quantidade de abas pode mudar depois, quando permissões e
+  // dados da campanha terminam de carregar; isso não deve reiniciar o scroll.
+  useLayoutEffect(() => {
+    const nav = topoNavRef.current;
+    if (nav) nav.scrollLeft = 0;
+  }, [campanhaAberta]);
+
+  // Mede limites e instala observadores sempre que a estrutura da navegação
+  // muda, sem alterar a posição horizontal já escolhida pelo usuário.
   useLayoutEffect(() => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    nav.scrollLeft = 0;
 
     const medir = () => {
       // Usa os próprios botões como limites reais do conteúdo. A largura
