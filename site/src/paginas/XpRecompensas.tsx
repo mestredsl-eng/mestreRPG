@@ -377,7 +377,7 @@ export default function XpRecompensas({ campaignId }: Props) {
             <div className="lista-meta">
               {evidencia.evidenciaPorRodada.map((r) => (
                 <p className="meta" key={r.rodada}>
-                  **Rodada {r.rodada}:** {r.personagensAtuantes} personagem(ns) atuante(s), {r.ataques} ataque(s), {r.defesas} defesa(s), {r.testesAcao} teste(s) de ação ({r.testesAcaoBemSucedidos} êxito(s)), {r.movimentos} movimento(s), {r.danoAplicado} HP removido, {r.danoAbsorvido} absorvido, {r.curaAplicada} recuperado, {r.poderesUsados} Poder(es), {r.sangueGasto} Sangue gasto.
+                  <strong>Rodada {r.rodada}:</strong> {r.personagensAtuantes} personagem(ns) atuante(s), {r.ataques} ataque(s), {r.defesas} defesa(s), {r.testesAcao} teste(s) de ação ({r.testesAcaoBemSucedidos} êxito(s)), {r.movimentos} movimento(s), {r.danoAplicado} HP removido, {r.danoAbsorvido} absorvido, {r.curaAplicada} recuperado, {r.poderesUsados} Poder(es), {r.sangueGasto} Sangue gasto.
                 </p>
               ))}
             </div>
