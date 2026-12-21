@@ -373,7 +373,14 @@ export default function XpRecompensas({ campaignId }: Props) {
               </select>
             </label>
             <h3>Dificuldade e risco por rodada</h3>
-            <p className="meta">Insira os fatores avaliados em cada rodada. O sistema usa as médias; não preenche lacunas automaticamente.</p>
+            <p className="meta">O histórico abaixo mostra fatos observados pelo combate em cada rodada. A avaliação numérica de dificuldade/risco continua com o Mestre porque a escala e a fórmula oficiais ainda não foram definidas; o sistema usa as médias informadas e não preenche lacunas.</p>
+            <div className="lista-meta">
+              {evidencia.evidenciaPorRodada.map((r) => (
+                <p className="meta" key={r.rodada}>
+                  **Rodada {r.rodada}:** {r.personagensAtuantes} personagem(ns) atuante(s), {r.ataques} ataque(s), {r.defesas} defesa(s), {r.testesAcao} teste(s) de ação ({r.testesAcaoBemSucedidos} êxito(s)), {r.movimentos} movimento(s), {r.danoAplicado} HP removido, {r.danoAbsorvido} absorvido, {r.curaAplicada} recuperado, {r.poderesUsados} Poder(es), {r.sangueGasto} Sangue gasto.
+                </p>
+              ))}
+            </div>
             {fatores.map((fator, index) => (
               <div key={fator.rodada} style={{ display: "grid", gridTemplateColumns: "90px 1fr 1fr", gap: 10, alignItems: "end" }}>
                 <strong>Rodada {fator.rodada}</strong>
