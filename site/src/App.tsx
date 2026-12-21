@@ -304,13 +304,21 @@ function Shell() {
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    // A atribuição direta torna a navegação determinística também em
-    // viewports estreitas com scroll-snap/scroll-behavior herdados.
-    // scrollBy({ behavior: "auto" }) ainda pode respeitar scroll-behavior
-    // suave do CSS e deixar o estado do botão defasado no fim da rolagem.
+    const retanguloNav = nav.getBoundingClientRect();
+    const botoes = Array.from(nav.querySelectorAll<HTMLElement>(".topo-grupo button"));
+    const proximo = direcao > 0
+      ? botoes.find((botao) => botao.getBoundingClientRect().left >= retanguloNav.right - 1)
+      : [...botoes].reverse().find((botao) => botao.getBoundingClientRect().right <= retanguloNav.left + 1);
     const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
-    const passo = Math.max(nav.clientWidth * 0.8, 120);
-    nav.scrollLeft = Math.max(0, Math.min(maximo, nav.scrollLeft + direcao * passo));
+    const atual = nav.scrollLeft;
+    const alvo = proximo
+      ? atual + (direcao > 0
+          ? proximo.getBoundingClientRect().left - retanguloNav.left
+          : proximo.getBoundingClientRect().right - retanguloNav.right)
+      : atual + direcao * Math.max(nav.clientWidth * 0.8, 120);
+    // Alinha o próximo item ainda fora da janela; evita passos fixos que
+    // não alcançam a última aba quando o grupo de campanha é muito largo.
+    nav.scrollLeft = Math.max(0, Math.min(maximo, alvo));
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
