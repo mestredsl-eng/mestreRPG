@@ -475,7 +475,7 @@ try {
     dbRotaArquivada.close();
   }
   const mapaComRotaArquivada = await fetch(
-    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100`,
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent(npcVisivel)}`,
     { headers: { cookie: c.cookieMestre } },
   );
   const dadosComRotaArquivada = await mapaComRotaArquivada.json();
@@ -501,10 +501,11 @@ try {
   await detalheSemLocal.getByLabel("Buscar lugar de destino").fill("Praça da Cena");
   await pageMestre.waitForFunction(() => {
     const detalhe = document.querySelector(".mapa-populacao-detalhe");
-    const select = detalhe?.querySelector("select[aria-label='Lugar de destino']") as HTMLSelectElement | null;
-    return !!select && Array.from(select.options).some((option) => option.textContent?.includes("Praça da Cena"));
+    const select = detalhe?.querySelector("select[aria-label='Lugar de destino']");
+    return select instanceof HTMLSelectElement
+      && Array.from(select.options).some((option) => option.textContent?.includes("Praça da Cena"));
   }, null, { timeout: 10000 });
-  const destinoReposicao = detalheSemLocal.getByLabel("Lugar de destino");
+  const destinoReposicao = detalheSemLocal.getByLabel("Lugar de destino", { exact: true });
   const opcaoPraca = await destinoReposicao.locator("option").evaluateAll((options) =>
     options.find((option) => option.textContent?.includes("Praça da Cena"))?.getAttribute("value") ?? "",
   );
