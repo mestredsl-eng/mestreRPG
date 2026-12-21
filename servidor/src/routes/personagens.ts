@@ -1687,6 +1687,9 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       const atoresSnapshot = new Set(participantes
         .filter((m) => m.tipo === "jogador" && typeof m.atorId === "string" && m.refId === m.atorId)
         .map((m) => m.atorId as string));
+      // Para ficha de jogador, nunca deduzir identidade histórica a partir
+      // do membershipId atual da ficha. Exigir uma ação/resolução anterior
+      // que tenha gravado ESSE characterId sob um ator do snapshot imutável.
       const alvoEmAcaoHistorica = acoesHistoricas.some((valor) => {
         if (!valor || typeof valor !== "object" || Array.isArray(valor)) return false;
         const acao = valor as Record<string, unknown>;
