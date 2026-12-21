@@ -954,6 +954,7 @@ export const api = {
   listarLugaresMapa: (cid: string, filtro: {
     mapaFileId?: string; semMapa?: boolean; comPosicao?: boolean; semPosicao?: boolean;
     limite?: number; cursor?: string;
+    incluirOcupantes?: boolean; limitePersonagens?: number; cursorPersonagens?: string;
   } = {}) => {
     const qs = new URLSearchParams({ projecao: "mapa" });
     if (filtro.mapaFileId) qs.set("mapaFileId", filtro.mapaFileId);
@@ -962,9 +963,15 @@ export const api = {
     if (filtro.semPosicao) qs.set("semPosicao", "true");
     if (filtro.limite !== undefined) qs.set("limite", String(filtro.limite));
     if (filtro.cursor) qs.set("cursor", filtro.cursor);
-    return requisicao<{ lugares: LugarMapaCanvas[]; nextCursor: string | null }>(
-      `/campaigns/${cid}/lugares?${qs.toString()}`,
-    );
+    if (filtro.incluirOcupantes) qs.set("incluirOcupantes", "true");
+    if (filtro.limitePersonagens !== undefined) qs.set("limitePersonagens", String(filtro.limitePersonagens));
+    if (filtro.cursorPersonagens) qs.set("cursorPersonagens", filtro.cursorPersonagens);
+    return requisicao<{
+      lugares: LugarMapaCanvas[];
+      nextCursor: string | null;
+      personagens?: OcupanteMapaAtlas[];
+      nextCursorPersonagens?: string | null;
+    }>(`/campaigns/${cid}/lugares?${qs.toString()}`);
   },
   lugarCriar: (cid: string, dados: LugarInput) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares`, { method: "POST", body: JSON.stringify(dados) }),
@@ -2620,6 +2627,15 @@ export interface LugarMapaCanvas {
   posX: number | null;
   posY: number | null;
   arquivado: boolean;
+}
+
+/** Projeção administrativa allowlist; não inclui data, ficha, vínculo ou estado interno da viagem. */
+export interface OcupanteMapaAtlas {
+  id: string;
+  name: string;
+  status: string;
+  isNpc: boolean;
+  currentPlaceId: string;
 }
 export interface LugarInput {
   nome: string;
