@@ -13,6 +13,10 @@ import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import {
+  validarSnapshotAvaliacaoXpRodada,
+  type SnapshotAvaliacaoXpRodada,
+} from "../lib/xp-avaliacao-rodada.js";
+import {
   calcularIndicadoresAutomaticosXp,
   calcularRecompensaXp,
   configuracaoXpRecompensaSchema,
@@ -138,6 +142,52 @@ function participantesDoSnapshot(value: unknown): Array<{
       refId: p.refId,
     }];
   });
+}
+
+function avaliarSnapshotsXpEncontro(
+  dataValue: unknown,
+  participantes: ReturnType<typeof participantesDoSnapshot>,
+  rodadas: number,
+): {
+  ok: boolean;
+  motivo: string | null;
+  snapshots: SnapshotAvaliacaoXpRodada[];
+  encontrados: number;
+  invalidos: number;
+} {
+  const data = objeto(dataValue) ?? {};
+  const brutos = Array.isArray(data.__xpRodadas) ? data.__xpRodadas : [];
+  const snapshots = brutos.filter(validarSnapshotAvaliacaoXpRodada)
+    .sort((a, b) => a.rodada - b.rodada);
+  const invalidos = brutos.length - snapshots.length;
+  if (!Number.isSafeInteger(rodadas) || rodadas < 1 || brutos.length !== rodadas
+    || invalidos > 0 || snapshots.length !== rodadas
+    || snapshots.some((snapshot, index) => snapshot.rodada !== index + 1)) {
+    return { ok: false, motivo: "snapshots_xp_ausentes_ou_invalidos", snapshots, encontrados: brutos.length, invalidos };
+  }
+  const identidades = objeto(data.__xpPersonagens) ?? {};
+  const atoresEsperados = new Map(participantes.map((p) => [p.atorId, p]));
+  for (const snapshot of snapshots) {
+    if (!snapshot.completa || snapshot.participantes.length !== participantes.length) {
+      return { ok: false, motivo: "snapshot_xp_incompleto", snapshots, encontrados: brutos.length, invalidos };
+    }
+    const encontrados = new Map(snapshot.participantes.map((p) => [p.atorId, p]));
+    if (encontrados.size !== atoresEsperados.size) {
+      return { ok: false, motivo: "snapshot_xp_participantes_divergentes", snapshots, encontrados: brutos.length, invalidos };
+    }
+    for (const [atorId, participante] of atoresEsperados) {
+      const perfil = encontrados.get(atorId);
+      const characterIdEsperado = participante.tipo === "jogador"
+        ? identidades[atorId]
+        : participante.refId;
+      if (!perfil || perfil.tipo !== participante.tipo
+        || typeof characterIdEsperado !== "string"
+        || perfil.characterId !== characterIdEsperado) {
+        return { ok: false, motivo: "snapshot_xp_identidade_divergente", snapshots, encontrados: brutos.length, invalidos };
+      }
+    }
+  }
+  return { ok: true, motivo: null, snapshots, encontrados: brutos.length, invalidos };
 }
 
 function tierNpc(data: unknown): TierXp | null {
