@@ -1,9 +1,9 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { and, eq, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files,
+  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files, combatEncounters,
 } from "../db/schema.js";
 import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
@@ -1079,7 +1079,7 @@ function socket_handlers(
       return Object.keys(out).length ? out : null;
     };
     on(socket, "mesa:teste:pedir", async (payload: {
-      sessionId?: string; characterId?: string; rotulo?: string;
+      sessionId?: string; characterId?: string; encontroId?: string; rotulo?: string;
       campoId?: string; elementoKey?: string; skillRef?: unknown; bonus?: number; malus?: number;
       dadosLados?: number; dadosCount?: number; minimo?: number;
       visibilidade?: "publica" | "privada"; requestId?: string;
@@ -1124,6 +1124,13 @@ function socket_handlers(
       if (acaoCategoriaTxt && !(CATEGORIAS_ACAO_D10 as readonly string[]).includes(acaoCategoriaTxt)) {
         cb?.({ ok: false, erro: "Categoria de ação inválida" });
         return;
+      }
+      if (payload.encontroId !== undefined) {
+        if (typeof payload.encontroId !== "string" || !payload.encontroId.trim()
+          || !acaoTxt || dadosD10CategoriaInvalida(acaoCategoriaTxt)) {
+          cb?.({ ok: false, erro: "Vínculo de combate exige encontro e uma ação D10 não ofensiva declarada" });
+          return;
+        }
       }
       if (ehPedidoJogador) {
         // somente o próprio personagem — NPC/alheio nunca é declarado
