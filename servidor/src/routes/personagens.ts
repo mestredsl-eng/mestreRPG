@@ -1631,7 +1631,10 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
     if (!atual) { sumiu = true; return; }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
-    let vinculoCura: { encontroId: string; requestId: string; hash: string } | null = null;
+    let vinculoCura: {
+      encontroId: string; requestId: string; hash: string; testId: string;
+      modifiers: Record<string, unknown>; xpMeta: Record<string, unknown>;
+    } | null = null;
     if (vinculacaoCuraSolicitada) {
       const [testeCura] = tx.select().from(tests).where(and(
         eq(tests.id, body.data.testId!),
@@ -1685,7 +1688,10 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
         erroHp = "alvo_da_cura_fora_do_encontro";
         return;
       }
-      vinculoCura = { encontroId: encontroCura.id, requestId: requestIdAcao, hash: hashAcao };
+      vinculoCura = {
+        encontroId: encontroCura.id, requestId: requestIdAcao, hash: hashAcao,
+        testId: testeCura.id, modifiers, xpMeta,
+      };
     }
     if (Object.prototype.hasOwnProperty.call(dadosTx, CHAVE_VAMPIRO)) {
       const natureza = body.data.acao === "dano"
@@ -1836,6 +1842,13 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       tx.update(combatEncounters).set({
         data: { ...dadosEncontro, acoes: acoesAtualizadas }, updatedAt: agora,
       }).where(eq(combatEncounters.id, encontroCura.id)).run();
+      tx.update(tests).set({
+        modifiers: {
+          ...vinculoCura.modifiers,
+          __xpCombate: { ...vinculoCura.xpMeta, curaAplicada: deltaEfetivo, alvoCharacterId: p.id },
+        } as never,
+        updatedAt: agora,
+      }).where(eq(tests.id, vinculoCura.testId)).run();
     }
     tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
