@@ -111,11 +111,14 @@ function PainelEncontrosCombate({
     if (salvando) return;
     if (!dadosValidos) { aoErro("Use de 1 a 10 dados d20 por participante."); return; }
     const escolhidos = elegiveis.filter((p) => selecionadosValidos.includes(p.id));
-    const participantes: ParticipanteEntradaCombate[] = escolhidos.flatMap((p) => {
-      if (p.isNpc) return [{ tipo: "npc" as const, characterId: p.id }];
-      if (!p.membershipId) return [];
-      return [{ tipo: "jogador" as const, membershipId: p.membershipId, characterId: p.id }];
-    });
+    const participantes: ParticipanteEntradaCombate[] = [];
+    for (const p of escolhidos) {
+      if (p.isNpc) {
+        participantes.push({ tipo: "npc", characterId: p.id });
+      } else if (typeof p.membershipId === "string" && p.membershipId.trim()) {
+        participantes.push({ tipo: "jogador", membershipId: p.membershipId, characterId: p.id });
+      }
+    }
     if (participantes.length === 0) {
       aoErro("Selecione pelo menos uma ficha aprovada para iniciar o encontro.");
       return;
@@ -205,12 +208,17 @@ function PainelEncontrosCombate({
         <strong>Encontros ativos ({encontros.length})</strong>
         {encontros.length === 0
           ? <p className="meta">Nenhum encontro ativo.</p>
-          : encontros.map((encontro) => (
+          : encontros.map((encontro) => {
+            const indiceAtual = encontro.atual;
+            const atorAtual = typeof indiceAtual === "number" && Number.isSafeInteger(indiceAtual)
+              ? encontro.ordem[indiceAtual]
+              : undefined;
+            return (
             <article key={encontro.id} style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
               <strong>{encontro.nome ?? "Encontro sem nome"}</strong>
               <p className="meta">Rodada {encontro.rodada} · {encontro.participantes.length} ficha(s)
-                {encontro.atual !== null && encontro.ordem[encontro.atual]
-                  ? " · Vez: " + (encontro.participantes.find((p) => p.atorId === encontro.ordem[encontro.atual])?.nome ?? "—")
+                {atorAtual
+                  ? " · Vez: " + (encontro.participantes.find((p) => p.atorId === atorAtual)?.nome ?? "—")
                   : " · Sem turno definido"}
               </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
@@ -223,7 +231,8 @@ function PainelEncontrosCombate({
                   onClick={() => void encerrarEncontro(encontro)}>Encerrar encontro</button>
               </div>
             </article>
-          ))}
+            );
+          })}
       </div>
     </section>
   );
