@@ -151,3 +151,16 @@ Regras de proteção:
 - A tabela de recompensa-base é **configurável pelo Mestre em cada campanha**, sem valor global obrigatório. Cada campanha deve manter sua própria configuração, validada e versionada; a configuração deve respeitar a ordem **Boss < MVP < DEUS**. A ausência de configuração válida deve bloquear a proposta automática, sem inventar ou usar silenciosamente um valor padrão.
 - Permanecem em aberto a fórmula numérica, os valores absolutos das bases e as diferenças/multiplicadores numéricos entre categorias (incluindo quanto MVP supera Boss e quanto DEUS supera MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
 - Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
+
+## Atualização de implementação — snapshots factuais por rodada (#567)
+
+- Ao iniciar um encontro, o servidor congela a ficha aprovada vinculada a cada ator/membership em `combat_encounters.data.__xpPersonagens`. Ataques, movimentos e demais ações posteriores resolvem a mesma identidade histórica; alterações posteriores em `updatedAt` não trocam a ficha no meio do combate.
+- No início da rodada 1 e em cada avanço de rodada, é persistido um snapshot versionado em `combat_encounters.data.__xpRodadas`. Cada retrato guarda os seis grupos de fatos definidos pelo Dono: progressão/geração/tier, composição/quantidade, HP/vitalidade/defesa/armadura/proteção, atributos/perícias/armas/poderes, sangue/capacidade/munição/ações e capacidades especiais/imunidades/fraquezas/torpor/caixão.
+- Os retratos são ordenados e protegidos por SHA-256 calculado no servidor. O endpoint Mestre-only expõe os dados por rodada; o cliente não fornece nem substitui os fatos. Encontros legados sem identidade/snapshot completo ficam explicitamente incompletos e não geram proposta.
+- A criação da proposta congela os hashes de todas as rodadas. A aprovação revalida integridade, sequência, cobertura de participantes e identidade congelada; mudança/remoção de snapshot depois da revisão bloqueia a concessão.
+- TEST-1 conserva contagens de tentativas e resultados finais por categoria (incluindo cura, controle, suporte, objetivo e interação), tanto por personagem quanto por rodada. Cura continua usando apenas o HP efetivamente aplicado na transação canônica.
+- A capacidade de Sangue vem de `resolverCapacidadeSangue()`; saldo/validade, munição e estoque vêm dos ledgers/inventários canônicos. Não se somam snapshots de fichas diferentes.
+
+### Limite técnico que permanece bloqueado
+
+Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade e risco por rodada. Ainda não há decisão formal de escala, normalização, função de combinação ou coeficientes numéricos que converta esses fatos em multiplicadores. Assim, a tela mantém os fatores numéricos como complemento explícito do Mestre e não os rotula como automáticos. Da mesma forma, tentativas/êxitos de controle, suporte e objetivos são registrados, mas o valor mecânico de seus efeitos só poderá ser quantificado quando os respectivos subsistemas produzirem eventos tipados de magnitude/resultado canônicos. Não usar heurística ou coeficiente improvisado.
