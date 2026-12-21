@@ -87,8 +87,16 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_fora_intervalo");
   });
 
-  it("exige todos os pesos e ao menos um peso positivo", () => {
+  it("exige peso de quantidade positivo para garantir contribuição mínima", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
+    assert.equal(configuracaoXpRecompensaSchema.safeParse({
+      ...configuracao,
+      pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+    }).success, false, "peso de impacto isolado não pode zerar a contribuição mínima");
+    assert.equal(configuracaoXpRecompensaSchema.safeParse({
+      ...configuracao,
+      pesos: { quantidade: 0.000001, impactoTatico: 0, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+    }).success, true, "um peso de quantidade positivo basta mesmo com os demais zerados");
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
       pesos: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
