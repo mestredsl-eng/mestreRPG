@@ -3,7 +3,7 @@
 Target release: v1.1.4  
 Refs #522, #286
 
-> **Escopo desta PR (#567): etapa preparatória de evidência.** Esta entrega adiciona somente a leitura/sumarização determinística das resoluções de ataque persistidas e a captura correta do HP inicial virtual. Ela **não** calcula pontuação ou quantidade de XP, não cria proposta `aguardando_parametros`, não apresenta proposta ao Mestre e não implementa aprovação/ajuste/rejeição nem concessão pelo ledger. Portanto, esta PR não deve ser anunciada como N-XP-1 funcional; os critérios completos abaixo permanecem como contrato-alvo para etapas posteriores.
+> **Escopo atual da PR (#567): motor configurável e fluxo de proposta/aprovação XP.** Esta entrega adiciona configuração versionada por campanha, cálculo/rateio, tela Mestre, criação/ajuste/rejeição/aprovação e concessão idempotente pelo ledger canônico. A parte de cálculo que depende de fontes de ação ainda não persistidas (cura, controle, suporte, objetivos, ações táticas e fatores automáticos de dificuldade/risco) permanece bloqueada para não fabricar pontuação. A UI identifica esses dados como complemento explícito do Mestre; portanto, o fluxo de XP existe, mas a avaliação integral ainda não é totalmente automática.
 
 ## Objetivo
 Calcular uma recompensa sugerida pelo sistema para desafios Boss/MVP/DEUS, mas só conceder XP após confirmação explícita do Mestre, usando a progressão e o ledger atuais.
@@ -32,11 +32,11 @@ Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. 
 
 Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos serviços de XP.
 
-## Fatia entregue por esta PR — evidência preparatória
+## Evidência observável de combate já disponível
 - `servidor/src/lib/xp-contribuicao-combate.ts`: função pura `resumirContribuicaoCombate` lê os snapshots de participantes e as resoluções persistidas; agrupa por characterId e calcula contagens auditáveis de ataques, etapas D10, dano efetivamente aplicado a HP, dano recebido, dano absorvido por proteção/armadura, defesas/esquivas, rodadas e janela temporal. O dano absorvido é validado por `bruto - proteção = final` (limitado ao bruto); imunidade de espécie não é convertida em proteção.
 - Retry com requestId é contado uma vez. Resolução legada sem requestId é preservada como linha separada, mas marca a evidência `resolucoes_sem_request_id` como incompleta; não se usa heurística temporal que possa apagar um ataque legítimo.
 - A retenção atual limita `combat_encounters.data.resolucoes` a 500; encontro que atinge esse teto fica `resolucoes_no_limite_retencao` e não pode gerar proposta automática como evidência completa.
-- Não há cálculo de moeda/XP, peso, bônus por morte/último golpe nem concessão. O módulo é apenas sumarização explicável; nenhuma alteração de saldo ou ledger ocorre.
+- O módulo de evidência não concede XP nem aplica bônus por morte/último golpe. A concessão permanece separada no fluxo de aprovação Mestre.
 - `servidor/testes/xp-contribuicao-combate.test.ts` cobre dano aplicado vs. dano bruto, retry, participação por rodada, ausência de atribuição por último golpe, ausência de requestId e truncamento.
 - Uma membership pode aparecer em resoluções com personagens distintos: cada ficha mantém métrica separada e conserva o mesmo `atorId`/membership como vínculo. Essa evidência não soma personagens nem marca a membership como ambígua; a etapa de cálculo futura deve ranquear as fichas e selecionar somente a de maior contribuição (empate: primeira participação), conforme ruling do Dono.
 - A CI da branch inclui `npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts`.
@@ -79,7 +79,24 @@ Regras de proteção:
 - A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP/DEUS depende de #566 validada e parâmetros TG/Dono.
 - Boss, MVP e DEUS são elegíveis à recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. A ordem das recompensas-base está adjudicada: **Boss < MVP < DEUS**. Os valores absolutos e as diferenças/multiplicadores numéricos ainda não foram definidos.
 
-Estado atual: sumarização parcial de contribuição implementada; fórmula/valor XP, aprovação do Mestre, persistência de propostas e concessão via ledger ainda não implementados. Nenhuma fórmula numérica foi inventada.
+## Implementação funcional adicionada nesta PR
+
+- Configuração Mestre-only em `campaigns.settings.xpRecompensas`, versionada por revisão. Exige os cinco pesos não negativos e soma positiva, bases inteiras positivas com Boss < MVP < DEUS, multiplicadores positivos de dificuldade/risco e regra de arredondamento explicitamente selecionada. Não existe preset nem valor padrão.
+- Motor puro `servidor/src/lib/xp-recompensas.ts`: normaliza os pesos; usa médias dos fatores informados por rodada; escolhe somente uma ficha por membership, pela maior pontuação e, no empate, primeira participação; distribui XP inteiro pelo método dos maiores restos com desempate cronológico e ID imutável.
+- Rotas Mestre-only em `servidor/src/routes/xp-recompensas.ts`: configurar, listar encontros fechados, consultar evidência, criar proposta pendente, ajustar distribuição com motivo, rejeitar e aprovar.
+- A proposta congela desafio/tier, versão da configuração, fatores e justificativas; fica em `combat_encounters.data.xpRecompensa`. Mudança de configuração invalida a aprovação da proposta antiga.
+- A aprovação revalida campanha, encerramento, tier e derrota definitiva, elegibilidade das fichas, selo de pontos e associação histórica personagem/membership. A concessão usa `aplicarXp()`, `xp_lotes`, auditoria e transação única; requestId determinístico do encontro impede duplicação/replay.
+- Para Vampiros, HP zero/torpor não qualificam: exige caixão destruído e morte vigente. NPC precisa pertencer ao snapshot NPC do encontro e estar classificado Boss/MVP/DEUS pelo marcador canônico.
+- A tela Mestre está na aba **Recompensas XP** da campanha; permite editar parâmetros, examinar evidência, criar proposta, ajustar, rejeitar e aprovar.
+- Testes unitários cobrem configuração obrigatória, ordem dos tiers, ausência de defaults, médias por rodada, seleção por membership, desempate cronológico, arredondamento e maiores restos.
+
+### Limites reais que ainda impedem automação integral
+
+- A evidência de combate persistida nesta branch mede ataques, dano aplicado/recebido/absorvido, defesas e esquivas. Ela ainda não registra com cobertura completa cura/recuperação, controle/enfraquecimento, suporte/benefícios, objetivos, movimentação, interação e demais ações táticas.
+- Os cinco valores de avaliação por personagem e os fatores de dificuldade/risco de cada rodada ainda são complementados pelo Mestre no formulário. São identificados na proposta como `complemento_mestre`, acompanhados de justificativa e auditoria; não são apresentados como medição automática.
+- Portanto, o fluxo atual consegue calcular e conceder após aprovação com esses complementos, mas **a pontuação integral automática e a derivação automática de dificuldade/risco ainda não estão concluídas**. Falta instrumentar e validar essas fontes no fluxo real de combate sem inventar coeficientes, custos de ação, oportunidades ou escalas.
+- A seleção por membership respeita o snapshot e não soma fichas diferentes; no estado atual do combate, a identidade da ficha ativa precisa continuar sendo auditada quando houver troca de personagem durante o encontro.
+
 
 ## Decisões do Dono — quiz de XP (2026-12-19)
 
