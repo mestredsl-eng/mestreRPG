@@ -313,13 +313,17 @@ export function resumirContribuicaoCombate(
     const disparoComMunicao = armaResolvida?.tipo === "arma_fogo" && testes[0]?.passou === true;
     const consumoBruto = resolucao.municaoConsumida;
     const consumoMunicao = objeto(consumoBruto);
-    const consumoMunicaoValido = disparoComMunicao
-      ? !!consumoMunicao
+    // Só validar consumo quando o servidor realmente registrou a baixa.
+    // Armas sem pilha/tipo de munição canônico podem disparar sem débito;
+    // não inferir consumo a partir do nome "arma_fogo".
+    const consumoMunicaoValido = consumoBruto === null || consumoBruto === undefined
+      ? true
+      : disparoComMunicao
+        && !!consumoMunicao
         && typeof consumoMunicao.itemId === "string" && consumoMunicao.itemId.trim().length > 0
         && typeof consumoMunicao.tipo === "string" && consumoMunicao.tipo.trim().length > 0
         && consumoMunicao.tipo.length <= 100
-        && consumoMunicao.quantidade === 1
-      : consumoBruto === null || consumoBruto === undefined;
+        && consumoMunicao.quantidade === 1;
     const danoHpBruto = resolucao.danoHp;
     const danoHp = objeto(danoHpBruto);
     const hpAntes = danoHp?.antes;
