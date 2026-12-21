@@ -226,6 +226,7 @@ export interface MetricasObservadasXp {
     movimento: number;
     sangueConsumido: number;
     municaoConsumida: number;
+    poderesUsados: number;
   };
   rodadas: number[];
   movimentos: number;
