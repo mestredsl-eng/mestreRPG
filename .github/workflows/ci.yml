@@ -64,6 +64,7 @@ on:
       - main
       - integracao/acervo
       - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
+      - feat/world-geography-evolution # CI da evolução integrada do Atlas
   workflow_dispatch:
     inputs:
       pr_number:
