@@ -731,7 +731,10 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const {
     economia: _economia, resolucoes: _resolucoes,
     cenasC4: _cenasC4, cenasC4Ativas: _cenasC4Ativas,
-    cenasC4Requests: _cenasC4Requests, ...data
+    cenasC4Requests: _cenasC4Requests,
+    __xpPersonagens: _xpPersonagens, __xpRodadas: _xpRodadas,
+    __xpMotivosIdentidade: _xpMotivosIdentidade,
+    ...data
   } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
@@ -751,13 +754,24 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       }
       const iniciativa = rolarOrdemIniciativa(participantes, d.dados ?? 1);
       const ordem = iniciativa.map((r) => r.atorId);
+      const encontroId = crypto.randomUUID();
+      const identidadesXp = congelarPersonagensXpNaTx(tx, campaignId, participantes);
+      const dataComIdentidades = {
+        ...data,
+        __xpPersonagens: identidadesXp.porAtor,
+        __xpMotivosIdentidade: identidadesXp.motivos,
+      };
+      const snapshotInicialXp = capturarAvaliacaoXpRodadaNaTx(
+        tx, campaignId, encontroId, participantes, dataComIdentidades, 1, "inicio_encontro",
+      );
       const [row] = tx.insert(combatEncounters).values({
-        id: crypto.randomUUID(), campaignId,
+        id: encontroId, campaignId,
         nome: d.nome ?? null, estado: "ativo", rodada: 1,
         iniciativa, ordem, atual: ordem.length ? 0 : null,
         participantes, local: d.local ?? null,
         requestId: d.requestId ?? null, payloadHash: hash,
-        createdBy: req.usuario!.id, data: { ...data, cicloIniciativaId: crypto.randomUUID() },
+        createdBy: req.usuario!.id,
+        data: { ...dataComIdentidades, __xpRodadas: [snapshotInicialXp], cicloIniciativaId: crypto.randomUUID() },
         createdAt: new Date(), updatedAt: new Date(),
       }).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encontro_criado", {
