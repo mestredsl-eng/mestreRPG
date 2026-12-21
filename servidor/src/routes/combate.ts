@@ -799,6 +799,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e as Error).message);
     const msg = (e as Error).message;
     if (msg === "jogador_invalido") return erro(res, 422, "jogador_invalido");
+    if (msg === "personagem_jogador_invalido") return erro(res, 422, "personagem_jogador_invalido");
     if (msg === "npc_invalido") return erro(res, 422, "npc_invalido");
     if (msg === "participante_duplicado") return erro(res, 422, "participante_duplicado");
     if (msg === "participantes_vazio") return erro(res, 422, "participantes_vazio");
