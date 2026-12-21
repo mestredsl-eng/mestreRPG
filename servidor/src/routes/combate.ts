@@ -31,7 +31,7 @@ import {
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
 import { hpAtualEfetivo, hpMaximo, lerVitalidade, resumoVitalidade } from "../lib/vida.js";
-import { lerSangue } from "../lib/sangue.js";
+import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import { criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
@@ -359,6 +359,13 @@ function capturarAvaliacaoXpRodadaNaTx(
     });
 
     const sangue = lerSangue(dados);
+    const capacidadeSangue = resolverCapacidadeSangue(ficha.estrutura, dados, regras.config.sangue);
+    const municoes = inventario.flatMap((item) => {
+      const tipo = municaoTipoDaArma(item.data);
+      if (!tipo) return [];
+      const quantidade = Number.isFinite(item.quantity) && item.quantity >= 0 ? item.quantity : 0;
+      return [{ itemId: item.id, nome: item.name, tipo, quantidade }];
+    });
     const vitalidade = resumoVitalidade(regras.config.vitalidade, dados);
     const hpMaximoAtual = hpMaximo(regras.config.hp, ficha.estrutura, dados);
     const hpAtual = hpAtualEfetivo(regras.config.hp, ficha.estrutura, dados);
@@ -402,7 +409,9 @@ function capturarAvaliacaoXpRodadaNaTx(
       ofensiva: { pools, armas, poderes },
       recursos: {
         sangueSaldo: sangue.valido ? sangue.estado.saldo : null,
+        sangueCapacidade: capacidadeSangue.disponivel ? capacidadeSangue.capacidade : null,
         sangueValido: sangue.valido,
+        municoes,
         acoes: acoesRodada,
       },
       capacidadesEspeciais: {
