@@ -4,6 +4,7 @@ import {
   ErroCalculoXpRecompensa,
   calcularRecompensaXp,
   configuracaoXpRecompensaSchema,
+  calcularIndicadoresAutomaticosXp,
 } from "../src/lib/xp-recompensas.js";
 
 const configuracao = {
@@ -39,6 +40,45 @@ const contribuicao = (
 });
 
 describe("N-XP-1 — configuração e cálculo de recompensas", () => {
+  it("deriva quantidade e impacto tático apenas de evidências persistidas", () => {
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 2,
+      defesasTentadas: 3,
+      movimentos: 4,
+      danoAplicado: 18,
+      danoAbsorvido: 5,
+    }), {
+      quantidade: 9,
+      impactoTatico: 23,
+    });
+  });
+
+  it("não duplica esquiva contada dentro das defesas e rejeita métricas inválidas", () => {
+    // A esquiva é subconjunto de defesasTentadas: não existe campo separado
+    // somado ao indicador de quantidade.
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0,
+      defesasTentadas: 1,
+      movimentos: 0,
+      danoAplicado: 0,
+      danoAbsorvido: 0,
+    }), { quantidade: 1, impactoTatico: 0 });
+    assert.throws(() => calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0.5,
+      defesasTentadas: 0,
+      movimentos: 0,
+      danoAplicado: 0,
+      danoAbsorvido: 0,
+    }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_invalida");
+    assert.throws(() => calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: Number.MAX_SAFE_INTEGER,
+      defesasTentadas: 1,
+      movimentos: 0,
+      danoAplicado: 0,
+      danoAbsorvido: 0,
+    }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_fora_intervalo");
+  });
+
   it("exige todos os pesos e ao menos um peso positivo", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
