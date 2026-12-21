@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { api, type ConfiguracaoRecompensaXp, type EncontroRecompensaXp, type EvidenciaEncontroXp, type PropostaRecompensaXp, type XpCriterioRecompensa } from "../api";
+
+type Props = { campaignId: string };
+type FormConfig = {
+  pesos: Record<XpCriterioRecompensa, string>;
+  bases: { boss: string; mvp: string; deus: string };
+  multiplicadores: { dificuldade: string; risco: string };
+  arredondamentoTotal: "" | "floor" | "ceil" | "round";
+};
+type FormContribuicao = {
+  valores: Record<XpCriterioRecompensa, string>;
+  justificativa: string;
+};
+type FatorForm = { rodada: number; dificuldade: string; risco: string };
+
+const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
+  { id: "quantidade", label: "Quantidade mensurável" },
+  { id: "impactoTatico", label: "Impacto tático" },
+  { id: "objetivos", label: "Objetivos" },
+  { id: "momentoCritico", label: "Momento crítico" },
+  { id: "resultadoColetivo", label: "Resultado coletivo" },
+];
+
+const formularioVazio = (): FormConfig => ({
+  pesos: { quantidade: "", impactoTatico: "", objetivos: "", momentoCritico: "", resultadoColetivo: "" },
+  bases: { boss: "", mvp: "", deus: "" },
+  multiplicadores: { dificuldade: "", risco: "" },
+  arredondamentoTotal: "",
+});
+
+const valoresVazios = (): Record<XpCriterioRecompensa, string> => ({
+  quantidade: "", impactoTatico: "", objetivos: "", momentoCritico: "", resultadoColetivo: "",
+});
+
+function numero(value: string): number {
+  return value.trim() === "" ? Number.NaN : Number(value);
+}
+
+function configParaFormulario(config: ConfiguracaoRecompensaXp | null): FormConfig {
+  if (!config) return formularioVazio();
+  return {
+    pesos: {
+      quantidade: String(config.pesos.quantidade),
+      impactoTatico: String(config.pesos.impactoTatico),
+      objetivos: String(config.pesos.objetivos),
+      momentoCritico: String(config.pesos.momentoCritico),
+      resultadoColetivo: String(config.pesos.resultadoColetivo),
+    },
+    bases: { boss: String(config.bases.boss), mvp: String(config.bases.mvp), deus: String(config.bases.deus) },
+    multiplicadores: { dificuldade: String(config.multiplicadores.dificuldade), risco: String(config.multiplicadores.risco) },
+    arredondamentoTotal: config.arredondamentoTotal,
+  };
+}
+
+function moedaXp(valor: number) {
+  return new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 }).format(valor) + " XP";
+}
+
+export default function XpRecompensas({ campaignId }: Props) {
+  const [configuracao, setConfiguracao] = useState<ConfiguracaoRecompensaXp | null>(null);
+  const [revisaoConfig, setRevisaoConfig] = useState(0);
+  const [formConfig, setFormConfig] = useState<FormConfig>(formularioVazio);
+  const [encontros, setEncontros] = useState<EncontroRecompensaXp[]>([]);
+  const [propostas, setPropostas] = useState<{ encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[]>([]);
+  const [encontroId, setEncontroId] = useState("");
+  const [evidencia, setEvidencia] = useState<EvidenciaEncontroXp | null>(null);
+  const [desafioId, setDesafioId] = useState("");
+  const [fatores, setFatores] = useState<FatorForm[]>([]);
+  const [contribuicoes, setContribuicoes] = useState<Record<string, FormContribuicao>>({});
+  const [ajustes, setAjustes] = useState<Record<string, Record<string, string>>>({});
+  const [motivosAjuste, setMotivosAjuste] = useState<Record<string, string>>({});
+  const [motivosRejeicao, setMotivosRejeicao] = useState<Record<string, string>>({});
+  const [carregando, setCarregando] = useState(true);
+  const [salvando, setSalvando] = useState(false);
+  const [erro, setErro] = useState<string | null>(null);
+  const [mensagem, setMensagem] = useState<string | null>(null);
+
+  const recarregar = useCallback(async () => {
+    setCarregando(true);
+    setErro(null);
+    try {
+      const [cfg, encontrosResp, propostasResp] = await Promise.all([
+        api.obterConfiguracaoRecompensaXp(campaignId),
+        api.listarEncontrosRecompensaXp(campaignId),
+        api.listarPropostasRecompensaXp(campaignId),
+      ]);
+      setConfiguracao(cfg.configuracao);
+      setRevisaoConfig(cfg.revisao);
+      setFormConfig(configParaFormulario(cfg.configuracao));
+      setEncontros(encontrosResp.encontros);
+      setPropostas(propostasResp.propostas);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar as recompensas XP");
+    } finally {
+      setCarregando(false);
+    }
+  }, [campaignId]);
+
+  useEffect(() => { void recarregar(); }, [recarregar]);
+
+  const encontrosDisponiveis = useMemo(
+    () => encontros.filter((e) => e.propostaStatus === null),
+    [encontros],
+  );
+
+  const salvarConfiguracao = async (event: FormEvent) => {
+    event.preventDefault();
+    setSalvando(true);
+    setErro(null);
+    setMensagem(null);
+    try {
+      const nova: ConfiguracaoRecompensaXp = {
+        versao: 1,
+        pesos: {
+          quantidade: numero(formConfig.pesos.quantidade),
+          impactoTatico: numero(formConfig.pesos.impactoTatico),
+          objetivos: numero(formConfig.pesos.objetivos),
+          momentoCritico: numero(formConfig.pesos.momentoCritico),
+          resultadoColetivo: numero(formConfig.pesos.resultadoColetivo),
+        },
+        bases: {
+          boss: numero(formConfig.bases.boss),
+          mvp: numero(formConfig.bases.mvp),
+          deus: numero(formConfig.bases.deus),
+        },
+        multiplicadores: {
+          dificuldade: numero(formConfig.multiplicadores.dificuldade),
+          risco: numero(formConfig.multiplicadores.risco),
+        },
+        arredondamentoTotal: formConfig.arredondamentoTotal as ConfiguracaoRecompensaXp["arredondamentoTotal"],
+      };
+      const resposta = await api.salvarConfiguracaoRecompensaXp(campaignId, nova);
+      setConfiguracao(resposta.configuracao);
+      setRevisaoConfig(resposta.revisao);
+      setFormConfig(configParaFormulario(resposta.configuracao));
+      setMensagem("Configuração salva e versionada. Propostas antigas com outra revisão não podem ser aprovadas.");
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível salvar a configuração");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const selecionarEncontro = async (novoId: string) => {
+    setEncontroId(novoId);
+    setEvidencia(null);
+    setDesafioId("");
+    setFatores([]);
+    setContribuicoes({});
+    if (!novoId) return;
+    setErro(null);
+    try {
+      const resp = await api.obterEvidenciaEncontroXp(campaignId, novoId);
+      setEvidencia(resp);
+      setFatores(resp.rodadasNecessarias.map((rodada) => ({ rodada, dificuldade: "", risco: "" })));
+      setContribuicoes(Object.fromEntries(resp.participantes.map((p) => [p.characterId, {
+        valores: valoresVazios(),
+        justificativa: "",
+      }])));
+      const primeiroDesafioDerrotado = resp.desafios.find((d) => d.derrotadoDefinitivamente);
+      setDesafioId(primeiroDesafioDerrotado?.characterId ?? "");
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar evidências do encontro");
+    }
+  };
+
+  const alterarContribuicao = (characterId: string, criterio: XpCriterioRecompensa, value: string) => {
+    setContribuicoes((atuais) => ({
+      ...atuais,
+      [characterId]: {
+        ...(atuais[characterId] ?? { valores: valoresVazios(), justificativa: "" }),
+        valores: { ...(atuais[characterId]?.valores ?? valoresVazios()), [criterio]: value },
+      },
+    }));
+  };
+
+  const gerarProposta = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!evidencia || !encontroId || !desafioId) {
+      setErro("Selecione um encontro e um desafio definitivamente derrotado.");
+      return;
+    }
+    if (!evidencia.evidencia.completa) {
+      setErro("A evidência do encontro está incompleta; o servidor não permite criar proposta.");
+      return;
+    }
+    setSalvando(true);
+    setErro(null);
+    setMensagem(null);
+    try {
+      const body = {
+        requestId: crypto.randomUUID(),
+        encontroId,
+        desafioCharacterId: desafioId,
+        fatoresRodada: fatores.map((f) => ({
+          rodada: f.rodada,
+          dificuldade: numero(f.dificuldade),
+          risco: numero(f.risco),
+        })),
+        contribuicoes: evidencia.participantes.map((p) => {
+          const form = contribuicoes[p.characterId];
+          return {
+            characterId: p.characterId,
+            valores: {
+              quantidade: numero(form?.valores.quantidade ?? ""),
+              impactoTatico: numero(form?.valores.impactoTatico ?? ""),
+              objetivos: numero(form?.valores.objetivos ?? ""),
+              momentoCritico: numero(form?.valores.momentoCritico ?? ""),
+              resultadoColetivo: numero(form?.valores.resultadoColetivo ?? ""),
+            },
+            justificativa: form?.justificativa ?? "",
+          };
+        }),
+      };
+      await api.criarPropostaRecompensaXp(campaignId, body);
+      setMensagem("Proposta calculada e apresentada na lista para revisão do Mestre. Nenhum XP foi concedido.");
+      setEncontroId("");
+      setEvidencia(null);
+      setFatores([]);
+      setContribuicoes({});
+      await recarregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível gerar a proposta");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const salvarAjuste = async (encontro: { encontroId: string; proposta: PropostaRecompensaXp }) => {
+    const parcelasBase = encontro.proposta.parcelasAjustadas ?? encontro.proposta.calculo.parcelas;
+    const valores = ajustes[encontro.encontroId] ?? Object.fromEntries(parcelasBase.map((p) => [p.characterId, String(p.quantidade)]));
+    const parcelas = parcelasBase.map((p) => ({ characterId: p.characterId, quantidade: numero(valores[p.characterId] ?? "") }));
+    const motivo = (motivosAjuste[encontro.encontroId] ?? "").trim();
+    setSalvando(true);
+    setErro(null);
+    try {
+      await api.ajustarPropostaRecompensaXp(campaignId, encontro.encontroId, {
+        requestId: crypto.randomUUID(),
+        motivo,
+        parcelas,
+      });
+      setMensagem("Ajuste salvo. O saldo de XP continua inalterado até aprovação.");
+      await recarregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível ajustar a proposta");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const rejeitar = async (encontroId: string) => {
+    const motivo = (motivosRejeicao[encontroId] ?? "").trim();
+    if (!motivo) {
+      setErro("Informe o motivo da rejeição.");
+      return;
+    }
+    setSalvando(true);
+    setErro(null);
+    try {
+      await api.rejeitarPropostaRecompensaXp(campaignId, encontroId, crypto.randomUUID(), motivo);
+      setMensagem("Proposta rejeitada sem alterar XP.");
+      await recarregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível rejeitar a proposta");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const aprovar = async (encontroId: string, proposta: PropostaRecompensaXp) => {
+    const parcelas = proposta.parcelasAjustadas ?? proposta.calculo.parcelas;
+    const total = parcelas.reduce((soma, p) => soma + p.quantidade, 0);
+    if (!window.confirm("Aprovar " + moedaXp(total) + " para " + parcelas.length + " personagem(ns)? A operação lançará o XP no histórico canônico.")) return;
+    setSalvando(true);
+    setErro(null);
+    try {
+      const resultado = await api.aprovarPropostaRecompensaXp(campaignId, encontroId, crypto.randomUUID());
+      setMensagem(resultado.replay ? "Aprovação já havia sido processada; nenhum XP duplicado." : "XP concedido e registrado no histórico canônico.");
+      await recarregar();
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível aprovar a proposta");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const atualizarValorAjuste = (encontroId: string, characterId: string, value: string) => {
+    setAjustes((atuais) => ({
+      ...atuais,
+      [encontroId]: { ...(atuais[encontroId] ?? {}), [characterId]: value },
+    }));
+  };
+
+  return (
+    <div>
+      <section className="cartao">
+        <h2>Recompensas de XP — configuração da campanha</h2>
+        <p className="meta">A configuração é própria desta campanha e versionada. Pesos e bases não têm valores padrão.</p>
+        <form onSubmit={salvarConfiguracao}>
+          <h3>Pesos dos critérios</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            {CRITERIOS.map((criterio) => (
+              <label key={criterio.id}>
+                {criterio.label}
+                <input type="number" min="0" step="any" required value={formConfig.pesos[criterio.id]}
+                  onChange={(e) => setFormConfig((f) => ({ ...f, pesos: { ...f.pesos, [criterio.id]: e.target.value } }))} />
+              </label>
+            ))}
+          </div>
+          <h3>Bases por categoria</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 12 }}>
+            {(["boss", "mvp", "deus"] as const).map((tier) => (
+              <label key={tier}>{tier.toUpperCase()} — XP base
+                <input type="number" min="1" step="1" required value={formConfig.bases[tier]}
+                  onChange={(e) => setFormConfig((f) => ({ ...f, bases: { ...f.bases, [tier]: e.target.value } }))} />
+              </label>
+            ))}
+          </div>
+          <h3>Multiplicadores da campanha</h3>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
+            <label>Dificuldade
+              <input type="number" min="0.0001" max="1000" step="any" required value={formConfig.multiplicadores.dificuldade}
+                onChange={(e) => setFormConfig((f) => ({ ...f, multiplicadores: { ...f.multiplicadores, dificuldade: e.target.value } }))} />
+            </label>
+            <label>Risco
+              <input type="number" min="0.0001" max="1000" step="any" required value={formConfig.multiplicadores.risco}
+                onChange={(e) => setFormConfig((f) => ({ ...f, multiplicadores: { ...f.multiplicadores, risco: e.target.value } }))} />
+            </label>
+          </div>
+          <label>Arredondamento do total
+            <select required value={formConfig.arredondamentoTotal}
+              onChange={(e) => setFormConfig((f) => ({ ...f, arredondamentoTotal: e.target.value as FormConfig["arredondamentoTotal"] }))}>
+              <option value="">Selecione uma regra</option>
+              <option value="floor">Para baixo</option>
+              <option value="round">Mais próximo</option>
+              <option value="ceil">Para cima</option>
+            </select>
+          </label>
+          <p className="meta">É obrigatório respeitar Boss menor que MVP e MVP menor que DEUS. Ao salvar, propostas antigas ficam vinculadas à revisão anterior.</p>
+          <button type="submit" disabled={salvando}>{salvando ? "Salvando…" : "Salvar configuração"}</button>
+          {configuracao && <span className="meta"> Revisão {revisaoConfig}</span>}
+          {!configuracao && <span className="meta"> Configuração ainda não definida.</span>}
+        </form>
+      </section>
+
+      <section className="cartao">
+        <h2>Gerar proposta de encontro encerrado</h2>
+        <p className="meta">A proposta só é habilitada após derrota definitiva do Boss/MVP/DEUS. Vampiros exigem destruição do caixão. A criação não concede XP.</p>
+        {!configuracao && <p className="erro">Salve a configuração da campanha antes de gerar propostas.</p>}
+        <label>Encontro
+          <select value={encontroId} onChange={(e) => void selecionarEncontro(e.target.value)} disabled={!configuracao}>
+            <option value="">Selecione um encontro encerrado</option>
+            {encontrosDisponiveis.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome} — {encontro.rodada} rodada(s)</option>)}
+          </select>
+        </label>
+        {evidencia && (
+          <form onSubmit={gerarProposta}>
+            <p><strong>Integridade das resoluções:</strong> {evidencia.evidencia.completa ? "completa" : "incompleta"} · {evidencia.evidencia.resolucoesContadas}/{evidencia.evidencia.resolucoesLidas} registradas válidas</p>
+            {!evidencia.evidencia.completa && <p className="erro">Bloqueio: {evidencia.evidencia.motivoIncompleto ?? "evidência incompleta"}.</p>}
+            <label>Desafio derrotado
+              <select value={desafioId} onChange={(e) => setDesafioId(e.target.value)} required>
+                <option value="">Selecione um NPC Boss/MVP/DEUS derrotado</option>
+                {evidencia.desafios.map((d) => (
+                  <option key={d.characterId} value={d.characterId} disabled={!d.derrotadoDefinitivamente}>
+                    {d.nome} — {d.tier.toUpperCase()} {d.derrotadoDefinitivamente ? "" : "(ainda não derrotado)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <h3>Dificuldade e risco por rodada</h3>
+            <p className="meta">Insira os fatores avaliados em cada rodada. O sistema usa as médias; não preenche lacunas automaticamente.</p>
+            {fatores.map((fator, index) => (
+              <div key={fator.rodada} style={{ display: "grid", gridTemplateColumns: "90px 1fr 1fr", gap: 10, alignItems: "end" }}>
+                <strong>Rodada {fator.rodada}</strong>
+                <label>Dificuldade
+                  <input type="number" min="0.0001" max="1000" step="any" required value={fator.dificuldade}
+                    onChange={(e) => setFatores((at) => at.map((x, i) => i === index ? { ...x, dificuldade: e.target.value } : x))} />
+                </label>
+                <label>Risco
+                  <input type="number" min="0.0001" max="1000" step="any" required value={fator.risco}
+                    onChange={(e) => setFatores((at) => at.map((x, i) => i === index ? { ...x, risco: e.target.value } : x))} />
+                </label>
+              </div>
+            ))}
+            <h3>Contribuição por personagem</h3>
+            <p className="meta">Os registros atuais de combate medem ataques, dano, defesa e esquiva. Para cura, controle, suporte, objetivos e impacto contextual, o Mestre precisa completar os cinco indicadores e justificar a avaliação.</p>
+            {evidencia.participantes.map((p) => (
+              <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
+                <strong>{p.nome}</strong>
+                <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
+                <p className="meta">Observado: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.danoAplicado ?? 0} dano aplicado, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido, {p.metricasObservadas.esquivasBemSucedidas ?? 0} esquiva(s).</p>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
+                  {CRITERIOS.map((criterio) => (
+                    <label key={criterio.id}>{criterio.label}
+                      <input type="number" min="0" step="any" required
+                        value={contribuicoes[p.characterId]?.valores[criterio.id] ?? ""}
+                        onChange={(e) => alterarContribuicao(p.characterId, criterio.id, e.target.value)} />
+                    </label>
+                  ))}
+                </div>
+                <label>Justificativa da avaliação
+                  <input type="text" maxLength={1000} required value={contribuicoes[p.characterId]?.justificativa ?? ""}
+                    onChange={(e) => setContribuicoes((at) => ({
+                      ...at,
+                      [p.characterId]: { ...(at[p.characterId] ?? { valores: valoresVazios(), justificativa: "" }), justificativa: e.target.value },
+                    }))} />
+                </label>
+              </article>
+            ))}
+            <button type="submit" disabled={salvando || !configuracao || !evidencia.evidencia.completa || evidencia.participantes.length === 0}>
+              {salvando ? "Calculando…" : "Calcular e apresentar proposta ao Mestre"}
+            </button>
+          </form>
+        )}
+      </section>
+
+      <section className="cartao">
+        <h2>Propostas de XP</h2>
+        {propostas.length === 0 && <p>Nenhuma proposta registrada nesta campanha.</p>}
+        {propostas.map((item) => {
+          const proposta = item.proposta;
+          const parcelas = proposta.parcelasAjustadas ?? proposta.calculo.parcelas;
+          const total = parcelas.reduce((soma, p) => soma + p.quantidade, 0);
+          return (
+            <article key={item.encontroId} style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 12, marginTop: 12 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+                <div>
+                  <h3>{item.encontroNome}</h3>
+                  <p className="meta">{proposta.desafio.tier.toUpperCase()} — {proposta.desafio.nome} · {item.encontroRodada} rodada(s)</p>
+                </div>
+                <strong>{proposta.status.toUpperCase()}</strong>
+              </div>
+              <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
+              <p className="meta">Avaliação: complemento explícito do Mestre. A proposta não altera saldo até aprovação.</p>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
+                {parcelas.map((p) => {
+                  const original = proposta.calculo.parcelas.find((x) => x.characterId === p.characterId);
+                  return (
+                    <div key={p.characterId}>
+                      <strong>{p.characterId}</strong>
+                      <p className="meta">Pontuação calculada: {original?.pontuacao.toFixed(3) ?? "ajustada pelo Mestre"}</p>
+                      {proposta.status === "pendente" ? (
+                        <label>XP para esta ficha
+                          <input type="number" min="1" step="1"
+                            value={ajustes[item.encontroId]?.[p.characterId] ?? String(p.quantidade)}
+                            onChange={(e) => atualizarValorAjuste(item.encontroId, p.characterId, e.target.value)} />
+                        </label>
+                      ) : <p>{moedaXp(p.quantidade)}</p>}
+                    </div>
+                  );
+                })}
+              </div>
+              {proposta.status === "pendente" && (
+                <>
+                  <label>Motivo do ajuste (obrigatório para salvar ajuste)
+                    <input value={motivosAjuste[item.encontroId] ?? ""} onChange={(e) => setMotivosAjuste((s) => ({ ...s, [item.encontroId]: e.target.value }))} />
+                  </label>
+                  <label>Motivo da rejeição
+                    <input value={motivosRejeicao[item.encontroId] ?? ""} onChange={(e) => setMotivosRejeicao((s) => ({ ...s, [item.encontroId]: e.target.value }))} />
+                  </label>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button type="button" disabled={salvando} onClick={() => void salvarAjuste(item)}>Salvar ajuste</button>
+                    <button type="button" className="secundario" disabled={salvando} onClick={() => void rejeitar(item.encontroId)}>Rejeitar</button>
+                    <button type="button" disabled={salvando} onClick={() => void aprovar(item.encontroId, proposta)}>Aprovar e conceder XP</button>
+                  </div>
+                </>
+              )}
+              {proposta.status === "aprovada" && proposta.aprovacao && <p className="online">Concedidos {moedaXp(proposta.aprovacao.totalXp)} em {new Date(proposta.aprovacao.em).toLocaleString("pt-BR")}.</p>}
+              {proposta.status === "rejeitada" && proposta.rejeicao && <p className="erro">Rejeitada: {proposta.rejeicao.motivo}</p>}
+            </article>
+          );
+        })}
+      </section>
+      {erro && <section className="cartao"><p className="erro">{erro}</p></section>}
+      {mensagem && <section className="cartao"><p className="online">{mensagem}</p></section>}
+      {carregando && <p className="meta">Carregando configuração e propostas…</p>}
+    </div>
+  );
+}

@@ -17,6 +17,8 @@ import RelogioMundo from "../RelogioMundo";
 import TerritorioPagina from "./Territorio";
 import Lugares from "./Lugares";
 import Trabalho from "./Trabalho";
+import XpRecompensas from "./XpRecompensas";
+
 import InstalacoesExperimentais from "./InstalacoesExperimentais";
 import type { NomeIconeInterface } from "../IconeInterface";
 import EstadoVazio from "../EstadoVazio";
@@ -31,7 +33,7 @@ const STATUS_OPCOES = [
 ] as const;
 
 const PAPEL_LABEL: Record<string, string> = { mestre: "Mestre", jogador: "Jogador", espectador: "Espectador" };
-type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "lugares" | "trabalho" | "fichas" | "regras" | "participantes" | "convites" | "instalacoes";
+type Aba = "info" | "mesa" | "personagens" | "diario" | "historico" | "arquivos" | "orgaos" | "territorio" | "lugares" | "trabalho" | "fichas" | "regras" | "participantes" | "convites" | "instalacoes" | "xp";
 
 export interface NavegacaoCampanha {
   abas: { id: string; rotulo: string; icone: NomeIconeInterface }[];
@@ -102,6 +104,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
           { id: "participantes" as Aba, rotulo: "Participantes", icone: "participantes" as NomeIconeInterface },
           { id: "convites" as Aba, rotulo: "Convites", icone: "convites" as NomeIconeInterface },
           { id: "instalacoes" as Aba, rotulo: "Instalações", icone: "orgaos" as NomeIconeInterface },
+          { id: "xp" as Aba, rotulo: "Recompensas XP", icone: "fichas" as NomeIconeInterface },
         ])
       : []),
   ], [vePersonagens, souMestre]);
@@ -395,6 +398,7 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       {aba === "instalacoes" && souMestre && <div role="tabpanel" id="painel-instalacoes" aria-labelledby="aba-instalacoes"><InstalacoesExperimentais campaignId={id} /></div>}
       {aba === "fichas" && souMestre && <div role="tabpanel" id="painel-fichas" aria-labelledby="aba-fichas"><ModelosFicha campaignId={id} /></div>}
       {aba === "regras" && souMestre && <div role="tabpanel" id="painel-regras" aria-labelledby="aba-regras"><Regras campaignId={id} /></div>}
+      {aba === "xp" && souMestre && <div role="tabpanel" id="painel-xp" aria-labelledby="aba-xp"><XpRecompensas campaignId={id} /></div>}
 
       {erro && <EstadoErro aoTentarNovamente={carregar}>{erro}</EstadoErro>}
 

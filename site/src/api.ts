@@ -134,8 +134,94 @@ async function requisicao<T>(caminho: string, opcoes: RequestInit = {}): Promise
   return corpo as T;
 }
 
+
+export type XpCriterioRecompensa = "quantidade" | "impactoTatico" | "objetivos" | "momentoCritico" | "resultadoColetivo";
+export type TierRecompensaXp = "boss" | "mvp" | "deus";
+export type ConfiguracaoRecompensaXp = {
+  versao: 1;
+  pesos: Record<XpCriterioRecompensa, number>;
+  bases: Record<TierRecompensaXp, number>;
+  multiplicadores: { dificuldade: number; risco: number };
+  arredondamentoTotal: "floor" | "ceil" | "round";
+};
+export interface PropostaRecompensaXp {
+  id: string;
+  requestId: string;
+  status: "pendente" | "rejeitada" | "aprovada";
+  criadaEm: string;
+  configuracaoRevisao: number;
+  desafio: { characterId: string; nome: string; tier: TierRecompensaXp };
+  avaliacao: { origem: "complemento_mestre"; fatoresRodada: { rodada: number; dificuldade: number; risco: number }[]; justificativas: Record<string, string> };
+  calculo: {
+    tier: TierRecompensaXp;
+    base: number;
+    mediaDificuldade: number;
+    mediaRisco: number;
+    totalAntesArredondamento: number;
+    totalXp: number;
+    parcelas: { membershipId: string; characterId: string; primeiraParticipacaoEm: string; pontuacao: number; quantidade: number }[];
+    personagensDescartadosPorMembership: { membershipId: string; characterId: string; selecionadoCharacterId: string; motivo: string }[];
+  };
+  parcelasAjustadas?: { membershipId: string; characterId: string; quantidade: number }[];
+  ajuste?: { motivo: string; autorId: string; em: string };
+  rejeicao?: { motivo: string; autorId: string; em: string };
+  aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
+}
+export interface EncontroRecompensaXp {
+  id: string;
+  nome: string;
+  rodada: number;
+  atualizadoEm: string | number | Date;
+  desafios: { characterId: string; nome: string; tier: TierRecompensaXp; derrotadoDefinitivamente: boolean }[];
+  propostaStatus: "pendente" | "rejeitada" | "aprovada" | null;
+}
+export interface EvidenciaEncontroXp {
+  encontro: { id: string; nome: string; estado: string; rodada: number };
+  evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number };
+  participantes: {
+    membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
+    metricasObservadas: Record<string, number | number[]>;
+  }[];
+  desafios: EncontroRecompensaXp["desafios"];
+  rodadasNecessarias: number[];
+}
+
 export const api = {
   health: () => requisicao<HealthStatus>("/health"),
+
+
+  obterConfiguracaoRecompensaXp: (cid: string) =>
+    requisicao<{ revisao: number; configuracao: ConfiguracaoRecompensaXp | null; criterios: XpCriterioRecompensa[]; exigeConfiguracaoExplicita: boolean }>(
+      "/campaigns/" + cid + "/xp-recompensas/config"),
+  salvarConfiguracaoRecompensaXp: (cid: string, configuracao: ConfiguracaoRecompensaXp) =>
+    requisicao<{ ok: boolean; revisao: number; configuracao: ConfiguracaoRecompensaXp }>(
+      "/campaigns/" + cid + "/xp-recompensas/config", { method: "PUT", body: JSON.stringify(configuracao) }),
+  listarEncontrosRecompensaXp: (cid: string) =>
+    requisicao<{ encontros: EncontroRecompensaXp[] }>("/campaigns/" + cid + "/xp-recompensas/encontros"),
+  obterEvidenciaEncontroXp: (cid: string, encontroId: string) =>
+    requisicao<EvidenciaEncontroXp>("/campaigns/" + cid + "/xp-recompensas/encontros/" + encodeURIComponent(encontroId) + "/evidencias"),
+  listarPropostasRecompensaXp: (cid: string) =>
+    requisicao<{ propostas: { encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[] }>(
+      "/campaigns/" + cid + "/xp-recompensas/propostas"),
+  criarPropostaRecompensaXp: (cid: string, dados: {
+    requestId: string; encontroId: string; desafioCharacterId: string;
+    fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
+    contribuicoes: { characterId: string; valores: Record<XpCriterioRecompensa, number>; justificativa: string }[];
+  }) => requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
+    "/campaigns/" + cid + "/xp-recompensas/propostas", { method: "POST", body: JSON.stringify(dados) }),
+  ajustarPropostaRecompensaXp: (cid: string, encontroId: string, dados: {
+    requestId: string; motivo: string; parcelas: { characterId: string; quantidade: number }[];
+  }) => requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
+    "/campaigns/" + cid + "/xp-recompensas/propostas/" + encodeURIComponent(encontroId) + "/ajustar",
+    { method: "POST", body: JSON.stringify(dados) }),
+  rejeitarPropostaRecompensaXp: (cid: string, encontroId: string, requestId: string, motivo: string) =>
+    requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
+      "/campaigns/" + cid + "/xp-recompensas/propostas/" + encodeURIComponent(encontroId) + "/rejeitar",
+      { method: "POST", body: JSON.stringify({ requestId, motivo }) }),
+  aprovarPropostaRecompensaXp: (cid: string, encontroId: string, requestId: string) =>
+    requisicao<{ ok: boolean; replay: boolean; totalXp: number; parcelas: { characterId: string; quantidade: number; saldoResultante?: number }[] }>(
+      "/campaigns/" + cid + "/xp-recompensas/propostas/" + encodeURIComponent(encontroId) + "/aprovar",
+      { method: "POST", body: JSON.stringify({ requestId }) }),
 
   setup: (dados: { username: string; password: string; displayName?: string; email?: string }) =>
     requisicao<{ ok: boolean }>("/auth/setup", { method: "POST", body: JSON.stringify(dados) }),
