@@ -1645,7 +1645,7 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       const xpMeta = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object" && !Array.isArray(modifiers.__xpCombate)
         ? modifiers.__xpCombate as Record<string, unknown> : null;
       if (!testeCura || !xpMeta || xpMeta.encontroId !== body.data.encontroId
-        || (testeCura.status !== "rolado" && testeCura.status !== "decidido")) {
+        || testeCura.status !== "decidido") {
         erroHp = "teste_de_cura_nao_vinculado_ou_nao_resolvido";
         return;
       }
@@ -1669,8 +1669,7 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       const resultadoMestre = acaoCura?.outcomeMestre;
       const faixaEfetiva = typeof resultadoMestre === "string" ? resultadoMestre : acaoCura?.faixa;
       const categoriaCuraValida = acaoCura?.categoria === "cura" || acaoCura?.categoria === "suporte";
-      const estadoCuraValido = testeCura.status === "decidido"
-        ? acaoCura?.estado === "decidida" : acaoCura?.estado === "rolada";
+      const estadoCuraValido = acaoCura?.estado === "decidida";
       if (!acaoCura || acaoCura.hash !== hashAcao || acaoCura.testId !== testeCura.id
         || testeCura.characterId !== acaoCura.characterId || !categoriaCuraValida || !estadoCuraValido
         || (faixaEfetiva !== "acerto" && faixaEfetiva !== "acerto_critico")
