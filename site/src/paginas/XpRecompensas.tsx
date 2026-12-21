@@ -14,6 +14,14 @@ type FormContribuicao = {
 };
 type FatorForm = { rodada: number; dificuldade: string; risco: string };
 
+const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
+  { id: "quantidade", label: "Ações efetivas registradas" },
+  { id: "impactoTatico", label: "Impacto tático mensurável" },
+  { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
+  { id: "momentoCritico", label: "Momento crítico" },
+  { id: "resultadoColetivo", label: "Resultado coletivo" },
+];
+
 const CRITERIOS_COMPLEMENTARES: { id: XpCriterioComplementar; label: string }[] = [
   { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
   { id: "momentoCritico", label: "Momento crítico" },
