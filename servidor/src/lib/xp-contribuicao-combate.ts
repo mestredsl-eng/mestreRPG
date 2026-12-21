@@ -17,6 +17,11 @@ export interface MetricaContribuicao {
   tipos: Array<"jogador" | "npc">;
   ataquesRegistrados: number;
   ataquesBemSucedidos: number;
+  /** Testes de ação TEST-1 vinculados explicitamente ao encontro. */
+  testesAcao: number;
+  testesAcaoBemSucedidos: number;
+  poderesUsados: number;
+  sangueGasto: number;
   movimentos: number;
   etapasD10: number;
   etapasD10Passaram: number;
@@ -94,6 +99,10 @@ function adicionarMapa(
     tipos: participante ? [participante.tipo] : [],
     ataquesRegistrados: 0,
     ataquesBemSucedidos: 0,
+    testesAcao: 0,
+    testesAcaoBemSucedidos: 0,
+    poderesUsados: 0,
+    sangueGasto: 0,
     movimentos: 0,
     etapasD10: 0,
     etapasD10Passaram: 0,
@@ -366,9 +375,19 @@ export function resumirContribuicaoCombate(
       : participante?.tipo === "jogador" && participante.refId === atorId;
 
     if (!acao || !requestId || !hash || !atorId || !characterId || !participante
-      || !identidadeValida || tipo !== "movimento"
+      || !identidadeValida
+      || (tipo !== "movimento" && tipo !== "teste")
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
-      || !requestId.startsWith("movimento:")) {
+      || (tipo === "movimento" && !requestId.startsWith("movimento:"))
+      || (tipo === "teste" && (
+        !requestId.startsWith("teste:") || !texto(acao?.testId)
+        || (acao?.estado !== "rolada" && acao?.estado !== "decidida")
+        || typeof acao?.categoria !== "string" || acao.categoria.length > 40
+        || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
+        || !Number.isSafeInteger(acao?.sangueGasto ?? 0) || (acao?.sangueGasto ?? 0) < 0
+        || (acao?.faixa !== null && acao?.faixa !== undefined
+          && !["erro_critico", "erro", "acerto", "acerto_critico"].includes(String(acao.faixa)))
+      ))) {
       acoesInvalidas++;
       continue;
     }
@@ -381,12 +400,28 @@ export function resumirContribuicaoCombate(
     acoesPorId.set(requestId, hash);
 
     const metrica = adicionarMapa(metricas, characterId, participante, characterId);
-    if (!Number.isSafeInteger(metrica.movimentos + 1)) {
-      acoesInvalidas++;
-      continue;
-    }
-    metrica.movimentos++;
     const rodadaValida = rodada as number;
+    if (tipo === "movimento") {
+      if (!Number.isSafeInteger(metrica.movimentos + 1)) {
+        acoesInvalidas++;
+        continue;
+      }
+      metrica.movimentos++;
+    } else {
+      const sangueGasto = acao?.sangueGasto as number ?? 0;
+      if (!Number.isSafeInteger(metrica.testesAcao + 1)
+        || !Number.isSafeInteger(metrica.sangueGasto + sangueGasto)
+        || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))) {
+        acoesInvalidas++;
+        continue;
+      }
+      metrica.testesAcao++;
+      if (acao?.faixa === "acerto" || acao?.faixa === "acerto_critico") metrica.testesAcaoBemSucedidos++;
+      if (sangueGasto > 0) {
+        metrica.poderesUsados++;
+        metrica.sangueGasto += sangueGasto;
+      }
+    }
     if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
     if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
     if (!metrica.ultimaAcaoEm || em > metrica.ultimaAcaoEm) metrica.ultimaAcaoEm = em;
