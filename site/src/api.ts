@@ -181,7 +181,9 @@ export interface EncontroCombateMesa {
   nome: string | null;
   estado: "ativo" | "encerrado";
   rodada: number;
-  participantes: { atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string }[];
+  participantes: {
+    atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
+  }[];
 }
 
 export interface EncontroRecompensaXp {
