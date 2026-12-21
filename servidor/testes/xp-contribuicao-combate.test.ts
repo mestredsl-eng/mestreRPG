@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
+import { atorIdJogador } from "../src/lib/combate.js";
 import { hpAtualEfetivo } from "../src/lib/vida.js";
 import { calcularIndicadoresAutomaticosXp } from "../src/lib/xp-recompensas.js";
 import type { EstruturaFicha } from "../src/lib/ficha.js";
@@ -773,12 +774,12 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       if (p.tipo !== "jogador") return p;
       return {
         ...p,
-        atorId: "jogador:" + p.refId + ":char-j1",
+        atorId: atorIdJogador(p.refId, "char-j1"),
         characterId: "char-j1",
       };
     });
     participantesExplicitos.push({
-      atorId: "jogador:membership-j1:char-j1-alternativo",
+      atorId: atorIdJogador("membership-j1", "char-j1-alternativo"),
       nome: "Jogador 1 — alternativo",
       tipo: "jogador" as const,
       refId: "membership-j1",
@@ -786,7 +787,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     });
     const primeira = ataque({
       atacante: {
-        atorId: "jogador:membership-j1:char-j1",
+        atorId: atorIdJogador("membership-j1", "char-j1"),
         nome: "Jogador 1 — principal",
         characterId: "char-j1",
       },
@@ -796,7 +797,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       hash: "hash-membership-explicito-alternativo",
       em: "2026-12-14T12:02:00.000Z",
       atacante: {
-        atorId: "jogador:membership-j1:char-j1-alternativo",
+        atorId: atorIdJogador("membership-j1", "char-j1-alternativo"),
         nome: "Jogador 1 — alternativo",
         characterId: "char-j1-alternativo",
       },
@@ -814,8 +815,8 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     const alternativo = resumo.participantes.find((p) => p.characterId === "char-j1-alternativo");
     assert.equal(resumo.completa, true);
     assert.equal(resumo.resolucoesInvalidas, 0);
-    assert.deepEqual(principal?.atorIds, ["jogador:membership-j1:char-j1"]);
-    assert.deepEqual(alternativo?.atorIds, ["jogador:membership-j1:char-j1-alternativo"]);
+    assert.deepEqual(principal?.atorIds, [atorIdJogador("membership-j1", "char-j1")]);
+    assert.deepEqual(alternativo?.atorIds, [atorIdJogador("membership-j1", "char-j1-alternativo")]);
     assert.equal(principal?.danoAplicado, 10);
     assert.equal(alternativo?.danoAplicado, 5);
   });
@@ -823,12 +824,12 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
   it("rejeita ator explícito associado a ficha diferente da ficha congelada", () => {
     const participantesExplicitos = participantes.map((p) =>
       p.tipo === "jogador"
-        ? { ...p, atorId: "jogador:" + p.refId + ":char-j1", characterId: "char-j1" }
+        ? { ...p, atorId: atorIdJogador(p.refId, "char-j1"), characterId: "char-j1" }
         : p,
     );
     const adulterada = ataque({
       atacante: {
-        atorId: "jogador:membership-j1:char-j1",
+        atorId: atorIdJogador("membership-j1", "char-j1"),
         nome: "Jogador 1",
         characterId: "char-forjado",
       },
