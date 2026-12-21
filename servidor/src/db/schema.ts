@@ -1738,6 +1738,120 @@ export const orgMembers = sqliteTable("org_members", {
 // user do ator (sempre); characterId = avaliador NPC declarado
 // (opcional). Desempenho é
 // INTERNO: evento civil orgao.avaliar classifica 'restrita' fail-closed.
+// SOC-1 (#607): filiação, função, autoridade, conhecimento e evidência são fatos separados.
+// Nenhum emprego, cargo, papel ou vínculo empresarial concede acesso narrativo.
+export const factions = sqliteTable("factions", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  name: text("name").notNull(),
+  category: text("category"),
+  description: text("description"),
+  discoveryScope: text("discovery_scope").notNull().default("concedida"),
+  status: text("status").notNull().default("ativa"),
+  companyId: text("company_id").references(() => companies.id, { onDelete: "set null" }),
+  createdByMembershipId: text("created_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("factions_discovery_scope_check", sql`discovery_scope IN ('campanha','concedida')`),
+  check("factions_status_check", sql`status IN ('ativa','arquivada')`),
+  index("factions_campaign_status_id_idx").on(t.campaignId, t.status, t.id),
+  index("factions_company_idx").on(t.campaignId, t.companyId),
+  uniqueIndex("factions_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+]);
+
+export const factionMembers = sqliteTable("faction_members", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  affiliation: text("affiliation").notNull().default("membro"),
+  functionKey: text("function_key"),
+  authorityKey: text("authority_key"),
+  status: text("status").notNull().default("ativo"),
+  createdByMembershipId: text("created_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("faction_members_status_check", sql`status IN ('ativo','suspenso','encerrado')`),
+  uniqueIndex("faction_members_active_idx").on(t.factionId, t.characterId).where(sql`status = 'ativo'`),
+  uniqueIndex("faction_members_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("faction_members_campaign_faction_status_idx").on(t.campaignId, t.factionId, t.status, t.characterId),
+  index("faction_members_character_idx").on(t.characterId),
+]);
+
+export const factionKnowledge = sqliteTable("faction_knowledge", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  key: text("key").notNull(),
+  label: text("label").notNull(),
+  content: text("content").notNull(),
+  accessScope: text("access_scope").notNull().default("concedida"),
+  status: text("status").notNull().default("ativo"),
+  createdByMembershipId: text("created_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("faction_knowledge_scope_check", sql`access_scope IN ('campanha','concedida')`),
+  check("faction_knowledge_status_check", sql`status IN ('ativo','arquivado')`),
+  uniqueIndex("faction_knowledge_faction_key_idx").on(t.campaignId, t.factionId, t.key),
+  uniqueIndex("faction_knowledge_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("faction_knowledge_faction_status_idx").on(t.campaignId, t.factionId, t.status),
+]);
+
+export const factionAccessGrants = sqliteTable("faction_access_grants", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  factionMemberId: text("faction_member_id").notNull().references(() => factionMembers.id, { onDelete: "cascade" }),
+  targetType: text("target_type").notNull(),
+  targetId: text("target_id").notNull(),
+  status: text("status").notNull().default("ativa"),
+  reason: text("reason"),
+  revokedReason: text("revoked_reason"),
+  grantedByMembershipId: text("granted_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  revokedByMembershipId: text("revoked_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  grantedAt: integer("granted_at", { mode: "timestamp_ms" }).notNull(),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+}, (t) => [
+  check("faction_access_target_check", sql`(target_type = 'existencia' AND target_id = '__existencia__') OR (target_type = 'conhecimento' AND target_id <> '__existencia__')`),
+  check("faction_access_status_check", sql`status IN ('ativa','revogada')`),
+  uniqueIndex("faction_access_grants_active_idx").on(t.factionMemberId, t.targetType, t.targetId).where(sql`status = 'ativa'`),
+  uniqueIndex("faction_access_grants_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("faction_access_grants_faction_idx").on(t.campaignId, t.factionId),
+  index("faction_access_grants_member_idx").on(t.campaignId, t.factionMemberId, t.status),
+]);
+
+export const factionEvidence = sqliteTable("faction_evidence", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  knowledgeId: text("knowledge_id").notNull().references(() => factionKnowledge.id, { onDelete: "cascade" }),
+  sourceType: text("source_type").notNull(),
+  sourceId: text("source_id"),
+  summary: text("summary").notNull(),
+  confidence: text("confidence").notNull().default("duvidosa"),
+  recordedByMembershipId: text("recorded_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  recordedAt: integer("recorded_at", { mode: "timestamp_ms" }).notNull(),
+}, (t) => [
+  check("faction_evidence_source_check", sql`source_type IN ('manual','npc_memoria','publicacao','audit_log','world_place','character','external_url')`),
+  check("faction_evidence_confidence_check", sql`confidence IN ('certeza','provavel','duvidosa')`),
+  uniqueIndex("faction_evidence_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
+  index("faction_evidence_knowledge_idx").on(t.campaignId, t.factionId, t.knowledgeId, t.recordedAt, t.id),
+]);
+
 export const orgMemberAvaliacoes = sqliteTable("org_member_avaliacoes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),

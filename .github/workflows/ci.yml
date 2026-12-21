@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
@@ -271,6 +272,21 @@ jobs:
         run: node teste-522-n-vivo-1.mjs
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
+      - name: Testes de ACL transacional das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes.test.ts
+      - name: Testes de ACL transacional das instalações compartimentadas (EXP-1)
+        run: |
+          if [ -f servidor/testes/instalacoes-experimentais.test.ts ]; then
+            npx tsx --test servidor/testes/instalacoes-experimentais.test.ts
+          else
+            echo "Teste EXP-1 ausente nesta ref — será executado na PR dependente"
+          fi
+      - name: Testes de ACL por observador de facções (SOC-1)
+        run: npm run test:faccoes --workspace servidor
+      - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
+        run: node teste-522-soc1-http.mjs
+      - name: Testes de exportação e restauração das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes-export.test.ts
       - name: Suítes obrigatórias v1.0.8 — Servidor sem navegador
         shell: bash
         run: |

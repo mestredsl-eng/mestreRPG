@@ -21,6 +21,7 @@ import {
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
+  factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
 } from "../db/schema.js";
 import { CHAVE_MORTE } from "./morte.js";
 import { avaliarMorteComRegraDoCaixaoNaTx, CHAVE_CAIXAO_VAMPIRICO, CHAVE_VAMPIRO } from "./vampiros.js";
@@ -1952,6 +1953,12 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // Combate C1 (#286): encontros — sem arestas físicas (participantes/
   // iniciativa são snapshots JSON); campaignId já validado na coerência.
   inserir(tx, combatEncounters, dados.combatEncounters ?? []);
+  // SOC-1: facções ocultas — restauradas com ACL e escopo de campanha.
+  inserir(tx, factions, dados.factions ?? []);
+  inserir(tx, factionMembers, dados.factionMembers ?? []);
+  inserir(tx, factionKnowledge, dados.factionKnowledge ?? []);
+  inserir(tx, factionAccessGrants, dados.factionAccessGrants ?? []);
+  inserir(tx, factionEvidence, dados.factionEvidence ?? []);
   return rel;
 }
 
@@ -2158,6 +2165,12 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     // Combate C1 (#286): encontros viajam no pacote EstadoCampanha —
     // wipe aqui, reinserção por inserirEstado (sem arestas físicas).
     limpar(combatEncounters, eq(combatEncounters.campaignId, campaignId));
+    // Facções SOC-1: wipe em ordem de FK antes de characters e memberships.
+    limpar(factionAccessGrants, eq(factionAccessGrants.campaignId, campaignId));
+    limpar(factionEvidence, eq(factionEvidence.campaignId, campaignId));
+    limpar(factionKnowledge, eq(factionKnowledge.campaignId, campaignId));
+    limpar(factionMembers, eq(factionMembers.campaignId, campaignId));
+    limpar(factions, eq(factions.campaignId, campaignId));
     limpar(characters, eq(characters.campaignId, campaignId));
     if (tplIds.length) limpar(sheetVersions, inArray(sheetVersions.templateId, tplIds));
     limpar(sheetTemplates, eq(sheetTemplates.campaignId, campaignId));
