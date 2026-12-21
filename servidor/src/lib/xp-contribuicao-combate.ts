@@ -405,7 +405,10 @@ export function resumirContribuicaoCombate(
           ? "resolucoes_sem_hash" as const
           : resolucoesSemRequestId > 0
             ? "resolucoes_sem_request_id" as const
-            : resolucoesContadas === 0 ? "nenhuma_resolucao" as const : null;
+            : acoesInvalidas > 0
+        ? "acoes_invalidas" as const
+        : resolucoesContadas === 0 && acoesContadas === 0
+          ? "nenhuma_resolucao" as const : null;
   return {
     completa: motivoIncompleto === null,
     motivoIncompleto,
