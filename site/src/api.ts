@@ -2068,11 +2068,10 @@ export interface TesteMesa {
   requestedBy: string;
   skillRef: unknown;
   rotulo?: string | null;
-  modifiers: {
-    bonus?: number; malus?: number; valorCampo?: number | null; positivos?: number;
-    __xpCombate?: { encontroId?: string; curaAplicada?: number; alvoCharacterId?: string };
-  };
+  modifiers: { bonus?: number; malus?: number; valorCampo?: number | null; positivos?: number };
   encontroId?: string | null;
+  curaAplicada?: number | null;
+  curaAlvoCharacterId?: string | null;
   dados?: { lados: number; count: number };
   pool?: { positivos: number; negativos: number; dadosLados: number };
   alvo?: number | null;
