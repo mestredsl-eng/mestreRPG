@@ -191,6 +191,10 @@ export default function XpRecompensas({ campaignId }: Props) {
       setErro("A evidência do encontro está incompleta; o servidor não permite criar proposta.");
       return;
     }
+    if (!evidencia.avaliacaoXp.snapshotsCompletos) {
+      setErro("Os snapshots automáticos por rodada estão ausentes ou inconsistentes; o servidor bloqueia a proposta.");
+      return;
+    }
     setSalvando(true);
     setErro(null);
     setMensagem(null);
@@ -362,6 +366,32 @@ export default function XpRecompensas({ campaignId }: Props) {
           <form onSubmit={gerarProposta}>
             <p><strong>Integridade das resoluções:</strong> {evidencia.evidencia.completa ? "completa" : "incompleta"} · {evidencia.evidencia.resolucoesContadas}/{evidencia.evidencia.resolucoesLidas} resoluções válidas · {evidencia.evidencia.acoesContadas}/{evidencia.evidencia.acoesLidas} ações registradas</p>
             {!evidencia.evidencia.completa && <p className="erro">Bloqueio: {evidencia.evidencia.motivoIncompleto ?? "evidência incompleta"}.</p>}
+            <p><strong>Integridade dos snapshots por rodada:</strong> {evidencia.avaliacaoXp.snapshotsCompletos ? "completa" : "incompleta"} · {evidencia.avaliacaoXp.snapshotsEncontrados}/{evidencia.avaliacaoXp.snapshotsEsperados} capturados · {evidencia.avaliacaoXp.snapshotsInvalidos} inválido(s)</p>
+            {!evidencia.avaliacaoXp.snapshotsCompletos && <p className="erro">Bloqueio: {evidencia.avaliacaoXp.motivo ?? "snapshot XP ausente ou inconsistente"}.</p>}
+            <h3>Retratos automáticos dos combatentes por rodada</h3>
+            <p className="meta">O servidor congela a ficha usada no encontro e registra, no início de cada rodada, progressão/geração/tier, quantidade de participantes, HP/vitalidade/defesas/armadura, atributos e armas ofensivas, poderes/recursos e capacidades especiais. Os retratos são históricos, exclusivos do Mestre e protegidos por hash; mudanças posteriores não reescrevem rodadas anteriores.</p>
+            <div className="lista-meta">
+              {evidencia.snapshotsAvaliacaoXp.map((snapshot) => (
+                <details key={snapshot.rodada} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 10, marginBottom: 8 }}>
+                  <summary>
+                    Rodada {snapshot.rodada} · {snapshot.quantidadeJogadores} jogador(es) · {snapshot.quantidadeNpcs} NPC(s) · {snapshot.completa ? "snapshot íntegro" : "snapshot incompleto"}
+                  </summary>
+                  <p className="meta">Capturado {new Date(snapshot.capturadaEm).toLocaleString("pt-BR")} · {snapshot.origem} · hash {snapshot.hash.slice(0, 16)}…</p>
+                  {snapshot.motivosIncompletude.map((motivo) => <p className="erro" key={motivo}>{motivo}</p>)}
+                  {snapshot.participantes.map((p) => (
+                    <article key={p.characterId} style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
+                      <strong>{p.tipo === "jogador" ? "Jogador" : "NPC"}: {p.nome}</strong>
+                      <p className="meta">{p.tier.toUpperCase()} · Espécie {p.especie ?? "não resolvida"} · Geração {p.geracao ?? "não aplicável"} · Ficha {p.characterId}</p>
+                      <p className="meta">Progressão/atributos: {p.progressao.estatisticas.map((x) => x.rotulo + ": " + x.valor).join(" · ") || "nenhum campo numérico capturado"}.</p>
+                      <p className="meta">Sobrevivência: HP {p.sobrevivencia.hpAtual ?? "—"}/{p.sobrevivencia.hpMaximo ?? "—"} · Vitalidade {p.sobrevivencia.vitalidadeNome ?? p.sobrevivencia.vitalidadeNivel} · penalidade {p.sobrevivencia.penalidadeVitalidade ?? "—"} · Esquiva {p.sobrevivencia.poolEsquiva}{p.sobrevivencia.defesaGenerica ? " (genérica)" : ""} · Armadura {p.sobrevivencia.protecaoArmadura.map((x) => x.quantidade + "D" + x.lados).join(" + ") || "sem proteção equipada"} · Proteção natural {p.sobrevivencia.protecaoNatural.map((x) => x.quantidade + "D" + x.lados).join(" + ") || "nenhuma"}.</p>
+                      <p className="meta">Ofensiva: {Object.entries(p.ofensiva.pools).map(([k, v]) => k + " " + v).join(" · ") || "sem pools"} · Armas: {p.ofensiva.armas.map((x) => x.nome + " (" + x.tipo + ", dano máximo " + (x.danoMaximo ?? "não cadastrado") + ", " + (x.equipada ? "equipada" : "estoque") + ")").join(" · ") || "nenhuma arma identificada"} · Poderes: {p.ofensiva.poderes.map((x) => x.rotulo + " " + x.valor).join(" · ") || "nenhum poder identificado"}.</p>
+                      <p className="meta">Recursos/uso na rodada: Sangue {p.recursos.sangueValido ? p.recursos.sangueSaldo ?? 0 : "ledger inválido"} · ataques {p.recursos.acoes.ataques} · defesas {p.recursos.acoes.defesas} · movimentos {p.recursos.acoes.movimentos} · testes D10 {p.recursos.acoes.testesD10} ({p.recursos.acoes.testesD10Sucesso} êxitos) · sangue gasto {p.recursos.acoes.sangueGasto} · cura efetiva {p.recursos.acoes.curaAplicada} · categorias {Object.entries(p.recursos.acoes.acoesPorCategoria).map(([k, v]) => k + " " + v).join(" · ") || "nenhuma"}.</p>
+                      <p className="meta">Capacidades especiais: imunidades {p.capacidadesEspeciais.imunidadesConhecidas.join(", ") || "nenhuma identificada"} · fraquezas {p.capacidadesEspeciais.fraquezasConhecidas.join(", ") || "nenhuma identificada"} · em torpor {p.capacidadesEspeciais.emTorpor ? "sim" : "não"} · caixão destruído {p.capacidadesEspeciais.caixaoDestruido ? "sim" : "não"} · poderes ativos {p.capacidadesEspeciais.poderesAtivos.map((x) => x.rotulo).join(", ") || "nenhum"}.</p>
+                    </article>
+                  ))}
+                </details>
+              ))}
+            </div>
             <label>Desafio derrotado
               <select value={desafioId} onChange={(e) => setDesafioId(e.target.value)} required>
                 <option value="">Selecione um NPC Boss/MVP/DEUS derrotado</option>
@@ -372,8 +402,8 @@ export default function XpRecompensas({ campaignId }: Props) {
                 ))}
               </select>
             </label>
-            <h3>Dificuldade e risco por rodada</h3>
-            <p className="meta">O histórico abaixo mostra fatos observados pelo combate em cada rodada. A avaliação numérica de dificuldade/risco continua com o Mestre porque a escala e a fórmula oficiais ainda não foram definidas; o sistema usa as médias informadas e não preenche lacunas.</p>
+            <h3>Dificuldade e risco por rodada — complemento provisório do Mestre</h3>
+            <p className="meta">Os seis grupos de fatos agora são capturados automaticamente e preservados por rodada acima. Ainda não existe escala/normalização/coeficiente numérico aprovado para converter esses fatos em multiplicadores de dificuldade e risco. Até existir essa calibração do Dono/TG, estes dois campos continuam como avaliação explícita do Mestre e não são apresentados como cálculo automático.</p>
             <div className="lista-meta">
               {evidencia.evidenciaPorRodada.map((r) => (
                 <p className="meta" key={r.rodada}>
@@ -422,7 +452,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                 </label>
               </article>
             ))}
-            <button type="submit" disabled={salvando || !configuracao || !evidencia.evidencia.completa || evidencia.participantes.length === 0}>
+            <button type="submit" disabled={salvando || !configuracao || !evidencia.evidencia.completa || !evidencia.avaliacaoXp.snapshotsCompletos || evidencia.participantes.length === 0}>
               {salvando ? "Calculando…" : "Calcular e apresentar proposta ao Mestre"}
             </button>
           </form>
