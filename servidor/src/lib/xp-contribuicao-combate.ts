@@ -20,6 +20,7 @@ export interface MetricaContribuicao {
   /** Testes de ação TEST-1 vinculados explicitamente ao encontro. */
   testesAcao: number;
   testesAcaoBemSucedidos: number;
+  acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
   sangueGasto: number;
   movimentos: number;
@@ -46,6 +47,7 @@ export interface MetricaContribuicaoRodada {
   defesas: number;
   testesAcao: number;
   testesAcaoBemSucedidos: number;
+  acoesPorCategoria: Record<string, number>;
   movimentos: number;
   etapasD10: number;
   danoAplicado: number;
@@ -120,6 +122,7 @@ function adicionarMapa(
     ataquesBemSucedidos: 0,
     testesAcao: 0,
     testesAcaoBemSucedidos: 0,
+    acoesPorCategoria: {},
     poderesUsados: 0,
     sangueGasto: 0,
     movimentos: 0,
@@ -175,7 +178,7 @@ export function resumirContribuicaoCombate(
     if (!atual) {
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
+        acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
       };
       porRodada.set(rodada, atual);
@@ -469,9 +472,14 @@ export function resumirContribuicaoCombate(
     } else {
       const sangueGasto = acao?.sangueGasto as number ?? 0;
       const curaAplicada = acao?.curaAplicada as number ?? 0;
+      const categoria = acao?.categoria as string;
       const faixaFinal = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
       const acaoBemSucedida = faixaFinal === "acerto" || faixaFinal === "acerto_critico";
-      if (!Number.isSafeInteger(metrica.testesAcao + 1)
+      const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
+      const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
+      if (!Number.isSafeInteger(contagemCategoria + 1)
+        || !Number.isSafeInteger(contagemCategoriaRodada + 1)
+        || !Number.isSafeInteger(metrica.testesAcao + 1)
         || !Number.isSafeInteger(metrica.sangueGasto + sangueGasto)
         || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))
         || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)
@@ -484,6 +492,8 @@ export function resumirContribuicaoCombate(
         continue;
       }
       metrica.testesAcao++;
+      metrica.acoesPorCategoria[categoria] = contagemCategoria + 1;
+      resumoRodada.acoesPorCategoria[categoria] = contagemCategoriaRodada + 1;
       if (acaoBemSucedida) metrica.testesAcaoBemSucedidos++;
       if (sangueGasto > 0) {
         metrica.poderesUsados++;
