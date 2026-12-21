@@ -510,7 +510,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     return { replay: false, proposta } as const;
   });
 
-  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro, resultado.codigo);
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta", resultado.codigo);
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: dados.encontroId, status: "pendente" });
   return res.status(resultado.replay ? 200 : 201).json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
@@ -576,7 +576,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
     return { proposta: novaProposta, replay: false } as const;
   });
 
-  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro);
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta");
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "pendente" });
   return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
@@ -622,7 +622,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/reje
     return { proposta: novaProposta, replay: false } as const;
   });
 
-  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro);
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta");
   if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "rejeitada" });
   return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
 });
@@ -779,7 +779,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     return { tipo: "ok", totalXp, parcelas: itensAplicados } as const;
   });
 
-  if (resultado.tipo === "falha") return erro(res, typeof resultado.status === "number" ? resultado.status : 409, resultado.erro);
+  if (resultado.tipo === "falha") return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta");
   if (resultado.tipo === "ok") {
     for (const item of resultado.parcelas) emitirCampanha(campaignId, "personagens:atualizados", { characterId: item.characterId });
     emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "aprovada", totalXp: resultado.totalXp });
