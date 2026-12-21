@@ -56,7 +56,10 @@
   border-radius: .45rem;
   background: rgba(8, 18, 34, .88);
   color: #fff;
-  font: 600 .72rem/1.2 inherit;
+  font-family: inherit;
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   white-space: nowrap;
 }
