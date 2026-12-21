@@ -57,6 +57,12 @@ const pesosSchema = z.object({
 }).strict().refine(
   (p) => CRITERIOS_XP_RECOMPENSA.some((criterio) => p[criterio] > 0),
   { message: "Ao menos um peso precisa ser maior que zero" },
+).refine(
+  (p) => {
+    const soma = CRITERIOS_XP_RECOMPENSA.reduce((total, criterio) => total + p[criterio], 0);
+    return Number.isFinite(soma) && soma > 0;
+  },
+  { message: "A soma dos pesos precisa ser finita e positiva" },
 );
 
 export const configuracaoXpRecompensaSchema = z.object({
@@ -291,6 +297,9 @@ export function calcularRecompensaXp(input: {
   }
 
   const somaPesos = CRITERIOS_XP_RECOMPENSA.reduce((soma, criterio) => soma + config.pesos[criterio], 0);
+  if (!Number.isFinite(somaPesos) || somaPesos <= 0) {
+    throw new ErroCalculoXpRecompensa("pesos_invalidos", "A soma dos pesos precisa ser finita e positiva");
+  }
   const pesosNormalizados = Object.fromEntries(
     CRITERIOS_XP_RECOMPENSA.map((criterio) => [criterio, config.pesos[criterio] / somaPesos]),
   ) as Record<CriterioXpRecompensa, number>;
