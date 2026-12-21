@@ -105,6 +105,9 @@
    segunda barra ou quebrar em outra linha. */
 .topo nav.topo-nav .topo-nav-campanha {
   margin: 0;
+  flex: 0 0 max-content;
+  width: max-content;
+  min-width: max-content;
   flex-wrap: nowrap;
   gap: 0.25rem;
 }
