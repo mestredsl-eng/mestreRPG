@@ -212,8 +212,93 @@ export interface MetricasObservadasXp {
   curaAplicada: number;
 }
 
+export interface EstatisticaSnapshotXp {
+  campoId: string;
+  rotulo: string;
+  semantico: string;
+  categoria: string | null;
+  regraKind: string | null;
+  regraKey: string | null;
+  elementoKey: string | null;
+  valor: number;
+}
+
+export interface SnapshotPersonagemXp {
+  atorId: string;
+  characterId: string;
+  nome: string;
+  tipo: "jogador" | "npc";
+  tier: "comum" | "boss" | "mvp" | "deus";
+  geracao: number | null;
+  especie: "H" | "MH" | "V" | "L" | null;
+  progressao: {
+    estatisticas: EstatisticaSnapshotXp[];
+    geracao: number | null;
+    tier: "comum" | "boss" | "mvp" | "deus";
+  };
+  sobrevivencia: {
+    hpMaximo: number | null;
+    hpAtual: number | null;
+    vitalidadeNivel: number;
+    vitalidadeNome: string | null;
+    penalidadeVitalidade: number | null;
+    bloqueiaAcoes: boolean | null;
+    poolEsquiva: number;
+    defesaGenerica: boolean;
+    protecaoArmadura: { quantidade: number; lados: number }[];
+    protecaoNatural: { quantidade: number; lados: number }[];
+  };
+  ofensiva: {
+    pools: Record<string, number>;
+    armas: {
+      id: string; nome: string; origem: "equipamento" | "inventario";
+      tipo: "arma_fogo" | "arma_branca" | "desconhecida";
+      danoMaximo: number | null; lados: number | null; quantidade: number; equipada: boolean;
+    }[];
+    poderes: EstatisticaSnapshotXp[];
+  };
+  recursos: {
+    sangueSaldo: number | null;
+    sangueValido: boolean;
+    acoes: {
+      ataques: number; defesas: number; movimentos: number; testesD10: number;
+      testesD10Sucesso: number; poderesUsados: number; sangueGasto: number;
+      curaAplicada: number; acoesPorCategoria: Record<string, number>;
+    };
+  };
+  capacidadesEspeciais: {
+    imunidadesConhecidas: string[];
+    fraquezasConhecidas: string[];
+    naturezaOculta: boolean | null;
+    emTorpor: boolean;
+    caixaoDestruido: boolean;
+    poderesAtivos: EstatisticaSnapshotXp[];
+  };
+}
+
+export interface SnapshotAvaliacaoXpRodada {
+  versao: 1;
+  rodada: number;
+  capturadaEm: string;
+  origem: "inicio_encontro" | "inicio_rodada";
+  completa: boolean;
+  motivosIncompletude: string[];
+  quantidadeJogadores: number;
+  quantidadeNpcs: number;
+  participantes: SnapshotPersonagemXp[];
+  hash: string;
+}
+
 export interface EvidenciaEncontroXp {
   encontro: { id: string; nome: string; estado: string; rodada: number };
+  avaliacaoXp: {
+    snapshotsCompletos: boolean;
+    motivo: string | null;
+    snapshotsEncontrados: number;
+    snapshotsInvalidos: number;
+    snapshotsEsperados: number;
+  };
+  snapshotsAvaliacaoXp: SnapshotAvaliacaoXpRodada[];
   evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
