@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
-  type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
+  type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel, type EncontroCombateMesa,
   type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
@@ -52,6 +52,11 @@ const CATEGORIAS_ACAO: { valor: string; rotulo: string }[] = [
   { valor: "social", rotulo: "Social" },
   { valor: "exploracao", rotulo: "Exploração" },
   { valor: "combate", rotulo: "Combate" },
+  { valor: "cura", rotulo: "Cura/recuperação" },
+  { valor: "controle", rotulo: "Controle/enfraquecimento" },
+  { valor: "suporte", rotulo: "Suporte/benefícios" },
+  { valor: "objetivo", rotulo: "Objetivo" },
+  { valor: "interacao", rotulo: "Interação tática" },
   { valor: "outro", rotulo: "Outro" },
 ];
 const ROTULO_CATEGORIA_ACAO = new Map(CATEGORIAS_ACAO.map((c) => [c.valor, c.rotulo]));
@@ -341,6 +346,15 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     mensagensFaladasRef.current.clear();
   }, [sessao.id]);
   const [papel, setPapel] = useState<string>(souMestre ? "mestre" : "jogador");
+  const [encontrosCombate, setEncontrosCombate] = useState<EncontroCombateMesa[]>([]);
+  useEffect(() => {
+    if (papel === "espectador") { setEncontrosCombate([]); return; }
+    let ativo = true;
+    api.listarEncontrosCombate(campaignId)
+      .then((resposta) => { if (ativo) setEncontrosCombate(resposta.encontros.filter((e) => e.estado === "ativo")); })
+      .catch(() => { if (ativo) setEncontrosCombate([]); });
+    return () => { ativo = false; };
+  }, [campaignId, papel]);
   // papel ATUAL vem do ACK de mesa:entrar — a prop inicial só serve
   // para o primeiro render; após cada entrada/reentrada o servidor é
   // a fonte de verdade para todos os controles administrativos.
@@ -1346,13 +1360,14 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               sessionId={sessao.id}
               campaignId={campaignId}
               personagens={personagens.filter((p) => p.ehEu && !p.isNpc && p.status !== "arquivado")}
+              encontros={encontrosCombate}
               aoErro={reportarErro}
             />
           )}
 
           {/* desafio D10 pela ficha (mestre) — fluxo principal */}
           {ehMestreAtual && (
-            <DesafioD10 sessionId={sessao.id} campaignId={campaignId} personagens={personagens} aoErro={reportarErro} ehMestre={ehMestreAtual} />
+            <DesafioD10 sessionId={sessao.id} campaignId={campaignId} personagens={personagens} encontros={encontrosCombate} aoErro={reportarErro} ehMestre={ehMestreAtual} />
           )}
 
           {/* teste manual genérico (mestre) — opção secundária */}
@@ -1656,8 +1671,9 @@ async function carregarGruposTeste(campaignId: string, characterId: string): Pro
   return [...porSecao.entries()].map(([titulo, campos]) => ({ titulo, campos }));
 }
 
-function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = false }: {
-  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; aoErro: (e: string | null) => void; ehMestre?: boolean;
+function DesafioD10({ sessionId, campaignId, personagens, encontros, aoErro, ehMestre = false }: {
+  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; encontros: EncontroCombateMesa[];
+  aoErro: (e: string | null) => void; ehMestre?: boolean;
 }) {
   // Fluxo principal: o formulário já abre visível — o mestre não precisa
   // descobrir uma ação escondida para solicitar teste pela ficha.
@@ -1672,6 +1688,7 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   // (mesmo seed canônico do jogador; metadado, sem efeito mecânico).
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
+  const [encontroId, setEncontroId] = useState("");
 
   const escolherPersonagem = async (id: string) => {
     setCharacterId(id);
@@ -1700,8 +1717,13 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
         <form className="formulario" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (!campoSel) { aoErro("Escolha a habilidade/atributo do personagem"); return; }
+          if (encontroId && (!acao.trim() || acaoCategoria === "combate")) {
+            aoErro("Para vincular ao combate, descreva uma ação não ofensiva e selecione a categoria adequada.");
+            return;
+          }
           getSocket().emit("mesa:teste:pedir", {
             sessionId, characterId, campoId: campoSel.id,
+            ...(encontroId ? { encontroId } : {}),
             ...(campoSel.elementoKey ? { elementoKey: campoSel.elementoKey } : {}),
             rotulo: campoSel.label,
             dadosLados: 10, malus: Math.max(0, Math.round(negativos) || 0),
@@ -1752,6 +1774,12 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
             </label>
             <label className="check"><input type="checkbox" checked={privado} onChange={(e) => setPrivado(e.target.checked)} /> Desafio privado</label>
           </div>
+          <label>Vincular a encontro ativo (opcional)
+            <select value={encontroId} onChange={(e) => setEncontroId(e.target.value)}>
+              <option value="">Teste fora de combate</option>
+              {encontros.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome ?? "Encontro"} — rodada {encontro.rodada}</option>)}
+            </select>
+          </label>
           <div className="grade-2">
             <label>Ação declarada (opcional)
               <input value={acao} maxLength={200} onChange={(e) => setAcao(e.target.value)} placeholder="Ex.: forçar a porta do cofre" />
@@ -1788,14 +1816,16 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
  *  que acredita pertinente. Pool, malus, dificuldade e outcome são
  *  derivados/decididos no servidor e pelo mestre — o formulário não os
  *  expõe (o handler rejeita mecânica vinda do jogador). */
-function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
-  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; aoErro: (e: string | null) => void;
+function DeclararAcao({ sessionId, campaignId, personagens, encontros, aoErro }: {
+  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; encontros: EncontroCombateMesa[];
+  aoErro: (e: string | null) => void;
 }) {
   const [characterId, setCharacterId] = useState("");
   const [grupos, setGrupos] = useState<GrupoTeste[]>([]);
   const [selecao, setSelecao] = useState("");
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
+  const [encontroId, setEncontroId] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
@@ -1831,10 +1861,15 @@ function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
         if (!acaoTxt) { aoErro("Descreva a ação que seu personagem tenta realizar"); return; }
         if (acaoTxt.length > 200) { aoErro("Ação muito longa (máx. 200 caracteres)"); return; }
         if (!campoSel) { aoErro("Escolha a capacidade da ficha que sustenta a ação"); return; }
+        if (encontroId && acaoCategoria === "combate") {
+          aoErro("Ataques ofensivos usam a ação de ataque do encontro, não o teste tático vinculado.");
+          return;
+        }
         if (enviando) return;
         setEnviando(true);
         getSocket().emit("mesa:teste:pedir", {
           sessionId, characterId, campoId: campoSel.id,
+          ...(encontroId ? { encontroId } : {}),
           ...(campoSel.elementoKey ? { elementoKey: campoSel.elementoKey } : {}),
           rotulo: campoSel.label,
           acao: acaoTxt,
@@ -1880,6 +1915,12 @@ function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
             </select>
           </label>
         </div>
+        <label>Vincular a encontro ativo (opcional)
+          <select value={encontroId} onChange={(e) => setEncontroId(e.target.value)}>
+            <option value="">Teste fora de combate</option>
+            {encontros.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome ?? "Encontro"} — rodada {encontro.rodada}</option>)}
+          </select>
+        </label>
         {campoSel && (
           <p className="meta">
             {Math.round(campoSel.valor)} dado{Math.round(campoSel.valor) === 1 ? "" : "s"} positivo{Math.round(campoSel.valor) === 1 ? "" : "s"} (valor do campo) — pool final definido pela campanha
