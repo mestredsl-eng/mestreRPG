@@ -54,7 +54,7 @@ const payloadProposta = {
   contribuicoes: [{
     characterId: PERSONAGEM_JOGADOR,
     valores: {
-      objetivos: 3,
+      objetivos: 0,
       momentoCritico: 2,
       resultadoColetivo: 1,
     },
@@ -460,6 +460,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         metricasObservadas: {
           acoesPorCategoria: Record<string, number>;
           sucessosPorCategoria: Record<string, number>;
+          objetivosD10Concluidos: number;
           municaoConsumida: number;
           municoesPorTipo: Record<string, number>;
           evidenciaContribuicaoMinima: {
@@ -477,6 +478,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
+    assert.equal(participanteXp?.metricasObservadas.objetivosD10Concluidos, 1);
     assert.equal(participanteXp?.metricasObservadas.municaoConsumida, 1);
     assert.deepEqual(participanteXp?.metricasObservadas.municoesPorTipo, { "calibre-xp-http": 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
@@ -508,8 +510,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       proposta: {
         id: string;
         status: string;
-        avaliacao: { origem: string; indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number }> };
-        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number } }[] };
+        avaliacao: {
+          origem: string;
+          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number }>;
+          objetivosAutomaticos: Record<string, number>;
+        };
+        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number; objetivos: number } }[] };
       };
     };
     assert.equal(criada.replay, false);
@@ -519,10 +525,11 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       quantidade: 3,
       impactoTatico: 10,
     });
+    assert.deepEqual(criada.proposta.avaliacao.objetivosAutomaticos, { [PERSONAGEM_JOGADOR]: 1 });
     assert.equal(criada.proposta.calculo.totalXp, 100);
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
-      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico,
-    ]), [[PERSONAGEM_JOGADOR, 100, 3, 10]]);
+      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico, p.valores.objetivos,
+    ]), [[PERSONAGEM_JOGADOR, 100, 3, 10, 1]]);
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
