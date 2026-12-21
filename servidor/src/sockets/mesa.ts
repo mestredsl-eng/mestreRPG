@@ -1127,7 +1127,7 @@ function socket_handlers(
       }
       if (payload.encontroId !== undefined) {
         if (typeof payload.encontroId !== "string" || !payload.encontroId.trim()
-          || !acaoTxt || dadosD10CategoriaInvalida(acaoCategoriaTxt)) {
+          || !acaoTxt || acaoCategoriaTxt === "combate") {
           cb?.({ ok: false, erro: "Vínculo de combate exige encontro e uma ação D10 não ofensiva declarada" });
           return;
         }
@@ -1171,6 +1171,10 @@ function socket_handlers(
       // dados calculados no servidor: campoId → valor numérico da ficha; senão dadosCount explícito.
       // Testes de ficha (atributo/habilidade/ataque) são sempre D10 — o cliente não escolhe o dado.
       const dadosLados = payload.campoId ? 10 : (LADOS_VALIDOS.has(payload.dadosLados ?? 0) ? payload.dadosLados! : 20);
+      if (payload.encontroId && dadosLados !== 10) {
+        cb?.({ ok: false, erro: "Ações vinculadas ao combate precisam usar o resolvedor D10" });
+        return;
+      }
       const dadosFicha = (char.data ?? {}) as Record<string, unknown>;
       let valorCampo: number | null = null;
       // Rótulo de exibição autoritativo: com campoId válido, o nome do
@@ -1383,26 +1387,112 @@ function socket_handlers(
       await pausaTesteEmit(JSON.stringify(payload));
       const id = payload.requestId ?? randomUUID();
       const agora = new Date();
+      const modifiersBase = { bonus: payload.bonus ?? 0, malus: negativos, valorCampo, positivos };
       try {
-        await db.insert(tests).values({
-          id, campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id,
-          characterId: char.id, requestedBy: u.id,
-          skillRef: skillRefFinal as never,
-          modifiers: { bonus: payload.bonus ?? 0, malus: negativos, valorCampo, positivos } as never,
-          diceCount: count, diceSides: dadosLados,
-          target: payload.minimo ?? null,
-          status: "pendente",
-          visibility: visReq,
-          requestId: payload.requestId ?? null,
-          acao: acaoTxt || null,
-          acaoCategoria: acaoCategoriaTxt || null,
-          oponenteRef: oponenteRefFinal,
-          createdAt: agora, updatedAt: agora,
-        });
+        if (payload.encontroId) {
+          db.transaction((tx) => {
+            const [encontro] = tx.select().from(combatEncounters).where(and(
+              eq(combatEncounters.id, payload.encontroId!),
+              eq(combatEncounters.campaignId, ctx.sessao.campaignId),
+            )).limit(1).all();
+            if (!encontro || encontro.estado !== "ativo") throw new Error("encontro_nao_ativo");
+            const participantes = Array.isArray(encontro.participantes)
+              ? encontro.participantes as { atorId?: string; tipo?: string; refId?: string }[] : [];
+            const participante = participantes.find((p) =>
+              p.tipo === "jogador" && p.refId === char.membershipId && p.atorId === char.membershipId
+              || p.tipo === "npc" && p.refId === char.id && p.atorId === "npc:" + char.id,
+            );
+            if (!participante || typeof participante.atorId !== "string") throw new Error("personagem_fora_do_encontro");
+            if (ctx.papel === "jogador" && participante.atorId !== ctx.membership.id) {
+              throw new Error("personagem_nao_pertence_ao_jogador");
+            }
+            const ordem = Array.isArray(encontro.ordem) ? encontro.ordem : [];
+            if (!Number.isSafeInteger(encontro.atual) || ordem[encontro.atual!] !== participante.atorId) {
+              throw new Error("nao_e_a_vez_do_personagem");
+            }
+            const dataAtual = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
+              ? encontro.data as Record<string, unknown> : {};
+            const econAtual = dataAtual.economia && typeof dataAtual.economia === "object" && !Array.isArray(dataAtual.economia)
+              ? dataAtual.economia as Record<string, unknown> : {};
+            const porAtorAtual = econAtual.rodada === encontro.rodada
+              && econAtual.porAtor && typeof econAtual.porAtor === "object" && !Array.isArray(econAtual.porAtor)
+              ? econAtual.porAtor as Record<string, Record<string, unknown>> : {};
+            const uso = porAtorAtual[participante.atorId] ?? {};
+            if (uso.acao === true) throw new Error("acao_ja_utilizada_nesta_rodada");
+            const porAtor = { ...porAtorAtual, [participante.atorId]: { ...uso, acao: true } };
+            const requestIdAcao = "teste:" + encontro.id + ":" + id;
+            const categoria = acaoCategoriaTxt || "outro";
+            const payloadHashAcao = createHash("sha256").update(JSON.stringify({
+              encontroId: encontro.id, testId: id, atorId: participante.atorId,
+              characterId: char.id, rodada: encontro.rodada, categoria, acao: acaoTxt,
+            })).digest("hex");
+            const metadadosXp = {
+              encontroId: encontro.id, requestId: requestIdAcao, hash: payloadHashAcao,
+              atorId: participante.atorId, rodada: encontro.rodada,
+            };
+            const acoesAnteriores = Array.isArray(dataAtual.acoes) ? dataAtual.acoes : [];
+            const acaoExistente = acoesAnteriores.find((valor) =>
+              valor && typeof valor === "object" && !Array.isArray(valor)
+              && (valor as Record<string, unknown>).requestId === requestIdAcao,
+            ) as Record<string, unknown> | undefined;
+            if (acaoExistente && acaoExistente.hash !== payloadHashAcao) {
+              throw new Error("request_id_acao_divergente");
+            }
+            if (acaoExistente) throw new Error("acao_ja_registrada");
+            tx.insert(tests).values({
+              id, campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id,
+              characterId: char.id, requestedBy: u.id,
+              skillRef: skillRefFinal as never,
+              modifiers: { ...modifiersBase, __xpCombate: metadadosXp } as never,
+              diceCount: count, diceSides: dadosLados,
+              target: payload.minimo ?? null,
+              status: "pendente",
+              visibility: visReq,
+              requestId: payload.requestId ?? null,
+              acao: acaoTxt,
+              acaoCategoria: categoria,
+              oponenteRef: oponenteRefFinal,
+              createdAt: agora, updatedAt: agora,
+            }).run();
+            const acaoCombate = {
+              requestId: requestIdAcao, hash: payloadHashAcao,
+              atorId: participante.atorId, characterId: char.id,
+              tipo: "teste", testId: id, categoria, acao: acaoTxt,
+              estado: "pendente", faixa: null, sangueGasto: 0,
+              rodada: encontro.rodada, em: agora.toISOString(),
+            };
+            tx.update(combatEncounters).set({
+              data: { ...dataAtual, economia: { rodada: encontro.rodada, porAtor }, acoes: [...acoesAnteriores, acaoCombate] },
+              updatedAt: agora,
+            }).where(eq(combatEncounters.id, encontro.id)).run();
+          });
+        } else {
+          await db.insert(tests).values({
+            id, campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id,
+            characterId: char.id, requestedBy: u.id,
+            skillRef: skillRefFinal as never,
+            modifiers: modifiersBase as never,
+            diceCount: count, diceSides: dadosLados,
+            target: payload.minimo ?? null,
+            status: "pendente",
+            visibility: visReq,
+            requestId: payload.requestId ?? null,
+            acao: acaoTxt || null,
+            acaoCategoria: acaoCategoriaTxt || null,
+            oponenteRef: oponenteRefFinal,
+            createdAt: agora, updatedAt: agora,
+          });
+        }
       } catch (e) {
         if (String(e).includes("UNIQUE") && payload.requestId) {
           const [ex] = await db.select().from(tests).where(and(eq(tests.campaignId, ctx.sessao.campaignId), eq(tests.requestId, payload.requestId))).limit(1);
           cb?.({ ok: true, id: ex?.id, duplicado: true });
+          return;
+        }
+        const motivo = e instanceof Error ? e.message : "";
+        if (["encontro_nao_ativo", "personagem_fora_do_encontro", "personagem_nao_pertence_ao_jogador",
+          "nao_e_a_vez_do_personagem", "acao_ja_utilizada_nesta_rodada", "request_id_acao_divergente", "acao_ja_registrada"].includes(motivo)) {
+          cb?.({ ok: false, erro: motivo });
           return;
         }
         throw e;
