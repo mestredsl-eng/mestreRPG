@@ -276,6 +276,25 @@ function sucessosPorCategoriaXp(
   return contagens;
 }
 
+function somarSucessosPorCategoriaXp(
+  acoes: unknown,
+  metricas: Array<{ characterId: string; atorIds: string[] }>,
+  rodada?: number,
+): Record<string, number> {
+  const total: Record<string, number> = {};
+  for (const metrica of metricas) {
+    const parciais = sucessosPorCategoriaXp(acoes, {
+      characterId: metrica.characterId,
+      atorIds: metrica.atorIds,
+      ...(rodada === undefined ? {} : { rodada }),
+    });
+    for (const [categoria, quantidade] of Object.entries(parciais)) {
+      total[categoria] = (total[categoria] ?? 0) + quantidade;
+    }
+  }
+  return total;
+}
+
 function gravarAuditoriaNaTx(
   tx: Tx,
   actorId: string,
@@ -462,13 +481,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       };
       return {
         ...metricasRodada,
-        sucessosPorCategoria: Object.assign({}, ...resumo.participantes.map((p) =>
-          sucessosPorCategoriaXp(data.acoes, {
-            characterId: p.characterId,
-            atorIds: p.atorIds,
-            rodada,
-          }),
-        )),
+        sucessosPorCategoria: somarSucessosPorCategoriaXp(data.acoes, resumo.participantes, rodada),
       };
     }),
   });
