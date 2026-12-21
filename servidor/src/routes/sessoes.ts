@@ -308,7 +308,14 @@ sessoesRouter.get("/:sessionId/testes", requirePapel("mestre", "jogador", "espec
       ? teste.modifiers as Record<string, unknown> : {};
     const xpMeta = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object" && !Array.isArray(modifiers.__xpCombate)
       ? modifiers.__xpCombate as Record<string, unknown> : {};
-    return { ...teste, encontroId: typeof xpMeta.encontroId === "string" ? xpMeta.encontroId : null };
+    const { __xpCombate: _metadadoInterno, ...modifiersPublicos } = modifiers;
+    return {
+      ...teste,
+      modifiers: modifiersPublicos as typeof teste.modifiers,
+      encontroId: typeof xpMeta.encontroId === "string" ? xpMeta.encontroId : null,
+      curaAplicada: typeof xpMeta.curaAplicada === "number" ? xpMeta.curaAplicada : null,
+      curaAlvoCharacterId: typeof xpMeta.alvoCharacterId === "string" ? xpMeta.alvoCharacterId : null,
+    };
   });
   // `target` é dificuldade interna: sai da serialização para não-mestres
   res.json({ testes: ehMestre ? comEncontro : comEncontro.map(testeSemDificuldade) });
