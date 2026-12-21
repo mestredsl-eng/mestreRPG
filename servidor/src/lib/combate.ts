@@ -33,7 +33,13 @@ export type ParticipanteEntrada =
 
 /** atorId estável para cada ficha de jogador quando mais de uma participa. */
 export function atorIdJogador(membershipId: string, characterId?: string): string {
-  return characterId ? "jogador:" + membershipId + ":" + characterId : membershipId;
+  if (!characterId) return membershipId;
+  // O ator por ficha é opaco: o characterId real fica somente no mapa
+  // privado __xpPersonagens e não é embutido no elenco público/ordem.
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify([membershipId, characterId]))
+    .digest("hex").slice(0, 32);
+  return "jogador-ficha:" + fingerprint;
 }
 
 function rolarD20(quantidade: number): number[] {
