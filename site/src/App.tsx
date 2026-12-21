@@ -336,19 +336,22 @@ function Shell() {
       .filter((botao) => botao.getClientRects().length > 0);
     const botaoAlvo = direcao > 0 ? botoes.at(-1) : botoes[0];
     if (!botaoAlvo) return;
+
+    // Calcula o deslocamento contra o scrollport real da nav. scrollIntoView
+    // pode escolher um ancestral/offset diferente em breakpoints específicos
+    // (ex.: 1024px); ajustar scrollLeft diretamente torna a seta determinística.
     const alvo = alvoVisualNav(botaoAlvo);
-    // Usa o mesmo rótulo que precisa ficar visível, deixando o navegador
-    // calcular o scrollport correto e o limite real do conteúdo.
-    const comportamentoAnterior = nav.style.scrollBehavior;
-    nav.style.scrollBehavior = "auto";
-    alvo.scrollIntoView({
-      block: "nearest",
-      inline: direcao > 0 ? "end" : "start",
-      behavior: "auto",
-    });
-    window.requestAnimationFrame(() => {
-      nav.style.scrollBehavior = comportamentoAnterior;
-    });
+    const navRect = nav.getBoundingClientRect();
+    const limiteEsquerdo = navRect.left + nav.clientLeft;
+    const limiteDireito = limiteEsquerdo + nav.clientWidth;
+    const alvoRect = alvo.getBoundingClientRect();
+    const delta = direcao > 0
+      ? Math.max(0, alvoRect.right - limiteDireito)
+      : Math.min(0, alvoRect.left - limiteEsquerdo);
+    if (Math.abs(delta) <= 1) return;
+
+    const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    nav.scrollLeft = Math.max(0, Math.min(maximo, nav.scrollLeft + delta));
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")
