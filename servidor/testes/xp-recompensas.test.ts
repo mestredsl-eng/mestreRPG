@@ -107,6 +107,37 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }).success, false, "a soma dos pesos não pode transbordar para Infinity");
   });
 
+  it("bloqueia rateio quando participante com ação legítima ficaria com pontuação zero", () => {
+    assert.throws(
+      () => calcularRecompensaXp({
+        tier: "boss",
+        configuracao: {
+          ...configuracao,
+          pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+        },
+        fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+        contribuicoes: [
+          contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z"),
+          {
+            membershipId: "m2",
+            characterId: "c2",
+            primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
+            valores: {
+              quantidade: 0,
+              impactoTatico: 2,
+              objetivos: 0,
+              momentoCritico: 0,
+              resultadoColetivo: 0,
+            },
+          },
+        ],
+      }),
+      (e) => e instanceof ErroCalculoXpRecompensa
+        && e.codigo === "contribuicao_minima_pendente_parametros",
+      "não pode remover do rateio um participante só porque a escala do mínimo não foi definida",
+    );
+  });
+
   it("exige base positiva e ordem Boss < MVP < DEUS", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
