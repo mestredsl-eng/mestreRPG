@@ -54,6 +54,7 @@ function perfil(input: {
       emTorpor: false,
       caixaoDestruido: false,
       poderesAtivos: [],
+      defeitos: [],
     },
   };
 }
