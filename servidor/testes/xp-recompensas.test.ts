@@ -261,6 +261,26 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(resultado.parcelas.reduce((s, p) => s + p.quantidade, 0), 10);
   });
 
+  it("bloqueia rateio inteiro que deixaria participante selecionado com zero XP", () => {
+    assert.throws(
+      () => calcularRecompensaXp({
+        tier: "boss",
+        configuracao: {
+          ...configuracao,
+          bases: { boss: 1, mvp: 2, deus: 3 },
+        },
+        fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+        contribuicoes: [
+          contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z"),
+          contribuicao("m2", "c2", 1, "2026-12-19T10:01:00.000Z"),
+        ],
+      }),
+      (e) => e instanceof ErroCalculoXpRecompensa
+        && e.codigo === "contribuicao_minima_pendente_parametros",
+      "não pode retirar silenciosamente do rateio uma participação com contribuição positiva",
+    );
+  });
+
   it("usa o arredondamento explicitamente configurado e recusa total menor que um XP", () => {
     const arredondaCima = calcularRecompensaXp({
       tier: "boss",
