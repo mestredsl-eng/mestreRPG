@@ -860,9 +860,13 @@ try {
   t("jogador recebe controle para paginar ocupantes da cena",
     await pageJogador.getByRole("button", { name: "Carregar mais ocupantes", exact: true }).count() === 1);
   await pageJogador.getByRole("button", { name: "Carregar mais ocupantes", exact: true }).click();
-  await pageJogador.getByText("NPC de Lote 60", { exact: true }).waitFor({ timeout: 7000 });
+  // O nome também aparece no marcador do mapa (.mapa-cena-ponto) —
+  // getByText solto era ambíguo; escopo na lista de ocupantes.
+  const ocupanteLote60 = pageJogador.locator(".mapa-cena-lista-nome",
+    { hasText: /^NPC de Lote 60$/ });
+  await ocupanteLote60.waitFor({ timeout: 7000 });
   t("jogador recebe ocupantes além da primeira página sem duplicação",
-    await pageJogador.getByText("NPC de Lote 60", { exact: true }).count() === 1);
+    await ocupanteLote60.count() === 1);
   t("sem erros de página para jogador", errosJogador.length === 0, errosJogador.join(" | "));
 
   const dbRetratoArquivo = abrirDb(BANCO);
