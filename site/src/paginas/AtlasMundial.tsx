@@ -33,6 +33,8 @@ export default function AtlasMundial({ campaignId }: Props) {
   const [mapas, setMapas] = useState<ImagemMapaBiblioteca[]>([]);
   const [cursorMapas, setCursorMapas] = useState<string | null>(null);
   const [mapaId, setMapaId] = useState("");
+  const mapaIdRef = useRef(mapaId);
+  mapaIdRef.current = mapaId;
   const [carregandoMapas, setCarregandoMapas] = useState(true);
   const [carregandoMaisMapas, setCarregandoMaisMapas] = useState(false);
 
@@ -53,7 +55,7 @@ export default function AtlasMundial({ campaignId }: Props) {
       const resposta = await api.listarImagensMapa(campaignId, { limite: 100, cursor });
       setMapas((anteriores) => acumular ? mesclarPorId(anteriores, resposta.arquivos) : resposta.arquivos);
       setCursorMapas(resposta.nextCursor ?? null);
-      if (!acumular && !mapaId) {
+      if (!acumular && !mapaIdRef.current) {
         const primeiroAprovado = resposta.arquivos.find((arquivo) => arquivo.status === "aprovado");
         if (primeiroAprovado) setMapaId(primeiroAprovado.id);
       }
@@ -63,7 +65,7 @@ export default function AtlasMundial({ campaignId }: Props) {
       setCarregandoMapas(false);
       setCarregandoMaisMapas(false);
     }
-  }, [campaignId, mapaId]);
+  }, [campaignId]);
 
   useEffect(() => {
     void carregarMapas();
@@ -86,6 +88,7 @@ export default function AtlasMundial({ campaignId }: Props) {
       setOcupantes([]);
       setCursorLugares(null);
       setPaginasOcupantes([]);
+      setCarregandoMaisOcupantes(false);
     }
     try {
       const resposta = await api.listarLugaresMapa(campaignId, {
@@ -139,6 +142,7 @@ export default function AtlasMundial({ campaignId }: Props) {
   const carregarMaisOcupantes = useCallback(async () => {
     const pagina = paginasOcupantes[0];
     if (!pagina || carregandoMaisOcupantes || !mapaId) return;
+    const minhaGeracao = geracao.current;
     setCarregandoMaisOcupantes(true);
     setErro(null);
     try {
@@ -151,6 +155,7 @@ export default function AtlasMundial({ campaignId }: Props) {
         limitePersonagens: 200,
         cursorPersonagens: pagina.cursorPersonagens,
       });
+      if (minhaGeracao !== geracao.current) return;
       setOcupantes((anteriores) => mesclarPorId(anteriores, resposta.personagens ?? []));
       setPaginasOcupantes((anteriores) => {
         if (!resposta.nextCursorPersonagens) return anteriores.slice(1);
@@ -160,9 +165,11 @@ export default function AtlasMundial({ campaignId }: Props) {
         ];
       });
     } catch (e) {
-      setErro(e instanceof Error ? e.message : "Não foi possível carregar os demais habitantes.");
+      if (minhaGeracao === geracao.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar os demais habitantes.");
+      }
     } finally {
-      setCarregandoMaisOcupantes(false);
+      if (minhaGeracao === geracao.current) setCarregandoMaisOcupantes(false);
     }
   }, [campaignId, mapaId, paginasOcupantes, carregandoMaisOcupantes]);
 
