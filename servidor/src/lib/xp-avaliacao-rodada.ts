@@ -64,6 +64,7 @@ export interface AcaoRodadaXp {
   sangueGasto: number;
   curaAplicada: number;
   acoesPorCategoria: Record<string, number>;
+  sucessosPorCategoria: Record<string, number>;
 }
 
 export interface PerfilPersonagemXpRodada {
@@ -141,10 +142,14 @@ export function validarAcaoRodadaXp(v: unknown): v is AcaoRodadaXp {
   ].every(inteiroNaoNegativo)) return false;
   if ((a.testesD10Sucesso as number) > (a.testesD10 as number)) return false;
   const categorias = objeto(a.acoesPorCategoria);
-  if (!categorias) return false;
-  return Object.entries(categorias).every(([k, n]) =>
-    k.length > 0 && k.length <= 40 && inteiroNaoNegativo(n),
-  );
+  const sucessos = objeto(a.sucessosPorCategoria);
+  if (!categorias || !sucessos) return false;
+  const contagensValidas = (mapa: Record<string, unknown>) =>
+    Object.entries(mapa).every(([k, n]) =>
+      k.length > 0 && k.length <= 40 && inteiroNaoNegativo(n),
+    );
+  return contagensValidas(categorias) && contagensValidas(sucessos)
+    && Object.entries(sucessos).every(([k, n]) => (n as number) <= (categorias[k] as number ?? 0));
 }
 
 /**
@@ -224,7 +229,8 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
 export function acoesRodadaXpVazias(): AcaoRodadaXp {
   return {
     ataques: 0, defesas: 0, movimentos: 0, testesD10: 0, testesD10Sucesso: 0,
-    poderesUsados: 0, sangueGasto: 0, curaAplicada: 0, acoesPorCategoria: {},
+    poderesUsados: 0, sangueGasto: 0, curaAplicada: 0,
+    acoesPorCategoria: {}, sucessosPorCategoria: {},
   };
 }
 
@@ -271,6 +277,9 @@ export function resumirAcoesPersonagemXp(
     if (a.outcomeMestre === "acerto" || a.outcomeMestre === "acerto_critico") resumo.testesD10Sucesso++;
     if (typeof a.categoria === "string" && a.categoria.length > 0 && a.categoria.length <= 40) {
       resumo.acoesPorCategoria[a.categoria] = (resumo.acoesPorCategoria[a.categoria] ?? 0) + 1;
+      if (a.outcomeMestre === "acerto" || a.outcomeMestre === "acerto_critico") {
+        resumo.sucessosPorCategoria[a.categoria] = (resumo.sucessosPorCategoria[a.categoria] ?? 0) + 1;
+      }
     }
     if (typeof a.sangueGasto === "number" && Number.isSafeInteger(a.sangueGasto) && a.sangueGasto >= 0) {
       resumo.sangueGasto += a.sangueGasto;
