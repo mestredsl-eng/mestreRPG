@@ -867,6 +867,60 @@ try {
   await ocupanteLote60.waitFor({ timeout: 7000 });
   t("jogador recebe ocupantes além da primeira página sem duplicação",
     await ocupanteLote60.count() === 1);
+
+  const viagemRealtime = await req(BASE, "POST",
+    `/campaigns/${c.campId}/personagens/${personagemJogador}/deslocamento`, {
+      cookie: jogador.cookie,
+      body: {
+        toPlaceId: lugarC,
+        modo: "caminhada",
+        requestId: crypto.randomUUID(),
+        contexto: { finalidade: "voltar_para_casa" },
+      },
+    });
+  t("jogador solicita viagem válida para testar sincronização de cena",
+    viagemRealtime.status === 201, JSON.stringify(viagemRealtime.json));
+  if (viagemRealtime.status === 201 && viagemRealtime.json?.deslocamento?.id) {
+    const viagemId = viagemRealtime.json.deslocamento.id;
+    const autorizacaoRealtime = await req(BASE, "POST",
+      `/campaigns/${c.campId}/deslocamentos/${viagemId}/decidir`,
+      { cookie: c.cookieMestre, body: { acao: "autorizar" } });
+    t("Mestre autoriza viagem de regressão Socket.IO", autorizacaoRealtime.status === 200,
+      JSON.stringify(autorizacaoRealtime.json));
+    const inicioRealtime = autorizacaoRealtime.status === 200
+      ? await req(BASE, "POST", `/campaigns/${c.campId}/deslocamentos/${viagemId}/iniciar`,
+        { cookie: c.cookieMestre })
+      : { status: 0, json: {} };
+    t("viagem de regressão entra em andamento", inicioRealtime.status === 200,
+      JSON.stringify(inicioRealtime.json));
+    const conclusaoRealtime = inicioRealtime.status === 200
+      ? await req(BASE, "POST", `/campaigns/${c.campId}/deslocamentos/${viagemId}/concluir`,
+        { cookie: c.cookieMestre })
+      : { status: 0, json: {} };
+    t("Mestre conclui viagem e o servidor confirma persistência", conclusaoRealtime.status === 200,
+      JSON.stringify(conclusaoRealtime.json));
+    if (conclusaoRealtime.status === 200) {
+      await pageJogador.waitForFunction(() =>
+        document.querySelector(".mapa-cena-visao-local")?.textContent?.trim() === "Rua em Frente",
+      null, { timeout: 10000 });
+      t("mapa do jogador atualiza após concluir viagem sem refresh manual",
+        await pageJogador.locator(".mapa-cena-visao-local").textContent() === "Rua em Frente");
+
+      const reposicionamentoRealtime = await req(BASE, "POST",
+        `/campaigns/${c.campId}/personagens/${personagemJogador}/reposicionar`, {
+          cookie: c.cookieMestre, body: { placeId: lugarA },
+        });
+      t("Mestre reposiciona personagem para testar segunda invalidação",
+        reposicionamentoRealtime.status === 200, JSON.stringify(reposicionamentoRealtime.json));
+      if (reposicionamentoRealtime.status === 200) {
+        await pageJogador.waitForFunction(() =>
+          document.querySelector(".mapa-cena-visao-local")?.textContent?.trim() === "Praça da Cena",
+        null, { timeout: 10000 });
+        t("mapa do jogador atualiza após reposicionamento sem refresh manual",
+          await pageJogador.locator(".mapa-cena-visao-local").textContent() === "Praça da Cena");
+      }
+    }
+  }
   t("sem erros de página para jogador", errosJogador.length === 0, errosJogador.join(" | "));
 
   const dbRetratoArquivo = abrirDb(BANCO);

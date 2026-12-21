@@ -23,10 +23,13 @@ try {
     campanha: "Campanha Residência Geográfica",
     ficha: false,
     personagemMestre: false,
-    jogadores: { j1: "residencia_jogador" },
+    jogadores: { j1: "residencia_jogador", j2: "residencia_proprietario_revogado" },
   });
   const jogador = c.jogadores.j1;
   const personagemId = c.novoPersonagem(jogador.membershipId, "Explorador de Brasília");
+  const personagemProprietarioRevogado = c.novoPersonagem(
+    c.jogadores.j2.membershipId, "Personagem de Associação Revogada",
+  );
   const origemId = crypto.randomUUID();
   const ancoraId = crypto.randomUUID();
   const isoladoId = crypto.randomUUID();
@@ -82,6 +85,26 @@ try {
   const lerJogador = await req(BASE,"GET",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{cookie:jogador.cookie});
   assert.equal(lerJogador.status,200,JSON.stringify(lerJogador.json));
   assert.equal(lerJogador.json.residencia.displayName,homePayload.displayName);
+
+  const definirResidenciaOutroJogador = await req(BASE,"PUT",
+    `/campaigns/${c.campId}/personagens/${personagemProprietarioRevogado}/residencia`,
+    { cookie:c.cookieMestre, body:homePayload });
+  assert.equal(definirResidenciaOutroJogador.status,200);
+  const dbRevogacao = abrirDb(BANCO);
+  try {
+    dbRevogacao.prepare("UPDATE memberships SET status='removido' WHERE id=?")
+      .run(c.jogadores.j2.membershipId);
+  } finally { dbRevogacao.close(); }
+  const residenciaProprietarioRevogado = await req(BASE,"GET",
+    `/campaigns/${c.campId}/personagens/${personagemProprietarioRevogado}/residencia`,
+    { cookie:jogador.cookie });
+  assert.equal(residenciaProprietarioRevogado.status,404,
+    "jogador ativo não pode ler residência de personagem cuja associação foi removida");
+  const dbRestauracaoMembership = abrirDb(BANCO);
+  try {
+    dbRestauracaoMembership.prepare("UPDATE memberships SET status='ativo' WHERE id=?")
+      .run(c.jogadores.j2.membershipId);
+  } finally { dbRestauracaoMembership.close(); }
 
   const alterarJogador = await req(BASE,"PUT",`/campaigns/${c.campId}/personagens/${personagemId}/residencia`,{
     cookie:jogador.cookie,body:homePayload,

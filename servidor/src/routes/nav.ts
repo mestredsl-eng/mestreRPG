@@ -1229,7 +1229,12 @@ navRouter.get("/deslocamentos/:id", requirePapel("mestre", "jogador"), async (re
   res.json({ deslocamento: isMestre(req) ? pedidoMestre(p) : pedidoPublico(p) });
 });
 
-async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], p: Pedido) => { status?: number; erro?: string } | null) {
+async function transicaoPedido(
+  req: Request,
+  res: Response,
+  fn: (tx: Parameters<Parameters<typeof db.transaction>[0]>[0], p: Pedido) => { status?: number; erro?: string } | null,
+  depoisCommit?: () => void,
+) {
   const cid = campanhaId(req);
   const p0 = await carregarPedido(cid, req.params.id);
   if (!p0) return erro(res, 404, "deslocamento_inexistente");
@@ -1256,6 +1261,8 @@ async function transicaoPedido(req: Request, res: Response, fn: (tx: Parameters<
     deslocamento: isMestre(req) ? pedidoMestre(atual!) : pedidoPublico(atual!),
     ...(dadosAtuais.destinoArquivado ? { destinoArquivado: true } : {}),
   });
+  // Executa efeitos externos somente depois do commit SQLite confirmado.
+  depoisCommit?.();
 }
 
 const acoesDeslocamento = {
@@ -1397,7 +1404,7 @@ const acoesDeslocamento = {
         antes: { status: p.status }, depois: { status: "concluido", toPlaceId: p.toPlaceId },
       });
       return null;
-    });
+    }, () => emitirCampanha(campanhaId(req), "mapa:atualizado", {}));
   },
   interromper: async (req: Request, res: Response) => {
     const parsed = motivoSchema.safeParse(req.body ?? {});
@@ -1573,22 +1580,41 @@ function projetarResidencia(row: ResidenciaRow) {
     source: "OpenStreetMap", etapaFinal: "aproximada",
   };
 }
-async function personagemResidenciaPermitida(
-  cid: string, characterId: string, req: Request,
-): Promise<boolean> {
-  const personagem = await carregarPersonagem(cid, characterId);
-  if (!personagem) return false;
-  if (isMestre(req)) return true;
-  if (personagem.isNpc || !(STATUS_PERSONAGEM_OK as readonly string[]).includes(personagem.status)) return false;
-  const membership = await db.select({ userId: memberships.userId, role: memberships.role, status: memberships.status })
-    .from(memberships).where(and(
-      eq(memberships.id, personagem.membershipId),
-      eq(memberships.campaignId, cid),
-    )).get();
-  return membership?.userId === req.usuario!.id
-    && membership.role === "jogador"
-    && membership.status === "ativo"
-    && req.membership?.id === personagem.membershipId;
+function lerResidenciaAutorizadaNaTx(
+  cid: string,
+  characterId: string,
+  req: Request,
+): { autorizada: boolean; residencia?: ResidenciaRow } {
+  return db.$client.transaction(() => {
+    const personagem = db.$client.prepare(
+      "SELECT membership_id, is_npc, status FROM characters WHERE id = ? AND campaign_id = ?",
+    ).get(characterId, cid) as {
+      membership_id: string | null; is_npc: number; status: string;
+    } | undefined;
+    if (!personagem) return { autorizada: false };
+
+    if (!isMestre(req)) {
+      if (personagem.is_npc || !(STATUS_PERSONAGEM_OK as readonly string[]).includes(personagem.status)) {
+        return { autorizada: false };
+      }
+      const membership = db.$client.prepare(
+        "SELECT user_id, role, status FROM memberships WHERE id = ? AND campaign_id = ?",
+      ).get(personagem.membership_id, cid) as {
+        user_id: string; role: string; status: string;
+      } | undefined;
+      if (membership?.user_id !== req.usuario!.id
+        || membership.role !== "jogador"
+        || membership.status !== "ativo"
+        || req.membership?.id !== personagem.membership_id) {
+        return { autorizada: false };
+      }
+    }
+
+    const residencia = db.$client.prepare(
+      "SELECT cr.*, wp.nome AS anchor_place_name FROM character_residences cr LEFT JOIN world_places wp ON wp.id = cr.anchor_place_id AND wp.campaign_id = cr.campaign_id WHERE cr.campaign_id = ? AND cr.character_id = ?",
+    ).get(cid, characterId) as ResidenciaRow | undefined;
+    return { autorizada: true, ...(residencia ? { residencia } : {}) };
+  })();
 }
 
 navRouter.get("/geocodificar", requirePapel("mestre"), async (req, res) => {
@@ -1610,14 +1636,10 @@ navRouter.get("/geocodificar", requirePapel("mestre"), async (req, res) => {
 navRouter.get("/personagens/:characterId/residencia", requirePapel("mestre", "jogador"), async (req, res) => {
   const cid = campanhaId(req);
   const characterId = req.params.characterId;
-  if (!await personagemResidenciaPermitida(cid, characterId, req)) {
-    return erro(res, 404, "personagem_inexistente");
-  }
-  const row = db.$client.prepare(
-    "SELECT cr.*, wp.nome AS anchor_place_name FROM character_residences cr LEFT JOIN world_places wp ON wp.id = cr.anchor_place_id AND wp.campaign_id = cr.campaign_id WHERE cr.campaign_id = ? AND cr.character_id = ?",
-  ).get(cid, characterId) as ResidenciaRow | undefined;
+  const leitura = lerResidenciaAutorizadaNaTx(cid, characterId, req);
+  if (!leitura.autorizada) return erro(res, 404, "personagem_inexistente");
   res.setHeader("Cache-Control", "private, no-store");
-  return res.json({ residencia: row ? projetarResidencia(row) : null });
+  return res.json({ residencia: leitura.residencia ? projetarResidencia(leitura.residencia) : null });
 });
 
 navRouter.put("/personagens/:characterId/residencia", requirePapel("mestre"), async (req, res) => {
@@ -1694,6 +1716,7 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
   if (!lugar) return erro(res, 404, "lugar_inexistente");
   const agora = new Date();
   const resultado: { movimento?: ResultadoTorporMovimento; erro?: string } = {};
+  let localizacaoAlterada = false;
   db.transaction((tx) => {
     const atual = tx.select({ currentPlaceId: characters.currentPlaceId }).from(characters)
       .where(and(eq(characters.id, char.id), eq(characters.campaignId, cid))).limit(1).get();
@@ -1704,6 +1727,7 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
       );
       resultado.movimento = movimento;
       if (!movimento.ok) return;
+      localizacaoAlterada = true;
     }
     tx.update(characters).set({ currentPlaceId: lugar.id, updatedAt: agora })
       .where(and(eq(characters.id, char.id), eq(characters.campaignId, cid))).run();
@@ -1725,6 +1749,7 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
     caixaoAcompanhou: resultado.movimento?.ok ? resultado.movimento.caixaoAcompanhou : false,
     torporInterrompido: resultado.movimento?.ok ? resultado.movimento.torporInterrompido : false,
   }, { campaignId: cid });
+  if (localizacaoAlterada) emitirCampanha(cid, "mapa:atualizado", {});
   res.json({ personagem: { id: char.id, currentPlaceId: lugar.id } });
 });
 
