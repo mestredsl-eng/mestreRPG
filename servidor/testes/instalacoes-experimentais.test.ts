@@ -199,6 +199,8 @@ test("EXP-1 compartimenta instalação, tarefa, finalidade, local e recursos",as
   assert.equal(projecaoStaffAutorizado.occupantCharacterId,null,
     "grant de localização não libera ocupantes");
   assert.equal((more.localizacao as Record<string,unknown>).enderecoLivre,null);
+  assert.equal("descricao" in (more.localizacao as Record<string,unknown>),false,
+    "grant de localização não revela a descrição privada do imóvel");
   assert.equal("id" in (more.localizacao as Record<string,unknown>),false,
     "grant de endereço não revela ID interno de imóvel");
   assert.equal("worldPlaceId" in (more.localizacao as Record<string,unknown>),false,
