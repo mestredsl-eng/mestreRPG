@@ -199,6 +199,238 @@ function fichaDoParticipanteNaTx(
   };
 }
 
+type SnapshotXp = ReturnType<typeof criarSnapshotAvaliacaoXpRodada>;
+
+function objetoXp(valor: unknown): Record<string, unknown> | null {
+  return valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Record<string, unknown> : null;
+}
+
+function numeroFichaXp(valor: unknown): number | null {
+  return typeof valor === "number" && Number.isFinite(valor) && valor >= 0 ? valor : null;
+}
+
+/**
+ * Congela a ficha aprovada que representa cada participante neste encontro.
+ * A identidade é vinculada ao ator/membership no momento da criação; editar
+ * updatedAt ou aprovar outra ficha depois não reatribui ações já realizadas.
+ */
+function congelarPersonagensXpNaTx(
+  tx: Tx, campaignId: string, participantes: ParticipanteResolvido[],
+): { porAtor: Record<string, string>; motivos: string[] } {
+  const porAtor: Record<string, string> = {};
+  const motivos: string[] = [];
+  for (const participante of participantes) {
+    const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante);
+    if (!ficha) {
+      motivos.push("ficha_indisponivel:" + participante.atorId);
+      continue;
+    }
+    porAtor[participante.atorId] = ficha.characterId;
+  }
+  return { porAtor, motivos };
+}
+
+/**
+ * Captura os fatos dos seis grupos aprovados no início de cada rodada:
+ * progressão/geração/tier; quantidade; sobrevivência; capacidade ofensiva;
+ * recursos/uso; capacidades especiais. Dados não são convertidos em
+ * dificuldade/risco porque a escala numérica correspondente ainda não foi
+ * aprovada. O snapshot é exclusivo do Mestre e fica congelado no encontro.
+ */
+function capturarAvaliacaoXpRodadaNaTx(
+  tx: Tx,
+  campaignId: string,
+  encontroId: string,
+  participantes: ParticipanteResolvido[],
+  dadosEncontro: Record<string, unknown>,
+  rodada: number,
+  origem: "inicio_encontro" | "inicio_rodada",
+): SnapshotXp {
+  const capturadaEm = new Date().toISOString();
+  const perfis: PerfilPersonagemXpRodada[] = [];
+  const motivos = Array.isArray(dadosEncontro.__xpMotivosIdentidade)
+    ? (dadosEncontro.__xpMotivosIdentidade as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  const resolucoes = Array.isArray(dadosEncontro.resolucoes) ? dadosEncontro.resolucoes : [];
+  const acoes = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+
+  for (const participante of participantes) {
+    const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante, dadosEncontro);
+    if (!ficha) {
+      motivos.push("ficha_historica_indisponivel:" + participante.atorId);
+      continue;
+    }
+    const regras = ficha.regras;
+    if (!regras) {
+      motivos.push("regras_indisponiveis:" + ficha.characterId);
+      continue;
+    }
+    const dados = ficha.dadosRow;
+    const equipamentos = tx.select().from(equipmentEntries)
+      .where(eq(equipmentEntries.characterId, ficha.characterId)).all();
+    const inventario = tx.select().from(inventoryEntries)
+      .where(eq(inventoryEntries.characterId, ficha.characterId)).all();
+    const categoria = categoriaEspecieMorte(ficha.estrutura, dados, regras.config.sangue).categoria;
+    const estadoVampiro = Object.prototype.hasOwnProperty.call(dados, "__vampiro")
+      ? lerEstadoVampiro(dados) : null;
+    const tierRaw = objetoXp(dados.__npcTier);
+    const tierValor = tierRaw?.tier ?? dados.__npcTier;
+    const tier = participante.tipo !== "npc" ? "comum"
+      : tierValor === "boss" || tierValor === "mvp" || tierValor === "deus" ? tierValor : "comum";
+
+    const estatisticas: EstatisticaFichaXp[] = [];
+    for (const campo of todosCampos(ficha.estrutura)) {
+      const valor = dados[campo.id];
+      const semantico = typeof campo.semantico === "string" ? campo.semantico : "nao_classificado";
+      const regraKind = typeof campo.regraKind === "string" ? campo.regraKind
+        : typeof campo.regra?.kind === "string" ? campo.regra.kind : null;
+      const regraKey = typeof campo.regra?.key === "string" ? campo.regra.key : null;
+      const base = {
+        campoId: campo.id,
+        rotulo: campo.label,
+        semantico,
+        categoria: typeof campo.categoria === "string" ? campo.categoria : null,
+        regraKind,
+        regraKey,
+      };
+      const nivel = numeroFichaXp(valor);
+      if (nivel !== null) {
+        estatisticas.push({ ...base, elementoKey: null, valor: nivel });
+      } else if (Array.isArray(valor)) {
+        for (const item of valor) {
+          const elemento = objetoXp(item);
+          const nivelItem = numeroFichaXp(elemento?.nivel);
+          const key = typeof elemento?.key === "string" ? elemento.key : null;
+          if (nivelItem === null || !key) continue;
+          estatisticas.push({
+            ...base,
+            campoId: campo.id + ":" + key,
+            rotulo: campo.label + " — " + (typeof elemento?.nome === "string" ? elemento.nome : key),
+            elementoKey: key,
+            valor: nivelItem,
+          });
+        }
+      }
+    }
+    const poderes = estatisticas.filter((item) =>
+      item.regraKind === "poder" || item.semantico === "poder",
+    );
+
+    const pools: Record<string, number> = {};
+    const camposTeste = [
+      ["forca", "Força"], ["destreza", "Destreza"], ["armas_fogo", "Armas de Fogo"],
+      ["armas_brancas", "Armas Brancas"], ["luta", "Luta"], ["humanidade", "Humanidade"],
+      ["coragem", "Coragem"], ["auto_controlhe", "Auto Controlhe"],
+    ] as const;
+    for (const [chave, rotulo] of camposTeste) {
+      pools[chave] = nivelCampoFicha(ficha.estrutura, dados, chave, rotulo)?.nivel ?? 0;
+    }
+
+    const armas = [
+      ...equipamentos.map((item) => ({
+        id: item.id, nome: item.name, data: item.data, kind: item.kind,
+        origem: "equipamento" as const, quantidade: 1, equipada: item.equipped,
+      })),
+      ...inventario.map((item) => ({
+        id: item.id, nome: item.name, data: item.data, kind: null,
+        origem: "inventario" as const,
+        quantidade: Number.isFinite(item.quantity) ? Math.max(0, Math.floor(item.quantity)) : 0,
+        equipada: false,
+      })),
+    ].flatMap((item) => {
+      const tipo = tipoArmaDoCadastro(item.data, item.kind, regras);
+      if (!tipo) return [];
+      const arma = armaDeCadastro(item.data, tipo, item.nome, regras);
+      return [{
+        id: item.id,
+        nome: item.nome,
+        origem: item.origem,
+        tipo,
+        danoMaximo: arma.danoMaximo ?? null,
+        lados: arma.lados ?? null,
+        quantidade: item.quantidade,
+        equipada: item.equipada,
+      }];
+    });
+
+    const sangue = lerSangue(dados);
+    const vitalidade = resumoVitalidade(regras.config.vitalidade, dados);
+    const hpMaximoAtual = hpMaximo(regras.config.hp, ficha.estrutura, dados);
+    const hpAtual = hpAtualEfetivo(regras.config.hp, ficha.estrutura, dados);
+    const defesa = poolDefesa(ficha);
+    const protecaoArmadura = dadosProtecaoArmadura(equipamentos.filter((item) => item.equipped));
+    const protecaoNatural = dadosProtecaoNaturalEspecie(categoria);
+    const acoesRodada = resumirAcoesPersonagemXp({
+      characterId: ficha.characterId,
+      atorId: participante.atorId,
+      rodada,
+      resolucoes,
+      acoes,
+    });
+    const imunidadesConhecidas = categoria === "V" || categoria === "L"
+      ? ["armas_comuns_e_desarmado"] : [];
+    const emTorpor = estadoVampiro?.torporDentroCaixao === true;
+    const fraquezasConhecidas = emTorpor
+      ? ["fogo", "luz_solar", "consagrado", "sobrenatural"] : [];
+
+    perfis.push({
+      atorId: participante.atorId,
+      characterId: ficha.characterId,
+      nome: ficha.nome,
+      tipo: participante.tipo,
+      tier,
+      geracao: estadoVampiro?.geracao ?? null,
+      especie: categoria,
+      progressao: { estatisticas, geracao: estadoVampiro?.geracao ?? null, tier },
+      sobrevivencia: {
+        hpMaximo: hpMaximoAtual,
+        hpAtual,
+        vitalidadeNivel: lerVitalidade(dados).nivel,
+        vitalidadeNome: vitalidade?.nome ?? null,
+        penalidadeVitalidade: vitalidade?.penalidadeDados ?? null,
+        bloqueiaAcoes: vitalidade?.bloqueiaAcoes ?? null,
+        poolEsquiva: defesa.pool,
+        defesaGenerica: defesa.generico,
+        protecaoArmadura,
+        protecaoNatural,
+      },
+      ofensiva: { pools, armas, poderes },
+      recursos: {
+        sangueSaldo: sangue.valido ? sangue.estado.saldo : null,
+        sangueValido: sangue.valido,
+        acoes: acoesRodada,
+      },
+      capacidadesEspeciais: {
+        imunidadesConhecidas,
+        fraquezasConhecidas,
+        naturezaOculta: null,
+        emTorpor,
+        caixaoDestruido: !!estadoVampiro?.caixaoDestruidoEm,
+        poderesAtivos: poderes,
+      },
+    });
+  }
+
+  const participantesOrdenados = [...perfis].sort((a, b) =>
+    a.tipo.localeCompare(b.tipo) || a.characterId.localeCompare(b.characterId),
+  );
+  const baseHash = {
+    versao: 1, rodada, capturadaEm, origem,
+    participantes: participantesOrdenados,
+    motivosIncompletude: motivos,
+  };
+  const hash = createHash("sha256").update(JSON.stringify(baseHash)).digest("hex");
+  return criarSnapshotAvaliacaoXpRodada({
+    rodada,
+    capturadaEm,
+    origem,
+    participantes: participantesOrdenados,
+    motivosIncompletude: motivos,
+    hash,
+  });
+}
+
 function municaoTipoDaArma(armaData: unknown): string | null {
   const d = (typeof armaData === "object" && armaData !== null ? armaData : {}) as Record<string, unknown>;
   const c = (typeof d.combate === "object" && d.combate !== null ? d.combate : d) as Record<string, unknown>;
