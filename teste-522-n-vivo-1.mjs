@@ -1279,8 +1279,8 @@ try {
       saldoAntes: saldoRevogacaoAntes, saldoDepois: saldoRevogacaoDepois, vehicleRevogado }));
 
 
-  // A invalidação cancela a corrida e replana a viagem como pendente neste tick.
-  // A caminhada recebe ETA e inicia no avanço seguinte, sem mover o passageiro.
+  // A invalidação encerra a viagem neste tick. Qualquer fallback só pode
+  // ser planejado em um avanço posterior, sem mover o passageiro no cancelamento.
   r = await avanca("nv5-app-revogacao-caminhada");
   const viagemRevogacaoFallback = lerDados(passengerRevogado).__viagem;
   t("R-1b após cancelar app, próxima fatia inicia caminhada sem motorista nem cobrança",
@@ -1319,7 +1319,8 @@ try {
   r = await avanca("nv5-app-motorista-arquivado");
   t("R2-1 motorista arquivado invalida app, cancela corrida e preserva origem do passageiro",
     corridaArquivamento.emprego.status < 300 && !!corridaArquivamento.rideId
-      && lerDados(corridaArquivamento.passenger).__viagem?.status === "pendente"
+      && lerDados(corridaArquivamento.passenger).__viagem?.status === "cancelada"
+      && lerDados(corridaArquivamento.passenger).__viagem?.motivo === "recurso_transporte_indisponivel"
       && !lerDados(corridaArquivamento.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaArquivamento.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaArquivamento.passenger)?.p === placeA,
@@ -1347,7 +1348,8 @@ try {
   r = await avanca("nv5-app-motorista-morto");
   t("R2-3 motorista morto invalida app, cancela corrida e preserva origem do passageiro",
     corridaMorte.emprego.status < 300 && !!corridaMorte.rideId
-      && lerDados(corridaMorte.passenger).__viagem?.status === "pendente"
+      && lerDados(corridaMorte.passenger).__viagem?.status === "cancelada"
+      && lerDados(corridaMorte.passenger).__viagem?.motivo === "recurso_transporte_indisponivel"
       && !lerDados(corridaMorte.passenger).__viagem?.rideId
       && q1("select status from ride_requests where id=?", corridaMorte.rideId)?.status === "cancelada_pelo_motorista"
       && q1("select current_place_id p from characters where id=?", corridaMorte.passenger)?.p === placeA,
@@ -1424,7 +1426,8 @@ try {
     ? q1("select balance_cents b from financial_accounts where id=?", contaPagadoraEfetiva)?.b
     : null;
   t("S-2 agenda removida cancela viagem e estorna reserva integralmente",
-    r.status === 200 && viagemPublicaCancelada?.status === "pendente"
+    r.status === 200 && viagemPublicaCancelada?.status === "cancelada"
+      && viagemPublicaCancelada?.motivo === "recurso_transporte_indisponivel"
       && !viagemPublicaCancelada?.bookingId
       && statusBookingPublico === "cancelada" && saldoPublicoEstornado === saldoComAssentoAntes,
     JSON.stringify({ status: r.status, viagem: viagemPublicaCancelada,
