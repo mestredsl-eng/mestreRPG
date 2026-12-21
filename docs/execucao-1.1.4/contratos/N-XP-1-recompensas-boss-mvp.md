@@ -92,10 +92,12 @@ Regras de proteção:
 
 ### Limites reais que ainda impedem automação integral
 
-- A evidência de combate persistida nesta branch mede ataques, dano aplicado/recebido/absorvido, defesas e esquivas. Ela ainda não registra com cobertura completa cura/recuperação, controle/enfraquecimento, suporte/benefícios, objetivos, movimentação, interação e demais ações táticas.
-- Os cinco valores de avaliação por personagem e os fatores de dificuldade/risco de cada rodada ainda são complementados pelo Mestre no formulário. São identificados na proposta como `complemento_mestre`, acompanhados de justificativa e auditoria; não são apresentados como medição automática.
-- Portanto, o fluxo atual consegue calcular e conceder após aprovação com esses complementos, mas **a pontuação integral automática e a derivação automática de dificuldade/risco ainda não estão concluídas**. Falta instrumentar e validar essas fontes no fluxo real de combate sem inventar coeficientes, custos de ação, oportunidades ou escalas.
-- A seleção por membership respeita o snapshot e não soma fichas diferentes; no estado atual do combate, a identidade da ficha ativa precisa continuar sendo auditada quando houver troca de personagem durante o encontro.
+- A evidência automática validada cobre ataques tentados, defesas tentadas, esquivas como parte da defesa, movimentos efetivamente gastos, HP realmente removido e dano efetivamente absorvido pela proteção. A proposta deriva no servidor **quantidade** (ataques + defesas + movimentos) e **impacto tático observável** (HP removido + dano absorvido); o cliente não pode enviar nem substituir esses dois números.
+- O combate ainda não possui registro canônico completo para cura/recuperação durante encontro, controle/enfraquecimento, suporte/benefícios, objetivos, interação e demais ações táticas. Esses eventos não podem ser presumidos a partir de mudanças genéricas de ficha ou de recursos fora do contexto do encontro.
+- O Mestre ainda complementa objetivos, momento crítico e resultado coletivo por personagem, com justificativa. Dificuldade e risco também continuam como fatores por rodada informados pelo Mestre: embora o contrato defina as dimensões que deverão ser consideradas, a fórmula, a normalização, as escalas e os coeficientes numéricos não foram adjudicados. Nenhum número automático é inventado.
+- A proposta identifica a origem como `automatica_parcial` e congela os dois indicadores calculados, os complementos do Mestre e os fatores por rodada. O saldo permanece inalterado até aprovação explícita.
+- Portanto, o fluxo de configuração, cálculo parcial, proposta, ajuste/rejeição/aprovação e concessão canônica está implementado; **a pontuação integral automática e a derivação automática de dificuldade/risco ainda não estão concluídas**. Falta instrumentar e validar as fontes ausentes no fluxo real de combate, além de adjudicar suas escalas sem inventar custos, oportunidades ou coeficientes.
+- A seleção por membership respeita o snapshot e não soma fichas diferentes; a regra de seleção posterior permanece maior contribuição e, em empate exato, primeira participação cronológica.
 
 
 ## Decisões do Dono — quiz de XP (2026-12-19)
