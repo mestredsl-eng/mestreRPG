@@ -232,9 +232,30 @@ try {
           check(`${prefixo}: teclado retorna a navegacao`, true);
         }
         await rolarAteItem(page, ultima);
+        const diagnosticoUltimaAba = await page.evaluate((el) => {
+          const nav = document.querySelector("nav.topo-nav");
+          const grupo = el?.parentElement;
+          const nr = nav?.getBoundingClientRect();
+          const ir = el?.getBoundingClientRect();
+          return {
+            scrollLeft: nav?.scrollLeft,
+            scrollWidth: nav?.scrollWidth,
+            clientWidth: nav?.clientWidth,
+            maxScroll: nav ? nav.scrollWidth - nav.clientWidth : null,
+            nav: nr && { left: nr.left, right: nr.right },
+            grupo: grupo && {
+              width: grupo.getBoundingClientRect().width,
+              scrollWidth: grupo.scrollWidth,
+              clientWidth: grupo.clientWidth,
+              flex: getComputedStyle(grupo).flex,
+              flexWrap: getComputedStyle(grupo).flexWrap,
+            },
+            ultimaAba: ir && { left: ir.left, right: ir.right, width: ir.width },
+          };
+        }, await ultima.elementHandle());
         check(`${prefixo}: ultima aba alcançável e enquadrada`,
           await itemEnquadrado(page, ultima),
-          JSON.stringify({ count: await abas.count(), controls: medicao.controls }));
+          JSON.stringify({ count: await abas.count(), controls: medicao.controls, ...diagnosticoUltimaAba }));
         const ultimaId = await ultima.getAttribute("id");
         await abas.first().focus();
         await abas.first().press("End");
