@@ -942,24 +942,6 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       return { tipo: "repetido", totalXp: loteExistente.totalXp, parcelas: loteExistente.itens } as const;
     }
 
-    const itensAplicados: Array<{ characterId: string; quantidade: number; saldoResultante: number }> = [];
-    for (const plano of planos) {
-      const aplicado = aplicarXp(plano.dados, plano.quantidade, {
-        tipo: "concessao",
-        motivo: "Recompensa pela derrota de " + proposta.desafio.tier.toUpperCase() + " " + proposta.desafio.nome + " no encontro " + (encontro.nome ?? encontro.id),
-        autorId: req.usuario!.id,
-        autorNome,
-        loteRequestId,
-      });
-      tx.update(characters).set({ data: aplicado.dados, updatedAt: agora })
-        .where(eq(characters.id, plano.characterId)).run();
-      itensAplicados.push({
-        characterId: plano.characterId,
-        quantidade: plano.quantidade,
-        saldoResultante: aplicado.estado.saldo,
-      });
-    }
-
     const dadosDesafio = objeto(desafio.personagem.data) ?? {};
     const marcadorDesafio = {
       campanhaId: campaignId,
@@ -979,6 +961,24 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     )).run();
     if (atualizacaoDesafio.changes !== 1) {
       return { tipo: "falha", status: 409, erro: "O desafio mudou ou saiu da campanha antes de selar a recompensa" } as const;
+    }
+
+    const itensAplicados: Array<{ characterId: string; quantidade: number; saldoResultante: number }> = [];
+    for (const plano of planos) {
+      const aplicado = aplicarXp(plano.dados, plano.quantidade, {
+        tipo: "concessao",
+        motivo: "Recompensa pela derrota de " + proposta.desafio.tier.toUpperCase() + " " + proposta.desafio.nome + " no encontro " + (encontro.nome ?? encontro.id),
+        autorId: req.usuario!.id,
+        autorNome,
+        loteRequestId,
+      });
+      tx.update(characters).set({ data: aplicado.dados, updatedAt: agora })
+        .where(eq(characters.id, plano.characterId)).run();
+      itensAplicados.push({
+        characterId: plano.characterId,
+        quantidade: plano.quantidade,
+        saldoResultante: aplicado.estado.saldo,
+      });
     }
 
     tx.insert(xpLotes).values({
