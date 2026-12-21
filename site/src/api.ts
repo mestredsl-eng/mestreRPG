@@ -1277,6 +1277,37 @@ export const api = {
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  // Geocodificação e residência de personagem (#600): moradia é registro
+  // próprio; não escreve em characters.data nem altera residencePropertyId.
+  geocodificarEndereco: (cid: string, consulta: string) =>
+    requisicao<{ resultados: ResultadoGeocodificacaoEndereco[]; atribuicao: string }>(
+      `/campaigns/${cid}/geocodificar?q=${encodeURIComponent(consulta)}`,
+    ),
+  personagemResidencia: (cid: string, characterId: string) =>
+    requisicao<{ residencia: ResidenciaPersonagem | null }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+    ),
+  personagemResidenciaDefinir: (cid: string, characterId: string, dados: {
+    anchorPlaceId: string; displayName: string; city?: string | null; country?: string | null;
+    lat: number; lon: number; osmType: string; osmId: string;
+    osmClass?: string | null; osmCategory?: string | null;
+  }) => requisicao<{ residencia: ResidenciaPersonagem }>(
+    `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+    { method: "PUT", body: JSON.stringify(dados) },
+  ),
+  personagemResidenciaRemover: (cid: string, characterId: string) =>
+    requisicao<{ ok: boolean; removida: boolean }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/residencia`,
+      { method: "DELETE" },
+    ),
+  deslocamentoCriar: (cid: string, characterId: string, dados: {
+    toPlaceId: string; modo: "caminhada" | "veiculo_proprio" | "transporte_publico";
+    requestId: string; contexto?: Record<string, unknown>;
+  }) => requisicao<{ deslocamento: { id: string; status: string } }>(
+    `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/deslocamento`,
+    { method: "POST", body: JSON.stringify(dados) },
+  ),
+
   // Marcadores narrativos do mapa (#555) — gestão exclusiva do Mestre.
   listarMarcadoresMapa: (cid: string, opcoes: { cursor?: string; limite?: number } = {}) => {
     const params = new URLSearchParams();
@@ -1285,7 +1316,23 @@ export const api = {
     return requisicao<{ marcadores: MarcadorMapa[]; proximoCursorMarcadores: string | null }>(
       `/campaigns/${cid}/mapa/marcadores?${params.toString()}`);
   },
-  // Projeção de marcadores para um personagem (jogador) — sem campos administrativos.
+  // Projeção completa da cena por personagem — o servidor aplica alcance e ACL.
+  mapaCenaPersonagem: (cid: string, characterId: string, opcoes: {
+    cursorMarcadores?: string;
+    limiteMarcadores?: number;
+    cursorPersonagens?: string;
+    limitePersonagens?: number;
+    visaoMestre?: boolean;
+  } = {}) => {
+    const params = new URLSearchParams({ personagem: characterId });
+    if (opcoes.cursorMarcadores) params.set("cursorMarcadores", opcoes.cursorMarcadores);
+    if (opcoes.cursorPersonagens !== undefined) params.set("cursorPersonagens", opcoes.cursorPersonagens);
+    if (opcoes.visaoMestre) params.set("visao", "mestre");
+    params.set("limiteMarcadores", String(opcoes.limiteMarcadores ?? 100));
+    params.set("limitePersonagens", String(opcoes.limitePersonagens ?? 50));
+    return requisicao<MapaCenaPersonagem>(`/campaigns/${cid}/mapa?${params.toString()}`);
+  },
+  // Compatibilidade do editor: mantém o retorno de marcadores da projeção de habitante.
   listarMarcadoresMapaPersonagem: (cid: string, characterId: string, opcoes: { cursor?: string; limite?: number } = {}) => {
     const params = new URLSearchParams({ personagem: characterId });
     if (opcoes.cursor) params.set("cursorMarcadores", opcoes.cursor);
@@ -1338,8 +1385,14 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/contas`, { method: "POST", body: JSON.stringify(dados) }),
 
   // ---- Transporte por aplicativo (F9g) ----
-  corridasLugares: (cid: string) =>
-    requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(`/campaigns/${cid}/lugares?limite=200`),
+  corridasLugares: (cid: string, cursor?: string, busca?: string) => {
+    const params = new URLSearchParams({ limite: "50", comPosicao: "true" });
+    if (cursor) params.set("cursor", cursor);
+    if (busca?.trim()) params.set("busca", busca.trim());
+    return requisicao<{ lugares: LugarCampanha[]; nextCursor: string | null }>(
+      `/campaigns/${cid}/lugares?${params.toString()}`,
+    );
+  },
   corridasMinhas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
     const params = new URLSearchParams({ limite: String(opcoes.limite ?? 50), offset: String(opcoes.offset ?? 0) });
     return requisicao<{
@@ -2819,6 +2872,7 @@ export interface LugarCampanha {
   organId?: string | null;
   shopId?: string | null;
   mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
   data?: Record<string, unknown>;
   arquivado?: boolean;
 }
@@ -2843,6 +2897,7 @@ export interface LugarInput {
   posX?: number | null;
   posY?: number | null;
   mapaFileId?: string | null;
+  imagemCenaFileId?: string | null;
   data?: Record<string, unknown>;
 }
 
@@ -2861,6 +2916,37 @@ export interface CaminhoCampanha {
   geometria: PontoCaminho[];
   distanciaMetros?: number | null;
   arquivado?: boolean;
+}
+export interface ResultadoGeocodificacaoEndereco {
+  displayName: string;
+  lat: number;
+  lon: number;
+  osmType: string;
+  osmId: string;
+  osmClass: string | null;
+  osmCategory: string | null;
+  city: string | null;
+  country: string | null;
+}
+export interface ResidenciaPersonagem {
+  id: string;
+  campaignId: string;
+  characterId: string;
+  anchorPlaceId: string;
+  anchorPlaceName?: string | null;
+  displayName: string;
+  city: string | null;
+  country: string | null;
+  lat: number;
+  lon: number;
+  osmType: string;
+  osmId: string;
+  osmClass: string | null;
+  osmCategory: string | null;
+  createdAt: number;
+  updatedAt: number;
+  source: "OpenStreetMap";
+  etapaFinal: "aproximada";
 }
 export interface CaminhoInput {
   origemPlaceId: string;
@@ -2910,6 +2996,55 @@ export interface MarcadorMapaPersonagem {
   createdAt: string;
   updatedAt: string;
 }
+/** Projeção geográfica autorizada para um personagem (N-MAPA-2). */
+export interface DeslocamentoMapaVisivel {
+  estado: "em_transito" | "aguardando";
+  modoTransporte: string | null;
+  finalidade: string | null;
+  origemTrechoPlaceId: string | null;
+  destinoTrechoPlaceId: string | null;
+  objetivoPlaceId: string | null;
+  routeId: string | null;
+}
+
+export interface PersonagemMapaVisivel {
+  id: string;
+  nome: string;
+  placeId: string | null;
+  papel: "npc" | "jogador";
+  self?: boolean;
+  especie?: string | null;
+  especieCategoria?: string | null;
+  emprego?: string | null;
+  retrato?: RetratoPersonagem | null;
+  deslocamento: DeslocamentoMapaVisivel | null;
+}
+
+/** Resposta da cena local: somente o alcance perceptível do personagem consultado. */
+export interface MarcadorCenaMapa {
+  id: string;
+  tipo: TipoMarcadorMapa;
+  titulo: string;
+  descricao: string;
+  placeId: string | null;
+  posX: number | null;
+  posY: number | null;
+  arquivado?: boolean;
+}
+
+export interface MapaCenaPersonagem {
+  alcance: string[];
+  lugares: { id: string; nome: string; tipo: string; posX: number | null; posY: number | null; imagemCenaFileId?: string | null }[];
+  npcs: PersonagemMapaVisivel[];
+  jogadores: PersonagemMapaVisivel[];
+  proprio: PersonagemMapaVisivel | null;
+  marcadores: MarcadorCenaMapa[];
+  proximoCursorMarcadores: string | null;
+  proximoCursorPersonagens: string | null;
+  fase?: unknown;
+  visao: "mestre" | "habitante";
+}
+
 export interface MarcadorMapaInput {
   tipo: TipoMarcadorMapa;
   titulo: string;
