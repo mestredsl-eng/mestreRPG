@@ -326,6 +326,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       esquivasBemSucedidas: item.metrica.esquivasBemSucedidas,
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
+      acoesPorCategoria: item.metrica.acoesPorCategoria,
       poderesUsados: item.metrica.poderesUsados,
       sangueGasto: item.metrica.sangueGasto,
       rodadas: item.metrica.rodadas,
@@ -369,7 +370,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       const rodada = i + 1;
       return resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
+        acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
       };
     }),
