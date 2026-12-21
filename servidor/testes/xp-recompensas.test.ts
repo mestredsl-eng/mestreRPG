@@ -48,9 +48,10 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       movimentos: 4,
       danoAplicado: 18,
       danoAbsorvido: 5,
+      curaAplicada: 7,
     }), {
       quantidade: 11,
-      impactoTatico: 23,
+      impactoTatico: 30,
     });
   });
 
@@ -64,6 +65,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       movimentos: 0,
       danoAplicado: 0,
       danoAbsorvido: 0,
+      curaAplicada: 0,
     }), { quantidade: 1, impactoTatico: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0.5,
