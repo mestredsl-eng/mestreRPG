@@ -149,6 +149,7 @@ function perfilSnapshotXp(input: {
       emTorpor: false,
       caixaoDestruido: false,
       poderesAtivos: [],
+      defeitos: [],
     },
   };
 }
