@@ -164,3 +164,12 @@ Regras de proteção:
 ### Limite técnico que permanece bloqueado
 
 Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade e risco por rodada. Ainda não há decisão formal de escala, normalização, função de combinação ou coeficientes numéricos que converta esses fatos em multiplicadores. Assim, a tela mantém os fatores numéricos como complemento explícito do Mestre e não os rotula como automáticos. Da mesma forma, tentativas/êxitos de controle, suporte e objetivos são registrados, mas o valor mecânico de seus efeitos só poderá ser quantificado quando os respectivos subsistemas produzirem eventos tipados de magnitude/resultado canônicos. Não usar heurística ou coeficiente improvisado.
+
+### Seleção explícita de várias fichas do mesmo jogador — #567
+
+- A entrada de participante jogador aceita `membershipId` e, opcionalmente, `characterId`. Quando o mesmo jogador participa com mais de uma ficha, cada personagem precisa ser indicado explicitamente; fichas repetidas, de outra membership, de outra campanha, NPC ou não aprovadas são recusadas.
+- Cada ficha explícita recebe um `atorId` próprio (`jogador:<membershipId>:<characterId>), iniciativa e economia independentes. O `refId` continua sendo a membership, permitindo agrupar as fichas para a regra de uma única recompensa por jogador.
+- O servidor congela `atorId → characterId` em `combat_encounters.data.__xpPersonagens`; movimento, ataque, testes D10 e snapshots resolvem a mesma ficha histórica. Alterar `updatedAt` ou aprovar outra ficha durante o encontro não muda o vínculo.
+- A proposta conserva métricas separadas por ficha e a função de cálculo seleciona a maior contribuição dentro da membership; empate exato usa a primeira participação cronológica. Nunca soma fichas e nunca paga mais de uma parcela para a mesma membership.
+- Encontros legados sem `characterId` explícito seguem o ator antigo baseado na membership; o mapa de identidade ausente é tratado como legado, e não como prova de seleção múltipla. Novos encontros com seleção múltipla usam o identificador por ficha.
+- Homologação HTTP/SQLite em `servidor/testes/combate-participantes-http.test.ts` cobre duas fichas da mesma membership, identidade congelada, ficha pertencente a outra membership e duplicação da mesma ficha. Testes do sumarizador validam a separação das duas identidades explícitas e rejeitam ficha divergente.
