@@ -3,8 +3,8 @@ import { flushSync } from "react-dom";
 import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
-  type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel, type EncontroCombateMesa,
-  type VttState, type TokenVtt, arquivoUrl,
+  type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -68,6 +68,124 @@ function rotuloCategoriaAcao(categoria: string | null | undefined): string | nul
 interface Props {
   campaignId: string;
   campanha: CampanhaResumo | null;
+}
+
+function PainelEncontrosCombate({
+  campaignId,
+  personagens,
+  encontros,
+  aoCriado,
+  aoErro,
+}: {
+  campaignId: string;
+  personagens: PersonagemResumo[];
+  encontros: EncontroCombateMesa[];
+  aoCriado: (encontro: EncontroCombateMesa) => void;
+  aoErro: (mensagem: string) => void;
+}) {
+  const [nome, setNome] = useState("");
+  const [local, setLocal] = useState("");
+  const [dados, setDados] = useState("1");
+  const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [salvando, setSalvando] = useState(false);
+
+  const elegiveis = personagens.filter((p) =>
+    p.status === "aprovada"
+    && (p.isNpc ? p.npcRevelado === true : typeof p.membershipId === "string" && p.membershipId.length > 0),
+  );
+  const selecionadosValidos = selecionados.filter((id) => elegiveis.some((p) => p.id === id));
+  const quantidadeDados = Number(dados);
+  const dadosValidos = Number.isInteger(quantidadeDados) && quantidadeDados >= 1 && quantidadeDados <= 10;
+
+  const alternar = (id: string, marcado: boolean) => {
+    setSelecionados((atuais) => marcado
+      ? (atuais.includes(id) || atuais.length >= 50 ? atuais : [...atuais, id])
+      : atuais.filter((atual) => atual !== id));
+  };
+
+  const criar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (salvando) return;
+    if (!dadosValidos) { aoErro("Use de 1 a 10 dados d20 por participante."); return; }
+    const escolhidos = elegiveis.filter((p) => selecionadosValidos.includes(p.id));
+    const participantes: ParticipanteEntradaCombate[] = escolhidos.flatMap((p) => {
+      if (p.isNpc) return [{ tipo: "npc" as const, characterId: p.id }];
+      if (!p.membershipId) return [];
+      return [{ tipo: "jogador" as const, membershipId: p.membershipId, characterId: p.id }];
+    });
+    if (participantes.length === 0) {
+      aoErro("Selecione pelo menos uma ficha aprovada para iniciar o encontro.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const resposta = await api.criarEncontroCombate(campaignId, {
+        nome: nome.trim() || undefined,
+        local: local.trim() || undefined,
+        dados: quantidadeDados,
+        participantes,
+        requestId: crypto.randomUUID(),
+      });
+      aoCriado(resposta.encontro);
+      setNome("");
+      setLocal("");
+      setSelecionados([]);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível criar o encontro.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <section className="cartao">
+      <h3>Encontros de combate</h3>
+      <p className="meta">O Mestre escolhe cada ficha que entra no combate. O mesmo jogador pode participar com mais de um personagem; cada ficha terá iniciativa, turno e economia separados. A recompensa XP continua limitada a uma ficha por jogador.</p>
+      <form className="formulario" onSubmit={(e) => void criar(e)}>
+        <div className="grade-2">
+          <label>Nome do encontro
+            <input value={nome} maxLength={200} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Emboscada no beco" />
+          </label>
+          <label>Local
+            <input value={local} maxLength={300} onChange={(e) => setLocal(e.target.value)} placeholder="Local do combate" />
+          </label>
+        </div>
+        <label>Dados d20 por ficha
+          <input type="number" min="1" max="10" step="1" value={dados} onChange={(e) => setDados(e.target.value)} />
+        </label>
+        <fieldset className="lista-meta" style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 10 }}>
+          <legend>Fichas participantes ({selecionadosValidos.length}/50)</legend>
+          {elegiveis.length === 0 && <p className="meta">Nenhuma ficha aprovada e visível está disponível para o encontro.</p>}
+          {elegiveis.map((p) => (
+            <label className="check" key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0" }}>
+              <input
+                type="checkbox"
+                checked={selecionadosValidos.includes(p.id)}
+                disabled={!selecionadosValidos.includes(p.id) && selecionadosValidos.length >= 50}
+                onChange={(e) => alternar(p.id, e.target.checked)}
+              />
+              <span>{p.isNpc ? "NPC" : "Jogador"} · {p.name} · {p.isNpc ? (p.npcRevelado ? "visível" : "oculto") : (p.displayName ?? p.dono ?? "Jogador")}</span>
+            </label>
+          ))}
+        </fieldset>
+        <button type="submit" disabled={salvando || selecionadosValidos.length === 0 || !dadosValidos}>
+          {salvando ? "Criando encontro…" : "Criar encontro e congelar fichas"}
+        </button>
+      </form>
+      <div className="lista-meta">
+        <strong>Encontros ativos ({encontros.length})</strong>
+        {encontros.length === 0
+          ? <p className="meta">Nenhum encontro ativo.</p>
+          : encontros.map((encontro) => (
+            <article key={encontro.id} style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
+              <strong>{encontro.nome ?? "Encontro sem nome"}</strong>
+              <p className="meta">Rodada {encontro.rodada} · {encontro.participantes.length} ficha(s)</p>
+              <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
+            </article>
+          ))}
+      </div>
+    </section>
+  );
 }
 
 interface TimerView { status?: string; remainingMs?: number; totalMs?: number; endsAt?: number; servidorAgora?: number }
@@ -1209,6 +1327,18 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
 
         {/* coluna direita: painéis */}
         <div className="mesa-lateral">
+          {ehMestreAtual && sessaoAtual.status !== "encerrada" && (
+            <PainelEncontrosCombate
+              campaignId={campaignId}
+              personagens={personagens}
+              encontros={encontrosCombate}
+              aoCriado={(encontro) => setEncontrosCombate((atuais) => [
+                encontro,
+                ...atuais.filter((atual) => atual.id !== encontro.id),
+              ])}
+              aoErro={reportarErro}
+            />
+          )}
           {/* turno */}
           <section className="cartao">
             <h3>Turno</h3>
