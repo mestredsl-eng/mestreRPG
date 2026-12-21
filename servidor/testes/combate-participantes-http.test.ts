@@ -129,9 +129,14 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(resposta.status, 201, await resposta.clone().text());
     const corpo = await resposta.json() as {
       encontro: {
+        id: string;
+        rodada: number;
         ordem: string[];
         participantes: { atorId: string; nome: string; tipo: string; refId: string; characterId?: string }[];
-        data: { __xpPersonagens: Record<string, string> };
+        data: {
+          __xpPersonagens: Record<string, string>;
+          __xpRodadas: { rodada: number; completa: boolean; motivosIncompletude: string[] }[];
+        };
       };
     };
     const { encontro } = corpo;
@@ -149,8 +154,22 @@ describe("combate — várias fichas de uma membership", () => {
       encontro.participantes.map((p) => p.nome).sort(),
       ["Ficha A", "Ficha B"],
     );
+    assert.equal(encontro.data.__xpRodadas[0].rodada, 1);
 
-    const leituraJogador = await requisicao("GET", base + "/" + (encontro as { id?: string }).id, undefined, TOKEN_JOGADOR);
+    const primeiroAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
+    assert.equal(primeiroAvanco.status, 200, await primeiroAvanco.clone().text());
+    assert.equal((await primeiroAvanco.json() as { encontro: { rodada: number } }).encontro.rodada, 1);
+    const segundoAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
+    assert.equal(segundoAvanco.status, 200, await segundoAvanco.clone().text());
+    const rodadaSeguinte = await segundoAvanco.json() as {
+      encontro: { rodada: number; data: { __xpRodadas: { rodada: number; completa: boolean; motivosIncompletude: string[] }[] } };
+    };
+    assert.equal(rodadaSeguinte.encontro.rodada, 2);
+    assert.deepEqual(rodadaSeguinte.encontro.data.__xpRodadas.map((snapshot) => snapshot.rodada), [1, 2]);
+    assert.ok(!rodadaSeguinte.encontro.data.__xpRodadas[1].completa,
+      "a captura identifica a ausência do template de ficha no fixture, sem fingir snapshot completo");
+
+    const leituraJogador = await requisicao("GET", base + "/" + encontro.id, undefined, TOKEN_JOGADOR);
     assert.equal(leituraJogador.status, 200, await leituraJogador.clone().text());
     const encontroPublico = (await leituraJogador.json() as {
       encontro: {
