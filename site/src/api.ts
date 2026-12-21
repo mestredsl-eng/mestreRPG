@@ -157,6 +157,7 @@ export interface PropostaRecompensaXp {
      fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
      justificativas: Record<string, string>;
      indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number }>;
+     objetivosAutomaticos?: Record<string, number>;
    };
   calculo: {
     tier: TierRecompensaXp;
@@ -214,6 +215,7 @@ export interface MetricasObservadasXp {
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   sucessosPorCategoria: Record<string, number>;
+  objetivosD10Concluidos: number;
   poderesUsados: number;
   sangueGasto: number;
   municaoConsumida: number;
