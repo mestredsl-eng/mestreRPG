@@ -13,14 +13,15 @@ const CHAR_A = "char-combate-multi-a";
 const CHAR_B = "char-combate-multi-b";
 const CHAR_OUTRO = "char-combate-multi-outro";
 const TOKEN_MESTRE = "token-combate-multi-mestre";
+const TOKEN_JOGADOR = "token-combate-multi-jogador";
 
 let db!: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema!: typeof import("../src/db/schema.js");
 let servidor: Server | undefined;
 let baseUrl = "";
 
-async function requisicao(method: string, path: string, body?: unknown) {
-  const headers: Record<string, string> = { authorization: "Bearer " + TOKEN_MESTRE };
+async function requisicao(method: string, path: string, body?: unknown, token = TOKEN_MESTRE) {
+  const headers: Record<string, string> = { authorization: "Bearer " + token };
   const init: RequestInit = { method, headers };
   if (body !== undefined) {
     headers["content-type"] = "application/json";
@@ -35,6 +36,7 @@ before(async () => {
   schema = await import("../src/db/schema.js");
   const { hashToken } = await import("../src/lib/password.js");
   const tokenHash = await hashToken(TOKEN_MESTRE);
+  const tokenHashJogador = await hashToken(TOKEN_JOGADOR);
   const agora = new Date();
 
   db.insert(schema.users).values([
@@ -64,10 +66,16 @@ before(async () => {
     },
   ]).run();
 
-  db.insert(schema.authSessions).values({
-    id: "sess-combate-multi-mestre", userId: MESTRE_ID, tokenHash,
-    expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
-  }).run();
+  db.insert(schema.authSessions).values([
+    {
+      id: "sess-combate-multi-mestre", userId: MESTRE_ID, tokenHash,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+    {
+      id: "sess-combate-multi-jogador", userId: JOGADOR_ID, tokenHash: tokenHashJogador,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+  ]).run();
 
   db.insert(schema.characters).values([
     {
@@ -141,6 +149,21 @@ describe("combate — várias fichas de uma membership", () => {
       encontro.participantes.map((p) => p.nome).sort(),
       ["Ficha A", "Ficha B"],
     );
+
+    const leituraJogador = await requisicao("GET", base + "/" + (encontro as { id?: string }).id, undefined, TOKEN_JOGADOR);
+    assert.equal(leituraJogador.status, 200, await leituraJogador.clone().text());
+    const encontroPublico = (await leituraJogador.json() as {
+      encontro: {
+        data?: unknown;
+        participantes: { atorId: string; characterId?: string }[];
+      };
+    }).encontro;
+    assert.equal(encontroPublico.data, undefined, "dados internos de XP não podem ser enviados ao jogador");
+    assert.ok(encontroPublico.participantes.every((p) => p.characterId === undefined),
+      "IDs reais das fichas não podem ser revelados no elenco público");
+    assert.ok(encontroPublico.participantes.every((p) => !p.atorId.includes(CHAR_A) && !p.atorId.includes(CHAR_B)),
+      "atores públicos são opacos e não incluem IDs de ficha");
+
   });
 
   it("rejeita uma ficha aprovada pertencente a outra membership", async () => {
