@@ -609,6 +609,40 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const aposReplay = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal(((aposReplay?.data as Record<string, unknown>).__xp as { saldo: number }).saldo, 120);
+
+    // Um novo encontro não pode premiar de novo o mesmo Boss já derrotado
+    // e recompensado nesta campanha, ainda que tenha outro ID de encontro.
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_DUPLICADO_ID,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro duplicado do mesmo Boss",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+      ],
+      data: {
+        resolucoes: [],
+        acoes: [],
+        __xpPersonagens: identidadesXpEncontro,
+        __xpRodadas: [snapshotXpDoEncontro()],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }).run();
+    const tentativaFarm = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-farm-duplicado",
+      encontroId: ENCONTRO_DUPLICADO_ID,
+    });
+    assert.equal(tentativaFarm.status, 409, await tentativaFarm.clone().text());
+    assert.equal((await tentativaFarm.json() as { codigo: string }).codigo, "desafio_ja_recompensado");
+
     db.insert(schema.combatEncounters).values({
       id: ENCONTRO_REJEICAO_ID,
       campaignId: CAMPANHA_ID,
