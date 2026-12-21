@@ -67,6 +67,7 @@ async function requisicao(
 }
 
 before(async () => {
+  process.env.MESTRE_AUTOSAVE_DEBOUNCE_MS = "60000";
   const temporario = await criarBancoTemporario();
   db = temporario.db;
   schema = await import("../src/db/schema.js");
@@ -215,20 +216,20 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
 
     const acessoJogador = await requisicao("PUT", base + "/config", configuracao, TOKEN_JOGADOR);
-    assert.equal(acessoJogador.status, 403, await acessoJogador.text());
+    assert.equal(acessoJogador.status, 403, await acessoJogador.clone().text());
 
     const propostaSemConfig = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(propostaSemConfig.status, 409);
     assert.equal((await propostaSemConfig.json() as { codigo: string }).codigo, "configuracao_xp_ausente");
 
     const configurada = await requisicao("PUT", base + "/config", configuracao);
-    assert.equal(configurada.status, 200, await configurada.text());
+    assert.equal(configurada.status, 200, await configurada.clone().text());
     const respostaConfig = await configurada.json() as { ok: boolean; revisao: number; configuracao: unknown };
     assert.equal(respostaConfig.ok, true);
     assert.equal(respostaConfig.revisao, 1);
 
     const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
-    assert.equal(evidenciaResp.status, 200, await evidenciaResp.text());
+    assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
     const evidencia = await evidenciaResp.json() as {
       evidencia: { acoesContadas: number };
       participantes: { characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }[];
@@ -251,7 +252,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(tentativaAdulterada.status, 400, "cliente não pode escolher indicadores calculados do combate");
 
     const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
-    assert.equal(respostaProposta.status, 201, await respostaProposta.text());
+    assert.equal(respostaProposta.status, 201, await respostaProposta.clone().text());
     const criada = await respostaProposta.json() as {
       replay: boolean;
       proposta: {
@@ -282,7 +283,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       motivo: "Ajuste adjudicado pelo Mestre para homologar o fluxo.",
       parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 120 }],
     });
-    assert.equal(ajuste.status, 200, await ajuste.text());
+    assert.equal(ajuste.status, 200, await ajuste.clone().text());
     assert.equal((await ajuste.json() as { proposta: { parcelasAjustadas: { quantidade: number }[] } }).proposta.parcelasAjustadas[0].quantidade, 120);
 
     const antesAprovacao = db.select().from(schema.characters)
@@ -292,7 +293,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
 
     const requestAprovacao = "aprovacao-xp-http-0001";
     const aprovada = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
-    assert.equal(aprovada.status, 200, await aprovada.text());
+    assert.equal(aprovada.status, 200, await aprovada.clone().text());
     const resultadoAprovacao = await aprovada.json() as {
       ok: boolean; replay: boolean; totalXp: number;
       parcelas: { characterId: string; quantidade: number; saldoResultante: number }[];
