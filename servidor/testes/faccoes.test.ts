@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { eq } from "drizzle-orm";
 import * as schema from "../src/db/schema.js";
-import { mestreAtivoNaTx, membershipAtivaNaTx } from "../src/lib/faccoes.js";
+import { idsFaccoesVisiveisParaPersonagemNaTx, mestreAtivoNaTx, membershipAtivaNaTx } from "../src/lib/faccoes.js";
 
 test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async () => {
   const dir = mkdtempSync(join(tmpdir(), "mestre-faccoes-"));
@@ -42,6 +42,7 @@ test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async 
     ]).run();
     db.insert(schema.characters).values([
       {id:"pca",campaignId:"c1",membershipId:"ma",name:"A",data:{},overrides:{},status:"aprovada",isNpc:false,createdAt:now,updatedAt:now},
+      {id:"pca2",campaignId:"c1",membershipId:"ma",name:"A sem concessão",data:{},overrides:{},status:"aprovada",isNpc:false,createdAt:now,updatedAt:now},
       {id:"pcb",campaignId:"c1",membershipId:"mb",name:"B",data:{},overrides:{},status:"aprovada",isNpc:false,createdAt:now,updatedAt:now},
       {id:"pcdraft",campaignId:"c1",membershipId:"ma",name:"Rascunho A",data:{},overrides:{},status:"rascunho",isNpc:false,createdAt:now,updatedAt:now},
       {id:"pcreaberta",campaignId:"c1",membershipId:"ma",name:"Reaberta A",data:{},overrides:{},status:"reaberta",isNpc:false,createdAt:now,updatedAt:now},
@@ -88,6 +89,17 @@ test("SOC-1 separa ACL de filiação, função, autoridade e evidência", async 
       {id:"gereaberta",campaignId:"c1",factionId:"secret",factionMemberId:"fmreaberta",targetType:"existencia",
         targetId:"__existencia__",status:"ativa",grantedByMembershipId:"mm",grantedAt:now,createdAt:now},
     ]).run();
+    const faccoesVisiveis=(characterId:string)=>db.transaction(tx=>idsFaccoesVisiveisParaPersonagemNaTx(tx,{
+      campaignId:"c1",membershipId:"ma",characterId,
+    }));
+    assert.deepEqual(faccoesVisiveis("pca"),["public","secret"],
+      "a ficha com concessão individual descobre sua facção restrita e as facções de campanha");
+    assert.deepEqual(faccoesVisiveis("pca2"),["public"],
+      "outra ficha da mesma conta não herda a concessão de existência da primeira");
+    assert.equal(faccoesVisiveis("pcdraft"),null,
+      "ficha em rascunho não pode listar facções nem receber grants por outro caminho");
+    assert.deepEqual(faccoesVisiveis("pcreaberta"),["public","secret"],
+      "ficha reaberta pode usar sua própria concessão de existência");
     assert.equal(view("jogador","ma","secret","pcdraft"),null,"concessão ligada a personagem em rascunho não libera existência");
     const reaberta=view("jogador","ma","secret","pcreaberta") as {faccao:{id:string}};
     assert.equal(reaberta.faccao.id,"secret","personagem reaberto permanece elegível conforme a regra canônica");

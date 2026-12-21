@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import type { Tx } from "./titularidade.js";
 import { characters, factionAccessGrants, factionEvidence, factionKnowledge, factionMembers, factions, memberships } from "../db/schema.js";
 
@@ -136,4 +136,58 @@ export function projetarFaccaoNaTx(tx: Tx, ctx: ContextoVisaoFaccao) {
       .where(and(eq(factionEvidence.campaignId,ctx.campaignId),eq(factionEvidence.factionId,ctx.factionId))).all();
   }
   return resultado;
+}
+
+export interface ContextoListaFaccoes {
+  campaignId: string;
+  membershipId: string;
+  characterId: string;
+}
+
+/**
+ * Lista somente facções cuja existência é conhecida pelo personagem
+ * selecionado. A concessão é por filiação de personagem, não por conta:
+ * nunca agrega permissões de outras fichas da mesma membership.
+ * Retorna null quando a ficha não pertence à membership/campanha ou
+ * não está em estado jogável; uma lista vazia é um personagem válido
+ * sem facções descobertas.
+ */
+export function idsFaccoesVisiveisParaPersonagemNaTx(
+  tx: Tx,
+  ctx: ContextoListaFaccoes,
+): string[] | null {
+  const [personagem] = tx.select({ id: characters.id }).from(characters).where(and(
+    eq(characters.id, ctx.characterId),
+    eq(characters.campaignId, ctx.campaignId),
+    eq(characters.membershipId, ctx.membershipId),
+    inArray(characters.status, ["aprovada", "reaberta"]),
+    eq(characters.isNpc, false),
+  )).limit(1).all();
+  if (!personagem) return null;
+
+  const membros = tx.select({ id: factionMembers.id })
+    .from(factionMembers).where(and(
+      eq(factionMembers.campaignId, ctx.campaignId),
+      eq(factionMembers.characterId, ctx.characterId),
+      eq(factionMembers.status, "ativo"),
+    )).all();
+  const membroIds = membros.map((membro) => membro.id);
+  const concedidas = membroIds.length
+    ? tx.select({ factionId: factionAccessGrants.factionId })
+      .from(factionAccessGrants).where(and(
+        eq(factionAccessGrants.campaignId, ctx.campaignId),
+        eq(factionAccessGrants.targetType, "existencia"),
+        eq(factionAccessGrants.targetId, CHAVE_CONHECIMENTO_EXISTENCIA),
+        eq(factionAccessGrants.status, "ativa"),
+        inArray(factionAccessGrants.factionMemberId, membroIds),
+      )).all().map((grant) => grant.factionId)
+    : [];
+  const visiveis = tx.select({ id: factions.id }).from(factions).where(and(
+    eq(factions.campaignId, ctx.campaignId),
+    eq(factions.status, "ativa"),
+    concedidas.length
+      ? or(eq(factions.discoveryScope, "campanha"), inArray(factions.id, [...new Set(concedidas)]))!
+      : eq(factions.discoveryScope, "campanha"),
+  )).all();
+  return visiveis.map((faccao) => faccao.id);
 }

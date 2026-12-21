@@ -10,10 +10,13 @@ import {
   campaigns, memberships, invitations, sheetTemplates, sheetVersions, characters, characterFields,
   ruleSets, ruleDefinitions, itemTemplates, inventoryEntries, equipmentEntries, vehicles, vehicleRentals,
   financialAccounts, moneyTransactions, shops, shopManagers, shopOffers, shopOrders, companies,
-  employments, companyManagers, jobOpenings, jobApplications,
+  employments, companyManagers, jobOpenings, jobApplications, properties,
+  experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
+  experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   combatEncounters, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
+  factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
 } from "../db/schema.js";
 
 export interface EstadoCampanha {
@@ -56,6 +59,20 @@ export interface EstadoCampanha {
   // Combate C1: opcional como deathOccurrences — pacotes antigos não
   // carregam o campo; restore trata ausência como lista vazia.
   combatEncounters?: (typeof combatEncounters.$inferSelect)[];
+  // SOC-1: facções ocultas — preservadas na exportação/restauração com
+  // ACL e escopo de campanha; replay não duplica estado.
+  factions: (typeof factions.$inferSelect)[];
+  factionMembers: (typeof factionMembers.$inferSelect)[];
+  factionKnowledge: (typeof factionKnowledge.$inferSelect)[];
+  factionAccessGrants: (typeof factionAccessGrants.$inferSelect)[];
+  factionEvidence: (typeof factionEvidence.$inferSelect)[];
+  properties?: (typeof properties.$inferSelect)[];
+  experimentalInstallations?: (typeof experimentalInstallations.$inferSelect)[];
+  experimentalInstallationStaff?: (typeof experimentalInstallationStaff.$inferSelect)[];
+  experimentalInstallationAccess?: (typeof experimentalInstallationAccess.$inferSelect)[];
+  experimentalInstallationTasks?: (typeof experimentalInstallationTasks.$inferSelect)[];
+  experimentalInstallationAssets?: (typeof experimentalInstallationAssets.$inferSelect)[];
+  experimentalInstallationSubjects?: (typeof experimentalInstallationSubjects.$inferSelect)[];
   // v1.1.4 contadores de mortes: ocorrências canônicas + atribuições.
   // Opcional para pacotes antigos. Quando mapMarkers também está ausente,
   // restore preserva o domínio atual de marcadores + ocorrências como unidade
@@ -104,6 +121,13 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     shopOffers: await db.select().from(shopOffers).where(eq(shopOffers.campaignId, campaignId)),
     shopOrders: await db.select().from(shopOrders).where(eq(shopOrders.campaignId, campaignId)),
     companies: await db.select().from(companies).where(eq(companies.campaignId, campaignId)),
+    properties: await db.select().from(properties).where(eq(properties.campaignId, campaignId)),
+    experimentalInstallations: await db.select().from(experimentalInstallations).where(eq(experimentalInstallations.campaignId, campaignId)),
+    experimentalInstallationStaff: await db.select().from(experimentalInstallationStaff).where(eq(experimentalInstallationStaff.campaignId, campaignId)),
+    experimentalInstallationAccess: await db.select().from(experimentalInstallationAccess).where(eq(experimentalInstallationAccess.campaignId, campaignId)),
+    experimentalInstallationTasks: await db.select().from(experimentalInstallationTasks).where(eq(experimentalInstallationTasks.campaignId, campaignId)),
+    experimentalInstallationAssets: await db.select().from(experimentalInstallationAssets).where(eq(experimentalInstallationAssets.campaignId, campaignId)),
+    experimentalInstallationSubjects: await db.select().from(experimentalInstallationSubjects).where(eq(experimentalInstallationSubjects.campaignId, campaignId)),
     employments: await db.select().from(employments).where(eq(employments.campaignId, campaignId)),
     // F6d 0072: settlements antes de obligations (referência lógica
     // settlement_id — mesma ordem do restaurar).
@@ -141,6 +165,12 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     worldPlaces: await db.select().from(worldPlaces).where(eq(worldPlaces.campaignId, campaignId)),
     worldRoutes: await db.select().from(worldRoutes).where(eq(worldRoutes.campaignId, campaignId)),
     mapMarkers: await db.select().from(mapMarkers).where(eq(mapMarkers.campaignId, campaignId)),
+    // SOC-1: facções ocultas — exportadas com ACL e escopo de campanha.
+    factions: await db.select().from(factions).where(eq(factions.campaignId, campaignId)),
+    factionMembers: await db.select().from(factionMembers).where(eq(factionMembers.campaignId, campaignId)),
+    factionKnowledge: await db.select().from(factionKnowledge).where(eq(factionKnowledge.campaignId, campaignId)),
+    factionAccessGrants: await db.select().from(factionAccessGrants).where(eq(factionAccessGrants.campaignId, campaignId)),
+    factionEvidence: await db.select().from(factionEvidence).where(eq(factionEvidence.campaignId, campaignId)),
   };
 }
 

@@ -235,11 +235,12 @@ try {
         check(`${prefixo}: ultima aba alcançável e enquadrada`,
           await itemEnquadrado(page, ultima),
           JSON.stringify({ count: await abas.count(), controls: medicao.controls }));
+        const ultimaId = await ultima.getAttribute("id");
         await abas.first().focus();
         await abas.first().press("End");
-        await page.waitForFunction(() =>
-          document.querySelector('[role="tab"][aria-selected="true"]')?.id === "aba-convites",
-        );
+        await page.waitForFunction((id) =>
+          document.querySelector('[role="tab"][aria-selected="true"]')?.id === id,
+        ultimaId);
         check(`${prefixo}: teclado End seleciona ultima aba`,
           await ultima.getAttribute("aria-selected") === "true");
         if (medicao.larguraConteudo > medicao.navClientWidth + 1) {

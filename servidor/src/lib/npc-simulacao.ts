@@ -22,6 +22,7 @@ import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
+import { lerEstadoVampiro } from "./vampiros.js";
 import {
   interagirNpcComNoticiaMemorizadaNaTx,
   lerNoticiasPublicasNpcNaTx,
@@ -783,6 +784,15 @@ export function materializarSimulacaoNpcNaTx(
             telemetria.erros++;
             ultimoErro = String(erro instanceof Error ? erro.message : erro).slice(0, 200);
           }
+          continue;
+        }
+        const vampiroTemMetadata = Object.prototype.hasOwnProperty.call(dadosOriginais, "__vampiro");
+        const vampiroEstado = lerEstadoVampiro(dadosOriginais);
+        // Vampiro no caixão não consome necessidades, trabalha, denuncia
+        // ou avança viagem por conta própria. Metadata reservada inválida
+        // também falha fechado e não autoriza movimento autônomo.
+        if (vampiroTemMetadata && (!vampiroEstado || vampiroEstado.torporDentroCaixao)) {
+          telemetria.pulados++;
           continue;
         }
         const simBruta = dadosOriginais.__simulacao;

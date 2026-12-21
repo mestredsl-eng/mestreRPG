@@ -14,7 +14,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
 import {
-  mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,projetarInstalacaoNaTx,
+  hashPayloadInstalacao,instalacaoAtivaNaTx,mestreAtivoInstalacaoNaTx,membershipAtivaInstalacaoNaTx,personagemJogavelNaTx,projetarInstalacaoNaTx,staffPodeExecutarTarefaNaTx,
 } from "../lib/instalacoes-experimentais.js";
 
 const db=getDb();
@@ -232,13 +232,11 @@ instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requireP
     if(!task)return {status:404,codigo:"tarefa_nao_encontrada"};
     if(task.status==="concluida"||task.status==="cancelada")return {status:409,codigo:"tarefa_encerrada_terminal"};
     if(m.role!=="mestre"){
+      if(!instalacaoAtivaNaTx(tx,cid(req),iid(req)))return {status:403,codigo:"instalacao_inativa"};
       if(d.status==="cancelada")return {status:403,codigo:"somente_mestre_cancela_tarefa"};
       if(!d.characterId)return {status:400,codigo:"personagem_obrigatorio"};
-      const [person]=tx.select({id:characters.id}).from(characters).where(and(
-        eq(characters.id,d.characterId),eq(characters.campaignId,cid(req)),
-        eq(characters.membershipId,m.id),eq(characters.isNpc,false),
-      )).limit(1).all();
-      if(!person)return {status:404,codigo:"personagem_nao_encontrado"};
+      if(!personagemJogavelNaTx(tx,cid(req),m.id,d.characterId))
+        return {status:404,codigo:"personagem_nao_encontrado"};
       if(!task.assignedStaffId)return {status:403,codigo:"tarefa_nao_atribuida"};
       const [staff]=tx.select({id:experimentalInstallationStaff.id}).from(experimentalInstallationStaff).where(and(
         eq(experimentalInstallationStaff.id,task.assignedStaffId),
@@ -247,13 +245,8 @@ instalacoesExperimentaisRouter.patch("/:installationId/tarefas/:taskId",requireP
         eq(experimentalInstallationStaff.status,"ativo"),
       )).limit(1).all();
       if(!staff)return {status:403,codigo:"tarefa_nao_atribuida_a_personagem"};
-      const taskGrants=tx.select({targetId:experimentalInstallationAccess.targetId})
-        .from(experimentalInstallationAccess).where(and(
-          eq(experimentalInstallationAccess.staffId,staff.id),
-          eq(experimentalInstallationAccess.scope,"tarefa"),
-          eq(experimentalInstallationAccess.status,"ativa"),
-        )).all();
-      if(!taskGrants.some(g=>g.targetId==="__all__"||g.targetId===task.id))return {status:403,codigo:"tarefa_sem_permissao"};
+      if(!staffPodeExecutarTarefaNaTx(tx,cid(req),iid(req),staff.id,task.id))
+        return {status:403,codigo:"tarefa_sem_permissao"};
     }
     if(task.status===d.status)return {status:200,replay:true};
     tx.update(experimentalInstallationTasks).set({status:d.status,updatedAt:new Date()})
@@ -278,7 +271,7 @@ instalacoesExperimentaisRouter.post("/:installationId/equipe",requirePapel("mest
   const r=db.transaction(tx=>{
     const m=membroAtivoNaTx(tx,req);
     if(!m||m.role!=="mestre")return semMestre();
-    const payloadHash=hash({actor:m.id,...d});
+    const payloadHash=hashPayloadInstalacao(iid(req),m.id,d);
     const [installation]=tx.select().from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
@@ -408,7 +401,7 @@ instalacoesExperimentaisRouter.post("/:installationId/tarefas",requirePapel("mes
   const r=db.transaction(tx=>{
     const m=membroAtivoNaTx(tx,req);
     if(!m||m.role!=="mestre")return semMestre();
-    const payloadHash=hash({actor:m.id,...d});
+    const payloadHash=hashPayloadInstalacao(iid(req),m.id,d);
     const [installation]=tx.select({id:experimentalInstallations.id,status:experimentalInstallations.status}).from(experimentalInstallations).where(and(
       eq(experimentalInstallations.id,iid(req)),eq(experimentalInstallations.campaignId,cid(req)),
     )).limit(1).all();
