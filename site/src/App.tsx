@@ -256,11 +256,17 @@ function Shell() {
       // e seus filhos excedem a caixa em breakpoints intermediários.
       const botoes = [...nav.querySelectorAll<HTMLButtonElement>(".topo-grupo button")]
         .filter((botao) => botao.getClientRects().length > 0);
+      // A homologação e a percepção visual usam o rótulo, não a caixa do
+      // botão. Medir o mesmo elemento evita desativar a seta antes de o texto
+      // inteiro estar dentro da janela horizontal.
+      const alvos = botoes.map((botao) =>
+        botao.querySelector<HTMLElement>("span:not(.contador-nao-lidas)") ?? botao,
+      );
       const navRect = nav.getBoundingClientRect();
       const limiteEsquerdo = navRect.left + nav.clientLeft;
       const limiteDireito = limiteEsquerdo + nav.clientWidth;
-      const primeiroRect = botoes[0]?.getBoundingClientRect();
-      const ultimoRect = botoes.at(-1)?.getBoundingClientRect();
+      const primeiroRect = alvos[0]?.getBoundingClientRect();
+      const ultimoRect = alvos.at(-1)?.getBoundingClientRect();
       const esquerda = !!primeiroRect && primeiroRect.left < limiteEsquerdo - 1;
       const direita = !!ultimoRect && ultimoRect.right > limiteDireito + 1;
       const overflow = esquerda || direita;
@@ -309,22 +315,18 @@ function Shell() {
     if (!nav) return;
     const botoes = [...nav.querySelectorAll<HTMLButtonElement>(".topo-grupo button")]
       .filter((botao) => botao.getClientRects().length > 0);
-    const alvo = direcao > 0 ? botoes.at(-1) : botoes[0];
-    if (!alvo) return;
-    const navRect = nav.getBoundingClientRect();
-    const limiteEsquerdo = navRect.left + nav.clientLeft;
-    const limiteDireito = limiteEsquerdo + nav.clientWidth;
-    const alvoRect = alvo.getBoundingClientRect();
-    // Desloca exatamente a distância que o botão-alvo está fora da janela.
-    // Não depende do scrollWidth agregado nem de estimativas dos grupos.
-    const delta = direcao > 0
-      ? Math.max(0, alvoRect.right - limiteDireito)
-      : Math.min(0, alvoRect.left - limiteEsquerdo);
-    // Setas são comandos discretos: evita animação suave concorrendo com
-    // cliques/teclado e com a atualização dos estados acessíveis.
+    const botaoAlvo = direcao > 0 ? botoes.at(-1) : botoes[0];
+    if (!botaoAlvo) return;
+    const alvo = botaoAlvo.querySelector<HTMLElement>("span:not(.contador-nao-lidas)") ?? botaoAlvo;
+    // Usa o mesmo rótulo que precisa ficar visível, deixando o navegador
+    // calcular o scrollport correto e o limite real do conteúdo.
     const comportamentoAnterior = nav.style.scrollBehavior;
     nav.style.scrollBehavior = "auto";
-    nav.scrollLeft += delta;
+    alvo.scrollIntoView({
+      block: "nearest",
+      inline: direcao > 0 ? "end" : "start",
+      behavior: "auto",
+    });
     window.requestAnimationFrame(() => {
       nav.style.scrollBehavior = comportamentoAnterior;
     });
