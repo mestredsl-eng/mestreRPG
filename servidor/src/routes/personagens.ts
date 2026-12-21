@@ -4,7 +4,7 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { characters, sheetTemplates, sheetVersions, memberships, users, tests, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
+import { characters, sheetTemplates, sheetVersions, memberships, users, tests, combatEncounters, moneyTransactions, financialAccounts, files, characterTransfers, auditLogs, internetPublicacoes, territories } from "../db/schema.js";
 import { avaliarMorte, morteVigente, noticiaMorteTexto, reverterMorte } from "../lib/morte.js";
 import { categoriaEspecieMorte, contadoresMortesDoPersonagem, registrarOcorrenciaMorteNaTx } from "../lib/mortes.js";
 import { materializarNecessidadesPersonagemNaTx, necessidadesProjetadasNaTx } from "../lib/necessidades.js";
@@ -1526,6 +1526,10 @@ const hpSchema = z.object({
   quantidade: z.number().optional(),
   motivo: z.string().max(300).optional(),
   naturezaDanoEspecial: z.enum(["fogo", "luz_solar", "consagrado", "sobrenatural"]).optional(),
+  // Recuperação dentro de combate: vínculo opcional a ação D10 já
+  // registrada no encontro. Não cria trilha paralela de HP/XP.
+  encontroId: z.string().trim().min(1).max(100).optional(),
+  testId: z.string().trim().min(1).max(100).optional(),
   // v1.1.4 contadores de mortes: vínculo declarado PELO MESTRE entre o
   // evento letal e os personagens algozes/suspeitos (crédito integral
   // por ocorrência, contrato §2.2.5–2.2.6). Só tem efeito quando o HP
@@ -1552,6 +1556,15 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
   const body = hpSchema.safeParse(req.body);
   if (!body.success) {
     res.status(400).json({ erro: "Dados inválidos", detalhes: body.error.issues });
+    return;
+  }
+  const vinculacaoCuraSolicitada = body.data.encontroId !== undefined || body.data.testId !== undefined;
+  if (vinculacaoCuraSolicitada && (!body.data.encontroId || !body.data.testId)) {
+    res.status(400).json({ erro: "Recuperação de combate exige encontroId e testId juntos" });
+    return;
+  }
+  if (vinculacaoCuraSolicitada && (body.data.acao !== "recuperar" || !ehMestre)) {
+    res.status(403).json({ erro: "Recuperação vinculada ao combate exige ação recuperar executada pelo Mestre" });
     return;
   }
   const regras = await carregarRegras(p.campaignId);
@@ -1618,6 +1631,62 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     const [atual] = tx.select().from(characters).where(eq(characters.id, p.id)).limit(1).all();
     if (!atual) { sumiu = true; return; }
     const dadosTx = (atual.data ?? {}) as Record<string, unknown>;
+    let vinculoCura: { encontroId: string; requestId: string; hash: string } | null = null;
+    if (vinculacaoCuraSolicitada) {
+      const [testeCura] = tx.select().from(tests).where(and(
+        eq(tests.id, body.data.testId!),
+        eq(tests.campaignId, p.campaignId),
+      )).limit(1).all();
+      const modifiers = testeCura?.modifiers && typeof testeCura.modifiers === "object" && !Array.isArray(testeCura.modifiers)
+        ? testeCura.modifiers as Record<string, unknown> : {};
+      const xpMeta = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object" && !Array.isArray(modifiers.__xpCombate)
+        ? modifiers.__xpCombate as Record<string, unknown> : null;
+      if (!testeCura || !xpMeta || xpMeta.encontroId !== body.data.encontroId
+        || (testeCura.status !== "rolado" && testeCura.status !== "decidido")) {
+        erroHp = "teste_de_cura_nao_vinculado_ou_nao_resolvido";
+        return;
+      }
+      const [encontroCura] = tx.select().from(combatEncounters).where(and(
+        eq(combatEncounters.id, body.data.encontroId!),
+        eq(combatEncounters.campaignId, p.campaignId),
+      )).limit(1).all();
+      if (!encontroCura || encontroCura.estado !== "ativo") {
+        erroHp = "encontro_de_cura_nao_ativo";
+        return;
+      }
+      const dadosEncontro = encontroCura.data && typeof encontroCura.data === "object" && !Array.isArray(encontroCura.data)
+        ? encontroCura.data as Record<string, unknown> : {};
+      const acoesEncontro = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+      const requestIdAcao = typeof xpMeta.requestId === "string" ? xpMeta.requestId : "";
+      const hashAcao = typeof xpMeta.hash === "string" ? xpMeta.hash : "";
+      const acaoCura = acoesEncontro.find((valor) =>
+        valor && typeof valor === "object" && !Array.isArray(valor)
+        && (valor as Record<string, unknown>).requestId === requestIdAcao,
+      ) as Record<string, unknown> | undefined;
+      const resultadoMestre = acaoCura?.outcomeMestre;
+      const faixaEfetiva = typeof resultadoMestre === "string" ? resultadoMestre : acaoCura?.faixa;
+      const categoriaCuraValida = acaoCura?.categoria === "cura" || acaoCura?.categoria === "suporte";
+      const estadoCuraValido = testeCura.status === "decidido"
+        ? acaoCura?.estado === "decidida" : acaoCura?.estado === "rolada";
+      if (!acaoCura || acaoCura.hash !== hashAcao || acaoCura.testId !== testeCura.id
+        || testeCura.characterId !== acaoCura.characterId || !categoriaCuraValida || !estadoCuraValido
+        || (faixaEfetiva !== "acerto" && faixaEfetiva !== "acerto_critico")
+        || Object.prototype.hasOwnProperty.call(acaoCura, "curaAplicada")) {
+        erroHp = "acao_de_cura_sem_sucesso_ou_ja_aplicada";
+        return;
+      }
+      const participantes = Array.isArray(encontroCura.participantes) ? encontroCura.participantes as {
+        tipo?: string; refId?: string; atorId?: string;
+      }[] : [];
+      const alvoNoEncontro = atual.isNpc === true
+        ? participantes.some((m) => m.tipo === "npc" && m.refId === atual.id && m.atorId === "npc:" + atual.id)
+        : participantes.some((m) => m.tipo === "jogador" && m.refId === atual.membershipId && m.atorId === atual.membershipId);
+      if (!alvoNoEncontro) {
+        erroHp = "alvo_da_cura_fora_do_encontro";
+        return;
+      }
+      vinculoCura = { encontroId: encontroCura.id, requestId: requestIdAcao, hash: hashAcao };
+    }
     if (Object.prototype.hasOwnProperty.call(dadosTx, CHAVE_VAMPIRO)) {
       const natureza = body.data.acao === "dano"
         ? body.data.naturezaDanoEspecial as NaturezaDanoEspecial | undefined
@@ -1639,6 +1708,10 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
     });
     if (erro) { erroHp = erro; return; }
     const deltaEfetivo = novo.atual - (estado?.atual ?? maxTx);
+    if (vinculoCura && (!Number.isSafeInteger(deltaEfetivo) || deltaEfetivo <= 0)) {
+      erroHp = "cura_de_combate_sem_recuperacao_efetiva";
+      return;
+    }
     let novosDados: Record<string, unknown> = { ...dadosTx, [CHAVE_HP]: novo };
     // Conversão de ferimentos: somente quando o HP caiu de fato e a
     // campanha habilitou a regra. O nível nunca desce automaticamente.
@@ -1729,6 +1802,42 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       processarCascataLinhagemVampiricaNaTx(tx, p.id, morte.morteNova.em);
     }
     tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
+    if (vinculoCura) {
+      const [encontroCura] = tx.select().from(combatEncounters).where(and(
+        eq(combatEncounters.id, vinculoCura.encontroId), eq(combatEncounters.campaignId, p.campaignId),
+      )).limit(1).all();
+      if (!encontroCura || encontroCura.estado !== "ativo") {
+        erroHp = "encontro_de_cura_nao_ativo";
+        return;
+      }
+      const dadosEncontro = encontroCura.data && typeof encontroCura.data === "object" && !Array.isArray(encontroCura.data)
+        ? encontroCura.data as Record<string, unknown> : {};
+      const acoesEncontro = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+      let encontrouAcao = false;
+      const acoesAtualizadas = acoesEncontro.map((valor) => {
+        if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+        const acao = valor as Record<string, unknown>;
+        if (acao.requestId !== vinculoCura!.requestId) return valor;
+        if (acao.hash !== vinculoCura!.hash || Object.prototype.hasOwnProperty.call(acao, "curaAplicada")) {
+          erroHp = "acao_de_cura_ja_aplicada_ou_divergente";
+          return valor;
+        }
+        encontrouAcao = true;
+        return {
+          ...acao,
+          curaAplicada: deltaEfetivo,
+          alvoCharacterId: p.id,
+          curaEm: agora.toISOString(),
+        };
+      });
+      if (erroHp || !encontrouAcao) {
+        erroHp = erroHp ?? "acao_de_cura_vinculada_ausente";
+        return;
+      }
+      tx.update(combatEncounters).set({
+        data: { ...dadosEncontro, acoes: acoesAtualizadas }, updatedAt: agora,
+      }).where(eq(combatEncounters.id, encontroCura.id)).run();
+    }
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
   });
   if (sumiu) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
