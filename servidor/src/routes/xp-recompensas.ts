@@ -234,6 +234,29 @@ function buscarDesafioNaTx(
       codigo: "desafio_nao_derrotado",
     } as const;
   }
+  // A morte é definitiva: o mesmo NPC não pode gerar outra recompensa
+  // em outro encontro da mesma campanha. O lote por encontro já protege
+  // replay; esta consulta cobre IDs de encontros diferentes e é revalidada
+  // tanto ao propor quanto no instante transacional da aprovação.
+  const encontrosEncerrados = tx.select({
+    id: combatEncounters.id,
+    data: combatEncounters.data,
+  }).from(combatEncounters).where(and(
+    eq(combatEncounters.campaignId, campaignId),
+    eq(combatEncounters.estado, "encerrado"),
+  )).all();
+  const recompensaAnterior = encontrosEncerrados.find((item) => {
+    if (item.id === encontro.id) return false;
+    const proposta = propostaDoEncontro(item.data);
+    return proposta?.status === "aprovada"
+      && proposta.desafio.characterId === characterId;
+  });
+  if (recompensaAnterior) {
+    return {
+      erro: "Este Boss/MVP/DEUS já teve recompensa aprovada nesta campanha; a derrota é definitiva e não pode ser explorada novamente",
+      codigo: "desafio_ja_recompensado",
+    } as const;
+  }
   return { personagem, tier } as const;
 }
 
