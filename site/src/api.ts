@@ -215,7 +215,7 @@ export interface MetricasObservadasXp {
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   sucessosPorCategoria: Record<string, number>;
-  objetivosD10Concluidos: number;
+  acoesObjetivoD10ComSucesso: number;
   poderesUsados: number;
   sangueGasto: number;
   municaoConsumida: number;
