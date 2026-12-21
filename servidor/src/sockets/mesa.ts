@@ -1945,6 +1945,57 @@ function socket_handlers(
               outcomeSugerido: res.d10?.faixa ?? null,
               updatedAt: agora,
             }).where(eq(tests.id, alvo.tRow.id)).run();
+
+            // A ação ligada ao encontro muda de pendente para rolada na
+            // MESMA transação da rolagem e do débito de Poder/Sangue.
+            // Assim, XP nunca observa o pedido como ação concluída sem
+            // resolução mecânica persistida.
+            const modifiersXp = alvo.tRow.modifiers && typeof alvo.tRow.modifiers === "object"
+              && !Array.isArray(alvo.tRow.modifiers)
+              ? alvo.tRow.modifiers as Record<string, unknown> : {};
+            const linkXp = modifiersXp.__xpCombate && typeof modifiersXp.__xpCombate === "object"
+              && !Array.isArray(modifiersXp.__xpCombate)
+              ? modifiersXp.__xpCombate as Record<string, unknown> : null;
+            if (linkXp) {
+              const encontroIdXp = typeof linkXp.encontroId === "string" ? linkXp.encontroId : "";
+              const requestIdXp = typeof linkXp.requestId === "string" ? linkXp.requestId : "";
+              const hashXp = typeof linkXp.hash === "string" ? linkXp.hash : "";
+              const [encontroXp] = tx.select().from(combatEncounters).where(and(
+                eq(combatEncounters.id, encontroIdXp),
+                eq(combatEncounters.campaignId, alvo.tRow.campaignId),
+              )).limit(1).all();
+              if (!encontroXp || encontroXp.estado !== "ativo") {
+                throw new Error("encontro_vinculado_nao_ativo");
+              }
+              const dadosEncontroXp = encontroXp.data && typeof encontroXp.data === "object" && !Array.isArray(encontroXp.data)
+                ? encontroXp.data as Record<string, unknown> : {};
+              const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
+              let encontrouAcaoXp = false;
+              const acoesAtualizadasXp = acoesXp.map((valor) => {
+                if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+                const acaoXp = valor as Record<string, unknown>;
+                if (acaoXp.requestId !== requestIdXp) return valor;
+                if (acaoXp.hash !== hashXp || acaoXp.testId !== alvo.tRow.id || acaoXp.estado !== "pendente") {
+                  throw new Error("evidencia_teste_vinculada_divergente");
+                }
+                encontrouAcaoXp = true;
+                return {
+                  ...acaoXp,
+                  estado: "rolada",
+                  faixa: res.d10?.faixa ?? null,
+                  sucessos: res.d10?.sucessos ?? 0,
+                  falhas: res.d10?.falhas ?? 0,
+                  sangueGasto: cob.tipo === "debitar" ? cob.info.custo : 0,
+                  resolvidaEm: agora.toISOString(),
+                };
+              });
+              if (!encontrouAcaoXp) throw new Error("evidencia_teste_vinculada_ausente");
+              tx.update(combatEncounters).set({
+                data: { ...dadosEncontroXp, acoes: acoesAtualizadasXp },
+                updatedAt: agora,
+              }).where(eq(combatEncounters.id, encontroXp.id)).run();
+            }
+
             let dadosComSangue: Record<string, unknown> | null = null;
             let sangueInfo: RollRealizada["sangue"];
             if (cob.tipo === "debitar") {
