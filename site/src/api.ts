@@ -202,6 +202,12 @@ export interface EvidenciaEncontroXp {
   }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];
+  evidenciaPorRodada: {
+    rodada: number; ataques: number; defesas: number; testesAcao: number;
+    testesAcaoBemSucedidos: number; movimentos: number; etapasD10: number;
+    danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
+    poderesUsados: number; sangueGasto: number; personagensAtuantes: number;
+  }[];
 }
 
 export const api = {
