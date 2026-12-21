@@ -52,6 +52,7 @@ on:
       - test/issue-155-homologacao-w
       # Base da PR #329 (stack 1.1.0 comércio sobre #328) — faz o CI rodar nela.
       - feat/1.1.0-lojas-backend
+      - feat/n-mapa-5-mapa-cena-jogadores-npcs # habilita CI para a PR empilhada de população NPC
     types:
       - opened
       - synchronize
@@ -152,6 +153,10 @@ jobs:
           npm run db:check --workspace servidor
           npm run db:verify-generate --workspace servidor
           npm run db:generate --workspace servidor
+      - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
+        run: npx tsx --test servidor/testes/geocodificacao.test.ts
+      - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
+        run: node teste-522-mapa-residencia.mjs
       - name: Testes da configuração inicial da população NPC N2a (#522)
         run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
       - name: Testes da validação de Poder por natureza na ficha (#522)
@@ -666,22 +671,29 @@ jobs:
             teste-lugares-ui.mjs
             teste-522-arquivos-paginacao-ui.mjs
             teste-522-personagens-paginacao-ui.mjs
+            teste-522-mapa-cena-ui.mjs
             teste-corridas-ui.mjs
             homologacao-territorio-f4.mjs
             homologacao-orgaos-crud-ui.mjs
           )
+          # As suítes compartilham recursos pesados do runner (Chromium, CPU e memória).
+          # Executá-las sequencialmente evita timeouts/races sob contenção, sem retirar cobertura.
           falhas=()
           for s in "${arquivos[@]}"; do
             if [ ! -f "$s" ]; then
               echo "::error::Suíte obrigatória da v1.0.8 ausente: $s"
-              exit 1
+              falhas+=("$s (arquivo ausente)")
+              continue
             fi
-            echo "===== $s ====="
-            if ! node "$s"; then
+            echo "===== INÍCIO $s ====="
+            if node "$s"; then
+              echo "===== FIM OK $s ====="
+            else
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
           done
+
           if [ "${#falhas[@]}" -gt 0 ]; then
             echo "::error::Suítes obrigatórias com falha: ${falhas[*]}"
             exit 1
