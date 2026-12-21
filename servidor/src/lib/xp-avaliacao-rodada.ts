@@ -25,6 +25,7 @@ export interface EstatisticaFichaXp {
   categoria: string | null;
   regraKind: string | null;
   regraKey: string | null;
+  elementoKey: string | null;
   valor: number;
 }
 
