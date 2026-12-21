@@ -2287,10 +2287,59 @@ function socket_handlers(
       await pausaTesteEmit(JSON.stringify(payload));
       // Compare-and-set: apenas uma requisição pode transicionar rolado→decidido.
       // Replay, decisão concorrente ou estado cancelado nunca reescrevem o resultado.
-      const gravacao = db.update(tests)
-        .set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: new Date() })
-        .where(and(eq(tests.id, teste.id), eq(tests.status, "rolado")))
-        .run();
+      let gravacao: { changes: number };
+      try {
+        gravacao = db.transaction((tx) => {
+          const [atual] = tx.select().from(tests).where(eq(tests.id, teste.id)).limit(1).all();
+          if (!atual || atual.status !== "rolado") return { changes: 0 };
+          const agora = new Date();
+          const resultadoUpdate = tx.update(tests)
+            .set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: agora })
+            .where(and(eq(tests.id, atual.id), eq(tests.status, "rolado")))
+            .run();
+          if (resultadoUpdate.changes !== 1) return { changes: 0 };
+
+          const modifiersXp = atual.modifiers && typeof atual.modifiers === "object" && !Array.isArray(atual.modifiers)
+            ? atual.modifiers as Record<string, unknown> : {};
+          const linkXp = modifiersXp.__xpCombate && typeof modifiersXp.__xpCombate === "object" && !Array.isArray(modifiersXp.__xpCombate)
+            ? modifiersXp.__xpCombate as Record<string, unknown> : null;
+          if (linkXp) {
+            const encontroIdXp = typeof linkXp.encontroId === "string" ? linkXp.encontroId : "";
+            const requestIdXp = typeof linkXp.requestId === "string" ? linkXp.requestId : "";
+            const hashXp = typeof linkXp.hash === "string" ? linkXp.hash : "";
+            const [encontroXp] = tx.select().from(combatEncounters).where(and(
+              eq(combatEncounters.id, encontroIdXp), eq(combatEncounters.campaignId, atual.campaignId),
+            )).limit(1).all();
+            if (!encontroXp) throw new Error("encontro_vinculado_inexistente");
+            const dadosEncontroXp = encontroXp.data && typeof encontroXp.data === "object" && !Array.isArray(encontroXp.data)
+              ? encontroXp.data as Record<string, unknown> : {};
+            const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
+            let encontrouAcaoXp = false;
+            const acoesAtualizadasXp = acoesXp.map((valor) => {
+              if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+              const acaoXp = valor as Record<string, unknown>;
+              if (acaoXp.requestId !== requestIdXp) return valor;
+              if (acaoXp.hash !== hashXp || acaoXp.testId !== atual.id || acaoXp.estado !== "rolada") {
+                throw new Error("evidencia_teste_vinculada_divergente");
+              }
+              encontrouAcaoXp = true;
+              return {
+                ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
+                justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
+              };
+            });
+            if (!encontrouAcaoXp) throw new Error("evidencia_teste_vinculada_ausente");
+            tx.update(combatEncounters).set({
+              data: { ...dadosEncontroXp, acoes: acoesAtualizadasXp }, updatedAt: agora,
+            }).where(eq(combatEncounters.id, encontroXp.id)).run();
+          }
+          return { changes: resultadoUpdate.changes };
+        });
+      } catch (e) {
+        const motivo = e instanceof Error ? e.message : "falha";
+        cb?.({ ok: false, erro: "Não foi possível sincronizar a decisão com o encontro", codigo: motivo });
+        return;
+      }
       if (gravacao.changes !== 1) {
         const [atual] = await db.select({ status: tests.status }).from(tests).where(eq(tests.id, teste.id)).limit(1);
         cb?.({
