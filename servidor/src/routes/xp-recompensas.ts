@@ -369,6 +369,14 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
     participantes,
     desafios,
     rodadasNecessarias: Array.from({ length: encontro.rodada }, (_, i) => i + 1),
+    evidenciaPorRodada: Array.from({ length: encontro.rodada }, (_, i) => {
+      const rodada = i + 1;
+      return resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
+        rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
+        movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
+        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0, personagensAtuantes: 0,
+      };
+    }),
   });
 });
 
