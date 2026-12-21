@@ -84,6 +84,15 @@
   cursor: not-allowed;
 }
 
+.topo nav.topo-nav > .topo-grupo {
+  /* Expõe a largura intrínseca completa do grupo para o scroll do nav.
+     Sem max-content, campanhas estreitas podem deixar os botões excedentes
+     fora do scrollWidth do pai, embora o grupo ainda os renderize. */
+  width: max-content;
+  min-width: max-content;
+  flex: none;
+}
+
 .topo nav.topo-nav .topo-nav-primaria {
   display: flex;
   align-items: center;
