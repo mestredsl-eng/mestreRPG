@@ -479,6 +479,8 @@ export const api = {
     quantidade?: number;
     motivo?: string;
     naturezaDanoEspecial?: "fogo" | "luz_solar" | "consagrado" | "sobrenatural";
+    encontroId?: string;
+    testId?: string;
   }) =>
     requisicao<{ ok: boolean; hp: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["hp"]; vitalidade?: NonNullable<NonNullable<PersonagemDetalhe["ficha"]>["vida"]>["vitalidade"]; ferimento?: { de: number; para: number } }>(`/characters/${charId}/hp`, { method: "POST", body: JSON.stringify(dados) }),
   alterarTorporVampiro: (charId: string, acao: "colocar" | "retirar") =>
@@ -2060,7 +2062,11 @@ export interface TesteMesa {
   requestedBy: string;
   skillRef: unknown;
   rotulo?: string | null;
-  modifiers: { bonus?: number; malus?: number; valorCampo?: number | null; positivos?: number };
+  modifiers: {
+    bonus?: number; malus?: number; valorCampo?: number | null; positivos?: number;
+    __xpCombate?: { encontroId?: string; curaAplicada?: number; alvoCharacterId?: string };
+  };
+  encontroId?: string | null;
   dados?: { lados: number; count: number };
   pool?: { positivos: number; negativos: number; dadosLados: number };
   alvo?: number | null;
