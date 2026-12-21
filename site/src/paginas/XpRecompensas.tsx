@@ -395,7 +395,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
             ))}
             <h3>Contribuição por personagem</h3>
-            <p className="meta">O servidor calcula automaticamente quantidade de ações válidas (ataques, defesas e movimentos) e impacto tático observável (HP realmente removido + dano absorvido). O Mestre completa objetivos, momento crítico e resultado coletivo. Cura, controle, suporte, interação e outras ações ainda sem registro canônico de combate não são presumidas.</p>
+            <p className="meta">O servidor calcula quantidade de ações válidas (ataques, defesas, movimentos e testes D10 vinculados ao encontro) e impacto em HP observável (dano realmente aplicado, absorção e cura efetiva). Cura só entra após decisão bem-sucedida do Mestre e aplicação de HP real a um participante. Controle, suporte e objetivos têm suas tentativas D10, resultado e recursos registrados; magnitude de efeitos, avanço do objetivo, momento crítico e resultado coletivo continuam como avaliação contextual justificada do Mestre.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
