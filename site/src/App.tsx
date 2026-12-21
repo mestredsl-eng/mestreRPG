@@ -30,6 +30,27 @@ const NAV_PRIMARIA: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
   { id: "guildas", rotulo: "Guildas", icone: "guildas" },
 ];
 
+/**
+ * Usa o rótulo como alvo de rolagem quando ele está realmente visível.
+ * No mobile, o texto do botão "Voltar às campanhas" é reduzido a 1×1px
+ * por acessibilidade visual; nesse caso, o próprio botão/ícone é o alvo.
+ */
+function alvoVisualNav(botao: HTMLButtonElement): HTMLElement {
+  const rotulo = botao.querySelector<HTMLElement>("span:not(.contador-nao-lidas)");
+  if (!rotulo) return botao;
+  const estilo = window.getComputedStyle(rotulo);
+  const retangulo = rotulo.getBoundingClientRect();
+  if (
+    estilo.display === "none" ||
+    estilo.visibility === "hidden" ||
+    retangulo.width <= 1 ||
+    retangulo.height <= 1
+  ) {
+    return botao;
+  }
+  return rotulo;
+}
+
 /** Botão "Menu" do topo no mobile (≤640px) — abre o painel com toda a nav. */
 
 function Painel() {
@@ -259,9 +280,7 @@ function Shell() {
       // A homologação e a percepção visual usam o rótulo, não a caixa do
       // botão. Medir o mesmo elemento evita desativar a seta antes de o texto
       // inteiro estar dentro da janela horizontal.
-      const alvos = botoes.map((botao) =>
-        botao.querySelector<HTMLElement>("span:not(.contador-nao-lidas)") ?? botao,
-      );
+      const alvos = botoes.map(alvoVisualNav);
       const navRect = nav.getBoundingClientRect();
       const limiteEsquerdo = navRect.left + nav.clientLeft;
       const limiteDireito = limiteEsquerdo + nav.clientWidth;
@@ -317,7 +336,7 @@ function Shell() {
       .filter((botao) => botao.getClientRects().length > 0);
     const botaoAlvo = direcao > 0 ? botoes.at(-1) : botoes[0];
     if (!botaoAlvo) return;
-    const alvo = botaoAlvo.querySelector<HTMLElement>("span:not(.contador-nao-lidas)") ?? botaoAlvo;
+    const alvo = alvoVisualNav(botaoAlvo);
     // Usa o mesmo rótulo que precisa ficar visível, deixando o navegador
     // calcular o scrollport correto e o limite real do conteúdo.
     const comportamentoAnterior = nav.style.scrollBehavior;
