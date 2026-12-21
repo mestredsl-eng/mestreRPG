@@ -429,7 +429,11 @@ export default function XpRecompensas({ campaignId }: Props) {
                 <strong>{proposta.status.toUpperCase()}</strong>
               </div>
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
-              <p className="meta">Avaliação parcialmente automática: quantidade e impacto tático vêm das evidências do combate; objetivos, momento crítico, resultado coletivo e dificuldade/risco permanecem complementos do Mestre. A proposta não altera saldo até aprovação.</p>
+              {proposta.avaliacao.origem === "automatica_parcial" ? (
+                <p className="meta">Avaliação parcialmente automática: quantidade e impacto tático vêm das evidências do combate; objetivos, momento crítico, resultado coletivo e dificuldade/risco permanecem complementos do Mestre. A proposta não altera saldo até aprovação.</p>
+              ) : (
+                <p className="meta">Avaliação histórica registrada como complemento do Mestre. A proposta não altera saldo até aprovação.</p>
+              )}
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
                 {parcelas.map((p) => {
                   const original = proposta.calculo.parcelas.find((x) => x.characterId === p.characterId);
