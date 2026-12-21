@@ -8,16 +8,15 @@ type FormConfig = {
   multiplicadores: { dificuldade: string; risco: string };
   arredondamentoTotal: "" | "floor" | "ceil" | "round";
 };
+type XpCriterioComplementar = "objetivos" | "momentoCritico" | "resultadoColetivo";
 type FormContribuicao = {
-  valores: Record<XpCriterioRecompensa, string>;
+  valores: Record<XpCriterioComplementar, string>;
   justificativa: string;
 };
 type FatorForm = { rodada: number; dificuldade: string; risco: string };
 
-const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
-  { id: "quantidade", label: "Quantidade mensurável" },
-  { id: "impactoTatico", label: "Impacto tático" },
-  { id: "objetivos", label: "Objetivos" },
+const CRITERIOS_COMPLEMENTARES: { id: XpCriterioComplementar; label: string }[] = [
+  { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
   { id: "momentoCritico", label: "Momento crítico" },
   { id: "resultadoColetivo", label: "Resultado coletivo" },
 ];
@@ -29,8 +28,8 @@ const formularioVazio = (): FormConfig => ({
   arredondamentoTotal: "",
 });
 
-const valoresVazios = (): Record<XpCriterioRecompensa, string> => ({
-  quantidade: "", impactoTatico: "", objetivos: "", momentoCritico: "", resultadoColetivo: "",
+const valoresVazios = (): Record<XpCriterioComplementar, string> => ({
+  objetivos: "", momentoCritico: "", resultadoColetivo: "",
 });
 
 function numero(value: string): number {
@@ -165,7 +164,7 @@ export default function XpRecompensas({ campaignId }: Props) {
     }
   };
 
-  const alterarContribuicao = (characterId: string, criterio: XpCriterioRecompensa, value: string) => {
+  const alterarContribuicao = (characterId: string, criterio: XpCriterioComplementar, value: string) => {
     setContribuicoes((atuais) => ({
       ...atuais,
       [characterId]: {
@@ -203,8 +202,6 @@ export default function XpRecompensas({ campaignId }: Props) {
           return {
             characterId: p.characterId,
             valores: {
-              quantidade: numero(form?.valores.quantidade ?? ""),
-              impactoTatico: numero(form?.valores.impactoTatico ?? ""),
               objetivos: numero(form?.valores.objetivos ?? ""),
               momentoCritico: numero(form?.valores.momentoCritico ?? ""),
               resultadoColetivo: numero(form?.valores.resultadoColetivo ?? ""),
@@ -384,14 +381,15 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
             ))}
             <h3>Contribuição por personagem</h3>
-            <p className="meta">Os registros atuais de combate medem ataques, dano, defesa e esquiva. Para cura, controle, suporte, objetivos e impacto contextual, o Mestre precisa completar os cinco indicadores e justificar a avaliação.</p>
+            <p className="meta">O servidor calcula automaticamente quantidade de ações válidas (ataques, defesas e movimentos) e impacto tático observável (HP realmente removido + dano absorvido). O Mestre completa objetivos, momento crítico e resultado coletivo. Cura, controle, suporte, interação e outras ações ainda sem registro canônico de combate não são presumidas.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
-                <p className="meta">Observado: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.danoAplicado ?? 0} dano aplicado, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido, {p.metricasObservadas.esquivasBemSucedidas ?? 0} esquiva(s).</p>
+                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s) e {p.indicadoresAutomaticos.impactoTatico} unidade(s) de HP efetivamente removido ou absorvido.</p>
+                <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s) tentado(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s) tentada(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido.</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-                  {CRITERIOS.map((criterio) => (
+                  {CRITERIOS_COMPLEMENTARES.map((criterio) => (
                     <label key={criterio.id}>{criterio.label}
                       <input type="number" min="0" step="any" required
                         value={contribuicoes[p.characterId]?.valores[criterio.id] ?? ""}
