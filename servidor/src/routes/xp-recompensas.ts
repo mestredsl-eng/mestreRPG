@@ -13,8 +13,10 @@ import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import {
+  calcularIndicadoresAutomaticosXp,
   calcularRecompensaXp,
   configuracaoXpRecompensaSchema,
+  type IndicadoresAutomaticosXp,
   type ContribuicaoXpPersonagem,
   type FatorRodadaXp,
   type ResultadoCalculoXpRecompensa,
@@ -38,9 +40,10 @@ interface PropostaXpPersistida {
   configuracaoRevisao: number;
   desafio: { characterId: string; nome: string; tier: TierXp };
   avaliacao: {
-    origem: "complemento_mestre";
+    origem: "complemento_mestre" | "automatica_parcial";
     fatoresRodada: FatorRodadaXp[];
     justificativas: Record<string, string>;
+    indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -54,9 +57,10 @@ const objeto = (valor: unknown): Record<string, unknown> | null =>
     ? valor as Record<string, unknown> : null;
 
 const numeroPositivo = z.number().finite().gt(0).max(1000);
-const valoresSchema = z.object({
-  quantidade: z.number().finite().min(0).max(1_000_000_000),
-  impactoTatico: z.number().finite().min(0).max(1_000_000_000),
+// Quantidade e impactoTatico são derivados no servidor a partir das
+// resoluções do combate. O cliente só pode completar os critérios que
+// ainda dependem de leitura contextual do Mestre.
+const valoresComplementaresSchema = z.object({
   objetivos: z.number().finite().min(0).max(1_000_000_000),
   momentoCritico: z.number().finite().min(0).max(1_000_000_000),
   resultadoColetivo: z.number().finite().min(0).max(1_000_000_000),
@@ -75,7 +79,7 @@ const proporSchema = z.object({
   fatoresRodada: z.array(fatorRodadaSchema).min(1).max(1000),
   contribuicoes: z.array(z.object({
     characterId: z.string().trim().min(1).max(100),
-    valores: valoresSchema,
+    valores: valoresComplementaresSchema,
     justificativa: z.string().trim().min(1).max(1000),
   }).strict()).min(1).max(100),
 }).strict();
@@ -308,6 +312,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
     characterId: item.metrica.characterId,
     nome: item.metrica.nome,
     primeiraParticipacaoEm: item.metrica.primeiraAcaoEm,
+    indicadoresAutomaticos: calcularIndicadoresAutomaticosXp(item.metrica),
     metricasObservadas: {
       ataquesRegistrados: item.metrica.ataquesRegistrados,
       ataquesBemSucedidos: item.metrica.ataquesBemSucedidos,
@@ -455,16 +460,22 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
 
     const contribuicoes: ContribuicaoXpPersonagem[] = [];
     const justificativas: Record<string, string> = {};
+    const indicadoresAutomaticos: Record<string, IndicadoresAutomaticosXp> = {};
     for (const entrada of dados.contribuicoes) {
       const candidato = candidatos.find((p) => p.metrica.characterId === entrada.characterId);
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
+      const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+      indicadoresAutomaticos[entrada.characterId] = indicadores;
       contribuicoes.push({
         membershipId: candidato.membershipId,
         characterId: candidato.metrica.characterId,
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
-        valores: entrada.valores,
+        valores: {
+          ...indicadores,
+          ...entrada.valores,
+        },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
     }
@@ -493,9 +504,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       configuracaoRevisao: estadoConfig.revisao,
       desafio: { characterId: desafio.personagem.id, nome: desafio.personagem.name, tier: desafio.tier },
       avaliacao: {
-        origem: "complemento_mestre",
+        origem: "automatica_parcial",
         fatoresRodada: dados.fatoresRodada,
         justificativas,
+        indicadoresAutomaticos,
       },
       calculo,
     };
@@ -512,6 +524,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       personagens: calculo.parcelas.map((p) => ({ characterId: p.characterId, quantidade: p.quantidade })),
       configuracaoRevisao: estadoConfig.revisao,
       origemAvaliacao: proposta.avaliacao.origem,
+      indicadoresAutomaticos,
     }, agora);
     return { replay: false, proposta } as const;
   });
