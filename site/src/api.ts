@@ -176,6 +176,10 @@ export interface PropostaRecompensaXp {
   rejeicao?: { motivo: string; autorId: string; em: string };
   aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
 }
+export type ParticipanteEntradaCombate =
+  | { tipo: "jogador"; membershipId: string; characterId?: string }
+  | { tipo: "npc"; characterId: string };
+
 export interface EncontroCombateMesa {
   id: string;
   nome: string | null;
@@ -842,6 +846,12 @@ export const api = {
   // Sessões / mesa (Etapa 7)
   listarEncontrosCombate: (cid: string) =>
     requisicao<{ encontros: EncontroCombateMesa[] }>(`/campaigns/${cid}/encontros`),
+  criarEncontroCombate: (cid: string, dados: {
+    nome?: string; local?: string; dados?: number;
+    participantes: ParticipanteEntradaCombate[];
+    requestId?: string;
+  }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+    `/campaigns/${cid}/encontros`, { method: "POST", body: JSON.stringify(dados) }),
   listarSessoes: (cid: string) =>
     requisicao<{ sessoes: Sessao[] }>(`/campaigns/${cid}/sessoes`),
   listarSessoesPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
