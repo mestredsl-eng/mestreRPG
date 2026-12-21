@@ -228,6 +228,18 @@ function congelarPersonagensXpNaTx(
   const porAtor: Record<string, string> = {};
   const motivos: string[] = [];
   for (const participante of participantes) {
+    // Explicit player characterId and NPC refId were validated by
+    // resolverParticipantesNaTx in this transaction. Freeze that identity
+    // independently of whether the ficha template is currently readable;
+    // factual snapshot capture can still mark the profile incomplete.
+    if (participante.tipo === "jogador" && participante.characterId) {
+      porAtor[participante.atorId] = participante.characterId;
+      continue;
+    }
+    if (participante.tipo === "npc") {
+      porAtor[participante.atorId] = participante.refId;
+      continue;
+    }
     const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante);
     if (!ficha) {
       motivos.push("ficha_indisponivel:" + participante.atorId);
