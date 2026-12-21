@@ -149,7 +149,9 @@ export function validarAcaoRodadaXp(v: unknown): v is AcaoRodadaXp {
       k.length > 0 && k.length <= 40 && inteiroNaoNegativo(n),
     );
   return contagensValidas(categorias) && contagensValidas(sucessos)
-    && Object.entries(sucessos).every(([k, n]) => (n as number) <= (categorias[k] as number ?? 0));
+    && Object.entries(sucessos).every(([k, n]) =>
+      typeof categorias[k] === "number" && (n as number) <= (categorias[k] as number),
+    );
 }
 
 /**
@@ -217,10 +219,12 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
       .some((item) => typeof item !== "string" || item.length === 0 || item.length > 120)) {
       throw new Error("snapshot_xp_capacidade_especial_invalida");
     }
-    if (p.sobrevivencia.hpMaximo !== null && !Number.isFinite(p.sobrevivencia.hpMaximo)) {
+    if (p.sobrevivencia.hpMaximo !== null
+      && (!Number.isFinite(p.sobrevivencia.hpMaximo) || p.sobrevivencia.hpMaximo < 0)) {
       throw new Error("snapshot_xp_hp_maximo_invalido");
     }
-    if (p.sobrevivencia.hpAtual !== null && !Number.isFinite(p.sobrevivencia.hpAtual)) {
+    if (p.sobrevivencia.hpAtual !== null
+      && (!Number.isFinite(p.sobrevivencia.hpAtual) || p.sobrevivencia.hpAtual < 0)) {
       throw new Error("snapshot_xp_hp_atual_invalido");
     }
     if (!Number.isSafeInteger(p.sobrevivencia.vitalidadeNivel) || p.sobrevivencia.vitalidadeNivel < 0
