@@ -33,7 +33,7 @@ CREATE TABLE `fire_station_crew` (
   `employment_id` text,
   `funcao` text NOT NULL,
   `qualificacoes` text DEFAULT '[]' NOT NULL,
-  `escala` text DEFAULT '{}' NOT NULL,
+  `escala` text NOT NULL,
   `status` text DEFAULT 'ativo' NOT NULL,
   `inicio_mundo_ms` integer NOT NULL,
   `fim_mundo_ms` integer,
