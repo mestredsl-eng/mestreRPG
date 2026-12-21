@@ -566,6 +566,13 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.testesAcaoBemSucedidos, 1);
     assert.equal(jogador?.poderesUsados, 1);
     assert.equal(jogador?.sangueGasto, 1);
+    assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
+      rodada: r.rodada, ataques: r.ataques, testesAcao: r.testesAcao,
+      testesAcaoBemSucedidos: r.testesAcaoBemSucedidos, poderesUsados: r.poderesUsados, sangueGasto: r.sangueGasto,
+    })), [
+      { rodada: 1, ataques: 1, testesAcao: 0, testesAcaoBemSucedidos: 0, poderesUsados: 0, sangueGasto: 0 },
+      { rodada: 2, ataques: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, poderesUsados: 1, sangueGasto: 1 },
+    ]);
   });
 
   it("atribui HP realmente recuperado ao personagem que realizou a ação de cura", () => {
@@ -589,6 +596,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     const curador = resumo.participantes.find((p) => p.characterId === "char-j1");
     assert.equal(resumo.completa, true);
     assert.equal(curador?.curaAplicada, 6);
+    assert.equal(resumo.metricasPorRodada.find((r) => r.rodada === 2)?.curaAplicada, 6);
   });
 
   it("não aceita teste ainda pendente como evidência completa do encontro", () => {
