@@ -1479,16 +1479,31 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         <section className="cartao">
           <h3>Decisões recentes</h3>
           <table className="tabela">
-            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th></tr></thead>
+            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th><th>Recuperação</th></tr></thead>
             <tbody>
-              {testesRecentes.map((t) => (
-                <tr key={t.id}>
-                  <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
-                  <td><span className={`badge badge-${classeBadgeOutcome(t.outcome ?? t.status)}`}>{t.outcome ?? t.status}</span></td>
-                  <td>{t.acao ?? "—"}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag"> {rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}</td>
-                  <td>{t.outcomeNote ?? "—"}</td>
-                </tr>
-              ))}
+              {testesRecentes.map((t) => {
+                const encontro = t.encontroId ? encontrosCombate.find((e) => e.id === t.encontroId) : undefined;
+                const curaBemSucedida = t.status === "decidido"
+                  && (t.outcome === "acerto" || t.outcome === "acerto_critico")
+                  && (t.acaoCategoria === "cura" || t.acaoCategoria === "suporte");
+                return (
+                  <tr key={t.id}>
+                    <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
+                    <td><span className={`badge badge-${classeBadgeOutcome(t.outcome ?? t.status)}`}>{t.outcome ?? t.status}</span></td>
+                    <td>{t.acao ?? "—"}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag"> {rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}</td>
+                    <td>{t.outcomeNote ?? "—"}</td>
+                    <td>{ehMestreAtual && encontro && curaBemSucedida ? (
+                      <AplicarCuraTeste
+                        teste={t}
+                        encontro={encontro}
+                        personagens={personagens}
+                        aoErro={reportarErro}
+                        aoAplicar={() => { recarregarFiltrado(); recarregarPersonagens(); }}
+                      />
+                    ) : "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -1808,6 +1823,76 @@ function DesafioD10({ sessionId, campaignId, personagens, encontros, aoErro, ehM
         <PainelSangue characterId={characterId} ehMestre={ehMestre} />
       )}
     </section>
+  );
+}
+
+/** Aplica HP real como efeito de uma ação D10 de cura/suporte já
+ *  aprovada pelo Mestre e vinculada ao mesmo encontro. O servidor valida
+ *  novamente a identidade, a faixa e a oportunidade antes de gravar. */
+function AplicarCuraTeste({ teste, encontro, personagens, aoErro, aoAplicar }: {
+  teste: TesteMesa;
+  encontro: EncontroCombateMesa;
+  personagens: PersonagemResumo[];
+  aoErro: (e: string | null) => void;
+  aoAplicar: () => void;
+}) {
+  const [alvoId, setAlvoId] = useState("");
+  const [quantidade, setQuantidade] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const participantes = encontro.participantes ?? [];
+  const alvos = personagens.filter((personagem) => personagem.status !== "arquivado" && participantes.some((participante) =>
+    personagem.isNpc
+      ? participante.tipo === "npc" && participante.refId === personagem.id && participante.atorId === "npc:" + personagem.id
+      : !!personagem.membershipId && participante.tipo === "jogador"
+        && participante.refId === personagem.membershipId && participante.atorId === personagem.membershipId,
+  ));
+  const curaRegistrada = teste.modifiers?.__xpCombate?.curaAplicada;
+  useEffect(() => {
+    if (!alvos.some((alvo) => alvo.id === alvoId)) setAlvoId(alvos.length === 1 ? alvos[0].id : "");
+  }, [alvos.map((alvo) => alvo.id).join(","), alvoId]);
+
+  const aplicar = async (event: FormEvent) => {
+    event.preventDefault();
+    const valor = quantidade.trim() === "" ? NaN : Number(quantidade);
+    if (!alvoId || !Number.isSafeInteger(valor) || valor <= 0) {
+      aoErro("Escolha um participante e informe uma quantidade inteira positiva de HP.");
+      return;
+    }
+    setSalvando(true);
+    aoErro(null);
+    try {
+      await api.alterarHp(alvoId, {
+        acao: "recuperar",
+        quantidade: valor,
+        motivo: "Cura aplicada após ação D10 " + (teste.acao ?? teste.id),
+        encontroId: encontro.id,
+        testId: teste.id,
+      });
+      setQuantidade("");
+      aoAplicar();
+      aoErro(null);
+    } catch (e) {
+      aoErro(e instanceof Error ? e.message : "Não foi possível aplicar a recuperação");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  if (typeof curaRegistrada === "number") {
+    const alvo = personagens.find((p) => p.id === teste.modifiers?.__xpCombate?.alvoCharacterId);
+    return <span className="meta">+{curaRegistrada} HP em {alvo?.name ?? "alvo registrado"}</span>;
+  }
+  if (!alvos.length) return <span className="meta">Sem alvo participante disponível</span>;
+  return (
+    <form className="formulario" onSubmit={aplicar}>
+      <select aria-label="Alvo da recuperação" value={alvoId} onChange={(e) => setAlvoId(e.target.value)} required>
+        <option value="">Escolher alvo…</option>
+        {alvos.map((alvo) => <option key={alvo.id} value={alvo.id}>{alvo.name}</option>)}
+      </select>
+      <input aria-label="Quantidade de HP recuperado" type="number" min="1" step="1" value={quantidade}
+        onChange={(e) => setQuantidade(e.target.value)} placeholder="HP" required />
+      <button type="submit" disabled={salvando || !alvoId}>{salvando ? "Aplicando…" : "Aplicar cura"}</button>
+    </form>
   );
 }
 
