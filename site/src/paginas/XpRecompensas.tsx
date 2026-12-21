@@ -430,14 +430,17 @@ export default function XpRecompensas({ campaignId }: Props) {
                 <strong>{proposta.status.toUpperCase()}</strong>
               </div>
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
-              <p className="meta">Avaliação: complemento explícito do Mestre. A proposta não altera saldo até aprovação.</p>
+              <p className="meta">Avaliação parcialmente automática: quantidade e impacto tático vêm das evidências do combate; objetivos, momento crítico, resultado coletivo e dificuldade/risco permanecem complementos do Mestre. A proposta não altera saldo até aprovação.</p>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 8 }}>
                 {parcelas.map((p) => {
                   const original = proposta.calculo.parcelas.find((x) => x.characterId === p.characterId);
+                  const automaticos = proposta.avaliacao.indicadoresAutomaticos?.[p.characterId];
                   return (
                     <div key={p.characterId}>
                       <strong>{p.characterId}</strong>
                       <p className="meta">Pontuação calculada: {original?.pontuacao.toFixed(3) ?? "ajustada pelo Mestre"}</p>
+                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} unidade(s) de HP em impacto.</p>}
+                      {original && <p className="meta">Complementos: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
                       {proposta.status === "pendente" ? (
                         <label>XP para esta ficha
                           <input type="number" min="1" step="1"
