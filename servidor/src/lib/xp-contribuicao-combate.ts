@@ -3,6 +3,8 @@
  * Não calcula valores de XP nem infere intenção/ mérito; produz somente
  * evidência explicável para uma proposta que o Mestre ainda deverá aprovar.
  */
+import { atorIdJogador } from "./combate.js";
+
 export interface ParticipanteEncontro {
   atorId: string;
   nome: string;
@@ -427,7 +429,7 @@ export function resumirContribuicaoCombate(
       : participante?.tipo === "jogador" && (
         participante.characterId
           ? participante.characterId === characterId
-            && atorId === "jogador:" + participante.refId + ":" + characterId
+            && atorId === atorIdJogador(participante.refId, characterId)
           : participante.refId === atorId
       );
 
