@@ -326,7 +326,14 @@ export function calcularRecompensaXp(input: {
   }
 
   const { selecionados, descartados } = selecionarUmPorMembership(input.contribuicoes, pesosNormalizados);
-  const positivas = selecionados.filter((item) => item.pontuacao > 0);
+  const semPontuacao = selecionados.filter((item) => item.pontuacao <= 0);
+  if (semPontuacao.length > 0) {
+    throw new ErroCalculoXpRecompensa(
+      "contribuicao_minima_pendente_parametros",
+      "Há participante com evidência legítima, mas a avaliação configurada produz pontuação zero. A proposta foi bloqueada para não excluir silenciosamente a contribuição mínima ainda sem escala numérica adjudicada.",
+    );
+  }
+  const positivas = selecionados;
   if (positivas.length === 0) {
     throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há participantes com contribuição positiva");
   }
