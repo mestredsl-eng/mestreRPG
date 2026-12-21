@@ -254,13 +254,18 @@ function Shell() {
       const grupos = [...nav.children].filter(
         (el) => !el.classList.contains("topo-nav-scroll-control"),
       );
-      const gap = Number.parseFloat(getComputedStyle(nav).columnGap) || 0;
-      const larguraConteudo = grupos.reduce(
-        (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
-        0,
-      ) + Math.max(0, grupos.length - 1) * gap;
-      const maxScroll = Math.max(0, larguraConteudo - nav.clientWidth);
-      const overflow = larguraConteudo > nav.clientWidth + 1;
+      // Mede o fim físico do último grupo dentro do scrollport. Somar
+      // larguras intrínsecas pode divergir do scroll real em larguras de
+      // breakpoint (ex.: campanha com muitas abas em 900px).
+      const ultimoGrupo = grupos.at(-1);
+      const navRect = nav.getBoundingClientRect();
+      const limiteDireito = navRect.left + nav.clientLeft + nav.clientWidth;
+      const ultimoRect = ultimoGrupo?.getBoundingClientRect();
+      const fimConteudo = ultimoGrupo && ultimoRect
+        ? ultimoRect.left + Math.max(ultimoGrupo.scrollWidth, ultimoRect.width)
+        : limiteDireito;
+      const maxScroll = Math.max(0, nav.scrollLeft + fimConteudo - limiteDireito);
+      const overflow = maxScroll > 1;
       setRolagemNav((atual) => {
         const proximo = {
           overflow,
@@ -307,14 +312,16 @@ function Shell() {
     const grupos = [...nav.children].filter(
       (el) => !el.classList.contains("topo-nav-scroll-control"),
     );
-    const gap = Number.parseFloat(getComputedStyle(nav).columnGap) || 0;
-    const larguraConteudo = grupos.reduce(
-      (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
-      0,
-    ) + Math.max(0, grupos.length - 1) * gap;
-    // Usa a mesma largura de conteúdo medida para habilitar os controles.
-    // scrollWidth do nav externo subestima o grupo de abas da campanha em 320px.
-    const maximo = Math.max(0, larguraConteudo - nav.clientWidth);
+    const ultimoGrupo = grupos.at(-1);
+    const navRect = nav.getBoundingClientRect();
+    const limiteDireito = navRect.left + nav.clientLeft + nav.clientWidth;
+    const ultimoRect = ultimoGrupo?.getBoundingClientRect();
+    const fimConteudo = ultimoGrupo && ultimoRect
+      ? ultimoRect.left + Math.max(ultimoGrupo.scrollWidth, ultimoRect.width)
+      : limiteDireito;
+    // Converte o limite geométrico visível em scrollLeft absoluto. Assim,
+    // a seta termina exatamente no último grupo, sem estimar gaps/larguras.
+    const maximo = Math.max(0, nav.scrollLeft + fimConteudo - limiteDireito);
     // Uma regra global de scroll-behavior suave pode deixar scrollLeft
     // animando enquanto o teste/usuário repete o comando. A seta é um
     // comando de navegação discreto: aplica-o instantaneamente e restaura
