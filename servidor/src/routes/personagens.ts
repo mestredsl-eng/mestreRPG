@@ -1680,11 +1680,33 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       const participantes = Array.isArray(encontroCura.participantes) ? encontroCura.participantes as {
         tipo?: string; refId?: string; atorId?: string;
       }[] : [];
+      const dadosBrutosEncontro = encontroCura.data && typeof encontroCura.data === "object" && !Array.isArray(encontroCura.data)
+        ? encontroCura.data as Record<string, unknown> : {};
+      const acoesHistoricas = Array.isArray(dadosBrutosEncontro.acoes) ? dadosBrutosEncontro.acoes : [];
+      const resolucoesHistoricas = Array.isArray(dadosBrutosEncontro.resolucoes) ? dadosBrutosEncontro.resolucoes : [];
+      const atoresSnapshot = new Set(participantes
+        .filter((m) => m.tipo === "jogador" && typeof m.atorId === "string" && m.refId === m.atorId)
+        .map((m) => m.atorId as string));
+      const alvoEmAcaoHistorica = acoesHistoricas.some((valor) => {
+        if (!valor || typeof valor !== "object" || Array.isArray(valor)) return false;
+        const acao = valor as Record<string, unknown>;
+        return acao.characterId === atual.id && typeof acao.atorId === "string" && atoresSnapshot.has(acao.atorId);
+      });
+      const alvoEmResolucaoHistorica = resolucoesHistoricas.some((valor) => {
+        if (!valor || typeof valor !== "object" || Array.isArray(valor)) return false;
+        const resolucao = valor as Record<string, unknown>;
+        const atacante = resolucao.atacante && typeof resolucao.atacante === "object" && !Array.isArray(resolucao.atacante)
+          ? resolucao.atacante as Record<string, unknown> : {};
+        const alvo = resolucao.alvo && typeof resolucao.alvo === "object" && !Array.isArray(resolucao.alvo)
+          ? resolucao.alvo as Record<string, unknown> : {};
+        return (atacante.characterId === atual.id && typeof atacante.atorId === "string" && atoresSnapshot.has(atacante.atorId))
+          || (alvo.characterId === atual.id && typeof alvo.atorId === "string" && atoresSnapshot.has(alvo.atorId));
+      });
       const alvoNoEncontro = atual.isNpc === true
         ? participantes.some((m) => m.tipo === "npc" && m.refId === atual.id && m.atorId === "npc:" + atual.id)
-        : participantes.some((m) => m.tipo === "jogador" && m.refId === atual.membershipId && m.atorId === atual.membershipId);
+        : alvoEmAcaoHistorica || alvoEmResolucaoHistorica;
       if (!alvoNoEncontro) {
-        erroHp = "alvo_da_cura_fora_do_encontro";
+        erroHp = "alvo_da_cura_fora_do_encontro_ou_sem_identidade_historica";
         return;
       }
       vinculoCura = {
