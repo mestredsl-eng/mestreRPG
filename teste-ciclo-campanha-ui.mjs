@@ -168,6 +168,110 @@ try {
 
     await abrirCampanha(p);
 
+    // Configuração de deslocamento cotidiano é exclusiva do Mestre e persiste pela API.
+    const velocidadeCaminhadaUi = p.getByLabel("Velocidade de caminhada em quilômetros por hora");
+    ok("Mestre vê a configuração de velocidade de caminhada", await velocidadeCaminhadaUi.count() === 1);
+    const salvarTransporteUi = async (valor) => {
+      await velocidadeCaminhadaUi.fill(valor);
+      const resposta = p.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return url.pathname === `/api/campaigns/${campId}` && response.request().method() === "PATCH";
+      });
+      await p.getByRole("button", { name: "Salvar transporte", exact: true }).click();
+      return resposta;
+    };
+    const velocidadeSalvaUi = await salvarTransporteUi("5");
+    const velocidadeSalvaJson = await velocidadeSalvaUi.json();
+    ok("Mestre salva caminhada a 5 km/h pela interface",
+      velocidadeSalvaUi.status() === 200
+        && velocidadeSalvaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 5);
+    const velocidadeLimpaUi = await salvarTransporteUi("");
+    const velocidadeLimpaJson = await velocidadeLimpaUi.json();
+    const velocidadeFinalNoCampo = await velocidadeCaminhadaUi.inputValue();
+    ok("Mestre desativa caminhada limpando o campo",
+      velocidadeLimpaUi.status() === 200
+        && velocidadeLimpaJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === null,
+      `status=${velocidadeLimpaUi.status()} campo=${JSON.stringify(velocidadeFinalNoCampo)} settings=${JSON.stringify(velocidadeLimpaJson?.campanha?.settings)} body=${JSON.stringify(velocidadeLimpaJson)?.slice(0, 500)}`);
+
+    // Regressão da corrida de resync: a resposta do GET é buscada agora,
+    // mas deliberadamente entregue ao navegador só depois de um PATCH novo.
+    await salvarTransporteUi("5");
+    let liberarGetAntigo;
+    let marcarGetAntigo;
+    let marcarGetNovo;
+    const getAntigoCapturado = new Promise((resolve) => { marcarGetAntigo = resolve; });
+    const getNovoCapturado = new Promise((resolve) => { marcarGetNovo = resolve; });
+    const reterGetAntigo = new Promise((resolve) => { liberarGetAntigo = resolve; });
+    let primeiroGet = true;
+    const rotaResync = async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== `/api/campaigns/${campId}` || route.request().method() !== "GET") {
+        await route.continue();
+        return;
+      }
+      if (primeiroGet) {
+        primeiroGet = false;
+        const respostaAntiga = await route.fetch();
+        marcarGetAntigo(true);
+        await reterGetAntigo;
+        await route.fulfill({ response: respostaAntiga });
+        return;
+      }
+      const respostaNova = await route.fetch();
+      marcarGetNovo(respostaNova.status());
+      await route.fulfill({ response: respostaNova });
+    };
+    const matcherResync = (url) => url.pathname === `/api/campaigns/${campId}`;
+    await p.route(matcherResync, rotaResync);
+    const atualizacaoExterna = await req(BASE, "PATCH", `/campaigns/${campId}`, {
+      cookie: cookieMestre, body: { description: "resync concorrente de transporte" },
+    });
+    ok("resync externo da campanha aceito", atualizacaoExterna.status === 200);
+    await getAntigoCapturado;
+    const entregaGetNovoNoBrowser = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}`
+        && response.request().method() === "GET" && response.status() === 200;
+    });
+
+    const patchCorrente = await salvarTransporteUi("8");
+    const patchCorrenteJson = await patchCorrente.json();
+    ok("PATCH corrente grava nova velocidade antes da resposta antiga",
+      patchCorrente.status() === 200
+        && patchCorrenteJson?.campanha?.settings?.transporte?.velocidade_caminhada_kmh === 8);
+    const [statusGetNovo] = await Promise.all([
+      Promise.race([
+        getNovoCapturado,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("GET novo não foi emitido após PATCH")), 10000)),
+      ]),
+      entregaGetNovoNoBrowser,
+    ]);
+    ok("resync posterior recebe a configuração nova", statusGetNovo === 200);
+
+    const entregaGetAntigo = p.waitForResponse((response) => {
+      const url = new URL(response.url());
+      return url.pathname === `/api/campaigns/${campId}`
+        && response.request().method() === "GET" && response.status() === 200;
+    });
+    liberarGetAntigo();
+    await entregaGetAntigo;
+    const velocidadeAposGetAntigo = await velocidadeCaminhadaUi.inputValue();
+    const velocidadePersistidaCorrida = comDb(BANCO, (db) =>
+      db.prepare("select json_extract(settings, '$.transporte.velocidade_caminhada_kmh') valor from campaigns where id=?")
+        .get(campId)?.valor,
+    );
+    ok("GET antigo entregue por último não sobrescreve o PATCH mais recente",
+      velocidadeAposGetAntigo === "8" && velocidadePersistidaCorrida === 8,
+      `campo=${velocidadeAposGetAntigo} banco=${velocidadePersistidaCorrida}`);
+    await p.unroute(matcherResync, rotaResync);
+
+    const contextoJogadorTransporte = await ctx(jogadores.j1.cookie);
+    const paginaJogadorTransporte = await contextoJogadorTransporte.newPage();
+    await abrirCampanha(paginaJogadorTransporte);
+    ok("jogador não recebe controles de configuração de transporte",
+      await paginaJogadorTransporte.getByLabel("Velocidade de caminhada em quilômetros por hora").count() === 0);
+    await contextoJogadorTransporte.close();
+
     // Histórico: sessões e snapshots carregam 50 por página, com continuação.
     const respostaSessoes1 = p.waitForResponse((response) => {
       const url = new URL(response.url());
@@ -596,7 +700,7 @@ try {
     await abrirCampanha(p, "Campanha UI B");
     await p.getByRole("button", { name: "Editar campanha" }).click();
     await p.locator('label:has-text("Status") select').selectOption("concluida");
-    await p.getByRole("button", { name: "Salvar" }).click();
+    await p.getByRole("button", { name: "Salvar", exact: true }).click();
     await p.waitForTimeout(1000);
     const corpo = await p.locator("body").textContent();
     ok("U7. status Concluída refletido na UI (campanha isolada)", /Concluída/.test(corpo ?? ""));

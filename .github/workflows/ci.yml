@@ -62,6 +62,7 @@ on:
     branches:
       - main
       - integracao/acervo
+      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
   workflow_dispatch:
     inputs:
       pr_number:
@@ -267,6 +268,8 @@ jobs:
         run: npx tsx --test servidor/testes/npc-tier.test.ts
       - name: Testes unitários das atividades locais NPC (N-VIVO-2)
         run: npx tsx --test servidor/testes/npc-atividades.test.ts
+      - name: Testes de ETA, escolha e transporte público NPC (N-VIVO-5)
+        run: npx tsx --test servidor/testes/npc-transporte.test.ts
       - name: Homologação de privacidade da atividade NPC nas fichas
         run: node teste-286-n1-detalhe.mjs
       - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
@@ -419,7 +422,8 @@ jobs:
 
   auto_update_windows:
     name: Auto-update — Windows (npm.cmd + Git)
-    runs-on: windows-latest
+    # Keep node-gyp's supported VS 2022 toolchain if better-sqlite3 prebuild download times out.
+    runs-on: windows-2022
     timeout-minutes: 30
     steps:
       - name: Resolver alvo da execução
