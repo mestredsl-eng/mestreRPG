@@ -259,7 +259,7 @@ function Shell() {
         (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
         0,
       ) + Math.max(0, grupos.length - 1) * gap;
-      const maxScroll = nav.scrollWidth - nav.clientWidth;
+      const maxScroll = Math.max(0, larguraConteudo - nav.clientWidth);
       const overflow = larguraConteudo > nav.clientWidth + 1;
       setRolagemNav((atual) => {
         const proximo = {
@@ -304,10 +304,17 @@ function Shell() {
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    // Os controles levam diretamente ao limite. Em telas muito estreitas
-    // o grupo de abas da campanha pode ser bem mais largo que a nav; passos
-    // por item ou por viewport deixam a última aba parcialmente inacessível.
-    const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    const grupos = [...nav.children].filter(
+      (el) => !el.classList.contains("topo-nav-scroll-control"),
+    );
+    const gap = Number.parseFloat(getComputedStyle(nav).columnGap) || 0;
+    const larguraConteudo = grupos.reduce(
+      (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
+      0,
+    ) + Math.max(0, grupos.length - 1) * gap;
+    // Usa a mesma largura de conteúdo medida para habilitar os controles.
+    // scrollWidth do nav externo subestima o grupo de abas da campanha em 320px.
+    const maximo = Math.max(0, larguraConteudo - nav.clientWidth);
     nav.scrollLeft = direcao > 0 ? maximo : 0;
   };
 
