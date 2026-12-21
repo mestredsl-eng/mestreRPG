@@ -568,6 +568,29 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.sangueGasto, 1);
   });
 
+  it("atribui HP realmente recuperado ao personagem que realizou a ação de cura", () => {
+    const acao = {
+      requestId: "teste:encontro-1:teste-cura",
+      hash: "hash-teste-cura",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "teste-cura",
+      categoria: "cura",
+      estado: "decidida",
+      faixa: "acerto",
+      sangueGasto: 0,
+      curaAplicada: 6,
+      alvoCharacterId: "boss-1",
+      rodada: 2,
+      em: "2026-12-14T12:09:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    const curador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(curador?.curaAplicada, 6);
+  });
+
   it("não aceita teste ainda pendente como evidência completa do encontro", () => {
     const acao = {
       requestId: "teste:encontro-1:teste-pendente",
