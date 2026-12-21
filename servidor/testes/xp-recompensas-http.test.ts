@@ -227,6 +227,18 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(respostaConfig.ok, true);
     assert.equal(respostaConfig.revisao, 1);
 
+    const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
+    assert.equal(evidenciaResp.status, 200, await evidenciaResp.text());
+    const evidencia = await evidenciaResp.json() as {
+      evidencia: { acoesContadas: number };
+      participantes: { characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }[];
+    };
+    assert.equal(evidencia.evidencia.acoesContadas, 1);
+    assert.deepEqual(evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR)?.indicadoresAutomaticos, {
+      quantidade: 2,
+      impactoTatico: 10,
+    });
+
     const payloadAdulterado = {
       ...payloadProposta,
       requestId: "proposta-xp-http-adulterada",
