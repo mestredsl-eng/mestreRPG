@@ -1370,7 +1370,7 @@ try {
       cid, appCompanyId);
     const driver = novoChar(nome, { place: placeA });
     criarContaNpc(driver, "Conta " + nome, 0);
-    criarVeiculoNpc(driver, "Veículo " + nome);
+    const vehicleId = criarVeiculoNpc(driver, "Veículo " + nome);
     const emprego = await R("POST", `/companies/${appCompanyId}/employees`, {
       cookie: M, body: { characterId: driver, cargo: "motorista" },
     });
@@ -1378,14 +1378,32 @@ try {
       place: placeA, dataExtra: dadosHumano({ fome: 0, hidratacao: 0, sanitario: 95 }),
     });
     criarContaNpc(passenger, "Conta passageiro " + nome, 100000);
-    await avancaPreservandoMotorista("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-planejar", passenger, driver);
-    await avancaPreservandoMotorista("nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-inicio", passenger, driver);
+    const passoPlanejar = await avancaPreservandoMotorista(
+      "nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-planejar", passenger, driver,
+    );
+    const passoInicio = await avancaPreservandoMotorista(
+      "nv5-" + nome.replace(/[^a-z0-9]/gi, "-") + "-inicio", passenger, driver,
+    );
     const viagemInicio = lerDados(passenger).__viagem;
     const ride = q1("select id, motorista_character_id, status from ride_requests where campaign_id=? and passageiro_character_id=? order by created_at desc limit 1",
       cid, passenger) ?? null;
     const empregoPersistido = q1("select id, status from employments where campaign_id=? and character_id=? and company_id=? order by created_at desc limit 1",
       cid, driver, appCompanyId) ?? null;
-    return { driver, passenger, rideId: ride?.id ?? null, ride, viagemInicio, emprego, empregoPersistido };
+    const motoristaEstado = q1("select id,status,is_npc,current_place_id,data from characters where id=?", driver) ?? null;
+    const veiculoEstado = q1("select id,character_id,owner_type,owner_id,kind,ownership,data from vehicles where id=?", vehicleId) ?? null;
+    const plataformaEstado = q1("select id,status,data from companies where id=?", appCompanyId) ?? null;
+    const contaPassageiro = q1("select balance_cents from financial_accounts where character_id=?", passenger)?.balance_cents ?? null;
+    const settingsTransporte = q1("select settings from campaigns where id=?", cid)?.settings;
+    const configuracaoTransporte = typeof settingsTransporte === "string"
+      ? JSON.parse(settingsTransporte).transporte ?? null : settingsTransporte?.transporte ?? null;
+    return {
+      driver, passenger, vehicleId, rideId: ride?.id ?? null, ride, viagemInicio, emprego, empregoPersistido,
+      diagnostico: {
+        passoPlanejar: { status: passoPlanejar.status, mundoDepois: passoPlanejar.json?.mundoDepois, npcSim: passoPlanejar.json?.npcSim },
+        passoInicio: { status: passoInicio.status, mundoDepois: passoInicio.json?.mundoDepois, npcSim: passoInicio.json?.npcSim },
+        motoristaEstado, veiculoEstado, plataformaEstado, contaPassageiro, configuracaoTransporte,
+      },
+    };
   };
   const corridaArquivamento = await prepararCorridaComMotorista("Motorista arquivado em trânsito");
   if (corridaArquivamento.rideId) exec("update characters set status='arquivado' where id=?", corridaArquivamento.driver);
