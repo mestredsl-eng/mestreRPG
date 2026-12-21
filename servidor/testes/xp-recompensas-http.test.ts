@@ -607,7 +607,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(marcadorDesafio.encontroId, ENCONTRO_ID);
     assert.equal(marcadorDesafio.propostaId, criada.proposta.id);
     assert.equal(marcadorDesafio.tier, "boss");
-    assert.equal(Number.isFinite(new Date(marcadorDesafio.aprovadoEm).getTime()), true);
+    assert.equal(new Date(marcadorDesafio.aprovadoEm).toISOString(), marcadorDesafio.aprovadoEm, "o selo deve usar timestamp ISO canônico");
     assert.equal(marcadorDesafio.loteRequestId, "xp-encontro-" + ENCONTRO_ID);
 
     const lotes = db.select().from(schema.xpLotes).all();
