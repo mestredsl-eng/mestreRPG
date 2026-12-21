@@ -146,7 +146,6 @@ try {
       const sql = fs.existsSync(arquivoSql) ? fs.readFileSync(arquivoSql, "utf8") : "<SQL ausente>";
       return `tag=${entry.tag} idx=${entry.idx}\\n${sql.slice(0, 12000)}`;
     });
-    const journalGerado = JSON.parse(fs.readFileSync(path.join(semDriftDir, "meta", "_journal.json"), "utf8"));
     const ultimaOriginal = journalGerado.entries[inicial.total - 1];
     const snapshotBasePath = path.join(semDriftDir, "meta", `${String(ultimaOriginal.idx).padStart(4, "0")}_snapshot.json`);
     const snapshotNovoPath = path.join(semDriftDir, "meta", `${novasEntradas[0].tag}_snapshot.json`);
