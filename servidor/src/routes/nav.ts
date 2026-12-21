@@ -157,6 +157,8 @@ const caminhoCreateSchema = z.object({
   visibilidade: z.enum(["publica", "mestre"]).default("publica"),
   mapaFileId: z.string().min(1).nullish(),
   geometria: z.array(pontoCaminhoSchema).max(256).default([]),
+  // Medida física em metros; NULL significa que ainda não foi medida.
+  distanciaMetros: z.number().int().min(1).max(100_000_000).nullable().optional(),
   requestId: z.string().min(1).max(120).nullish(),
 }).strict();
 const caminhoPatchSchema = z.object({
@@ -169,6 +171,7 @@ const caminhoPatchSchema = z.object({
   visibilidade: z.enum(["publica", "mestre"]).optional(),
   mapaFileId: z.string().min(1).nullish(),
   geometria: z.array(pontoCaminhoSchema).max(256).optional(),
+  distanciaMetros: z.number().int().min(1).max(100_000_000).nullable().optional(),
 }).strict();
 
 const vincularSchema = z.object({ testeId: z.string().min(1) });
@@ -912,6 +915,7 @@ navRouter.post("/caminhos", requirePapel("mestre"), async (req, res) => {
         acessoRegra: acessoRegraGravada,
         visibilidade: b.visibilidade,
         mapaFileId: b.mapaFileId ?? null,
+        distanciaMetros: b.distanciaMetros ?? null,
         geometria: b.geometria,
         arquivado: false,
         requestId: b.requestId ?? null,
@@ -989,6 +993,7 @@ navRouter.patch("/caminhos/:id", requirePapel("mestre"), async (req, res) => {
     acessoRegra: b.acessoRegra !== undefined ? b.acessoRegra?.trim() ?? null : atual.acessoRegra,
     visibilidade: b.visibilidade ?? atual.visibilidade,
     mapaFileId: b.mapaFileId !== undefined ? b.mapaFileId : atual.mapaFileId,
+    distanciaMetros: b.distanciaMetros !== undefined ? b.distanciaMetros : atual.distanciaMetros,
     geometria: b.geometria ?? atual.geometria,
   };
   const invalido = await validarCaminhoNaCampanha(cid, {

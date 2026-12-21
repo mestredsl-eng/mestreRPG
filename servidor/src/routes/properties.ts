@@ -23,6 +23,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { getMembership, requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { calcularVisibilidadeLocalizacoesInstalacaoNaTx } from "../lib/instalacoes-experimentais.js";
 import { checarZoneamentoNaTx } from "../lib/zoneamento.js";
 
 const db = getDb();
@@ -93,16 +94,19 @@ function hashImovel(atorMembershipId: string, partes: Record<string, unknown>): 
  *  para titular (personagem dono ou gestor da empresa dona) e mestre —
  *  registro imobiliário é público, preço/Endereço são restritos
  *  (contrato §2 + adjudicação do corte). */
-function projetar(p: PropRow, veRestrito: boolean) {
+export function projetarPropriedade(p: PropRow, veRestrito: boolean, ocultarLocalizacao = false, compartimentada = false, enderecoPorAcl = false) {
   return {
     id: p.id,
     campaignId: p.campaignId,
-    territoryId: p.territoryId,
-    worldPlaceId: p.worldPlaceId,
+    // IDs cartográficos permanecem internos mesmo para quem recebeu o grant
+    // textual de localização; o mapa usa o serviço canônico de percepção.
+    territoryId: compartimentada ? null : p.territoryId,
+    worldPlaceId: compartimentada ? null : p.worldPlaceId,
     tipo: p.tipo,
-    descricao: p.descricao,
+    descricao: compartimentada ? null : ocultarLocalizacao ? null : p.descricao,
     status: p.status,
-    occupantCharacterId: p.occupantCharacterId,
+    // Ocupantes não são liberados pelo grant de localização.
+    occupantCharacterId: compartimentada ? null : ocultarLocalizacao ? null : p.occupantCharacterId,
     aluguelCents: p.aluguelCents,
     aluguelPeriodicidade: p.aluguelPeriodicidade,
     createdAt: p.createdAt,
@@ -112,9 +116,9 @@ function projetar(p: PropRow, veRestrito: boolean) {
     // "registro público, preço restrito").
     characterId: p.characterId,
     companyId: p.companyId,
-    ...(veRestrito
-      ? { valorCents: p.valorCents, enderecoLivre: p.enderecoLivre }
-      : { valorCents: null, enderecoLivre: null }),
+    valorCents: veRestrito ? p.valorCents : null,
+    // O grant EXP-1 de localização libera somente o endereço, nunca o valor do imóvel.
+    enderecoLivre: !ocultarLocalizacao && (veRestrito || enderecoPorAcl) ? p.enderecoLivre : null,
   };
 }
 
@@ -179,6 +183,26 @@ async function imovelDaCampanha(id: string, cid: string): Promise<PropRow | null
   const [p] = await db.select().from(properties)
     .where(and(eq(properties.id, id), eq(properties.campaignId, cid))).limit(1).all();
   return p ?? null;
+}
+
+function visibilidadeLocalizacoes(cid: string, membership: MembershipInfo) {
+  return db.transaction((tx) => calcularVisibilidadeLocalizacoesInstalacaoNaTx(tx, {
+    campaignId: cid, membershipId: membership.id, role: membership.role,
+  }));
+}
+
+function localizacaoOculta(p: PropRow, visibilidade: ReturnType<typeof visibilidadeLocalizacoes>) {
+  return visibilidade.protectedPropertyIds.has(p.id) && !visibilidade.visiblePropertyIds.has(p.id);
+}
+
+async function projetarImovelParaMembro(cid: string, p: PropRow, membership: MembershipInfo) {
+  const [veRestrito, visibilidade] = await Promise.all([
+    veRestritoImovel(cid, p, membership),
+    Promise.resolve(visibilidadeLocalizacoes(cid, membership)),
+  ]);
+  const compartimentada = membership.role !== "mestre" && visibilidade.protectedPropertyIds.has(p.id);
+  const enderecoPorAcl = compartimentada && visibilidade.visiblePropertyIds.has(p.id);
+  return projetarPropriedade(p, veRestrito, localizacaoOculta(p, visibilidade), compartimentada, enderecoPorAcl);
 }
 
 /** Valida refs fracas na escrita: territory existe na campanha;
@@ -340,11 +364,19 @@ propertiesRouter.get("/", async (req, res) => {
     arr.push({ id: m.id, name: m.name, isNpc: m.isNpc });
     moradoresPorProp.set(m.residencePropertyId, arr);
   }
-  // Campos restritos resolvidos por linha (mesmo critério de antes).
-  const out = await Promise.all(rows.map(async (p) => ({
-    ...projetar(p, await veRestritoImovel(cid, p, membership)),
-    moradores: moradoresPorProp.get(p.id) ?? [],
-  })));
+  // A ACL EXP-1 prevalece sobre o registro imobiliário público: endereço,
+  // vínculo cartográfico, descrição e ocupantes ficam ocultos sem grant
+  // explícito de localização, inclusive para titular/gestor do imóvel.
+  const visibilidade = visibilidadeLocalizacoes(cid, membership);
+  const rowsVisiveis = rows.filter((p) => !localizacaoOculta(p, visibilidade));
+  const out = await Promise.all(rowsVisiveis.map(async (p) => {
+    const compartimentada = membership.role !== "mestre" && visibilidade.protectedPropertyIds.has(p.id);
+    return {
+      ...projetarPropriedade(p, await veRestritoImovel(cid, p, membership), false, compartimentada,
+        compartimentada && visibilidade.visiblePropertyIds.has(p.id)),
+      moradores: compartimentada ? [] : moradoresPorProp.get(p.id) ?? [],
+    };
+  }));
   res.json({ propriedades: out });
 });
 
@@ -360,9 +392,13 @@ propertiesRouter.get("/moradia/:characterId", async (req, res) => {
   if (!ch.residencePropertyId) return res.json({ moradia: null });
   const p = await imovelDaCampanha(ch.residencePropertyId, cid);
   if (!p) return res.json({ moradia: null }); // ref fraca órfã (restore fail-closed impede, mas leitura não quebra)
+  const visibilidade = visibilidadeLocalizacoes(cid, membership);
+  if (localizacaoOculta(p, visibilidade)) return res.json({ moradia: null });
   const veRestrito = await veRestritoImovel(cid, p, membership);
-  res.json({ moradia: { ...projetar(p, veRestrito),
-    moradores: (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
+  const compartimentada = membership.role !== "mestre" && visibilidade.protectedPropertyIds.has(p.id);
+  res.json({ moradia: { ...projetarPropriedade(p, veRestrito, false, compartimentada,
+    compartimentada && visibilidade.visiblePropertyIds.has(p.id)),
+    moradores: compartimentada ? [] : (await db.select({ id: characters.id, name: characters.name, isNpc: characters.isNpc })
       .from(characters)
       .where(and(eq(characters.campaignId, cid), eq(characters.residencePropertyId, p.id))).all()) } });
 });
@@ -378,6 +414,9 @@ async function carregarMutacao(
   if (!p) { erro(res, 404, { erro: "Imóvel não encontrado" }); return null; }
   const membership = await getMembership(cid, req.usuario!.id);
   if (!membership || membership.status !== "ativo") { erro(res, 403, { erro: "Sem permissão" }); return null; }
+  if (localizacaoOculta(p, visibilidadeLocalizacoes(cid, membership))) {
+    erro(res, 404, { erro: "Imóvel não encontrado" }); return null;
+  }
   if (!(await acessoImovel(cid, p, membership))) { erro(res, 403, { erro: "Sem permissão sobre este imóvel" }); return null; }
   return { cid, p, membership, d: parsed.data };
 }
@@ -439,7 +478,8 @@ propertiesRouter.post("/:id/transferir", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "transferir", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -495,7 +535,8 @@ propertiesRouter.post("/:id/locar", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "locar", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -551,7 +592,8 @@ propertiesRouter.post("/:id/desocupar", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "desocupar", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -627,7 +669,8 @@ propertiesRouter.post("/:id/morar", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "morar", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
@@ -687,7 +730,8 @@ propertiesRouter.post("/:id/morador_sair", async (req, res) => {
       gravarPedidoImovelNaTx(tx, cid, d.requestId, p.id, "morador_sair", payloadHash);
       return { id: p.id, replay: false };
     });
-    res.json({ propriedade: await imovelDaCampanha(r.id, cid), replay: r.replay });
+    const propriedade = await imovelDaCampanha(r.id, cid);
+    res.json({ propriedade: propriedade ? await projetarImovelParaMembro(cid, propriedade, membership) : null, replay: r.replay });
   } catch (e) {
     const msg = e instanceof Error ? e.message : "";
     if (msg === "requestid_divergente") return erro(res, 409, { erro: "requestid_divergente" });
