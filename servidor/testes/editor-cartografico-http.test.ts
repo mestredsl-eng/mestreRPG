@@ -653,6 +653,7 @@ describe("editor cartográfico - rotas lugares (HTTP real)", () => {
     const base = `/api/campaigns/${campaignId}/lugares?projecao=mapa&semMapa=true&comPosicao=true&limite=10&incluirOcupantes=true&limitePersonagens=1`;
     const primeira = await req("GET", base);
     assert.equal(primeira.status, 200);
+    assert.match(primeira.headers.get("cache-control") ?? "", /private.*no-store/);
     const pagina1 = await primeira.json() as {
       lugares: Array<{ id: string }>;
       personagens: Array<Record<string, unknown>>;
