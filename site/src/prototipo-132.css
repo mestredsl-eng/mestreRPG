@@ -201,6 +201,20 @@
   background: rgba(119, 42, 55, .22);
 }
 
+/* Em celulares compactos, a última aba precisa caber na própria janela
+   rolável. Os ícones são redundantes com o texto e ocupam largura útil. */
+@media (max-width: 390px) {
+  .topo nav.topo-nav .topo-nav-campanha button {
+    gap: 0;
+    padding-inline: 0.15rem;
+    font-size: 0.68rem;
+  }
+
+  .topo nav.topo-nav .topo-nav-campanha button .icone-interface {
+    display: none;
+  }
+}
+
 /* ---- 6. Responsividade mobile ---- */
 
 /* ---- 3/4. Cabeçalho de página + tipografia ---- */
