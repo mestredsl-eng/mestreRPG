@@ -1319,8 +1319,11 @@ try {
   t("R-1 emprego revogado invalida viagem, cancela corrida e não cobra/teleporta",
     vinculoRevogado.status < 300 && viagemRevogacaoInicio?.modoTransporte === "app_transporte"
       && viagemRevogacaoInicio?.driverId === driverRevogado
+      && viagemRevogacaoInicio?.rideId === corridaRevogacaoId
+      && corridaRevogacao?.status === "em_andamento"
       && motoristaEfetivoRevogacao === driverRevogado
-      && r.status === 200 && viagemRevogacaoFim?.status === "pendente"
+      && r.status === 200 && viagemRevogacaoFim?.status === "cancelada"
+      && viagemRevogacaoFim?.motivo === "recurso_transporte_indisponivel"
       && !viagemRevogacaoFim?.rideId
       && localRevogacaoPassageiro === placeA && localRevogacaoMotorista === placeA
       && statusRevogacao === "cancelada_pelo_motorista"
