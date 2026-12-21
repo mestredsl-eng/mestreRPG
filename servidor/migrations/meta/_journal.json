@@ -750,6 +750,13 @@
       "when": 1797734400000,
       "tag": "0108_world_route_physical_distance",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "7",
+      "when": 1797806677778,
+      "tag": "0109_character_residences",
+      "breakpoints": true
     }
   ]
 }

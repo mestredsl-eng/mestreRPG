@@ -628,6 +628,15 @@ try {
   assert.ok(dados(descendenteRessuscitado).__morte[0].revertidaEm,
     "a epoch anterior deve permanecer no histórico como revertida");
 
+  const colocarDescendenteEmTorpor = await req(BASE, "POST",
+    `/characters/${descendenteVivo}/vampiro/torpor`, {
+      cookie: c.cookieMestre,
+      body: { acao: "colocar" },
+    });
+  assert.equal(colocarDescendenteEmTorpor.status, 200,
+    `descendente entra em torpor antes da quebra da linhagem: ${JSON.stringify(colocarDescendenteEmTorpor.json)}`);
+  assert.equal(dados(descendenteVivo).__vampiro.torporDentroCaixao, true);
+
   const danoAlvoProfundo = await danoLetal(c, alvoProfundo);
   assert.equal(danoAlvoProfundo.status, 200, "HP zero do progenitor inicia torpor com caixão intacto");
   assert.equal(morte(alvoProfundo), 0);
@@ -653,6 +662,10 @@ try {
     "a morte anterior permanece no histórico e a cascata cria uma nova ocorrência própria");
   assert.equal(morte(descendenteVivo), 1,
     "descendente ainda vivo é encerrado pela cascata");
+  assert.equal(dados(descendenteVivo).__vampiro.torporDentroCaixao, false,
+    "morte em cascata encerra o estado físico de torpor do descendente");
+  assert.equal(dados(descendenteVivo).__vampiro.torporInicioMundoMs, null,
+    "morte em cascata remove o prazo de torpor para não bloquear ticks futuros");
   assert.equal(morte(raizProfunda), 0,
     "a cascata não sobe para o ancestral do progenitor morto");
   assert.equal(morte(irmaoDoAlvo), 0,

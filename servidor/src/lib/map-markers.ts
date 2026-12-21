@@ -3,6 +3,7 @@ import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/index.js";
 import { auditLogs, characters, deathOccurrences, mapMarkers, worldPlaces } from "../db/schema.js";
+import { mapasVisiveisNaTx } from "./caminhos.js";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
 const referencia = z.string().min(1).max(128);
@@ -200,7 +201,12 @@ export function listarMarcadoresMestreNaTx(tx: Tx, campaignId: string, pagina: P
 }
 
 export function projetarMarcadoresNaTx(
-  tx: Tx, campaignId: string, characterId: string, alcance: string[], pagina: Pagina,
+  tx: Tx,
+  campaignId: string,
+  characterId: string,
+  alcance: string[],
+  pagina: Pagina,
+  membershipIds: string[] = [],
 ) {
   // Projeção explícita: ligações administrativas e destinatários não são enviados ao navegador.
   const linhas = tx.select({
@@ -216,5 +222,37 @@ export function projetarMarcadoresNaTx(
       )`),
     ),
   )).orderBy(asc(mapMarkers.id)).limit(pagina.limiteMarcadores + 1).all();
-  return paginar(linhas, pagina.limiteMarcadores);
+  const paginaProjetada = paginar(linhas, pagina.limiteMarcadores);
+  const placeIds = [...new Set(paginaProjetada.marcadores
+    .map((marcador) => marcador.placeId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const lugares = placeIds.length
+    ? tx.select({ id: worldPlaces.id, mapaFileId: worldPlaces.mapaFileId })
+      .from(worldPlaces).where(and(
+        eq(worldPlaces.campaignId, campaignId),
+        eq(worldPlaces.arquivado, false),
+        inArray(worldPlaces.id, placeIds),
+      )).all()
+    : [];
+  const mapaIds = [...new Set(lugares
+    .map((lugar) => lugar.mapaFileId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const mapasVisiveis = mapasVisiveisNaTx(tx, campaignId, mapaIds, membershipIds);
+  const mapaPorLugar = new Map(lugares.map((lugar) => [lugar.id, lugar.mapaFileId]));
+
+  return {
+    marcadores: paginaProjetada.marcadores.map((marcador) => {
+      const mapaId = marcador.placeId ? mapaPorLugar.get(marcador.placeId) : null;
+      const mapaOk = !!mapaId && mapasVisiveis.has(mapaId);
+      return {
+        ...marcador,
+        // Coordenadas de pistas também são relativas à imagem do lugar.
+        // Sem mapa acessível (ou sem lugar), a pista continua visível,
+        // mas sua posição não pode ser inferida pela resposta HTTP.
+        posX: mapaOk ? marcador.posX : null,
+        posY: mapaOk ? marcador.posY : null,
+      };
+    }),
+    proximoCursorMarcadores: paginaProjetada.proximoCursorMarcadores,
+  };
 }

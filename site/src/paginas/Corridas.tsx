@@ -59,6 +59,10 @@ function mapaNomes(lugares: LugarCampanha[]) { return new Map(lugares.map((l) =>
 export default function Corridas({ campaignId, souMestre }: Props) {
   const [aba, setAba] = useState<"passageiro" | "motorista">("passageiro");
   const [lugares, setLugares] = useState<LugarCampanha[]>([]);
+  const [cursorLugares, setCursorLugares] = useState<string | null>(null);
+  const [buscaLugar, setBuscaLugar] = useState("");
+  const [buscaLugarAtiva, setBuscaLugarAtiva] = useState("");
+  const [carregandoMaisLugares, setCarregandoMaisLugares] = useState(false);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [buscaPersonagens, setBuscaPersonagens] = useState("");
   const [buscaAtivaPersonagens, setBuscaAtivaPersonagens] = useState("");
@@ -194,6 +198,9 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       ]);
       if (!vigente()) return null;
       setLugares(l.lugares);
+      setCursorLugares(l.nextCursor);
+      setBuscaLugarAtiva("");
+      setCarregandoMaisLugares(false);
       setCorridas(r.corridas);
       setPaginacaoCorridas(r.paginacao);
       if (souMestre) {
@@ -224,6 +231,52 @@ export default function Corridas({ campaignId, souMestre }: Props) {
       if (vigente()) setCarregando(false);
     }
   }, [campaignId, souMestre, offsetCorridas]);
+
+  const buscarLugares = async () => {
+    const geracao = geracaoCarregamento.current;
+    const termo = buscaLugar.trim();
+    setCarregandoMaisLugares(true);
+    setErro(null);
+    try {
+      const pagina = await api.corridasLugares(campaignId, undefined, termo);
+      if (!montado.current || geracao !== geracaoCarregamento.current) return;
+      setLugares((atuais) => {
+        const porId = new Map(atuais.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of pagina.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugares(pagina.nextCursor);
+      setBuscaLugarAtiva(termo);
+    } catch (e) {
+      if (montado.current && geracao === geracaoCarregamento.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível buscar locais.");
+      }
+    } finally {
+      if (montado.current && geracao === geracaoCarregamento.current) setCarregandoMaisLugares(false);
+    }
+  };
+
+  const carregarMaisLugares = async () => {
+    if (!cursorLugares || carregandoMaisLugares || carregando) return;
+    const geracao = geracaoCarregamento.current;
+    setCarregandoMaisLugares(true);
+    try {
+      const pagina = await api.corridasLugares(campaignId, cursorLugares, buscaLugarAtiva);
+      if (!montado.current || geracao !== geracaoCarregamento.current) return;
+      setLugares((atuais) => {
+        const porId = new Map(atuais.map((lugar) => [lugar.id, lugar]));
+        for (const lugar of pagina.lugares) porId.set(lugar.id, lugar);
+        return [...porId.values()];
+      });
+      setCursorLugares(pagina.nextCursor);
+    } catch (e) {
+      if (montado.current && geracao === geracaoCarregamento.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível carregar mais locais.");
+      }
+    } finally {
+      if (montado.current && geracao === geracaoCarregamento.current) setCarregandoMaisLugares(false);
+    }
+  };
 
   const carregarOfertas = useCallback(async () => {
     const minhaGeracao = ++geracaoOfertas.current;
@@ -455,6 +508,14 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               <option value="">Selecione…</option>
               {personagensJogaveis.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
+            <label htmlFor="corrida-busca-lugar">Buscar local</label>
+            <div className="linha">
+              <input id="corrida-busca-lugar" value={buscaLugar}
+                onChange={(e) => setBuscaLugar(e.target.value)} maxLength={120}
+                placeholder="Nome do local" />
+              <button type="button" className="secundario" onClick={() => void buscarLugares()}
+                disabled={carregandoMaisLugares || carregando}>Buscar locais</button>
+            </div>
             <label htmlFor="corrida-origem">Local de partida</label>
             <select id="corrida-origem" value={origemId} onChange={(e) => setOrigemId(e.target.value)}>
               <option value="">Selecione…</option>
@@ -465,6 +526,12 @@ export default function Corridas({ campaignId, souMestre }: Props) {
               <option value="">Selecione…</option>
               {lugaresComCoordenadas.filter((l) => l.id !== origemId).map((l) => <option key={l.id} value={l.id}>{l.nome}</option>)}
             </select>
+            {cursorLugares && (
+              <button type="button" className="secundario" onClick={() => void carregarMaisLugares()}
+                disabled={carregandoMaisLugares || carregando}>
+                {carregandoMaisLugares ? "Carregando locais…" : "Carregar mais locais"}
+              </button>
+            )}
             <button type="button" onClick={() => void pedirCorrida()} disabled={ocupado || !temCoordenadas || !personagemPassageiro || !origemId || !destinoId || origemId === destinoId}>Solicitar Uber</button>
             <p className="meta">O sistema estima distância e tarifa com base nas coordenadas cadastradas; o saldo é verificado pelo servidor no aceite e cobrado ao concluir.</p>
           </section>

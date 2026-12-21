@@ -23,6 +23,9 @@ interface FormLugar {
   posX: string;
   posY: string;
   descricao: string;
+  imagemCenaFileId: string;
+  imagemCenaArquivo: File | null;
+  removerImagemCena: boolean;
 }
 
 interface Arrasto {
@@ -63,7 +66,8 @@ const slugDe = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
 
 function formVazio(): FormLugar {
   return { alvo: null, nome: "", placeTypeId: "", tipoCustom: "", territoryId: "", parentId: "",
-    acesso: "livre", acessoRegra: "", posX: "", posY: "", descricao: "" };
+    acesso: "livre", acessoRegra: "", posX: "", posY: "", descricao: "",
+    imagemCenaFileId: "", imagemCenaArquivo: null, removerImagemCena: false };
 }
 
 function formMarcadorVazio(): FormMarcadorMapa {
@@ -1353,6 +1357,9 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       acessoRegra: l.acessoRegra ?? "", posX: l.posX == null ? "" : String(l.posX),
       posY: l.posY == null ? "" : String(l.posY),
       descricao: typeof l.data?.descricao === "string" ? l.data.descricao : "",
+      imagemCenaFileId: l.imagemCenaFileId ?? "",
+      imagemCenaArquivo: null,
+      removerImagemCena: false,
     });
   };
 
@@ -1381,6 +1388,16 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
       const data = { ...(form.alvo?.data ?? {}) };
       if (form.descricao.trim()) data.descricao = form.descricao.trim();
       else delete data.descricao;
+      let imagemCenaFileId = form.removerImagemCena ? null : form.imagemCenaFileId || null;
+      if (form.imagemCenaArquivo) {
+        const arquivoCena = await api.enviarArquivo(campaignId, form.imagemCenaArquivo, {
+          displayName: `Cena - ${form.nome.trim()}`,
+          description: `Imagem panorâmica da cena em ${form.nome.trim()}`,
+          category: "imagem-cena",
+          visibility: "publica",
+        });
+        imagemCenaFileId = arquivoCena.id;
+      }
       const payload: LugarInput = {
         nome: form.nome.trim(), tipo,
         placeTypeId: tipoSelecionado?.id ?? null,
@@ -1388,7 +1405,7 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
         parentId: form.parentId || null,
         acesso: form.acesso,
         acessoRegra: form.acesso === "condicionado" ? form.acessoRegra.trim() : null,
-        posX: x, posY: y, data,
+        posX: x, posY: y, data, imagemCenaFileId,
       };
       if (form.alvo) {
         const { tipo: _tipoImutavel, ...patch } = payload;
@@ -2086,6 +2103,26 @@ function LugaresCampanha({ campaignId, souMestre, editorAberto, setEditorAberto 
             </label>
             {form.acesso === "condicionado" && <label>Condição de entrada<input value={form.acessoRegra} onChange={(e) => setForm({ ...form, acessoRegra: e.target.value })} maxLength={500} required /></label>}
             <label>Descrição<textarea value={form.descricao} onChange={(e) => setForm({ ...form, descricao: e.target.value })} rows={3} maxLength={2000} /></label>
+            <fieldset className="campo-imagem-cena">
+              <legend>Imagem da visão do personagem</legend>
+              <p className="meta">Envie uma imagem panorâmica que represente o que um personagem vê ao entrar neste local. Ela será exibida somente quando o local estiver no alcance de percepção e o arquivo estiver autorizado.</p>
+              {form.imagemCenaFileId && !form.removerImagemCena && !form.imagemCenaArquivo && (
+                <img className="previa-imagem-cena" src={api.urlArquivo(campaignId, form.imagemCenaFileId)} alt="Imagem panorâmica atual da cena" />
+              )}
+              {form.imagemCenaArquivo && <p className="meta">Nova imagem selecionada: {form.imagemCenaArquivo.name}</p>}
+              <label>Selecionar imagem da cena
+                <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" onChange={(evento) => {
+                  const arquivo = evento.target.files?.[0] ?? null;
+                  setForm({ ...form, imagemCenaArquivo: arquivo, removerImagemCena: false });
+                }} />
+              </label>
+              {(form.imagemCenaFileId || form.imagemCenaArquivo) && (
+                <button type="button" className="secundario" disabled={ocupado}
+                  onClick={() => setForm({ ...form, imagemCenaFileId: "", imagemCenaArquivo: null, removerImagemCena: true })}>
+                  Remover imagem da cena
+                </button>
+              )}
+            </fieldset>
             <fieldset>
               <legend>Posição no mapa (opcional)</legend>
               <p className="meta">Use valores normalizados de 0 a 1. A posição é usada para estimar distâncias do Uber. Deixe os dois campos vazios se o local ainda não tiver posição.</p>
