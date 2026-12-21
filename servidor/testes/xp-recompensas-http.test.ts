@@ -89,6 +89,21 @@ const movimento = {
   em: "2026-12-20T10:15:00.000Z",
 };
 
+const testeObjetivo = {
+  requestId: "teste:" + ENCONTRO_ID + ":test-xp-objetivo",
+  hash: "hash-teste-xp-objetivo-0001",
+  atorId: MEM_JOGADOR,
+  characterId: PERSONAGEM_JOGADOR,
+  tipo: "teste",
+  testId: "test-xp-objetivo",
+  categoria: "objetivo",
+  estado: "decidida",
+  outcomeMestre: "acerto",
+  sangueGasto: 1,
+  rodada: 1,
+  em: "2026-12-20T10:16:00.000Z",
+};
+
 function perfilSnapshotXp(input: {
   atorId: string;
   characterId: string;
@@ -261,7 +276,7 @@ before(async () => {
     ],
     data: {
       resolucoes: [resolucao],
-      acoes: [movimento],
+      acoes: [movimento, testeObjetivo],
       __xpPersonagens: identidadesXpEncontro,
       __xpRodadas: [snapshotXpDoEncontro()],
     },
@@ -318,17 +333,24 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
         sangueGasto: number; personagensAtuantes: number;
       }[];
-      participantes: { characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }[];
+      participantes: {
+        characterId: string;
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+        metricasObservadas: { acoesPorCategoria: Record<string, number>; sucessosPorCategoria: Record<string, number> };
+      }[];
     };
-    assert.equal(evidencia.evidencia.acoesContadas, 1);
-    assert.deepEqual(evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR)?.indicadoresAutomaticos, {
-      quantidade: 2,
+    assert.equal(evidencia.evidencia.acoesContadas, 2);
+    const participanteXp = evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR);
+    assert.deepEqual(participanteXp?.indicadoresAutomaticos, {
+      quantidade: 3,
       impactoTatico: 10,
     });
+    assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
+    assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
-      rodada: 1, ataques: 1, acoesPorCategoria: {}, sucessosPorCategoria: {}, movimentos: 1, danoAplicado: 10,
+      rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 10,
       danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
-      defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0, etapasD10: 1, poderesUsados: 0, sangueGasto: 0,
+      defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, poderesUsados: 1, sangueGasto: 1,
     });
 
     const payloadAdulterado = {
@@ -446,7 +468,15 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       ],
       data: {
         resolucoes: [resolucao],
-        acoes: [movimento],
+        acoes: [{
+          ...movimento,
+          requestId: "movimento:" + ENCONTRO_REJEICAO_ID + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-xp-rejeicao-0001",
+        }, {
+          ...testeObjetivo,
+          requestId: "teste:" + ENCONTRO_REJEICAO_ID + ":test-xp-objetivo",
+          hash: "hash-teste-xp-objetivo-rejeicao-0001",
+        }],
         __xpPersonagens: identidadesXpEncontro,
         __xpRodadas: [snapshotXpDoEncontro()],
       },
