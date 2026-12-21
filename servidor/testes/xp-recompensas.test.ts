@@ -70,9 +70,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0.5,
       defesasTentadas: 0,
+      testesAcao: 0,
       movimentos: 0,
       danoAplicado: 0,
       danoAbsorvido: 0,
+      curaAplicada: 0,
     }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_invalida");
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: Number.MAX_SAFE_INTEGER,
@@ -81,6 +83,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       movimentos: 0,
       danoAplicado: 0,
       danoAbsorvido: 0,
+      curaAplicada: 0,
     }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_fora_intervalo");
   });
 
