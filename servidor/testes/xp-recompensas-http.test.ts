@@ -1,0 +1,287 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
+
+const MESTRE_ID = "usr-xp-mestre";
+const JOGADOR_ID = "usr-xp-jogador";
+const CAMPANHA_ID = "cmp-xp-http";
+const MEM_MESTRE = "mem-xp-mestre";
+const MEM_JOGADOR = "mem-xp-jogador";
+const PERSONAGEM_JOGADOR = "char-xp-jogador";
+const NPC_BOSS = "npc-xp-boss";
+const ENCONTRO_ID = "enc-xp-http";
+const TOKEN_MESTRE = "token-xp-mestre-secreto";
+const TOKEN_JOGADOR = "token-xp-jogador-secreto";
+
+let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
+let schema: typeof import("../src/db/schema.js");
+let servidor: Server;
+let baseUrl = "";
+
+const configuracao = {
+  versao: 1,
+  pesos: {
+    quantidade: 1,
+    impactoTatico: 1,
+    objetivos: 1,
+    momentoCritico: 1,
+    resultadoColetivo: 1,
+  },
+  bases: { boss: 100, mvp: 200, deus: 300 },
+  multiplicadores: { dificuldade: 1, risco: 1 },
+  arredondamentoTotal: "round",
+} as const;
+
+const payloadProposta = {
+  requestId: "proposta-xp-http-0001",
+  encontroId: ENCONTRO_ID,
+  desafioCharacterId: NPC_BOSS,
+  fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+  contribuicoes: [{
+    characterId: PERSONAGEM_JOGADOR,
+    valores: {
+      quantidade: 5,
+      impactoTatico: 4,
+      objetivos: 3,
+      momentoCritico: 2,
+      resultadoColetivo: 1,
+    },
+    justificativa: "Participou ativamente do combate e contribuiu para a derrota do Boss.",
+  }],
+};
+
+async function requisicao(
+  method: string,
+  path: string,
+  body?: unknown,
+  token = TOKEN_MESTRE,
+) {
+  const headers: Record<string, string> = { authorization: "Bearer " + token };
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  return fetch(baseUrl + path, init);
+}
+
+before(async () => {
+  const temporario = await criarBancoTemporario();
+  db = temporario.db;
+  schema = await import("../src/db/schema.js");
+  const { hashToken } = await import("../src/lib/password.js");
+  const agora = new Date();
+
+  db.insert(schema.users).values([
+    {
+      id: MESTRE_ID, username: "mestre-xp-http", email: "mestre-xp@example.test",
+      displayName: "Mestre XP", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: JOGADOR_ID, username: "jogador-xp-http", email: "jogador-xp@example.test",
+      displayName: "Jogador XP", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.campaigns).values({
+    id: CAMPANHA_ID,
+    name: "Campanha XP HTTP",
+    ownerId: MESTRE_ID,
+    createdAt: agora,
+    updatedAt: agora,
+  }).run();
+
+  db.insert(schema.memberships).values([
+    {
+      id: MEM_MESTRE, campaignId: CAMPANHA_ID, userId: MESTRE_ID, role: "mestre",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: MEM_JOGADOR, campaignId: CAMPANHA_ID, userId: JOGADOR_ID, role: "jogador",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.authSessions).values([
+    {
+      id: "sess-xp-mestre", userId: MESTRE_ID, tokenHash: hashToken(TOKEN_MESTRE),
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+    {
+      id: "sess-xp-jogador", userId: JOGADOR_ID, tokenHash: hashToken(TOKEN_JOGADOR),
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.characters).values([
+    {
+      id: PERSONAGEM_JOGADOR, campaignId: CAMPANHA_ID, membershipId: MEM_JOGADOR,
+      name: "Personagem Jogador", status: "aprovada", isNpc: false,
+      data: {
+        __pontos: {
+          bonus: 0,
+          historico: [],
+          selo: { em: "2026-12-20T10:00:00.000Z", autorId: MESTRE_ID, autorNome: "Mestre XP" },
+        },
+      },
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: NPC_BOSS, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Boss Teste", status: "aprovada", isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no encontro de teste", revertidaEm: null }],
+      },
+      createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  const resolucao = {
+    requestId: "atk-xp-http-0001",
+    hash: "hash-atk-xp-http-0001",
+    em: "2026-12-20T10:20:00.000Z",
+    rodada: 1,
+    atacante: {
+      atorId: MEM_JOGADOR, nome: "Jogador", characterId: PERSONAGEM_JOGADOR,
+    },
+    alvo: {
+      atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", characterId: NPC_BOSS,
+    },
+    resultado: {
+      sucesso: true,
+      testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
+      defesa: { teste: null, esquivou: false, motivo: null },
+      imunidade: false,
+      dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+    },
+    danoHp: { antes: 30, depois: 20, morte: false },
+    arma: { tipo: "arma_fogo", entryId: "arma-teste" },
+  };
+
+  db.insert(schema.combatEncounters).values({
+    id: ENCONTRO_ID,
+    campaignId: CAMPANHA_ID,
+    nome: "Encontro de teste",
+    estado: "encerrado",
+    rodada: 1,
+    iniciativa: [],
+    ordem: [],
+    atual: 0,
+    participantes: [
+      { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+      { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
+    ],
+    data: { resolucoes: [resolucao] },
+    createdBy: MESTRE_ID,
+    createdAt: agora,
+    updatedAt: agora,
+  }).run();
+
+  const express = (await import("express")).default;
+  const { xpRecompensasRouter } = await import("../src/routes/xp-recompensas.js");
+  const app = express();
+  app.use(express.json({ limit: "1mb" }));
+  app.use("/api/campaigns", xpRecompensasRouter);
+  servidor = createServer(app);
+  await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", resolve));
+  baseUrl = "http://127.0.0.1:" + (servidor.address() as AddressInfo).port;
+});
+
+after(async () => {
+  if (servidor?.listening) {
+    await new Promise<void>((resolve, reject) => {
+      servidor.close((err) => err ? reject(err) : resolve());
+    });
+  }
+  await fecharBanco();
+});
+
+describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", () => {
+  it("configura, propõe, ajusta, aprova e repete sem duplicar XP", async () => {
+    const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
+
+    const acessoJogador = await requisicao("PUT", base + "/config", configuracao, TOKEN_JOGADOR);
+    assert.equal(acessoJogador.status, 403, await acessoJogador.text());
+
+    const propostaSemConfig = await requisicao("POST", base + "/propostas", payloadProposta);
+    assert.equal(propostaSemConfig.status, 409);
+    assert.equal((await propostaSemConfig.json() as { codigo: string }).codigo, "configuracao_xp_ausente");
+
+    const configurada = await requisicao("PUT", base + "/config", configuracao);
+    assert.equal(configurada.status, 200, await configurada.text());
+    const respostaConfig = await configurada.json() as { ok: boolean; revisao: number; configuracao: unknown };
+    assert.equal(respostaConfig.ok, true);
+    assert.equal(respostaConfig.revisao, 1);
+
+    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
+    assert.equal(respostaProposta.status, 201, await respostaProposta.text());
+    const criada = await respostaProposta.json() as {
+      replay: boolean;
+      proposta: { id: string; status: string; calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number }[] } };
+    };
+    assert.equal(criada.replay, false);
+    assert.equal(criada.proposta.status, "pendente");
+    assert.equal(criada.proposta.calculo.totalXp, 100);
+    assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [p.characterId, p.quantidade]), [[PERSONAGEM_JOGADOR, 100]]);
+
+    const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
+    assert.equal(replayProposta.status, 200);
+    assert.equal((await replayProposta.json() as { replay: boolean }).replay, true);
+
+    const ajuste = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", {
+      requestId: "ajuste-xp-http-0001",
+      motivo: "Ajuste adjudicado pelo Mestre para homologar o fluxo.",
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 120 }],
+    });
+    assert.equal(ajuste.status, 200, await ajuste.text());
+    assert.equal((await ajuste.json() as { proposta: { parcelasAjustadas: { quantidade: number }[] } }).proposta.parcelasAjustadas[0].quantidade, 120);
+
+    const antesAprovacao = db.select().from(schema.characters)
+      .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
+      "proposta e ajuste não podem creditar XP antes da aprovação");
+
+    const requestAprovacao = "aprovacao-xp-http-0001";
+    const aprovada = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
+    assert.equal(aprovada.status, 200, await aprovada.text());
+    const resultadoAprovacao = await aprovada.json() as {
+      ok: boolean; replay: boolean; totalXp: number;
+      parcelas: { characterId: string; quantidade: number; saldoResultante: number }[];
+    };
+    assert.equal(resultadoAprovacao.ok, true);
+    assert.equal(resultadoAprovacao.replay, false);
+    assert.equal(resultadoAprovacao.totalXp, 120);
+    assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, 120);
+
+    const personagemAtualizado = db.select().from(schema.characters)
+      .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const dadosAtualizados = personagemAtualizado?.data as Record<string, unknown>;
+    const estadoXp = dadosAtualizados.__xp as { saldo: number; historico: { tipo: string; quantidade: number; loteRequestId?: string }[] };
+    assert.equal(estadoXp.saldo, 120);
+    assert.equal(estadoXp.historico.length, 1);
+    assert.equal(estadoXp.historico[0].tipo, "concessao");
+    assert.equal(estadoXp.historico[0].quantidade, 120);
+    assert.equal(estadoXp.historico[0].loteRequestId, "xp-encontro-" + ENCONTRO_ID);
+
+    const lotes = db.select().from(schema.xpLotes).all();
+    assert.equal(lotes.length, 1);
+    assert.equal(lotes[0].totalXp, 120);
+
+    const replayAprovacao = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
+    assert.equal(replayAprovacao.status, 200);
+    assert.equal((await replayAprovacao.json() as { replay: boolean }).replay, true);
+    assert.equal(db.select().from(schema.xpLotes).all().length, 1);
+    const aposReplay = db.select().from(schema.characters)
+      .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal(((aposReplay?.data as Record<string, unknown>).__xp as { saldo: number }).saldo, 120);
+
+    const auditorias = db.select().from(schema.auditLogs).all();
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensas.configurada"));
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensa.proposta_criada"));
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensa.ajustada"));
+    assert.ok(auditorias.some((a) => a.action === "campanha.xp_recompensa.aprovada"));
+  });
+});
