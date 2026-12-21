@@ -724,9 +724,20 @@ try {
   await abaMapaJogador.click();
   await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageJogador.getByRole("heading", { name: "Residência de Explorador da Cena", exact: true }).waitFor({ timeout: 15000 });
+  // O título do cartão é renderizado antes da consulta assíncrona da residência.
+  // Aguarde o dado real e o controle dependente dele; contar imediatamente
+  // após o heading cria uma corrida intermitente no Playwright.
+  const enderecoResidencialJogador = pageJogador.getByText(
+    "Residência fictícia do Explorador, Brasília, Brasil", { exact: true },
+  );
+  await enderecoResidencialJogador.waitFor({ state: "visible", timeout: 15000 });
+  const voltarParaCasaJogador = pageJogador.getByRole("button", {
+    name: "Voltar para casa", exact: true,
+  });
+  await voltarParaCasaJogador.waitFor({ state: "visible", timeout: 10000 });
   t("jogador vê o endereço residencial e o comando Voltar para casa",
-    await pageJogador.getByText("Residência fictícia do Explorador, Brasília, Brasil", { exact: true }).count() === 1
-      && await pageJogador.getByRole("button", { name: "Voltar para casa", exact: true }).count() === 1
+    await enderecoResidencialJogador.count() === 1
+      && await voltarParaCasaJogador.count() === 1
       && await pageJogador.getByRole("button", { name: "Buscar endereço", exact: true }).count() === 0);
 
   await pageJogador.getByRole("button", { name: /NPC Visível da Cena/ }).waitFor({ timeout: 15000 });
