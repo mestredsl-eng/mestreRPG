@@ -140,15 +140,35 @@ interface FichaCarregada extends FichaCombatente {
  *  (LIMIT-1 ⇒ no máximo 1 ativo; legado pode ter >1 — escolhe o de
  *  updatedAt mais recente, lacuna documentada). */
 function fichaDoParticipanteNaTx(
-  tx: Tx, campaignId: string, p: ParticipanteResolvido,
+  tx: Tx, campaignId: string, p: ParticipanteResolvido, dadosEncontro?: unknown,
 ): FichaCarregada | null {
   let charRow: { id: string; name: string; data: unknown; templateVersionId: string | null } | undefined;
+  const dataSnapshot = dadosEncontro && typeof dadosEncontro === "object" && !Array.isArray(dadosEncontro)
+    ? dadosEncontro as Record<string, unknown> : {};
+  const identidadesXp = dataSnapshot.__xpPersonagens && typeof dataSnapshot.__xpPersonagens === "object"
+    && !Array.isArray(dataSnapshot.__xpPersonagens)
+    ? dataSnapshot.__xpPersonagens as Record<string, unknown> : {};
+  const characterIdCongelado = identidadesXp[p.atorId];
   if (p.tipo === "npc") {
+    const id = typeof characterIdCongelado === "string" ? characterIdCongelado : p.refId;
+    if (id !== p.refId) return null;
     [charRow] = tx.select({
       id: characters.id, name: characters.name, data: characters.data,
       templateVersionId: characters.templateVersionId,
     }).from(characters).where(and(
-      eq(characters.id, p.refId), eq(characters.campaignId, campaignId),
+      eq(characters.id, id), eq(characters.campaignId, campaignId), eq(characters.isNpc, true),
+    )).limit(1).all();
+  } else if (typeof characterIdCongelado === "string") {
+    // A primeira ficha aprovada é congelada ao criar o encontro. A ficha
+    // não pode trocar silenciosamente entre ataques/rodadas via updatedAt.
+    [charRow] = tx.select({
+      id: characters.id, name: characters.name, data: characters.data,
+      templateVersionId: characters.templateVersionId,
+    }).from(characters).where(and(
+      eq(characters.id, characterIdCongelado),
+      eq(characters.campaignId, campaignId),
+      eq(characters.membershipId, p.refId),
+      eq(characters.isNpc, false), eq(characters.status, "aprovada"),
     )).limit(1).all();
   } else {
     [charRow] = tx.select({
