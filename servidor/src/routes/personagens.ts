@@ -1801,7 +1801,6 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
       });
       processarCascataLinhagemVampiricaNaTx(tx, p.id, morte.morteNova.em);
     }
-    tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     if (vinculoCura) {
       const [encontroCura] = tx.select().from(combatEncounters).where(and(
         eq(combatEncounters.id, vinculoCura.encontroId), eq(combatEncounters.campaignId, p.campaignId),
@@ -1838,6 +1837,7 @@ personagensRouter.post("/:characterId/hp", requireLeasePersonagem(), async (req,
         data: { ...dadosEncontro, acoes: acoesAtualizadas }, updatedAt: agora,
       }).where(eq(combatEncounters.id, encontroCura.id)).run();
     }
+    tx.update(characters).set({ data: novosDados, updatedAt: agora }).where(eq(characters.id, p.id)).run();
     resposta = { hp: resumoHp(cfg, estrutura, novosDados), deltaHp: deltaEfetivo, vitalidade: vitalidadeNova, ferimento };
   });
   if (sumiu) { res.status(404).json({ erro: "Personagem não encontrado" }); return; }
