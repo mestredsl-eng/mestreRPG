@@ -251,26 +251,24 @@ function Shell() {
     nav.scrollLeft = 0;
 
     const medir = () => {
-      const grupos = [...nav.children].filter(
-        (el) => !el.classList.contains("topo-nav-scroll-control"),
-      );
-      // Mede o fim físico do último grupo dentro do scrollport. Somar
-      // larguras intrínsecas pode divergir do scroll real em larguras de
-      // breakpoint (ex.: campanha com muitas abas em 900px).
-      const ultimoGrupo = grupos.at(-1);
+      // Usa os próprios botões como limites reais do conteúdo. A largura
+      // intrínseca do grupo/nav não é confiável quando a tablist é rolável
+      // e seus filhos excedem a caixa em breakpoints intermediários.
+      const botoes = [...nav.querySelectorAll<HTMLButtonElement>(".topo-grupo button")]
+        .filter((botao) => botao.getClientRects().length > 0);
       const navRect = nav.getBoundingClientRect();
-      const limiteDireito = navRect.left + nav.clientLeft + nav.clientWidth;
-      const ultimoRect = ultimoGrupo?.getBoundingClientRect();
-      const fimConteudo = ultimoGrupo && ultimoRect
-        ? ultimoRect.left + Math.max(ultimoGrupo.scrollWidth, ultimoRect.width)
-        : limiteDireito;
-      const maxScroll = Math.max(0, nav.scrollLeft + fimConteudo - limiteDireito);
-      const overflow = maxScroll > 1;
+      const limiteEsquerdo = navRect.left + nav.clientLeft;
+      const limiteDireito = limiteEsquerdo + nav.clientWidth;
+      const primeiroRect = botoes[0]?.getBoundingClientRect();
+      const ultimoRect = botoes.at(-1)?.getBoundingClientRect();
+      const esquerda = !!primeiroRect && primeiroRect.left < limiteEsquerdo - 1;
+      const direita = !!ultimoRect && ultimoRect.right > limiteDireito + 1;
+      const overflow = esquerda || direita;
       setRolagemNav((atual) => {
         const proximo = {
           overflow,
-          esquerda: overflow && nav.scrollLeft > 1,
-          direita: overflow && nav.scrollLeft < maxScroll - 1,
+          esquerda,
+          direita,
         };
         return atual.overflow === proximo.overflow &&
           atual.esquerda === proximo.esquerda &&
@@ -309,26 +307,24 @@ function Shell() {
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    const grupos = [...nav.children].filter(
-      (el) => !el.classList.contains("topo-nav-scroll-control"),
-    );
-    const ultimoGrupo = grupos.at(-1);
+    const botoes = [...nav.querySelectorAll<HTMLButtonElement>(".topo-grupo button")]
+      .filter((botao) => botao.getClientRects().length > 0);
+    const alvo = direcao > 0 ? botoes.at(-1) : botoes[0];
+    if (!alvo) return;
     const navRect = nav.getBoundingClientRect();
-    const limiteDireito = navRect.left + nav.clientLeft + nav.clientWidth;
-    const ultimoRect = ultimoGrupo?.getBoundingClientRect();
-    const fimConteudo = ultimoGrupo && ultimoRect
-      ? ultimoRect.left + Math.max(ultimoGrupo.scrollWidth, ultimoRect.width)
-      : limiteDireito;
-    // Converte o limite geométrico visível em scrollLeft absoluto. Assim,
-    // a seta termina exatamente no último grupo, sem estimar gaps/larguras.
-    const maximo = Math.max(0, nav.scrollLeft + fimConteudo - limiteDireito);
-    // Uma regra global de scroll-behavior suave pode deixar scrollLeft
-    // animando enquanto o teste/usuário repete o comando. A seta é um
-    // comando de navegação discreto: aplica-o instantaneamente e restaura
-    // o estilo original no próximo frame.
+    const limiteEsquerdo = navRect.left + nav.clientLeft;
+    const limiteDireito = limiteEsquerdo + nav.clientWidth;
+    const alvoRect = alvo.getBoundingClientRect();
+    // Desloca exatamente a distância que o botão-alvo está fora da janela.
+    // Não depende do scrollWidth agregado nem de estimativas dos grupos.
+    const delta = direcao > 0
+      ? Math.max(0, alvoRect.right - limiteDireito)
+      : Math.min(0, alvoRect.left - limiteEsquerdo);
+    // Setas são comandos discretos: evita animação suave concorrendo com
+    // cliques/teclado e com a atualização dos estados acessíveis.
     const comportamentoAnterior = nav.style.scrollBehavior;
     nav.style.scrollBehavior = "auto";
-    nav.scrollLeft = direcao > 0 ? maximo : 0;
+    nav.scrollLeft += delta;
     window.requestAnimationFrame(() => {
       nav.style.scrollBehavior = comportamentoAnterior;
     });
