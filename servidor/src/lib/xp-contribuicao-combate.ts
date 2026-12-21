@@ -431,7 +431,8 @@ export function resumirContribuicaoCombate(
       || (tipo === "movimento" && !requestId.startsWith("movimento:"))
       || (tipo === "teste" && (
         !requestId.startsWith("teste:") || !texto(acao?.testId)
-        || (acao?.estado !== "rolada" && acao?.estado !== "decidida")
+        || acao?.estado !== "decidida"
+        || !texto(acao?.outcomeMestre)
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || !Number.isSafeInteger(acao?.sangueGasto ?? 0) || (acao?.sangueGasto ?? 0) < 0
