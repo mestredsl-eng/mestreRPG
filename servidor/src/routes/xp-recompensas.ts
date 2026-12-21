@@ -250,6 +250,102 @@ xpRecompensasRouter.put("/:campaignId/xp-recompensas/config", requirePapel("mest
   return res.json({ ok: true, ...atualizada });
 });
 
+
+xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("mestre"), (req, res) => {
+  const campaignId = req.params.campaignId;
+  const encontros = db.select().from(combatEncounters).where(and(
+    eq(combatEncounters.campaignId, campaignId),
+    eq(combatEncounters.estado, "encerrado"),
+  )).orderBy(desc(combatEncounters.updatedAt)).limit(100).all();
+  const itens = encontros.map((encontro) => {
+    const snapshot = participantesDoSnapshot(encontro.participantes);
+    const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
+      const npc = db.select().from(characters).where(and(
+        eq(characters.id, p.refId),
+        eq(characters.campaignId, campaignId),
+        eq(characters.isNpc, true),
+      )).limit(1).get();
+      if (!npc) return [];
+      const tier = tierNpc(npc.data);
+      return tier ? [{
+        characterId: npc.id,
+        nome: npc.name,
+        tier,
+        derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data),
+      }] : [];
+    });
+    const proposta = propostaDoEncontro(encontro.data);
+    return {
+      id: encontro.id,
+      nome: encontro.nome ?? "Encontro sem nome",
+      rodada: encontro.rodada,
+      atualizadoEm: encontro.updatedAt,
+      desafios,
+      propostaStatus: proposta?.status ?? null,
+    };
+  });
+  return res.json({ encontros: itens });
+});
+
+xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evidencias", requirePapel("mestre"), (req, res) => {
+  const campanhaId = req.params.campaignId;
+  const encontro = db.select().from(combatEncounters).where(and(
+    eq(combatEncounters.id, req.params.encontroId),
+    eq(combatEncounters.campaignId, campanhaId),
+  )).limit(1).get();
+  if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
+  const data = objeto(encontro.data) ?? {};
+  const snapshot = participantesDoSnapshot(encontro.participantes);
+  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes);
+  const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
+    membershipId: item.membershipId,
+    characterId: item.metrica.characterId,
+    nome: item.metrica.nome,
+    primeiraParticipacaoEm: item.metrica.primeiraAcaoEm,
+    metricasObservadas: {
+      ataquesRegistrados: item.metrica.ataquesRegistrados,
+      ataquesBemSucedidos: item.metrica.ataquesBemSucedidos,
+      etapasD10: item.metrica.etapasD10,
+      etapasD10Passaram: item.metrica.etapasD10Passaram,
+      danoAplicado: item.metrica.danoAplicado,
+      danoRecebido: item.metrica.danoRecebido,
+      danoAbsorvido: item.metrica.danoAbsorvido,
+      defesasTentadas: item.metrica.defesasTentadas,
+      esquivasBemSucedidas: item.metrica.esquivasBemSucedidas,
+      rodadas: item.metrica.rodadas,
+    },
+  }));
+  const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
+    const npc = db.select().from(characters).where(and(
+      eq(characters.id, p.refId),
+      eq(characters.campaignId, campanhaId),
+      eq(characters.isNpc, true),
+    )).limit(1).get();
+    if (!npc) return [];
+    const tier = tierNpc(npc.data);
+    return tier ? [{
+      characterId: npc.id,
+      nome: npc.name,
+      tier,
+      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data),
+    }] : [];
+  });
+  return res.json({
+    encontro: { id: encontro.id, nome: encontro.nome ?? "Encontro sem nome", estado: encontro.estado, rodada: encontro.rodada },
+    evidencia: {
+      completa: resumo.completa,
+      motivoIncompleto: resumo.motivoIncompleto,
+      resolucoesLidas: resumo.resolucoesLidas,
+      resolucoesContadas: resumo.resolucoesContadas,
+      duplicatasIgnoradas: resumo.duplicatasIgnoradas,
+      resolucoesInvalidas: resumo.resolucoesInvalidas,
+    },
+    participantes,
+    desafios,
+    rodadasNecessarias: Array.from({ length: encontro.rodada }, (_, i) => i + 1),
+  });
+});
+
 xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("mestre"), (req, res) => {
   const campaignId = req.params.campaignId;
   const encontros = db.select().from(combatEncounters).where(and(
@@ -664,7 +760,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     tx.update(combatEncounters).set({
       data: { ...data, xpRecompensa: propostaAprovada },
       updatedAt: agora,
-    }).where(eq(combatEncounters.id, encontro.id).run();
+    }).where(eq(combatEncounters.id, encontro.id)).run();
     gravarAuditoriaNaTx(tx, req.usuario!.id, campaignId, "campanha.xp_recompensa.aprovada", {
       encontroId: encontro.id,
       propostaId: proposta.id,
