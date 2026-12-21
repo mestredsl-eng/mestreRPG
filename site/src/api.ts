@@ -176,6 +176,14 @@ export interface PropostaRecompensaXp {
   rejeicao?: { motivo: string; autorId: string; em: string };
   aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
 }
+export interface EncontroCombateMesa {
+  id: string;
+  nome: string | null;
+  estado: "ativo" | "encerrado";
+  rodada: number;
+  participantes: { atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string }[];
+}
+
 export interface EncontroRecompensaXp {
   id: string;
   nome: string;
@@ -711,6 +719,8 @@ export const api = {
     requisicao<{ ok: boolean }>(`/campaigns/${cid}/inventario/${templateId}`, { method: "DELETE" }),
 
   // Sessões / mesa (Etapa 7)
+  listarEncontrosCombate: (cid: string) =>
+    requisicao<{ encontros: EncontroCombateMesa[] }>(`/campaigns/${cid}/encontros`),
   listarSessoes: (cid: string) =>
     requisicao<{ sessoes: Sessao[] }>(`/campaigns/${cid}/sessoes`),
   listarSessoesPagina: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
