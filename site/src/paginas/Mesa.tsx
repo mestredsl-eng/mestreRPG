@@ -1575,6 +1575,18 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               {testesPendentes.map((t) => {
                 const ehDono = souDonoTeste(t);
                 const podeAgir = ehMestreAtual || ehDono;
+                const participantesEncontro = t.encontroId
+                  ? encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []
+                  : [];
+                const alvosEfeitoElegiveis = personagens.filter((personagem) =>
+                  personagem.status !== "arquivado" && (personagem.isNpc
+                    ? participantesEncontro.some((participante) =>
+                      participante.tipo === "npc" && participante.refId === personagem.id
+                      && participante.atorId === "npc:" + personagem.id)
+                    : participantesEncontro.some((participante) =>
+                      participante.tipo === "jogador" && participante.refId === personagem.membershipId
+                      && participante.characterId === personagem.id)),
+                );
                 return (
                   <div key={t.id} className="teste-card">
                     <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag">{rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
@@ -1610,13 +1622,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                         {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
                           <label style={{ minWidth: 220 }}>
                             {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
-                            <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, personagens.filter((p) => p.status !== "arquivado").length))} aria-label="Personagens afetados pelo efeito">
-                              {personagens.filter((p) => p.status !== "arquivado" && (encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []).some((participante) =>
-                                  p.isNpc
-                                    ? participante.tipo === "npc" && participante.refId === p.id && participante.atorId === "npc:" + p.id
-                                    : !p.isNpc && participante.tipo === "jogador" && participante.refId === p.membershipId
-                                      && participante.characterId === p.id
-                                ))).map((p) => (
+                            <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
+                              {alvosEfeitoElegiveis.map((p) => (
                                 <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
                               ))}
                             </select>
