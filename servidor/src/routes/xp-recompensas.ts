@@ -942,6 +942,13 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
     const data = objeto(encontro.data) ?? {};
     const proposta = propostaDoEncontro(data);
     if (!proposta) return { erro: "Proposta não encontrada", status: 404 } as const;
+    if (evidenciaXpImportadaNaoVerificada(data)) {
+      return {
+        erro: "Propostas de encontros importados sem evidência verificável são somente históricas e não podem ser ajustadas",
+        codigo: "evidencia_importada_nao_verificada",
+        status: 409,
+      } as const;
+    }
     // Preserva todos os requestIds usados, não apenas o último ajuste.
     // Sem histórico, um replay antigo poderia reaplicar uma parcela obsoleta
     // depois de um ajuste mais recente e sobrescrever a decisão do Mestre.
@@ -953,6 +960,17 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
       return { erro: "requestId de ajuste reutilizado com conteúdo diferente", codigo: "request_id_payload_divergente", status: 409 } as const;
     }
     if (proposta.status !== "pendente") return { erro: "Somente propostas pendentes podem ser ajustadas", status: 409 } as const;
+    const campanha = tx.select().from(campaigns)
+      .where(eq(campaigns.id, campaignId)).limit(1).get();
+    if (!campanha) return { erro: "Campanha não encontrada", status: 404 } as const;
+    const estadoConfig = lerConfiguracao(campanha.settings);
+    if (estadoConfig.revisao !== proposta.configuracaoRevisao) {
+      return {
+        erro: "A configuração da campanha mudou após a proposta; gere uma nova proposta antes de ajustar",
+        codigo: "configuracao_xp_alterada",
+        status: 409,
+      } as const;
+    }
 
     const anterior = proposta.parcelasAjustadas ?? proposta.calculo.parcelas.map((p) => ({
       membershipId: p.membershipId, characterId: p.characterId, quantidade: p.quantidade,
