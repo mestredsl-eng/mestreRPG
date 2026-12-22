@@ -1607,12 +1607,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             <option value="acerto_critico">Acerto crítico</option>
                           </select>
                         )}
-                        {ehMestreAtual && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
+                        {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
                           <label style={{ minWidth: 220 }}>
                             {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
                             <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, personagens.filter((p) => p.status !== "arquivado").length))} aria-label="Personagens afetados pelo efeito">
-                              {personagens.filter((p) => p.status !== "arquivado" && (!t.encontroId
-                                || (encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []).some((participante) =>
+                              {personagens.filter((p) => p.status !== "arquivado" && (encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []).some((participante) =>
                                   p.isNpc
                                     ? participante.tipo === "npc" && participante.refId === p.id && participante.atorId === "npc:" + p.id
                                     : !p.isNpc && participante.tipo === "jogador" && participante.refId === p.membershipId
@@ -1623,7 +1622,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             </select>
                           </label>
                         )}
-                        {ehMestreAtual && t.acaoCategoria === "objetivo" && (
+                        {ehMestreAtual && !!t.encontroId && t.acaoCategoria === "objetivo" && (
                           <label style={{ minWidth: 190 }}>
                             Resultado do objetivo
                             <select id={`resultado-objetivo-${t.id}`} defaultValue="">
@@ -1646,6 +1645,10 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                 : [];
                               const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
                               const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
+                              if (alvosEfeitoConfirmado.length > 20) {
+                                reportarErro("É possível confirmar no máximo 20 alvos por ação.");
+                                return;
+                              }
                               if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo) && !nota?.trim()) {
                                 reportarErro("Justifique a confirmação do efeito ou do avanço/conclusão do objetivo.");
                                 return;
