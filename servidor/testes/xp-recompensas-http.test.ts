@@ -899,6 +899,37 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       "a epoch de morte precisa corresponder ao ataque letal registrado",
     );
 
+    // Um pacote externo pode trazer JSON coerente e hashes recomputados,
+    // mas o servidor de destino não consegue provar a autoria original.
+    // O histórico deve ser consultável apenas como registro, nunca virar XP.
+    const encontroImportado = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroMortePosterior)).get();
+    assert.ok(encontroImportado);
+    const dadosImportados = encontroImportado.data as Record<string, unknown>;
+    db.update(schema.combatEncounters).set({
+      data: { ...dadosImportados, __xpEvidenciaImportadaNaoVerificada: true },
+    }).where(eq(schema.combatEncounters.id, encontroMortePosterior)).run();
+    const leituraEvidenciaImportada = await requisicao(
+      "GET",
+      base + "/encontros/" + encontroMortePosterior + "/evidencias",
+    );
+    assert.equal(leituraEvidenciaImportada.status, 409);
+    assert.equal(
+      (await leituraEvidenciaImportada.json() as { codigo: string }).codigo,
+      "evidencia_importada_nao_verificada",
+    );
+    const propostaDeEncontroImportado = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-backup-externo",
+      encontroId: encontroMortePosterior,
+      desafioCharacterId: npcMortoDepois,
+    });
+    assert.equal(propostaDeEncontroImportado.status, 409);
+    assert.equal(
+      (await propostaDeEncontroImportado.json() as { codigo: string }).codigo,
+      "evidencia_importada_nao_verificada",
+    );
+
     const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(respostaProposta.status, 201, await respostaProposta.clone().text());
     const criada = await respostaProposta.json() as {
@@ -997,6 +1028,25 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       .where(eq(schema.combatEncounters.id, ENCONTRO_ID)).get();
     assert.ok(encontroAntesAlteracao);
     const dadosAntesAlteracao = encontroAntesAlteracao.data as Record<string, unknown>;
+    db.update(schema.combatEncounters).set({
+      data: { ...dadosAntesAlteracao, __xpEvidenciaImportadaNaoVerificada: true },
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const aprovacaoDeBackupImportado = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-backup-externo" },
+    );
+    assert.equal(aprovacaoDeBackupImportado.status, 409);
+    assert.equal(
+      (await aprovacaoDeBackupImportado.json() as { codigo: string }).codigo,
+      "evidencia_importada_nao_verificada",
+    );
+    const semXpAposBackupImportado = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((semXpAposBackupImportado?.data as Record<string, unknown>).__xp, undefined);
+    db.update(schema.combatEncounters).set({
+      data: dadosAntesAlteracao,
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
     const resolucoesAntesAlteracao = dadosAntesAlteracao.resolucoes as Record<string, unknown>[];
     const resolucoesAlteradas = resolucoesAntesAlteracao.map((item, indice) =>
       indice === 0 ? { ...item, hash: "hash-atk-xp-http-adulterado" } : item,
