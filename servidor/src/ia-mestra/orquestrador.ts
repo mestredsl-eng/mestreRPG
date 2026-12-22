@@ -1,6 +1,6 @@
 import { entradaGeracaoSchema, saidaNarrativaSchema, type EntradaGeracao, type SaidaNarrativa } from "./contratos.js";
 import { ErroContextoIA, montarContextoMestre } from "./contexto.js";
-import { gerarComModelo } from "./provedor.js";
+import { ErroProvedorIA, gerarComModelo } from "./provedor.js";
 
 const PROMPT_VERSION = "ia-mestra-1.0.0";
 
@@ -65,9 +65,14 @@ export async function gerarPropostaNarrativa(
   try {
     decoded = JSON.parse(response.content);
   } catch {
-    throw new Error("A IA retornou JSON inválido; a resposta foi descartada.");
+    throw new ErroProvedorIA("resposta_invalida", "O provedor retornou JSON inválido; a resposta foi descartada.");
   }
-  const output = saidaNarrativaSchema.parse(decoded);
+  let output: SaidaNarrativa;
+  try {
+    output = saidaNarrativaSchema.parse(decoded);
+  } catch {
+    throw new ErroProvedorIA("resposta_invalida", "O provedor retornou dados fora do contrato narrativo; a resposta foi descartada.");
+  }
   return {
     output,
     model: response.model,

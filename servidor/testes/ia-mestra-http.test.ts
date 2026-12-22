@@ -217,6 +217,29 @@ test("consentimento externo explícito e pertença da sessão são validados ant
   assert.equal(calls, 0);
 });
 
+test("respostas inválidas do provedor retornam 502 e nunca viram rascunho", async () => {
+  for (const modelContent of ["isto não é JSON", "{}"]) {
+    globalThis.fetch = (async () => new Response(JSON.stringify({
+      model: "mock-narrative-model",
+      choices: [{ message: { content: modelContent } }],
+      usage: { prompt_tokens: 30, completion_tokens: 10 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } })) as typeof fetch;
+
+    const response = await request("POST", base + "/gerar", {
+      mode: "enredo",
+      prompt: "Crie um enredo com começo, desenvolvimento e três finais alternativos.",
+      universe: "original",
+      edition: "original",
+      consent: true,
+    });
+    assert.equal(response.status, 502);
+    const count = await db.select().from(schema.iaNarrativeItems).where(
+      (await import("drizzle-orm")).eq(schema.iaNarrativeItems.campaignId, CAMPAIGN),
+    );
+    assert.equal(count.length, 0);
+  }
+});
+
 test("gera rascunho privado, isola contexto, permite editar/aprovar e salva memória sem alterar o mundo", async () => {
   let promptEnviado = "";
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
