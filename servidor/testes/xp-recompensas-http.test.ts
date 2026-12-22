@@ -655,6 +655,35 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const replayAjuste = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", corpoAjuste);
     assert.equal(replayAjuste.status, 200);
     assert.equal((await replayAjuste.json() as { replay: boolean }).replay, true);
+    const segundoCorpoAjuste = {
+      requestId: "ajuste-xp-http-0002",
+      motivo: "Segundo ajuste deliberado pelo Mestre.",
+      parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 130 }],
+    };
+    const segundoAjuste = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", segundoCorpoAjuste,
+    );
+    assert.equal(segundoAjuste.status, 200, await segundoAjuste.clone().text());
+    assert.equal(
+      (await segundoAjuste.json() as { proposta: { parcelasAjustadas: { quantidade: number }[] } })
+        .proposta.parcelasAjustadas[0].quantidade,
+      130,
+    );
+
+    // Repetir o requestId do primeiro ajuste depois do segundo não pode
+    // restaurar silenciosamente a parcela antiga.
+    const replayAjusteAntigo = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", corpoAjuste,
+    );
+    assert.equal(replayAjusteAntigo.status, 200);
+    const replayAntigo = await replayAjusteAntigo.json() as {
+      replay: boolean;
+      proposta: { parcelasAjustadas: { quantidade: number }[] };
+    };
+    assert.equal(replayAntigo.replay, true);
+    assert.equal(replayAntigo.proposta.parcelasAjustadas[0].quantidade, 130,
+      "replay histórico não pode reverter o ajuste mais recente");
+
     const ajusteDivergente = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", {
       ...corpoAjuste,
       parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 999 }],
@@ -677,17 +706,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     };
     assert.equal(resultadoAprovacao.ok, true);
     assert.equal(resultadoAprovacao.replay, false);
-    assert.equal(resultadoAprovacao.totalXp, 120);
-    assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, 120);
+    assert.equal(resultadoAprovacao.totalXp, 130);
+    assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, 130);
 
     const personagemAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     const dadosAtualizados = personagemAtualizado?.data as Record<string, unknown>;
     const estadoXp = dadosAtualizados.__xp as { saldo: number; historico: { tipo: string; quantidade: number; loteRequestId?: string }[] };
-    assert.equal(estadoXp.saldo, 120);
+    assert.equal(estadoXp.saldo, 130);
     assert.equal(estadoXp.historico.length, 1);
     assert.equal(estadoXp.historico[0].tipo, "concessao");
-    assert.equal(estadoXp.historico[0].quantidade, 120);
+    assert.equal(estadoXp.historico[0].quantidade, 130);
     assert.equal(estadoXp.historico[0].loteRequestId, "xp-encontro-" + ENCONTRO_ID);
     const bossAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, NPC_BOSS)).get();
@@ -704,7 +733,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
 
     const lotes = db.select().from(schema.xpLotes).all();
     assert.equal(lotes.length, 1);
-    assert.equal(lotes[0].totalXp, 120);
+    assert.equal(lotes[0].totalXp, 130);
 
     const replayAprovacao = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
     assert.equal(replayAprovacao.status, 200);
@@ -712,7 +741,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(db.select().from(schema.xpLotes).all().length, 1);
     const aposReplay = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
-    assert.equal(((aposReplay?.data as Record<string, unknown>).__xp as { saldo: number }).saldo, 120);
+    assert.equal(((aposReplay?.data as Record<string, unknown>).__xp as { saldo: number }).saldo, 130);
 
     // Um novo encontro não pode premiar de novo o mesmo Boss já derrotado
     // e recompensado nesta campanha, ainda que tenha outro ID de encontro.
