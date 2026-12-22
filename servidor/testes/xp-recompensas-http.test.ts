@@ -108,6 +108,7 @@ const testeObjetivo = {
   categoria: "objetivo",
   estado: "decidida",
   outcomeMestre: "acerto",
+  poderKey: "celeridade",
   sangueGasto: 1,
   rodada: 1,
   em: "2026-12-20T10:16:00.000Z",
@@ -795,6 +796,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         sucessosPorCategoria: Record<string, number>;
         movimentos: number; etapasD10: number; danoAplicado: number;
         danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
+        poderesPorKey: Record<string, number>;
         sangueGasto: number; municaoConsumida: number; municoesPorTipo: Record<string, number>;
         personagensAtuantes: number;
       }[];
@@ -807,6 +809,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           acoesObjetivoD10ComSucesso: number;
           municaoConsumida: number;
           municoesPorTipo: Record<string, number>;
+          poderesUsados: number; poderesPorKey: Record<string, number>; sangueGasto: number;
           evidenciaContribuicaoMinima: {
             acaoPrincipal: number; reacao: number; movimento: number;
             sangueConsumido: number; municaoConsumida: number; poderesUsados: number;
@@ -825,6 +828,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(participanteXp?.metricasObservadas.acoesObjetivoD10ComSucesso, 1);
     assert.equal(participanteXp?.metricasObservadas.municaoConsumida, 1);
     assert.deepEqual(participanteXp?.metricasObservadas.municoesPorTipo, { "calibre-xp-http": 1 });
+    assert.equal(participanteXp?.metricasObservadas.poderesUsados, 1);
+    assert.deepEqual(participanteXp?.metricasObservadas.poderesPorKey, { celeridade: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
       acaoPrincipal: 2, reacao: 0, movimento: 1,
       sangueConsumido: 1, municaoConsumida: 1, poderesUsados: 1,
@@ -832,7 +837,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 30,
       danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
-      defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, poderesUsados: 1, sangueGasto: 1,
+      defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1,
+      poderesUsados: 1, poderesPorKey: { celeridade: 1 }, sangueGasto: 1,
       municaoConsumida: 1, municoesPorTipo: { "calibre-xp-http": 1 },
     });
 
