@@ -100,6 +100,16 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
   const encontrosCombate = await db.select().from(combatEncounters)
     .where(eq(combatEncounters.campaignId, campaignId));
   const idsEncontrosCombate = encontrosCombate.map((encontro) => encontro.id);
+  const resolucoesCombateExportadas: (typeof combatEncounterResolutions.$inferSelect)[] = [];
+  for (let inicio = 0; inicio < idsEncontrosCombate.length; inicio += 900) {
+    const lote = idsEncontrosCombate.slice(inicio, inicio + 900);
+    resolucoesCombateExportadas.push(...await db.select().from(combatEncounterResolutions)
+      .where(inArray(combatEncounterResolutions.encounterId, lote))
+      .orderBy(asc(combatEncounterResolutions.encounterId), asc(combatEncounterResolutions.sequence)));
+  }
+  resolucoesCombateExportadas.sort((a, b) =>
+    a.encounterId.localeCompare(b.encounterId) || a.sequence - b.sequence,
+  );
 
   const { id: _id, createdAt: _c, updatedAt: _u, ownerId: _o, ...restoCampanha } = campanha ?? {};
 
@@ -162,11 +172,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
       ? await db.select().from(noteAttachments).where(inArray(noteAttachments.noteId, noteIds))
       : [],
     combatEncounters: encontrosCombate,
-    combatEncounterResolutions: idsEncontrosCombate.length
-      ? await db.select().from(combatEncounterResolutions)
-        .where(inArray(combatEncounterResolutions.encounterId, idsEncontrosCombate))
-        .orderBy(asc(combatEncounterResolutions.encounterId), asc(combatEncounterResolutions.sequence))
-      : [],
+    combatEncounterResolutions: resolucoesCombateExportadas,
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),

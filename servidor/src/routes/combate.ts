@@ -7,7 +7,7 @@
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
-import { and, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, combatEncounters, combatEncounterResolutions, equipmentEntries, inventoryEntries, sheetVersions,
@@ -547,6 +547,40 @@ function resolucoesPersistidasNoDb(e: CombatEncounterRow): unknown {
   return [...(Array.isArray(legado) ? legado : []), ...novas];
 }
 
+/** Hidrata vários encontros com consultas em lotes (evita N+1 e respeita
+ * o limite de parâmetros do SQLite em campanhas com muitos combates). */
+function resolucoesDosEncontrosNoDb(encontros: readonly CombatEncounterRow[]): Map<string, unknown> {
+  const ids = encontros.map((encontro) => encontro.id);
+  const porEncontro = new Map<string, unknown[]>();
+  for (let inicio = 0; inicio < ids.length; inicio += 900) {
+    const lote = ids.slice(inicio, inicio + 900);
+    const linhas = db.select({
+      encounterId: combatEncounterResolutions.encounterId,
+      sequence: combatEncounterResolutions.sequence,
+      payload: combatEncounterResolutions.payload,
+    }).from(combatEncounterResolutions)
+      .where(inArray(combatEncounterResolutions.encounterId, lote))
+      .orderBy(asc(combatEncounterResolutions.encounterId), asc(combatEncounterResolutions.sequence))
+      .all();
+    for (const linha of linhas) {
+      const lista = porEncontro.get(linha.encounterId) ?? [];
+      lista.push(linha.payload);
+      porEncontro.set(linha.encounterId, lista);
+    }
+  }
+  return new Map(encontros.map((encontro) => {
+    const data = (encontro.data ?? {}) as Record<string, unknown>;
+    const legado = data.resolucoes;
+    if (legado !== undefined && legado !== null && !Array.isArray(legado)) {
+      return [encontro.id, legado];
+    }
+    return [encontro.id, [
+      ...(Array.isArray(legado) ? legado : []),
+      ...(porEncontro.get(encontro.id) ?? []),
+    ]];
+  }));
+}
+
 /**
  * Replay procura só o requestId pedido. A tabela filha possui índice UNIQUE
  * (encontro, requestId), evitando carregar/materializar o combate inteiro a
@@ -777,13 +811,15 @@ function cicloIniciativaId(encontro: CombatEncounterRow): string {
 
 /** Projeção de leitura: `data` é espaço do mestre (declarações de
  *  cobertura/LoS e notas internas) — jogador nunca recebe. */
-function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
+function encontroPublico(e: CombatEncounterRow, ehMestre: boolean, resolucoesOverride?: unknown) {
   if (ehMestre) {
     const data: Record<string, unknown> = {
       ...(e.data as Record<string, unknown>),
       cicloIniciativaId: cicloIniciativaId(e),
     };
-    const resolucoes = resolucoesPersistidasNoDb(e);
+    const resolucoes = resolucoesOverride === undefined
+      ? resolucoesPersistidasNoDb(e)
+      : resolucoesOverride;
     if (Array.isArray(resolucoes)) data.resolucoes = resolucoes;
     return { ...e, data };
   }
@@ -815,7 +851,10 @@ combateRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const rows = db.select().from(combatEncounters)
     .where(eq(combatEncounters.campaignId, cid(req))).all()
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
-  res.json({ encontros: rows.map((e) => encontroPublico(e, ehMestre)) });
+  const resolucoes = ehMestre ? resolucoesDosEncontrosNoDb(rows) : null;
+  res.json({
+    encontros: rows.map((e) => encontroPublico(e, ehMestre, resolucoes?.get(e.id))),
+  });
 });
 
 combateRouter.get("/:encontroId", requirePapel("mestre", "jogador"), async (req, res) => {
