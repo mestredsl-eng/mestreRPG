@@ -560,8 +560,8 @@ export default function XpRecompensas({ campaignId }: Props) {
                     <div key={p.characterId}>
                       <strong>{p.characterId}</strong>
                       <p className="meta">Pontuação calculada: {original?.pontuacao.toFixed(3) ?? "ajustada pelo Mestre"}</p>
-                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} unidade(s) de HP em impacto.</p>}
-                      {original && <p className="meta">Complementos: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
+                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} HP de impacto · {automaticos.objetivos === undefined ? "objetivos sem indicador automático (proposta histórica)" : automaticos.objetivos + " evento(s) de objetivo confirmado(s)"}.</p>}
+                      {original && <p className="meta">Critérios usados no rateio: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
                       {proposta.status === "pendente" && item.evidenciaVerificavel ? (
                         <label>XP para esta ficha
                           <input type="number" min="1" step="1"
