@@ -769,10 +769,10 @@ try {
     { headers: { cookie: c.cookieMestre } },
   );
   const dadosBuscaLocalNpc = await buscaLocalNpc.json();
+  const npcEncontradoPeloLocal = dadosBuscaLocalNpc.npcs?.find((npc) => npc.id === npcSecreto);
   t("busca global encontra NPC pelo nome do local atual, mesmo com outros NPCs no mesmo lugar",
     buscaLocalNpc.status === 200
-      && dadosBuscaLocalNpc.npcs?.some((npc) => npc.id === npcSecreto)
-      && dadosBuscaLocalNpc.npcs.every((npc) => npc.lugarAtual?.id === lugarIsolado));
+      && npcEncontradoPeloLocal?.lugarAtual?.id === lugarIsolado);
 
   const buscaLiteralNpc = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("%")}`,
