@@ -54,6 +54,7 @@ interface PropostaXpPersistida {
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
   ajuste?: { requestId: string; payloadHash: string; motivo: string; autorId: string; em: string };
+  ajustes?: Array<{ requestId: string; payloadHash: string; motivo: string; autorId: string; em: string }>;
   rejeicao?: { requestId: string; payloadHash: string; motivo: string; autorId: string; em: string };
   aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
 }
@@ -797,8 +798,14 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
     const data = objeto(encontro.data) ?? {};
     const proposta = propostaDoEncontro(data);
     if (!proposta) return { erro: "Proposta não encontrada", status: 404 } as const;
-    if (proposta.ajuste?.requestId === parsed.data.requestId) {
-      if (proposta.ajuste.payloadHash === ajusteHash) return { proposta, replay: true } as const;
+    // Preserva todos os requestIds usados, não apenas o último ajuste.
+    // Sem histórico, um replay antigo poderia reaplicar uma parcela obsoleta
+    // depois de um ajuste mais recente e sobrescrever a decisão do Mestre.
+    const historicoAjustes = proposta.ajustes
+      ?? (proposta.ajuste ? [proposta.ajuste] : []);
+    const ajusteRepetido = historicoAjustes.find((item) => item.requestId === parsed.data.requestId);
+    if (ajusteRepetido) {
+      if (ajusteRepetido.payloadHash === ajusteHash) return { proposta, replay: true } as const;
       return { erro: "requestId de ajuste reutilizado com conteúdo diferente", codigo: "request_id_payload_divergente", status: 409 } as const;
     }
     if (proposta.status !== "pendente") return { erro: "Somente propostas pendentes podem ser ajustadas", status: 409 } as const;
@@ -818,16 +825,18 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajus
       characterId: p.characterId,
       quantidade: p.quantidade,
     }));
+    const novoAjuste = {
+      requestId: parsed.data.requestId,
+      payloadHash: ajusteHash,
+      motivo: parsed.data.motivo,
+      autorId: req.usuario!.id,
+      em: agora.toISOString(),
+    };
     const novaProposta: PropostaXpPersistida = {
       ...proposta,
       parcelasAjustadas,
-      ajuste: {
-        requestId: parsed.data.requestId,
-        payloadHash: ajusteHash,
-        motivo: parsed.data.motivo,
-        autorId: req.usuario!.id,
-        em: agora.toISOString(),
-      },
+      ajustes: [...historicoAjustes, novoAjuste],
+      ajuste: novoAjuste,
     };
     tx.update(combatEncounters).set({
       data: { ...data, xpRecompensa: novaProposta },
