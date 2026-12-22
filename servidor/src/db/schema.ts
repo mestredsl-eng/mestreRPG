@@ -468,8 +468,8 @@ export const vehicleRentals = sqliteTable("vehicle_rentals", {
   // P2-6 TG #477: avarias_pendentes_cents + metadados da devolução
   // quando a cobrança excede a caução e o locatário não tem conta.
   data: text("data", { mode: "json" }).notNull().default({}),
-  requestId: text("request_id").notNull(),
-  payloadHash: text("payload_hash").notNull(),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
@@ -3194,8 +3194,8 @@ export const combatEncounterResolutions = sqliteTable("combat_encounter_resoluti
 export const combatEncounterActions = sqliteTable("combat_encounter_actions", {
   encounterId: text("encounter_id").notNull().references(() => combatEncounters.id, { onDelete: "cascade" }),
   sequence: integer("sequence").notNull(),
-  requestId: text("request_id"),
-  payloadHash: text("payload_hash"),
+  requestId: text("request_id").notNull(),
+  payloadHash: text("payload_hash").notNull(),
   payload: text("payload", { mode: "json" }).notNull(),
   createdAt: createdAt(),
 }, (t) => [
