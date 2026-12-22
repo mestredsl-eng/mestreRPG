@@ -33,6 +33,24 @@ xpRecompensasRouter.use(requireAuth);
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+function payloadResolucaoConsistente(linha: {
+  requestId: string | null;
+  payloadHash: string | null;
+  payload: unknown;
+}): unknown {
+  const payload = objeto(linha.payload);
+  if (!payload
+    || typeof linha.requestId !== "string" || !linha.requestId
+    || typeof linha.payloadHash !== "string" || !linha.payloadHash
+    || payload.requestId !== linha.requestId
+    || payload.hash !== linha.payloadHash) {
+    // A posição é mantida como null: o sumarizador conta a entrada inválida
+    // e bloqueia XP em vez de descartar silenciosamente evidência inconsistente.
+    return null;
+  }
+  return linha.payload;
+}
+
 function combinarResolucoesEncontro(dataValue: unknown, linhas: Array<{ payload: unknown }>): unknown {
   const data = objeto(dataValue) ?? {};
   const legado = data.resolucoes;
@@ -41,11 +59,15 @@ function combinarResolucoesEncontro(dataValue: unknown, linhas: Array<{ payload:
 }
 
 function resolucoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect): unknown {
-  const linhas = db.select({ payload: combatEncounterResolutions.payload })
-    .from(combatEncounterResolutions)
+  const linhas = db.select({
+    requestId: combatEncounterResolutions.requestId,
+    payloadHash: combatEncounterResolutions.payloadHash,
+    payload: combatEncounterResolutions.payload,
+  }).from(combatEncounterResolutions)
     .where(eq(combatEncounterResolutions.encounterId, encontro.id))
     .orderBy(combatEncounterResolutions.sequence)
-    .all();
+    .all()
+    .map((linha) => ({ payload: payloadResolucaoConsistente(linha) }));
   return combinarResolucoesEncontro(encontro.data, linhas);
 }
 
@@ -61,6 +83,8 @@ function resolucoesDosEncontrosNoDb(
     const linhas = db.select({
       encounterId: combatEncounterResolutions.encounterId,
       sequence: combatEncounterResolutions.sequence,
+      requestId: combatEncounterResolutions.requestId,
+      payloadHash: combatEncounterResolutions.payloadHash,
       payload: combatEncounterResolutions.payload,
     }).from(combatEncounterResolutions)
       .where(inArray(combatEncounterResolutions.encounterId, lote))
@@ -68,7 +92,7 @@ function resolucoesDosEncontrosNoDb(
       .all();
     for (const linha of linhas) {
       const existentes = linhasPorEncontro.get(linha.encounterId) ?? [];
-      existentes.push({ payload: linha.payload });
+      existentes.push({ payload: payloadResolucaoConsistente(linha) });
       linhasPorEncontro.set(linha.encounterId, existentes);
     }
   }
@@ -79,11 +103,15 @@ function resolucoesDosEncontrosNoDb(
 }
 
 function resolucoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelect): unknown {
-  const linhas = tx.select({ payload: combatEncounterResolutions.payload })
-    .from(combatEncounterResolutions)
+  const linhas = tx.select({
+    requestId: combatEncounterResolutions.requestId,
+    payloadHash: combatEncounterResolutions.payloadHash,
+    payload: combatEncounterResolutions.payload,
+  }).from(combatEncounterResolutions)
     .where(eq(combatEncounterResolutions.encounterId, encontro.id))
     .orderBy(combatEncounterResolutions.sequence)
-    .all();
+    .all()
+    .map((linha) => ({ payload: payloadResolucaoConsistente(linha) }));
   return combinarResolucoesEncontro(encontro.data, linhas);
 }
 
