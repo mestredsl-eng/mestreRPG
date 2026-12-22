@@ -589,6 +589,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       estado: "decidida",
       faixa: "acerto_critico",
       outcomeMestre: "acerto_critico",
+      poderKey: "celeridade",
       sangueGasto: 1,
       rodada: 2,
       em: "2026-12-14T12:09:00.000Z",
@@ -600,16 +601,67 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.testesAcao, 1);
     assert.equal(jogador?.testesAcaoBemSucedidos, 1);
     assert.equal(jogador?.poderesUsados, 1);
+    assert.deepEqual(jogador?.poderesPorKey, { celeridade: 1 });
     assert.equal(jogador?.sangueGasto, 1);
     assert.deepEqual(jogador?.acoesPorCategoria, { suporte: 1 });
     assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
       rodada: r.rodada, ataques: r.ataques, testesAcao: r.testesAcao,
       testesAcaoBemSucedidos: r.testesAcaoBemSucedidos, acoesPorCategoria: r.acoesPorCategoria,
-      poderesUsados: r.poderesUsados, sangueGasto: r.sangueGasto,
+      poderesUsados: r.poderesUsados, poderesPorKey: r.poderesPorKey, sangueGasto: r.sangueGasto,
     })), [
-      { rodada: 1, ataques: 1, testesAcao: 0, testesAcaoBemSucedidos: 0, acoesPorCategoria: {}, poderesUsados: 0, sangueGasto: 0 },
-      { rodada: 2, ataques: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, acoesPorCategoria: { suporte: 1 }, poderesUsados: 1, sangueGasto: 1 },
+      { rodada: 1, ataques: 1, testesAcao: 0, testesAcaoBemSucedidos: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {}, sangueGasto: 0 },
+      { rodada: 2, ataques: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, acoesPorCategoria: { suporte: 1 }, poderesUsados: 1, poderesPorKey: { celeridade: 1 }, sangueGasto: 1 },
     ]);
+  });
+
+  it("conta Poder identificado mesmo quando a ação não debita Sangue", () => {
+    const acao = {
+      requestId: "teste:encontro-1:poder-sem-sangue",
+      hash: "hash-poder-sem-sangue",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "poder-sem-sangue",
+      categoria: "controle",
+      estado: "decidida",
+      faixa: "erro",
+      outcomeMestre: "erro",
+      poderKey: "auspex",
+      sangueGasto: 0,
+      rodada: 2,
+      em: "2026-12-14T12:09:15.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((r) => r.rodada === 2);
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.poderesUsados, 1);
+    assert.deepEqual(jogador?.poderesPorKey, { auspex: 1 });
+    assert.equal(jogador?.sangueGasto, 0);
+    assert.equal(rodada?.poderesUsados, 1);
+    assert.deepEqual(rodada?.poderesPorKey, { auspex: 1 });
+    assert.equal(rodada?.sangueGasto, 0);
+  });
+
+  it("não presume uso de Poder só porque houve consumo de Sangue sem identidade", () => {
+    const acao = {
+      requestId: "teste:encontro-1:sangue-sem-poder",
+      hash: "hash-sangue-sem-poder",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "sangue-sem-poder",
+      categoria: "suporte",
+      estado: "decidida",
+      faixa: "acerto",
+      outcomeMestre: "acerto",
+      sangueGasto: 1,
+      rodada: 2,
+      em: "2026-12-14T12:09:20.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [ataque()], [acao]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
   });
 
   it("usa a decisão final do Mestre ao contabilizar sucesso de ação D10", () => {
