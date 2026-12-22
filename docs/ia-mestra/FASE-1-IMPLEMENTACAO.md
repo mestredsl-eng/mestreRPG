@@ -96,3 +96,17 @@ A criação/atuação de NPC usa contexto epistêmico separado: não carrega men
 A revisão pós-CI adicionou mais três proteções: (1) o modo NPC não transmite nome/sistema da campanha, título/número/resumo da sessão nem identificadores internos do personagem/fontes; recebe identidade mínima, canais de proveniência e fatos explicitamente conhecidos; (2) a resposta HTTP do provedor é lida em streaming com limite rígido de 128 KiB e redirects desabilitados; (3) a chamada externa não mantém lease durante a espera, mas a persistência adquire lease curto da campanha, impedindo escrita durante restauração e permitindo que a restauração aguarde uma escrita já iniciada.
 
 Essas alterações exigem nova execução de CI no novo HEAD; a execução integral anterior aprovada corresponde ao SHA anterior e não deve ser usada como evidência da nova revisão.
+
+## Homologação do provedor real
+
+O adaptador usa Chat Completions com `max_completion_tokens` e instruções no papel `developer`, sem fixar `temperature`; isso evita enviar o parâmetro depreciado `max_tokens` e parâmetros de amostragem incompatíveis com modelos de raciocínio atuais.
+
+Depois de configurar as duas flags, a chave e o ID do modelo no `servidor/.env` privado (ou no ambiente do processo), execute na raiz do monorepo:
+
+```powershell
+npm run test:ia-mestra-provedor-real --workspace servidor
+```
+
+O diagnóstico faz uma chamada pequena ao provedor, valida a resposta pelo mesmo schema Zod da aplicação e informa modelo/uso de tokens. Ele não consulta campanha, não grava no SQLite e não cria rascunho. A chamada pode gerar cobrança de tokens. A chave nunca deve ser informada no chat, commitada ou exibida em logs.
+
+A homologação completa da funcionalidade ainda exige uma geração real na aba IA Mestra, com consentimento por solicitação, após o diagnóstico passar.
