@@ -1662,31 +1662,112 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   // Fluxo principal: o formulário já abre visível — o mestre não precisa
   // descobrir uma ação escondida para solicitar teste pela ficha.
   const [aberto, setAberto] = useState(true);
+  const [tipoAlvo, setTipoAlvo] = useState<"jogador" | "npc">("jogador");
+  const [personagensAlvo, setPersonagensAlvo] = useState<PersonagemResumo[]>(
+    () => personagens.filter((p) => tipoAlvo === "npc" ? p.isNpc : !p.isNpc),
+  );
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
+  const seqListaRef = useRef(0);
   const [characterId, setCharacterId] = useState("");
   const [grupos, setGrupos] = useState<GrupoTeste[]>([]);
   const [selecao, setSelecao] = useState("");
   const [negativos, setNegativos] = useState(0);
   const [privado, setPrivado] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const seqFichaRef = useRef(0);
   // TEST-1: ação declarada + categoria são opcionais no pedido do mestre
   // (mesmo seed canônico do jogador; metadado, sem efeito mecânico).
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
 
+  // O endpoint já filtra por tipo e pagina por cursor. O desafio não
+  // deve depender da primeira página genérica carregada pela Mesa: em
+  // campanhas grandes, centenas/milhares de NPCs podem existir depois dela.
+  useEffect(() => {
+    const seq = ++seqListaRef.current;
+    setPersonagensAlvo([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    setCarregandoPersonagens(true);
+    void api.listarPersonagens(campaignId, false, { tipo: tipoAlvo, limite: 100 })
+      .then((resposta) => {
+        if (seq !== seqListaRef.current) return;
+        setPersonagensAlvo(resposta.personagens);
+        setCursorPersonagens(resposta.nextCursor);
+      })
+      .catch((erro: unknown) => {
+        if (seq !== seqListaRef.current) return;
+        setPersonagensAlvo([]);
+        setCursorPersonagens(null);
+        aoErro(erro instanceof Error ? erro.message : "Não foi possível carregar personagens");
+      })
+      .finally(() => {
+        if (seq === seqListaRef.current) setCarregandoPersonagens(false);
+      });
+    return () => {
+      if (seq === seqListaRef.current) seqListaRef.current += 1;
+    };
+  }, [campaignId, tipoAlvo, aoErro]);
+
+  const carregarMaisPersonagens = async () => {
+    const cursor = cursorPersonagens;
+    if (!cursor || carregandoMaisPersonagens || carregandoPersonagens) return;
+    const seq = seqListaRef.current;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const resposta = await api.listarPersonagens(campaignId, false, {
+        tipo: tipoAlvo, limite: 100, cursor,
+      });
+      if (seq !== seqListaRef.current) return;
+      setPersonagensAlvo((atuais) => {
+        const ids = new Set(atuais.map((p) => p.id));
+        return [...atuais, ...resposta.personagens.filter((p) => !ids.has(p.id))];
+      });
+      setCursorPersonagens(resposta.nextCursor);
+    } catch (erro) {
+      if (seq === seqListaRef.current) {
+        aoErro(erro instanceof Error ? erro.message : "Não foi possível carregar mais personagens");
+      }
+    } finally {
+      if (seq === seqListaRef.current) setCarregandoMaisPersonagens(false);
+    }
+  };
+
   const escolherPersonagem = async (id: string) => {
+    const seq = ++seqFichaRef.current;
     setCharacterId(id);
     setSelecao("");
     setGrupos([]);
-    if (!id) return;
+    if (!id) { setCarregando(false); return; }
     setCarregando(true);
     try {
-      setGrupos(await carregarGruposTeste(campaignId, id));
+      const novosGrupos = await carregarGruposTeste(campaignId, id);
+      if (seq === seqFichaRef.current) setGrupos(novosGrupos);
     } catch { /* sem ficha acessível */ }
+    finally {
+      if (seq === seqFichaRef.current) setCarregando(false);
+    }
+  };
+
+  const mudarTipoAlvo = (tipo: "jogador" | "npc") => {
+    ++seqFichaRef.current; // invalida uma consulta da ficha do grupo anterior
+    ++seqListaRef.current; // invalida a página pendente do tipo anterior
+    setTipoAlvo(tipo);
+    setPersonagensAlvo([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    setCarregandoPersonagens(true);
+    // A ficha e os campos anteriores não podem continuar selecionados
+    // quando o Mestre troca de grupo.
+    setCharacterId("");
+    setSelecao("");
+    setGrupos([]);
     setCarregando(false);
   };
 
   const campos = grupos.flatMap((g) => g.campos);
-  if (personagens.length === 0) return null;
   const campoSel = campos.find((c) => c.optId === selecao);
   const efetivos = campoSel ? Math.max(0, Math.round(campoSel.valor) - Math.max(0, Math.round(negativos) || 0)) : null;
 
@@ -1718,12 +1799,28 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
             }
           });
         }}>
-          <label>Personagem
-            <select value={characterId} onChange={(e) => void escolherPersonagem(e.target.value)} required>
-              <option value="">Escolher…</option>
-              {personagens.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
-            </select>
-          </label>
+          <div className="grade-2">
+            <label>Tipo
+              <select value={tipoAlvo} onChange={(e) => mudarTipoAlvo(e.target.value as "jogador" | "npc")}>
+                <option value="jogador">Jogador</option>
+                <option value="npc">NPC</option>
+              </select>
+            </label>
+            <label>{tipoAlvo === "npc" ? "NPC" : "Jogador"}
+              <select value={characterId} onChange={(e) => void escolherPersonagem(e.target.value)} required disabled={carregandoPersonagens}>
+                <option value="">{carregandoPersonagens
+                  ? "Carregando lista…"
+                  : personagensAlvo.length ? "Escolher…" : tipoAlvo === "npc" ? "Nenhum NPC disponível" : "Nenhum jogador disponível"}</option>
+                {personagensAlvo.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
+              </select>
+            </label>
+            {cursorPersonagens && (
+              <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+                onClick={() => void carregarMaisPersonagens()}>
+                {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais"}
+              </button>
+            )}
+          </div>
           <label>Habilidade/atributo (define os dados positivos)
             <select value={selecao} onChange={(e) => setSelecao(e.target.value)} required disabled={!characterId || carregando}>
               <option value="">{carregando ? "Carregando ficha…" : "Escolher…"}</option>
