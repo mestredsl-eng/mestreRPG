@@ -199,6 +199,7 @@ describe("combate — várias fichas de uma membership", () => {
           status: "aprovada",
           calculo: { totalXp: 999999 },
         },
+        __xpEvidenciaImportadaNaoVerificada: true,
         resolucoes: [{ requestId: "ataque-forjado", danoHp: { antes: 0, depois: 0 } }],
         acoes: [{
           requestId: "movimento:forjado:1", hash: "hash-acao-forjada",
@@ -217,6 +218,8 @@ describe("combate — várias fichas de uma membership", () => {
     assert.ok(row);
     const dados = row.data as Record<string, unknown>;
     assert.equal(dados.xpRecompensa, undefined);
+    assert.equal(dados.__xpEvidenciaImportadaNaoVerificada, undefined,
+      "o cliente não pode marcar nem desmarcar a proveniência da evidência");
     assert.equal(dados.resolucoes, undefined);
     assert.equal(dados.acoes, undefined, "ações só podem ser registradas pelas rotas de combate/TEST-1");
     assert.equal((dados.__xpPersonagens as Record<string, string>)[MEM_JOGADOR], CHAR_A,
