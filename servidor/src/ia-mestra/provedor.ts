@@ -1,4 +1,4 @@
-export interface MensagemModelo { role: "system" | "user"; content: string; }
+export interface MensagemModelo { role: "system" | "developer" | "user"; content: string; }
 
 const MAX_RESPOSTA_PROVEDOR_BYTES = 128 * 1024;
 
@@ -96,8 +96,8 @@ export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<Resul
       signal: controller.signal,
       redirect: "error",
       body: JSON.stringify({
-        model: config.model, messages: mensagens, temperature: 0.75,
-        max_tokens: config.maxTokens, response_format: { type: "json_object" },
+        model: config.model, messages: mensagens,
+        max_completion_tokens: config.maxTokens, response_format: { type: "json_object" },
       }),
     });
     if (!response.ok) {
