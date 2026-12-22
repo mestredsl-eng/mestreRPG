@@ -75,6 +75,61 @@ test("provedor fica desligado sem os dois opt-ins de servidor", () => {
     IA_MESTRA_MODEL: "modelo-teste",
   }), null);
 });
+test("provedor usa max_completion_tokens e não fixa temperature", async () => {
+  const nomes = [
+    "IA_MESTRA_HABILITADA",
+    "IA_MESTRA_PERMITIR_ENVIO_EXTERNO",
+    "IA_MESTRA_API_KEY",
+    "IA_MESTRA_BASE_URL",
+    "IA_MESTRA_MODEL",
+    "IA_MESTRA_MAX_TOKENS",
+  ] as const;
+  const anteriores = new Map(nomes.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  for (const [name, value] of Object.entries({
+    IA_MESTRA_HABILITADA: "true",
+    IA_MESTRA_PERMITIR_ENVIO_EXTERNO: "true",
+    IA_MESTRA_API_KEY: "token-falso-de-teste",
+    IA_MESTRA_BASE_URL: "https://api.openai.com/v1",
+    IA_MESTRA_MODEL: "gpt-6.3-astra",
+    IA_MESTRA_MAX_TOKENS: "900",
+  })) process.env[name] = value;
+
+  let requestUrl = "";
+  let requestBody: Record<string, unknown> | null = null;
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    requestUrl = String(input);
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({
+      model: "gpt-6.3-astra",
+      choices: [{ message: { content: JSON.stringify(saida) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 40, completion_tokens: 90 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  try {
+    const result = await gerarComModelo([
+      { role: "developer", content: "Retorne somente JSON." },
+      { role: "user", content: "Crie uma cena curta." },
+    ]);
+    assert.equal(result.model, "gpt-6.3-astra");
+    assert.equal(requestUrl, "https://api.openai.com/v1/chat/completions");
+    assert.equal(requestBody?.max_completion_tokens, 900);
+    assert.equal("max_tokens" in (requestBody ?? {}), false);
+    assert.equal("temperature" in (requestBody ?? {}), false);
+    assert.deepEqual(requestBody?.response_format, { type: "json_object" });
+    const messages = requestBody?.messages as { role: string }[];
+    assert.equal(messages[0]?.role, "developer");
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of nomes) {
+      const value = anteriores.get(name);
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test("provedor limita o tamanho do corpo recebido e não segue redirects", async () => {
   const nomes = [
     "IA_MESTRA_HABILITADA",
