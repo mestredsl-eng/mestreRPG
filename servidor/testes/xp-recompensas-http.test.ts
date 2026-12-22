@@ -1185,6 +1185,32 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       updatedAt: new Date(),
     }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
 
+    // Tier do desafio também é imutável para a proposta: promovê-lo de
+    // Boss a MVP entre proposta e aprovação não pode elevar a recompensa.
+    const bossAntesMudancaTier = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, NPC_BOSS)).get();
+    assert.ok(bossAntesMudancaTier);
+    const dadosBossAntesTier = bossAntesMudancaTier.data as Record<string, unknown>;
+    db.update(schema.characters).set({
+      data: { ...dadosBossAntesTier, __npcTier: "mvp" },
+    }).where(eq(schema.characters.id, NPC_BOSS)).run();
+    const aprovacaoTierAlterado = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-tier-alterado" },
+    );
+    assert.equal(aprovacaoTierAlterado.status, 409, await aprovacaoTierAlterado.clone().text());
+    assert.match(
+      (await aprovacaoTierAlterado.json() as { erro: string }).erro,
+      /Tier ou derrota definitiva do desafio mudou/i,
+    );
+    const jogadorSemXpAposTierAlterado = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((jogadorSemXpAposTierAlterado?.data as Record<string, unknown>).__xp, undefined,
+      "alterar o tier depois da proposta nunca pode aumentar ou conceder XP");
+    db.update(schema.characters).set({ data: dadosBossAntesTier })
+      .where(eq(schema.characters.id, NPC_BOSS)).run();
+
     // Elegibilidade da ficha é revalidada no momento do pagamento, não
     // apenas congelada quando ela entrou no encontro.
     const fichaAntesBloqueio = db.select().from(schema.characters)
