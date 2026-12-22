@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  CALIBRACAO_INICIAL_XP_RECOMPENSA,
+  FATORES_RODADA_XP_PERMITIDOS,
   ErroCalculoXpRecompensa,
   calcularRecompensaXp,
   configuracaoXpRecompensaSchema,
@@ -88,6 +90,33 @@ describe("N-XP-1 — proveniência da evidência de encontros importados", () =>
 });
 
 describe("N-XP-1 — configuração e cálculo de recompensas", () => {
+  it("publica uma calibração inicial explícita e válida", () => {
+    assert.equal(configuracaoXpRecompensaSchema.safeParse(CALIBRACAO_INICIAL_XP_RECOMPENSA).success, true);
+    assert.deepEqual(CALIBRACAO_INICIAL_XP_RECOMPENSA.pesos, {
+      quantidade: 0.20, impactoTatico: 0.35, objetivos: 0.20,
+      momentoCritico: 0.10, resultadoColetivo: 0.15,
+    });
+    assert.deepEqual(CALIBRACAO_INICIAL_XP_RECOMPENSA.bases, { boss: 100, mvp: 150, deus: 250 });
+    assert.deepEqual(FATORES_RODADA_XP_PERMITIDOS, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
+  });
+
+  it("rejeita fatores fora da escala calibrada e aceita os extremos", () => {
+    for (const fator of [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
+      assert.doesNotThrow(() => calcularRecompensaXp({
+        tier: "boss", configuracao,
+        fatoresRodada: [{ rodada: 1, dificuldade: fator, risco: 1 }],
+        contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+      }));
+    }
+    for (const fator of [0.49, 0.6, 2.01, 3]) {
+      assert.throws(() => calcularRecompensaXp({
+        tier: "boss", configuracao,
+        fatoresRodada: [{ rodada: 1, dificuldade: fator, risco: 1 }],
+        contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+      }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "fator_rodada_invalido");
+    }
+  });
+
   it("deriva quantidade e impacto tático apenas de evidências persistidas", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 2,
@@ -244,16 +273,16 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       tier: "mvp",
       configuracao,
       fatoresRodada: [
-        { rodada: 2, dificuldade: 3, risco: 1 },
-        { rodada: 1, dificuldade: 1, risco: 3 },
+        { rodada: 2, dificuldade: 2, risco: 1 },
+        { rodada: 1, dificuldade: 1, risco: 2 },
       ],
       contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
     });
     assert.equal(resultado.base, 150);
-    assert.equal(resultado.mediaDificuldade, 2);
-    assert.equal(resultado.mediaRisco, 2);
-    assert.equal(resultado.totalXp, 600);
-    assert.equal(resultado.parcelas[0].quantidade, 600);
+    assert.equal(resultado.mediaDificuldade, 1.5);
+    assert.equal(resultado.mediaRisco, 1.5);
+    assert.equal(resultado.totalXp, 338);
+    assert.equal(resultado.parcelas[0].quantidade, 338);
   });
 
   it("usa a base DEUS configurada no cálculo do tier DEUS", () => {
@@ -346,7 +375,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     const arredondaCima = calcularRecompensaXp({
       tier: "boss",
       configuracao: { ...configuracao, bases: { boss: 1, mvp: 2, deus: 3 }, arredondamentoTotal: "ceil" },
-      fatoresRodada: [{ rodada: 1, dificuldade: 0.1, risco: 1 }],
+      fatoresRodada: [{ rodada: 1, dificuldade: 0.5, risco: 1 }],
       contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
     });
     assert.equal(arredondaCima.totalXp, 1);
