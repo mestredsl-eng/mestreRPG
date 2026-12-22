@@ -485,6 +485,55 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal((dadosLegados.resolucoes as unknown[]).length, 2);
   });
 
+  it("exporta histórico normalizado em ordem estável por encontro e sequência", async () => {
+    const { exportarCampanha } = await import("../src/lib/estado.js");
+    const ids = ["enc-xp-export-ordem-a", "enc-xp-export-ordem-b"];
+    const agora = new Date("2026-12-20T12:00:00.000Z");
+
+    db.insert(schema.combatEncounters).values(ids.map((id) => ({
+      id,
+      campaignId: CAMPANHA_ID,
+      nome: id,
+      estado: "em_andamento",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [],
+      data: { resolucoes: [], acoes: [] },
+      createdBy: MESTRE_ID,
+      createdAt: agora,
+      updatedAt: agora,
+    }))).run();
+
+    // Inserção propositalmente fora da ordem natural esperada.
+    db.insert(schema.combatEncounterResolutions).values([
+      { encounterId: ids[1], sequence: 2, requestId: "export-b-2", payloadHash: "hash-b-2", payload: { ordem: "b2" }, createdAt: agora },
+      { encounterId: ids[0], sequence: 2, requestId: "export-a-2", payloadHash: "hash-a-2", payload: { ordem: "a2" }, createdAt: agora },
+      { encounterId: ids[1], sequence: 1, requestId: "export-b-1", payloadHash: "hash-b-1", payload: { ordem: "b1" }, createdAt: agora },
+      { encounterId: ids[0], sequence: 1, requestId: "export-a-1", payloadHash: "hash-a-1", payload: { ordem: "a1" }, createdAt: agora },
+    ]).run();
+
+    try {
+      const pacote = await exportarCampanha(CAMPANHA_ID);
+      const linhas = (pacote.combatEncounterResolutions ?? [])
+        .filter((linha) => ids.includes(linha.encounterId));
+      assert.deepEqual(
+        linhas.map((linha) => [linha.encounterId, linha.sequence]),
+        [
+          [ids[0], 1],
+          [ids[0], 2],
+          [ids[1], 1],
+          [ids[1], 2],
+        ],
+      );
+    } finally {
+      for (const id of ids) {
+        db.delete(schema.combatEncounters).where(eq(schema.combatEncounters.id, id)).run();
+      }
+    }
+  });
+
   it("pagina todo o histórico com cursor estável e rejeita parâmetros inválidos", async () => {
     const inicio = Date.now() + 60_000;
     const ids = Array.from({ length: 5 }, (_, i) => "enc-xp-paginacao-" + String(i).padStart(2, "0"));
