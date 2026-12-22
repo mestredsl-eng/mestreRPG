@@ -240,7 +240,13 @@ iaMestraRouter.post("/:itemId/memoria", requirePapel("mestre"), async (req, res)
       : {};
     const alreadyCreated = metadata.memoryItemId;
     if (typeof alreadyCreated === "string" && alreadyCreated.length > 0) {
-      return { status: "existing" as const, memoryId: alreadyCreated };
+      const existingMemory = tx.select({ id: iaNarrativeItems.id }).from(iaNarrativeItems).where(and(
+        eq(iaNarrativeItems.id, alreadyCreated),
+        eq(iaNarrativeItems.campaignId, current.campaignId),
+        eq(iaNarrativeItems.ownerId, current.ownerId),
+        eq(iaNarrativeItems.kind, "memoria"),
+      )).get();
+      if (existingMemory) return { status: "existing" as const, memoryId: alreadyCreated };
     }
 
     const now = new Date();

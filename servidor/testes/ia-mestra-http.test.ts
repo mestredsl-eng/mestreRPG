@@ -299,6 +299,13 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   const repeatedMemory = await saveMemoryAgain.json() as { item: { id: string } };
   assert.equal(repeatedMemory.item.id, savedMemory.item.id);
 
+  const deleteMemory = await request("DELETE", base + "/" + savedMemory.item.id);
+  assert.equal(deleteMemory.status, 200);
+  const recreateMemory = await request("POST", itemPath + "/memoria", {});
+  assert.equal(recreateMemory.status, 201, "após exclusão, a memória deve poder ser criada novamente");
+  const recreated = await recreateMemory.json() as { item: { id: string } };
+  assert.notEqual(recreated.item.id, savedMemory.item.id);
+
   const all = await db.select().from(schema.iaNarrativeItems).where(
     (await import("drizzle-orm")).eq(schema.iaNarrativeItems.campaignId, CAMPAIGN),
   );
