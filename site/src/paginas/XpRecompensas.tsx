@@ -134,7 +134,7 @@ export default function XpRecompensas({ campaignId }: Props) {
     [encontros],
   );
   const encontrosComEvidenciaNaoVerificavel = useMemo(
-    () => encontros.filter((e) => !e.evidenciaVerificavel).length,
+    () => encontros.filter((e) => e.propostaStatus === null && !e.evidenciaVerificavel).length,
     [encontros],
   );
 
@@ -507,10 +507,15 @@ export default function XpRecompensas({ campaignId }: Props) {
                   <h3>{item.encontroNome}</h3>
                   <p className="meta">{proposta.desafio.tier.toUpperCase()} — {proposta.desafio.nome} · {item.encontroRodada} rodada(s)</p>
                 </div>
-                <strong>{proposta.status.toUpperCase()}</strong>
+                <strong>{item.evidenciaVerificavel ? proposta.status.toUpperCase() : "HISTÓRICO NÃO VERIFICÁVEL"}</strong>
               </div>
               {!item.evidenciaVerificavel && (
-                <p className="erro">Evidência de backup externo não verificável. O histórico permanece visível; ajuste e concessão de XP estão bloqueados. A proposta ainda pode ser rejeitada.</p>
+                <p className="erro">
+                  Evidência de backup externo não verificável. O histórico permanece visível, mas o status e os valores armazenados no pacote não comprovam uma concessão de XP nesta campanha. Ajuste e aprovação estão bloqueados.
+                  {proposta.status === "pendente"
+                    ? " Este registro importado pode ser rejeitado para organizar o histórico."
+                    : " O registro está disponível somente para consulta."}
+                </p>
               )}
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
               {proposta.avaliacao.origem === "automatica_parcial" ? (
@@ -560,7 +565,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                   </div>
                 </>
               )}
-              {proposta.status === "aprovada" && proposta.aprovacao && <p className="online">Concedidos {moedaXp(proposta.aprovacao.totalXp)} em {new Date(proposta.aprovacao.em).toLocaleString("pt-BR")}.</p>}
+              {item.evidenciaVerificavel && proposta.status === "aprovada" && proposta.aprovacao && <p className="online">Concedidos {moedaXp(proposta.aprovacao.totalXp)} em {new Date(proposta.aprovacao.em).toLocaleString("pt-BR")}.</p>}
               {proposta.status === "rejeitada" && proposta.rejeicao && <p className="erro">Rejeitada: {proposta.rejeicao.motivo}</p>}
             </article>
           );
