@@ -46,6 +46,22 @@ const contribuicao = (
   },
 });
 
+describe("N-XP-1 — indicadores automáticos de contribuição", () => {
+  it("inclui ações livres confirmadas na quantidade sem alterar o impacto", () => {
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 1, defesasTentadas: 2, testesAcao: 3, acoesLivres: 4,
+      movimentos: 5, danoAplicado: 6, danoAbsorvido: 7, curaAplicada: 8,
+    }), { quantidade: 15, impactoTatico: 21 });
+  });
+
+  it("mantém compatibilidade com métricas históricas sem contador de ações livres", () => {
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1,
+      movimentos: 1, danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+    }), { quantidade: 3, impactoTatico: 0 });
+  });
+});
+
 describe("N-XP-1 — proveniência da evidência de encontros importados", () => {
   it("preserva o histórico de backup externo, mas marca a evidência como não verificável", () => {
     const original = {

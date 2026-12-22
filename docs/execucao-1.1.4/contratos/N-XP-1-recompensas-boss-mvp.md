@@ -264,3 +264,9 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 - A tela de evidências apresenta contagens separadas de alvos confirmados para Controle e Suporte, por personagem que executou a ação e por rodada. Isso é uma declaração factual auditável do Mestre; **não mede intensidade, duração, magnitude nem alteração mecânica do efeito**.
 - Essas contagens não são convertidas automaticamente em HP, impacto tático ou XP. Os pesos atuais permanecem inalterados. Até existir um motor canônico de efeitos/condições que registre magnitude e vigência, a avaliação numérica correspondente continua sob justificativa do Mestre.
 
+## Ações táticas livres confirmadas pelo Mestre — PR #567
+
+- O Mestre pode registrar uma ação tática legítima que não exigiu teste D10, vinculando-a a uma ficha congelada e participante do encontro ativo, categoria, rodada e descrição.
+- O registro usa a tabela append-only `combat_encounter_actions`, com `requestId` idempotente, hash do payload e auditoria. Não aceita ficha de outra campanha, ficha que não esteja no snapshot do encontro ou encontro encerrado.
+- O sumarizador conta o evento em `acoesLivres` e o inclui no critério automático de quantidade. Também preserva categoria/rodada para revisão.
+- O evento **não** cria dano, cura, absorção, alvo afetado, sucesso de objetivo nem impacto tático. A descrição comprova somente que o Mestre reconheceu a ocorrência da ação; qualquer consequência mecânica precisa ser registrada pelo sistema próprio correspondente.
