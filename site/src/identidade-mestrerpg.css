@@ -190,6 +190,14 @@ a:hover {
   box-shadow: 0 0 0 3px rgba(185, 154, 98, .055);
 }
 
+/* Tracking zerado na navegação: a regra global `button { letter-spacing }`
+   adiciona espaço após o último glifo e desalinha o enquadramento das abas
+   roláveis em viewports estreitas (regressão do teste #509 a 320px). */
+.topo nav button {
+  letter-spacing: 0;
+  font-weight: 400;
+}
+
 /* Largura e cabeçalhos de página */
 main.container {
   padding-top: clamp(1.35rem, 3vw, 2.35rem);
