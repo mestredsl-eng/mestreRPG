@@ -106,7 +106,7 @@ iaMestraRouter.post("/gerar", requirePapelAuth("mestre"), limiteGeracao, async (
       completionTokens: generated.completionTokens,
       costEstimateUsd,
       generatedAt: now.toISOString(),
-      externalDataConsentAt: now.toISOString(),
+      externalDataConsentAt: generated.externalDataConsentAt,
     };
 
     // Não manter o lease durante a chamada externa ao modelo. Após a geração,
@@ -150,7 +150,7 @@ iaMestraRouter.post("/gerar", requirePapelAuth("mestre"), limiteGeracao, async (
         itemId: id, mode: input.mode, universe: input.universe, edition: input.edition,
         model: generated.model, promptVersion: generated.promptVersion,
         promptTokens: generated.promptTokens, completionTokens: generated.completionTokens,
-        costEstimateUsd,
+        costEstimateUsd, externalDataConsentAt: generated.externalDataConsentAt,
       }, { campaignId });
 
       const [item] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, id)).limit(1);
