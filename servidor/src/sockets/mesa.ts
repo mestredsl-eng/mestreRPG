@@ -1,9 +1,9 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { and, eq, inArray, sql, getTableColumns } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files, combatEncounters,
+  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files, combatEncounters, combatEncounterActions,
 } from "../db/schema.js";
 import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
@@ -2358,23 +2358,48 @@ function socket_handlers(
             const dadosEncontroXp = encontroXp.data && typeof encontroXp.data === "object" && !Array.isArray(encontroXp.data)
               ? encontroXp.data as Record<string, unknown> : {};
             const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
-            let encontrouAcaoXp = false;
+            let acaoFinalXp: Record<string, unknown> | null = null;
             const acoesAtualizadasXp = acoesXp.map((valor) => {
               if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
               const acaoXp = valor as Record<string, unknown>;
               if (acaoXp.requestId !== requestIdXp) return valor;
-              if (acaoXp.hash !== hashXp || acaoXp.testId !== atual.id || acaoXp.estado !== "rolada") {
+              if (acaoXp.hash !== hashXp || acaoXp.testId !== atual.id || acaoXp.estado !== "rolada" || acaoFinalXp) {
                 throw new Error("evidencia_teste_vinculada_divergente");
               }
-              encontrouAcaoXp = true;
-              return {
+              acaoFinalXp = {
                 ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
               };
+              return acaoFinalXp;
             });
-            if (!encontrouAcaoXp) throw new Error("evidencia_teste_vinculada_ausente");
+            if (!acaoFinalXp) throw new Error("evidencia_teste_vinculada_ausente");
+
+            // A decisão é o evento final de contribuição: persiste em tabela
+            // append-only, com sequência por encontro e hash do payload completo.
+            // O hash original da solicitação fica preservado em `hash` para
+            // validar o vínculo TEST-1; `payload_hash` protege o registro imutável.
+            const payloadHashXp = createHash("sha256").update(JSON.stringify(acaoFinalXp)).digest("hex");
+            const ultimaAcaoXp = tx.select({ sequence: combatEncounterActions.sequence })
+              .from(combatEncounterActions)
+              .where(eq(combatEncounterActions.encounterId, encontroXp.id))
+              .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+            tx.insert(combatEncounterActions).values({
+              encounterId: encontroXp.id,
+              sequence: (ultimaAcaoXp?.sequence ?? -1) + 1,
+              requestId: requestIdXp,
+              payloadHash: payloadHashXp,
+              payload: acaoFinalXp,
+              createdAt: agora,
+            }).run();
+
+            // Mantém no JSON apenas ações ainda pendentes/roladas e eventos
+            // legados. A decisão concluída não é regravada em lista crescente.
+            const acoesRestantesXp = acoesAtualizadasXp.filter((valor) =>
+              !(valor && typeof valor === "object" && !Array.isArray(valor)
+                && (valor as Record<string, unknown>).requestId === requestIdXp),
+            );
             tx.update(combatEncounters).set({
-              data: { ...dadosEncontroXp, acoes: acoesAtualizadasXp }, updatedAt: agora,
+              data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
             }).where(eq(combatEncounters.id, encontroXp.id)).run();
           }
           return { changes: resultadoUpdate.changes };
