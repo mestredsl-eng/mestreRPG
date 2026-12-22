@@ -523,7 +523,13 @@ interface ResolucaoGravada {
 
 function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
   const data = (e.data ?? {}) as Record<string, unknown>;
-  return Array.isArray(data.resolucoes) ? data.resolucoes as ResolucaoGravada[] : [];
+  const bruto = data.resolucoes;
+  if (bruto !== undefined && bruto !== null && !Array.isArray(bruto)) {
+    const erroHistorico = new Error("resolucoes_invalidas") as Error & { status: number };
+    erroHistorico.status = 409;
+    throw erroHistorico;
+  }
+  return Array.isArray(bruto) ? bruto as ResolucaoGravada[] : [];
 }
 
 function detalheAuditoriaComoObjeto(value: unknown): Record<string, unknown> | null {
@@ -1377,7 +1383,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         ...(cenaParaRegistro ? { cena: cenaParaRegistro } : {}),
         danoHp,
       };
-      const resolucoesNovas = [...resolucoes, resolucao].slice(-500);
+      const resolucoesNovas = [...resolucoes, resolucao];
       const [row] = tx.update(combatEncounters).set({
         data: {
           ...(e.data as Record<string, unknown>),
