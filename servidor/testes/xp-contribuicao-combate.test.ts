@@ -235,6 +235,25 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumoSemVinculo.participantes, []);
   });
 
+  it("falha fechada quando a coleção de resoluções está malformada, mesmo com ação válida", () => {
+    const movimento = {
+      requestId: "movimento:encontro-1:membership-j1:1",
+      hash: "hash-movimento-com-resolucoes-corrompidas",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "movimento",
+      rodada: 1,
+      em: "2026-12-14T12:09:00.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, { resolucoes: "corrompidas" }, [movimento]);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesLidas, 1);
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+    assert.equal(resumo.acoesContadas, 1);
+  });
+
   it("não atribui contribuição a NPC cujo characterId diverge do snapshot do ator", () => {
     const resolucao = ataque({
       alvo: { atorId: "npc:boss-1", nome: "Boss", characterId: "npc-forjado" },
