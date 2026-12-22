@@ -654,6 +654,7 @@ try {
     t("encontro XP criado pelo endpoint canônico", criado.status === 201 && typeof encontroId === "string",
       `status=${criado.status} ${JSON.stringify(criado.json).slice(0, 180)}`);
     if (typeof encontroId === "string") {
+      const requestIdAcao = crypto.randomUUID();
       const pedido = await emitir(sockJ, "mesa:teste:pedir", {
         sessionId: SID,
         characterId: charSelControle,
@@ -662,7 +663,7 @@ try {
         elementoKey: "poder_fogo",
         acao: "Usar Poder de Fogo no encontro",
         acaoCategoria: "controle",
-        requestId: crypto.randomUUID(),
+        requestId: requestIdAcao,
       });
       t("jogador vincula ação TEST-1 ao encontro", pedido?.ok === true && typeof pedido.id === "string",
         JSON.stringify(pedido).slice(0, 180));
@@ -697,7 +698,7 @@ try {
               acoesJsonRestantes = Array.isArray(data.acoes) ? data.acoes : [];
               linhaAcao = dbAcao.prepare(
                 "select sequence, request_id, payload_hash, payload from combat_encounter_actions where encounter_id=? and request_id=?",
-              ).get(encontroId, pedido.requestId);
+              ).get(encontroId, requestIdAcao);
               acaoPersistida = linhaAcao ? JSON.parse(linhaAcao.payload) : null;
             } finally { dbAcao.close(); }
             const hashAcao = acaoPersistida
@@ -705,9 +706,9 @@ try {
               : null;
             t("decisão D10 gravada append-only com sequência/requestId/hash", !!linhaAcao
               && linhaAcao.sequence === 0
-              && linhaAcao.request_id === pedido.requestId
+              && linhaAcao.request_id === requestIdAcao
               && linhaAcao.payload_hash === hashAcao
-              && acaoPersistida?.requestId === pedido.requestId,
+              && acaoPersistida?.requestId === requestIdAcao,
               JSON.stringify(linhaAcao).slice(0, 220));
             t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
             t("evento do encontro preserva a chave canônica do Poder", acaoPersistida?.poderKey === "poder_fogo",
@@ -728,7 +729,7 @@ try {
             const dbAdulterar = abrirDb(BANCO);
             try {
               dbAdulterar.prepare("update combat_encounter_actions set payload_hash='hash-forjado' where encounter_id=? and request_id=?")
-                .run(encontroId, pedido.requestId);
+                .run(encontroId, requestIdAcao);
             } finally { dbAdulterar.close(); }
             const evidenciaAdulterada = await req(BASE, "GET",
               `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,

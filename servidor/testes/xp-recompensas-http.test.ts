@@ -1789,5 +1789,11 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(acaoRestaurada.payloadHash, "hash-payload-acao-normalizada");
     assert.equal(acaoRestaurada.createdAt.getTime(), agora.getTime());
     assert.equal((acaoRestaurada.payload as Record<string, unknown>).outcomeMestre, "acerto");
+
+    const { exportarCampanha } = await import("../src/lib/estado.js");
+    const exportado = await exportarCampanha(CAMPANHA_ID);
+    assert.ok(exportado.combatEncounterActions?.some((linha) =>
+      linha.encounterId === id && linha.requestId === "teste-acao-normalizada-restore-0001"),
+    "exportação precisa preservar decisões D10 append-only");
   });
 });
