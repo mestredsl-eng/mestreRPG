@@ -34,6 +34,7 @@ import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
+import { marcarEncontrosImportadosSemEvidenciaXpVerificavel } from "./xp-recompensas-evidencia.js";
 import { comBypassTrilha } from "./trilha.js";
 import { reconciliarDescobridoresAusentes, reconciliarIdsMarcadoresEmConflito } from "./map-markers.js";
 import {
@@ -1969,7 +1970,15 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, noteAttachments, dados.noteAttachments);
   // Combate C1 (#286): encontros — sem arestas físicas (participantes/
   // iniciativa são snapshots JSON); campaignId já validado na coerência.
-  inserir(tx, combatEncounters, dados.combatEncounters ?? []);
+  // Pacote externo não prova a autoria dos eventos/hash de contribuição XP.
+  // Preservamos o histórico para consulta, mas bloqueamos novas recompensas
+  // automáticas a partir de evidência que o destino não consegue verificar.
+  // Restauração interna permanece íntegra e não recebe o marcador.
+  const encontrosImportados = marcarEncontrosImportadosSemEvidenciaXpVerificavel(
+    dados.combatEncounters ?? [],
+    origem,
+  );
+  inserir(tx, combatEncounters, encontrosImportados);
   return rel;
 }
 
