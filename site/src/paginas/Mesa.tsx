@@ -1689,6 +1689,7 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
     const seq = ++seqListaRef.current;
     setPersonagensAlvo([]);
     setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
     setCarregandoPersonagens(true);
     void api.listarPersonagens(campaignId, false, { tipo: tipoAlvo, limite: 100 })
       .then((resposta) => {
@@ -1756,6 +1757,7 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
     setTipoAlvo(tipo);
     setPersonagensAlvo([]);
     setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
     setCarregandoPersonagens(true);
     // A ficha e os campos anteriores não podem continuar selecionados
     // quando o Mestre troca de grupo.

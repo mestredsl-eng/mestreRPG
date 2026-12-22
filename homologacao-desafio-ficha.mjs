@@ -836,6 +836,65 @@ try {
   await selTipo.selectOption("jogador");
   await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
     ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
+
+  // Corrida: uma segunda página de NPC fica pendente enquanto o Mestre
+  // troca para Jogador. A resposta antiga precisa ser descartada e a nova
+  // lista de NPCs deve continuar permitindo carregar a página seguinte.
+  let liberarPaginaObsoleta: (() => void) | null = null;
+  let sinalizarPaginaObsoleta: (() => void) | null = null;
+  let interceptarUmaPagina = true;
+  const paginaObsoletaInterceptada = new Promise<void>((resolve) => {
+    sinalizarPaginaObsoleta = resolve;
+  });
+  const gatePaginaObsoleta = new Promise<void>((resolve) => {
+    liberarPaginaObsoleta = resolve;
+  });
+  const rotaPaginaNpc = new RegExp(String.raw`/campaigns/${ids.camp}/characters\\?.*tipo=npc.*cursor=`);
+  await pM.route(rotaPaginaNpc, async (route) => {
+    if (interceptarUmaPagina) {
+      interceptarUmaPagina = false;
+      sinalizarPaginaObsoleta?.();
+      await gatePaginaObsoleta;
+    }
+    await route.continue();
+  });
+  await selTipo.selectOption("npc");
+  await pM.waitForFunction(() => {
+    const form = document.querySelector("form.formulario");
+    const select = form?.querySelectorAll("select")[1];
+    return !!select
+      && Array.from(select.options).some((option) => (option.textContent ?? "").includes("NPC Página 1"))
+      && Array.from(form.querySelectorAll("button")).some((button) => /Carregar mais/.test(button.textContent ?? ""));
+  }, null, { timeout: 15000 });
+  await form.getByRole("button", { name: "Carregar mais" }).click();
+  await paginaObsoletaInterceptada;
+  await selTipo.selectOption("jogador");
+  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
+    ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
+  const respostaObsoleta = pM.waitForResponse((resposta) => rotaPaginaNpc.test(resposta.url()), { timeout: 15000 });
+  liberarPaginaObsoleta?.();
+  await respostaObsoleta;
+
+  await selTipo.selectOption("npc");
+  await pM.waitForFunction(() => {
+    const form = document.querySelector("form.formulario");
+    const select = form?.querySelectorAll("select")[1];
+    return !!select
+      && Array.from(select.options).some((option) => (option.textContent ?? "").includes("NPC Página 1"))
+      && Array.from(form.querySelectorAll("button")).some((button) => /Carregar mais|Carregando/.test(button.textContent ?? ""));
+  }, null, { timeout: 15000 });
+  const botaoMaisAposCorrida = form.getByRole("button", { name: /Carregar mais|Carregando/ });
+  t("UI. troca de tipo durante paginação não deixa Carregar mais bloqueado",
+    await botaoMaisAposCorrida.isEnabled(), await botaoMaisAposCorrida.textContent());
+  await botaoMaisAposCorrida.click();
+  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
+    ?.querySelectorAll("option").some((option) => (option.textContent ?? "").includes("NPC Página 2 Alvo")),
+    null, { timeout: 15000 });
+  await pM.unroute(rotaPaginaNpc);
+  await selTipo.selectOption("jogador");
+  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
+    ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
+
   const opsPers = await selPers.locator("option").allTextContents();
   const idxPers = opsPers.findIndex((o) => o.includes("PJ Ficha"));
   t("UI. troca para jogador remove NPCs e carrega jogadores",
