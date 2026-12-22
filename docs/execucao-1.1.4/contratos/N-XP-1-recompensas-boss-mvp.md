@@ -226,6 +226,8 @@ O Dono autorizou definir uma calibração inicial editável por campanha. Esta c
 
 O impacto tático recebe a maior participação porque é o sinal mecânico observável mais forte; quantidade reconhece participação legítima sem transformar repetição em dano; objetivos e resultado coletivo preservam contribuição além do combate direto; momento crítico tem peso menor para não premiar apenas um instante isolado. Objetivos, momento crítico e resultado coletivo continuam exigindo justificativa do Mestre enquanto não houver eventos canônicos que os quantifiquem.
 
+Todos os cinco critérios entram na pontuação em uma escala comparável de 0 a 10. Quantidade e impacto tático são indicadores brutos: o motor normaliza cada dimensão proporcionalmente ao maior valor observado entre os participantes do encontro (maior valor = 10; os demais recebem proporção equivalente; ausência = 0). Objetivos, momento crítico e resultado coletivo são notas contextuais de 0 a 10 informadas e justificadas pelo Mestre. Os pesos são então aplicados às notas normalizadas, evitando somar diretamente contagens de ações e pontos de HP em unidades incompatíveis.
+
 ### Bases iniciais por tier
 
 - Boss: **100 XP**
