@@ -1024,10 +1024,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
           ...entrada.valores,
-          // Evidência derivada no servidor é sempre autoritativa e vem por último:
-          // mesmo se o schema complementar evoluir, o cliente não substitui
-          // quantidade, impacto, objetivo e momento crítico são derivados
-          // das resoluções/eventos append-only; o cliente não os substitui.
+          // Quantidade, impacto, objetivos e momento crítico vêm da evidência
+          // append-only calculada no servidor e sempre prevalecem sobre o cliente.
           ...indicadores,
         },
       });
