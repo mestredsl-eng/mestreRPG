@@ -466,6 +466,25 @@ after(async () => {
 });
 
 describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", () => {
+  it("exporta resoluções normalizadas e preserva resoluções legadas no pacote da campanha", async () => {
+    const { exportarCampanha } = await import("../src/lib/estado.js");
+    const pacote = await exportarCampanha(CAMPANHA_ID);
+
+    const novas = (pacote.combatEncounterResolutions ?? [])
+      .filter((linha) => linha.encounterId === ENCONTRO_ID);
+    assert.equal(novas.length, 1);
+    assert.equal(novas[0].sequence, 0);
+    assert.equal(novas[0].requestId, resolucao.requestId);
+    assert.equal(novas[0].payloadHash, resolucao.hash);
+    assert.deepEqual(novas[0].payload, resolucao);
+
+    const legado = pacote.combatEncounters?.find((encontro) => encontro.id === ENCONTRO_MULTIFICHAS_ID);
+    assert.ok(legado, "encontro legado deve continuar no pacote");
+    const dadosLegados = legado.data as Record<string, unknown>;
+    assert.equal(Array.isArray(dadosLegados.resolucoes), true);
+    assert.equal((dadosLegados.resolucoes as unknown[]).length, 2);
+  });
+
   it("pagina todo o histórico com cursor estável e rejeita parâmetros inválidos", async () => {
     const inicio = Date.now() + 60_000;
     const ids = Array.from({ length: 5 }, (_, i) => "enc-xp-paginacao-" + String(i).padStart(2, "0"));
