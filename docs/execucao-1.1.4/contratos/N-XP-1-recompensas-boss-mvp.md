@@ -39,10 +39,10 @@ Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos servi
 - A retenção atual limita `combat_encounters.data.resolucoes` a 500; encontro que atinge esse teto fica `resolucoes_no_limite_retencao` e não pode gerar proposta automática como evidência completa.
 - O módulo de evidência não concede XP nem aplica bônus por morte/último golpe. A concessão permanece separada no fluxo de aprovação Mestre.
 - `servidor/testes/xp-contribuicao-combate.test.ts` cobre dano aplicado vs. dano bruto, retry, participação por rodada, ausência de atribuição por último golpe, ausência de requestId e truncamento.
-- Uma membership pode aparecer em resoluções com personagens distintos: cada ficha mantém métrica separada e conserva o mesmo `atorId`/membership como vínculo. Essa evidência não soma personagens nem marca a membership como ambígua; a etapa de cálculo futura deve ranquear as fichas e selecionar somente a de maior contribuição (empate: primeira participação), conforme ruling do Dono.
+- Uma membership pode aparecer em resoluções com personagens distintos: cada ficha mantém métrica separada e conserva o `atorId` próprio, vinculado à membership. O motor já ranqueia as fichas e escolhe somente a de maior contribuição; empate exato usa a primeira participação cronológica. Não soma fichas nem marca essa situação como identidade ambígua.
 - A CI da branch inclui `npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts`.
 
-**Limite declarado:** o snapshot de participantes preserva membershipId para jogadores, não um userId histórico imutável por resolução. O serviço futuro deve resolver/registrar identidade anti-farm de forma consistente no momento da proposta; não fundir automaticamente personagens apenas por nome nem confiar em titularidade atual para reescrever fatos passados.
+**Limite declarado:** o encontro congela `membershipId`, `atorId` e a relação ator→`characterId` em `__xpPersonagens`; isso mantém estável a ficha usada por cada ator durante o combate e permite escolher uma única ficha por membership. O snapshot não é uma prova imutável da identidade civil de uma pessoa nem relaciona memberships/contas independentes que pertençam ao mesmo humano. Portanto, o anti-farm entre contas distintas continua sem solução confiável: não fundir participantes por nome, username ou titularidade atual.
 
 ## Auditoria de reuso — 2026-12-14
 
@@ -61,24 +61,24 @@ A proposta pode descrever, por personagem:
 3. dano final efetivamente aplicado ao alvo (não o bruto antes de armadura);
 4. dano bruto efetivamente absorvido pela proteção/armadura do defensor, sem contar proteção excedente ao bruto nem imunidade passiva de espécie;
 5. defesa/esquiva efetiva e dano evitado quando a resolução gravada o comprovar;
-5. participação distribuída ao longo de rodadas, evitando que um único último golpe determine a recompensa;
+6. participação distribuída ao longo de rodadas, evitando que um único último golpe determine a recompensa;
 6. vínculo do personagem ao ator e campanha no snapshot original.
 
 Regras de proteção:
 - Duplicatas/replay são deduplicados por resolução/requestId; não contar retry.
-- A mesma conta usando personagens alternados precisa ser agrupada para análise anti-farm sem fundir os saldos de personagem.
+- Personagens de uma mesma membership são agrupados para aplicar a regra já implementada de uma única ficha premiada. Memberships independentes não são fundidas por nome ou username; detectar a mesma pessoa por trás de contas diferentes permanece pendente até existir identidade confiável.
 - NPC, jogador, Mestre que controla NPC e personagem arquivado/morto devem ser distinguidos pelo snapshot e status efetivo ao aprovar.
 - Encontro encerrado, tier e campanha devem ser revalidados no momento da aprovação; o tier não pode ser alterado retroativamente para aumentar proposta.
 - Nenhuma pontuação pode usar apenas presença, iniciativa ou último golpe como critério exclusivo.
 
 ### Lacunas e ruling
 - Não existe hoje uma tabela oficial de valores/coeficientes XP por tier Boss/MVP nem regra adjudicada que converta dano, testes ou objetivos em XP. Portanto a implementação não deve criar pesos ou pisos/tetos arbitrários.
-- A primeira entrega segura pode registrar contribuição explicável e devolver estado `aguardando_parametros` quando a campanha não tiver configuração oficial aprovada. A aprovação do Mestre não pode transformar uma sugestão sem cálculo válido em lançamento automático.
+- A implementação atual exige configuração versionada válida por campanha e fatores de rodada explicitamente informados pelo Mestre; sem esses parâmetros a proposta é bloqueada. A contribuição mínima sem escala adjudicada também bloqueia com `contribuicao_minima_pendente_parametros`. Aprovação do Mestre não transforma evidência incompleta nem cálculo inválido em lançamento automático.
 - A proposta deve congelar o snapshot da evidência e a versão do cálculo, com requestId idempotente, para que retry/reabertura do encontro não altere a base histórica.
 
 ### Dependências
-- A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP/DEUS depende de #566 validada e parâmetros TG/Dono.
-- Boss, MVP e DEUS são elegíveis à recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. A ordem das recompensas-base está adjudicada: **Boss < MVP < DEUS**. Os valores absolutos e as diferenças/multiplicadores numéricos ainda não foram definidos.
+- **Concluído:** N-TIER-1 (#566) foi mesclada em `main` e fornece a classificação canônica `comum|boss|mvp|deus`, com projeções e permissões próprias. Esta PR reutiliza `characters.data.__npcTier`; não cria catálogo paralelo. O PATCH genérico de tier permite `comum|boss|mvp`, mas reserva `deus` para o fluxo especial de Cain. O motor XP calcula a base configurada de DEUS quando o desafio já possui esse tier; isso não significa que Cain/singleton e sua atribuição especial estejam implementados.
+- Pelo ruling do Dono, Boss, MVP e DEUS são tiers elegíveis e seguem os mesmos critérios de contribuição, dificuldade e risco; a ordem das bases é **Boss < MVP < DEUS**. O cálculo suporta os três tiers e possui teste específico para a base DEUS configurada. A criação/identidade/singleton de Cain ainda não está entregue: #557 implementa linhagem/caixão e #558 privacidade de natureza, mas os respectivos contratos não declaram Cain completo. Como #566 reserva a promoção genérica a DEUS, não anunciar Cain nem a atribuição de DEUS por fluxo comum como concluídos. Valores absolutos e diferenças/multiplicadores numéricos continuam configuráveis por campanha e sem tabela global adjudicada.
 
 ## Implementação funcional adicionada nesta PR
 
