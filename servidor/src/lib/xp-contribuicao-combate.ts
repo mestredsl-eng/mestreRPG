@@ -431,10 +431,12 @@ export function resumirContribuicaoCombate(
       || !Number.isSafeInteger(resumoRodada.danoAplicado + danoEfetivo)
       || !Number.isSafeInteger(resumoRodada.danoAbsorvido + danoAbsorvidoEfetivo)
       || !Number.isSafeInteger(resumoRodada.municaoConsumida + (consumoMunicao?.quantidade as number ?? 0))
-      || !Number.isSafeInteger((metricas.get(atacanteId)?.municaoConsumida ?? 0) + (consumoMunicao?.quantidade as number ?? 0))
-      || (consumoMunicao !== null && !Number.isSafeInteger(
-        (metricas.get(atacanteId)?.municoesPorTipo[consumoMunicao.tipo as string] ?? 0)
-          + (consumoMunicao.quantidade as number),
+      || (!ataqueEntreJogadores && (
+        !Number.isSafeInteger((metricas.get(atacanteId)?.municaoConsumida ?? 0) + (consumoMunicao?.quantidade as number ?? 0))
+        || (consumoMunicao !== null && !Number.isSafeInteger(
+          (metricas.get(atacanteId)?.municoesPorTipo[consumoMunicao.tipo as string] ?? 0)
+            + (consumoMunicao.quantidade as number),
+        ))
       ))) {
       acumuladosForaIntervalo++;
       continue;
