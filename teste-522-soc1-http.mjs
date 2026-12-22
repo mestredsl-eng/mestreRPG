@@ -190,6 +190,15 @@ try {
     sql1("select count(*) as n from faction_dossier_events where campaign_id=? and request_id='exp2-http-contest-e1'", campId)?.n === 1,
     `status=${contestadaReplay.status} ${JSON.stringify(contestadaReplay.json)}`);
 
+  const contestWitness = await R("PATCH", `/${f1}/evidencias/${exp2e2.json?.id}/integridade`, { cookie: mestre, body: {
+    integrityStatus: "contestada", reason: "O testemunho independente também foi invalidado.",
+    requestId: "exp2-http-contest-e2",
+  }});
+  t("sem qualquer evidência válida, o dossiê volta a pista", contestWitness.status === 200 &&
+    contestWitness.json?.statusDossie === "pista" &&
+    sql1("select status from faction_dossiers where id=?", dossierId)?.status === "pista",
+    `status=${contestWitness.status} ${JSON.stringify(contestWitness.json)}`);
+
   view = await R("GET", `/${f1}/visao`, { cookie: mestre });
   t("Mestre mantém visão administrativa com evidências", view.status === 200 &&
     Array.isArray(view.json?.membros) && Array.isArray(view.json?.evidencias) &&

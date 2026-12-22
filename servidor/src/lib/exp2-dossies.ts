@@ -150,6 +150,19 @@ export function reavaliarDossieNaTx(
       nextStatus: "suspeito",
       reason: "Há evidência válida, mas a confirmação sobrenatural permanece pendente.",
     });
+  } else if (
+    resultado.estado === "pendente" &&
+    resultado.evidenciasValidas === 0 &&
+    dossie.status === "suspeito"
+  ) {
+    tx.update(factionDossiers).set({ status: "pista", updatedAt: agora })
+      .where(eq(factionDossiers.id, dossie.id)).run();
+    registrarEventoDossieNaTx(tx, contexto, {
+      eventType: "estado_alterado",
+      previousStatus: "suspeito",
+      nextStatus: "pista",
+      reason: motivo || "Todas as evidências deixaram de ser válidas.",
+    });
   }
 
   return {
