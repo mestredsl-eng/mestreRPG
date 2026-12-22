@@ -1043,7 +1043,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       ? new Date(janelaEvidencia.inicio) : null;
     const fimJanela = typeof janelaEvidencia?.fim === "string"
       ? new Date(janelaEvidencia.fim) : null;
-    const janelaValida = !!inicioJanela && !!fimJanela
+    const janelaValida = !!janelaEvidencia && !!inicioJanela && !!fimJanela
       && Number.isFinite(inicioJanela.getTime())
       && Number.isFinite(fimJanela.getTime())
       && inicioJanela.toISOString() === janelaEvidencia.inicio
@@ -1060,7 +1060,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           participantesDoSnapshot(encontro.participantes),
           data.resolucoes,
           data.acoes,
-          { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia.rodadas },
+          { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
         )
       : null;
     if (!janelaValida
