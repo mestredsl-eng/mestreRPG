@@ -166,11 +166,12 @@ try {
     sql1("select count(distinct origin_id) as n from faction_evidence where dossier_id=?", dossierId)?.n === 2,
     `status=${exp2e2.status} ${JSON.stringify(exp2e2.json)}`);
 
+  // A concorrência é testada no endpoint legado, sem adicionar outra origem
+  // ao dossiê e alterar o conjunto usado pelos testes de revogação/adjudicação.
   const evidenceConcorrenteBody = {
-    knowledgeId: knowledge1, dossierId, sourceType: "manual",
-    originId: "testemunha-independente-b", classification: "testemunhal",
-    observedAtWorldMs: 1203, method: "depoimento", context: "Repetição idempotente do mesmo relato",
-    summary: "Repetição do depoimento B.", requestId: "exp2-http-concorrente",
+    knowledgeId: knowledge1, sourceType: "manual",
+    summary: "Registro legado repetido em chamadas concorrentes.",
+    confidence: "duvidosa", requestId: "exp2-http-concorrente",
   };
   const concorrentes = await Promise.all([
     R("POST", `/${f1}/evidencias`, { cookie: mestre, body: evidenceConcorrenteBody }),
