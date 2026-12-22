@@ -162,12 +162,17 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     ]);
     assert.equal(resumo.completa, true);
     assert.equal(resumo.resolucoesContadas, 1, "o evento continua no histórico factual");
-    assert.deepEqual(resumo.participantes, [],
-      "ataque e dano absorvido entre personagens jogadores não entram no rateio individual");
+    const atacante = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const defensor = resumo.participantes.find((p) => p.characterId === "char-j2");
+    assert.equal(atacante?.ataquesRegistrados, 1, "a tentativa legítima ainda conta em quantidade");
+    assert.equal(atacante?.danoAplicado, 0, "dano entre jogadores não credita contribuição ofensiva");
+    assert.equal(defensor?.defesasTentadas, 1, "a reação defensiva legítima ainda conta em quantidade");
+    assert.equal(defensor?.danoRecebido, 0, "dano PvP não credita contribuição defensiva");
+    assert.equal(defensor?.danoAbsorvido, 0, "absorção de dano PvP não pode ser usada para farm");
     assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
       rodada: r.rodada, ataques: r.ataques, danoAplicado: r.danoAplicado, personagensAtuantes: r.personagensAtuantes,
     })), [{ rodada: 1, ataques: 1, danoAplicado: 10, personagensAtuantes: 2 }],
-      "o resumo factual preserva os dois participantes sem premiá-los");
+      "o resumo factual preserva evento e participantes sem premiar o dano PvP");
   });
 
   it("não atribui bônus por último golpe/morte nem usa dano bruto não aplicado", () => {
