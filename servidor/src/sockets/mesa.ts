@@ -290,6 +290,39 @@ function resolverCobrancaSangueD10(
   return { tipo: "debitar", custo: CUSTO_USO_PODER, poderKey: elementoKey };
 }
 
+/**
+ * Identidade factual do Poder usado em uma ação D10 vinculada ao encontro.
+ * A evidência do Poder é independente da cobrança de Sangue: campanhas em
+ * modo legado podem não debitar o recurso, mas o campo ainda pode ser um
+ * Poder adquirido e validado na ficha/ruleset atuais.
+ */
+function identificarPoderD10(
+  skillRef: unknown,
+  dadosFicha: Record<string, unknown>,
+  regras: RegrasCampanha,
+  campoSel: CampoDef | null,
+): string | null {
+  if (!skillRef || typeof skillRef !== "object" || Array.isArray(skillRef) || !campoSel) return null;
+  const ehPoder = campoSel.regraKind === "poder" || campoSel.regra?.kind === "poder";
+  if (!ehPoder) return null;
+  const ref = skillRef as Record<string, unknown>;
+  const elementoKey = typeof ref.elementoKey === "string" && ref.elementoKey.length > 0
+    ? ref.elementoKey
+    : campoSel.regra?.kind === "poder" ? campoSel.regra.key : "";
+  if (!elementoKey || !regras.elementos.has(`poder:${elementoKey}`)) return null;
+
+  if (typeof ref.elementoKey === "string" && ref.elementoKey.length > 0) {
+    const campoId = typeof ref.campoId === "string" ? ref.campoId : "";
+    const lista = campoId && Array.isArray(dadosFicha[campoId])
+      ? dadosFicha[campoId] as { key?: unknown }[] : [];
+    if (!lista.some((item) => item && typeof item === "object" && item.key === elementoKey)) return null;
+  } else {
+    const nivel = dadosFicha[campoSel.id];
+    if (typeof nivel !== "number" || !Number.isFinite(nivel) || nivel <= 0) return null;
+  }
+  return elementoKey;
+}
+
 async function nomeUsuario(id: string | null | undefined): Promise<string> {
   if (!id) return "Sistema";
   const [u] = await db.select({ username: users.username, displayName: users.displayName }).from(users).where(eq(users.id, id)).limit(1);
@@ -1865,7 +1898,7 @@ function socket_handlers(
             const refSkill = tRow.skillRef && typeof tRow.skillRef === "object" && !Array.isArray(tRow.skillRef)
               ? tRow.skillRef as Record<string, unknown> : null;
             const refCampoId = typeof refSkill?.campoId === "string" ? refSkill.campoId : "";
-            if (regrasTx!.config.sangue?.habilitado === true && refCampoId && cRow.templateVersionId) {
+            if (refCampoId && cRow.templateVersionId) {
               const [verD10] = tx.select({ structure: sheetVersions.structure })
                 .from(sheetVersions).where(eq(sheetVersions.id, cRow.templateVersionId)).limit(1).all();
               const parseD10 = verD10 ? estruturaFichaSchema.safeParse(verD10.structure) : null;
@@ -1873,9 +1906,11 @@ function socket_handlers(
                 campoSel = mapaCampos(parseD10.data).get(refCampoId) ?? null;
               }
             }
+            const dadosFichaD10 = (cRow.data ?? {}) as Record<string, unknown>;
+            const poderIdentificado = identificarPoderD10(tRow.skillRef, dadosFichaD10, regrasTx!, campoSel);
             const cobranca = resolverCobrancaSangueD10(
               tRow.skillRef,
-              (cRow.data ?? {}) as Record<string, unknown>,
+              dadosFichaD10,
               regrasTx!,
               campoSel,
             );
@@ -1885,7 +1920,7 @@ function socket_handlers(
               if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido" };
               return { tipo: "erro" as const, erro: "poder_nao_adquirido" };
             }
-            if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const };
+            if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const, poderKey: poderIdentificado };
             // o ledger C2 só aceita ids UUID — testId fora do formato é
             // fail-closed (nunca debita com identidade ambígua)
             if (!UUID_TESTE_RE.test(tRow.id)) return { tipo: "erro" as const, erro: "test_id_invalido" };
@@ -1905,7 +1940,7 @@ function socket_handlers(
               }
               return { tipo: "erro" as const, erro: resSangue.codigo };
             }
-            return { tipo: "debitar" as const, dados: resSangue.dados, info: { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo } };
+            return { tipo: "debitar" as const, poderKey: cobranca.poderKey, dados: resSangue.dados, info: { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo } };
           };
           const erroCobranca = (r: ReturnType<typeof cobrarSangue>): TxTesteRolar | null => {
             if (r.tipo === "poderNaoAdquirido") return { tipo: "poderNaoAdquirido" };
@@ -1994,6 +2029,7 @@ function socket_handlers(
                   sucessos: res.d10?.sucessos ?? 0,
                   falhas: res.d10?.falhas ?? 0,
                   sangueGasto: cob.tipo === "debitar" ? cob.info.custo : 0,
+                  poderKey: typeof cob.poderKey === "string" ? cob.poderKey : null,
                   resolvidaEm: agora.toISOString(),
                 };
               });
