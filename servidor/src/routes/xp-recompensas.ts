@@ -199,11 +199,10 @@ const objeto = (valor: unknown): Record<string, unknown> | null =>
     ? valor as Record<string, unknown> : null;
 
 const numeroPositivo = z.number().finite().gt(0).max(1000);
-// Quantidade, impactoTatico e objetivos são derivados no servidor a partir
-// das resoluções/eventos do encontro. O cliente só completa os critérios
-// contextuais que ainda dependem de leitura justificada do Mestre.
+// Quantidade, impactoTatico, objetivos e momentoCritico são derivados no
+// servidor a partir de eventos/resoluções justificados do encontro. O cliente
+// só completa resultadoColetivo, que ainda exige avaliação contextual.
 const valoresComplementaresSchema = z.object({
-  momentoCritico: z.number().finite().min(0).max(10),
   resultadoColetivo: z.number().finite().min(0).max(10),
 }).strict();
 
@@ -1027,8 +1026,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
           ...entrada.valores,
           // Evidência derivada no servidor é sempre autoritativa e vem por último:
           // mesmo se o schema complementar evoluir, o cliente não substitui
-          // quantidade, impacto e objetivo confirmado são derivados das
-          // resoluções/eventos append-only; o cliente não os pode substituir.
+          // quantidade, impacto, objetivo e momento crítico são derivados
+          // das resoluções/eventos append-only; o cliente não os substitui.
           ...indicadores,
         },
       });
