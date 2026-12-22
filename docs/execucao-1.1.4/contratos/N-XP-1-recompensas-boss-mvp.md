@@ -187,3 +187,9 @@ Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade
 - Cada resolução de combate e ação vinculada precisa ter timestamp ISO canônico dentro da janela inclusiva do encontro e número de rodada entre 1 e a última rodada registrada. Evento anterior ao início, posterior ao limite final ou de rodada inexistente invalida a evidência; a proposta fica bloqueada, sem contar parcialmente o registro suspeito.
 - Essa validação implementa o ruling de que somente ações realizadas durante o combate contam. Não usa heurística para ajustar timestamps nem tenta mover ações preparatórias para a primeira rodada.
 - `servidor/testes/xp-contribuicao-combate.test.ts` cobre janela válida, ataque anterior/posterior, rodada além do encerramento, movimento pré-combate e ação após o fim/fora das rodadas.
+### Congelamento da evidência que alimenta a proposta (#567)
+
+- Além dos hashes dos snapshots por rodada, a proposta persiste um SHA-256 do conjunto exato de resoluções, ações, participantes, mapa de identidade congelado, instante de início e rodada final que produziram as métricas automáticas.
+- Na aprovação, o servidor recalcula o hash usando o encontro atual. Qualquer inserção, remoção ou alteração de ataque, defesa, movimento, teste, participante ou vínculo de ficha após a proposta bloqueia a concessão, ainda que os snapshots dos personagens continuem íntegros.
+- A coluna `updatedAt` não integra esse hash porque a gravação da própria proposta altera essa coluna. A janela temporal é validada quando a evidência é lida e novamente quando a proposta é criada; o conjunto dos eventos e a rodada final permanecem congelados para a aprovação.
+- `servidor/testes/xp-recompensas-http.test.ts` altera o hash de uma resolução após a proposta, confirma HTTP 409 e ausência de XP, restaura o fixture temporário e comprova que o fluxo normal segue aprovável.
