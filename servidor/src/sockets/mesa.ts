@@ -2294,7 +2294,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[] }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao" }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       const outcomeDecisao = payload.outcome;
@@ -2336,6 +2336,15 @@ function socket_handlers(
         return;
       }
       const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
+      const resultadoObjetivo = payload.resultadoObjetivo;
+      if (resultadoObjetivo !== undefined && !["avanco", "conclusao"].includes(resultadoObjetivo)) {
+        cb?.({ ok: false, erro: "Resultado de objetivo inválido" });
+        return;
+      }
+      if (resultadoObjetivo !== undefined && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique o avanço ou a conclusão do objetivo" });
+        return;
+      }
       if (alvosEfeitoConfirmado.length > 0 && !notaDecisao) {
         cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados pelo efeito" });
         return;
@@ -2382,6 +2391,10 @@ function socket_handlers(
               if (acaoXp.hash !== hashXp || acaoXp.testId !== atual.id || acaoXp.estado !== "rolada" || acaoFinalXp) {
                 throw new Error("evidencia_teste_vinculada_divergente");
               }
+              if (resultadoObjetivo !== undefined && (
+                acaoXp.categoria !== "objetivo"
+                || !["acerto", "acerto_critico"].includes(outcomeDecisao)
+              )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
               if (alvosEfeitoConfirmado.length > 0) {
                 const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
                 if (!["controle", "suporte"].includes(categoria)
@@ -2429,6 +2442,7 @@ function socket_handlers(
                 ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
               };
               return acaoFinalXp;
             });
@@ -2461,8 +2475,8 @@ function socket_handlers(
             tx.update(combatEncounters).set({
               data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
             }).where(eq(combatEncounters.id, encontroXp.id)).run();
-          } else if (alvosEfeitoConfirmado.length > 0) {
-            throw new Error("alvos_efeito_exigem_acao_vinculada_ao_encontro");
+          } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined) {
+            throw new Error("evidencia_exige_acao_vinculada_ao_encontro");
           }
           return { changes: resultadoUpdate.changes };
         });

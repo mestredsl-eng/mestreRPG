@@ -777,6 +777,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       curaAplicada: item.metrica.curaAplicada,
       alvosControleConfirmados: item.metrica.alvosControleConfirmados,
       alvosSuporteConfirmados: item.metrica.alvosSuporteConfirmados,
+      objetivosAvancados: item.metrica.objetivosAvancados,
+      objetivosConcluidos: item.metrica.objetivosConcluidos,
     },
   }));
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
@@ -826,7 +828,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
         acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
-        curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0, sangueGasto: 0,
+        curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
+        objetivosAvancados: 0, objetivosConcluidos: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       return {
