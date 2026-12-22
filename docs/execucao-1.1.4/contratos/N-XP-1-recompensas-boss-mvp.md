@@ -73,7 +73,7 @@ Regras de proteção:
 - Nenhuma pontuação pode usar apenas presença, iniciativa ou último golpe como critério exclusivo.
 
 ### Lacunas e ruling
-- Não existe hoje uma tabela oficial de valores/coeficientes XP por tier Boss/MVP nem regra adjudicada que converta dano, testes ou objetivos em XP. Portanto a implementação não deve criar pesos ou pisos/tetos arbitrários.
+- Não existe uma tabela global oficial de XP por tier nem escala adjudicada para medir complexidade/magnitude de dano, efeitos ou objetivos. A implementação usa configuração versionada por campanha e normaliza fatos observáveis (ações, HP e eventos de avanço/conclusão) relativamente ao maior valor do encontro; não cria coeficientes de complexidade nem pisos/tetos arbitrários.
 - A implementação atual exige configuração versionada válida por campanha e fatores de rodada explicitamente informados pelo Mestre; sem esses parâmetros a proposta é bloqueada. A contribuição mínima sem escala adjudicada também bloqueia com `contribuicao_minima_pendente_parametros`. Aprovação do Mestre não transforma evidência incompleta nem cálculo inválido em lançamento automático.
 - A proposta deve congelar o snapshot da evidência e a versão do cálculo, com requestId idempotente, para que retry/reabertura do encontro não altere a base histórica.
 
@@ -169,7 +169,7 @@ Regras de proteção:
 
 ### Limite técnico que permanece bloqueado
 
-Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade e risco por rodada. Ainda não há decisão formal de escala, normalização, função de combinação ou coeficientes numéricos que converta esses fatos em multiplicadores. Assim, a tela mantém os fatores numéricos como complemento explícito do Mestre e não os rotula como automáticos. Da mesma forma, tentativas/êxitos de controle, suporte e objetivos são registrados, mas o valor mecânico de seus efeitos só poderá ser quantificado quando os respectivos subsistemas produzirem eventos tipados de magnitude/resultado canônicos. Não usar heurística ou coeficiente improvisado.
+Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade e risco por rodada. Ainda não há decisão formal de escala, normalização, função de combinação ou coeficientes numéricos que converta esses fatos em multiplicadores. Assim, a tela mantém os fatores numéricos como complemento explícito do Mestre e não os rotula como automáticos. Para objetivos, eventos tipados de avanço/conclusão já alimentam uma contagem automática relativa aos participantes; a magnitude/complexidade desses objetivos não é inferida. Para Controle e Suporte, os alvos confirmados ainda não medem duração, intensidade ou resultado mecânico do efeito. Não usar heurística ou coeficiente improvisado.
 
 ### Seleção explícita de várias fichas do mesmo jogador — #567
 
@@ -225,9 +225,9 @@ O Dono autorizou definir uma calibração inicial editável por campanha. Esta c
 | Resultado coletivo | 0,15 | 15% |
 | **Total** | **1,00** | **100%** |
 
-O impacto tático recebe a maior participação porque é o sinal mecânico observável mais forte; quantidade reconhece participação legítima sem transformar repetição em dano; objetivos e resultado coletivo preservam contribuição além do combate direto; momento crítico tem peso menor para não premiar apenas um instante isolado. Objetivos, momento crítico e resultado coletivo continuam exigindo justificativa do Mestre enquanto não houver eventos canônicos que os quantifiquem.
+O impacto tático recebe a maior participação porque é o sinal mecânico observável mais forte; quantidade reconhece participação legítima sem transformar repetição em dano; objetivos e resultado coletivo preservam contribuição além do combate direto; momento crítico tem peso menor para não premiar apenas um instante isolado. Objetivos passam a ser contados automaticamente por eventos confirmados de avanço/conclusão; sua complexidade e magnitude continuam sem nota mecânica própria. Momento crítico e resultado coletivo exigem justificativa do Mestre.
 
-Todos os cinco critérios entram na pontuação em uma escala comparável de 0 a 10. Quantidade e impacto tático são indicadores brutos: o motor normaliza cada dimensão proporcionalmente ao maior valor observado entre os participantes do encontro (maior valor = 10; os demais recebem proporção equivalente; ausência = 0). Objetivos, momento crítico e resultado coletivo são notas contextuais de 0 a 10 informadas e justificadas pelo Mestre. Os pesos são então aplicados às notas normalizadas, evitando somar diretamente contagens de ações e pontos de HP em unidades incompatíveis.
+Todos os cinco critérios entram na pontuação em uma escala comparável de 0 a 10. Quantidade, impacto tático e objetivos são indicadores brutos: o motor normaliza cada dimensão proporcionalmente ao maior valor observado entre os participantes do encontro (maior valor = 10; os demais recebem proporção equivalente; ausência = 0). Objetivos conta cada evento validado de avanço ou conclusão como uma unidade. Momento crítico e resultado coletivo são notas contextuais de 0 a 10 informadas e justificadas pelo Mestre. Os pesos são então aplicados às notas normalizadas, evitando somar diretamente contagens de ações e pontos de HP em unidades incompatíveis.
 
 ### Bases iniciais por tier
 
@@ -253,7 +253,7 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 - O Mestre pode alterar pesos, bases e multiplicadores antes de salvar.
 - O servidor valida a escala de dificuldade/risco, não apenas o navegador.
 - A configuração salva é versionada e auditada; a proposta congela a revisão e os fatores usados.
-- A calibração não automatiza magnitude de controle/suporte nem avanço de objetivos: esses critérios seguem com justificativa do Mestre.
+- A calibração não automatiza magnitude/duração de controle e suporte, nem a complexidade de objetivos; a contagem de avanço/conclusão de objetivos, porém, vem dos eventos canônicos e é calculada pelo servidor.
 - Os números deverão ser observados em campanhas reais e poderão ser revistos por nova revisão; não alterar retroativamente propostas já criadas.
 
 ## Evidência confirmada de alvos de Controle e Suporte — PR #567
