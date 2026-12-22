@@ -632,6 +632,93 @@ try {
     t("controle: usoId d10:<testId> registrado", usosSangue(charSelControle).includes(`d10:${tid2}`));
   }
 
+  sec("19. #567 — encontro real registra Poder sem débito de Sangue");
+  {
+    // Cenário via REST + Socket.IO reais: o Poder é solicitado pelo jogador,
+    // rolado/decidido pelo Mestre e passa a compor a evidência XP do encontro.
+    definirSangue(c, "off");
+    const saldoAntes = saldoSangue(charSelControle);
+    const criado = await req(BASE, "POST", `/api/campaigns/${c.campId}/encontros`, {
+      cookie: c.cookieMestre,
+      body: {
+        nome: "XP — Poder sem Sangue",
+        dados: 1,
+        participantes: [{
+          tipo: "jogador",
+          membershipId: c.jogadores.jogador1.membershipId,
+          characterId: charSelControle,
+        }],
+      },
+    });
+    const encontroId = criado.json?.encontro?.id;
+    t("encontro XP criado pelo endpoint canônico", criado.status === 201 && typeof encontroId === "string",
+      `status=${criado.status} ${JSON.stringify(criado.json).slice(0, 180)}`);
+    if (typeof encontroId === "string") {
+      const pedido = await emitir(sockJ, "mesa:teste:pedir", {
+        sessionId: SID,
+        characterId: charSelControle,
+        encontroId,
+        campoId: "poder_sel",
+        elementoKey: "poder_fogo",
+        acao: "Usar Poder de Fogo no encontro",
+        acaoCategoria: "controle",
+        requestId: crypto.randomUUID(),
+      });
+      t("jogador vincula ação TEST-1 ao encontro", pedido?.ok === true && typeof pedido.id === "string",
+        JSON.stringify(pedido).slice(0, 180));
+      if (pedido?.ok === true && typeof pedido.id === "string") {
+        await sono(700);
+        const rolagem = await emitir(sockM, "mesa:teste:rolar", {
+          testId: pedido.id,
+          requestId: crypto.randomUUID(),
+        });
+        t("Mestre resolve rolagem D10 vinculada", rolagem?.ok === true,
+          JSON.stringify(rolagem).slice(0, 180));
+        const db = abrirDb(BANCO);
+        let outcomeSugerido;
+        try {
+          outcomeSugerido = db.prepare("select outcome_sugerido from tests where id=?").get(pedido.id)?.outcome_sugerido;
+        } finally { db.close(); }
+        if (rolagem?.ok === true) {
+          const decisao = await emitir(sockM, "mesa:teste:decidir", {
+            testId: pedido.id,
+            outcome: outcomeSugerido || "erro",
+          });
+          t("Mestre grava decisão final da ação", decisao?.ok === true,
+            JSON.stringify(decisao).slice(0, 180));
+          if (decisao?.ok === true) {
+            const dbAcao = abrirDb(BANCO);
+            let acaoPersistida;
+            try {
+              const row = dbAcao.prepare("select data from combat_encounters where id=?").get(encontroId);
+              const data = row ? JSON.parse(row.data) : {};
+              acaoPersistida = Array.isArray(data.acoes)
+                ? data.acoes.find((item) => item?.testId === pedido.id)
+                : null;
+            } finally { dbAcao.close(); }
+            t("evento do encontro preserva a chave canônica do Poder", acaoPersistida?.poderKey === "poder_fogo",
+              JSON.stringify(acaoPersistida).slice(0, 220));
+            t("evento distingue Poder usado de Sangue gasto", acaoPersistida?.poderKey === "poder_fogo"
+              && acaoPersistida?.sangueGasto === 0 && acaoPersistida?.estado === "decidida",
+              JSON.stringify(acaoPersistida).slice(0, 220));
+            const evidenciaXp = await req(BASE, "GET",
+              `/api/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
+              { cookie: c.cookieMestre });
+            const participanteXp = evidenciaXp.json?.participantes?.find((item) => item.characterId === charSelControle);
+            t("endpoint XP contabiliza Poder sem inventar Sangue", evidenciaXp.status === 200
+              && participanteXp?.metricasObservadas?.poderesUsados === 1
+              && participanteXp?.metricasObservadas?.poderesPorKey?.poder_fogo === 1
+              && participanteXp?.metricasObservadas?.sangueGasto === 0,
+              `status=${evidenciaXp.status} ${JSON.stringify(participanteXp?.metricasObservadas).slice(0, 260)}`);
+            t("saldo de Sangue permanece inalterado", saldoSangue(charSelControle) === saldoAntes,
+              `antes=${saldoAntes} depois=${saldoSangue(charSelControle)}`);
+          }
+        }
+      }
+    }
+    reabilitarSangue(c);
+  }
+
   sec("18. P2 refresh — falha ao carregar ruleset rejeita pedido de Poder antes do INSERT");
   {
     // injeta falha determinística: config JSON inválido → carregarRegras lança
