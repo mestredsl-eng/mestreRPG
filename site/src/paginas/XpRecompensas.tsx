@@ -410,7 +410,7 @@ export default function XpRecompensas({ campaignId }: Props) {
         <p className="meta">A proposta só é habilitada após derrota definitiva do Boss/MVP/DEUS. Vampiros exigem destruição do caixão. A criação não concede XP.</p>
         {!configuracao && <p className="erro">Salve a configuração da campanha antes de gerar propostas.</p>}
         {encontrosComEvidenciaNaoVerificavel > 0 && (
-          <p className="erro">{encontrosComEvidenciaNaoVerificavel} encontro(s) importado(s) de backup são mantidos no histórico, mas não podem gerar novas propostas de XP porque a origem das evidências não pode ser verificada.</p>
+          <p className="erro">{encontrosComEvidenciaNaoVerificavel} encontro(s) importado(s) de backup carregado(s) nesta lista são mantidos no histórico, mas não podem gerar novas propostas de XP porque a origem das evidências não pode ser verificada. Use “Carregar mais encontros” para consultar páginas anteriores.</p>
         )}
         <label>Encontro
           <select value={encontroId} onChange={(e) => void selecionarEncontro(e.target.value)} disabled={!configuracao}>

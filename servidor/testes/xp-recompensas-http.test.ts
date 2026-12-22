@@ -534,8 +534,23 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       paginacao: { temMais: boolean; proximoCursor: string | null };
     };
     assert.deepEqual(terceiraPaginaEncontros.encontros.map((e) => e.id), [ids[1], ids[0]]);
-    assert.equal(terceiraPaginaEncontros.paginacao.temMais, false);
-    assert.equal(terceiraPaginaEncontros.paginacao.proximoCursor, null);
+    assert.equal(terceiraPaginaEncontros.paginacao.temMais, true,
+      "os dois encontros-base mais antigos ainda precisam estar disponíveis");
+    assert.ok(terceiraPaginaEncontros.paginacao.proximoCursor);
+    const quartaPaginaEncontrosResp = await requisicao(
+      "GET", baseEncontros + "?limite=2&cursor=" + encodeURIComponent(terceiraPaginaEncontros.paginacao.proximoCursor!),
+    );
+    assert.equal(quartaPaginaEncontrosResp.status, 200, await quartaPaginaEncontrosResp.clone().text());
+    const quartaPaginaEncontros = await quartaPaginaEncontrosResp.json() as {
+      encontros: { id: string }[];
+      paginacao: { temMais: boolean; proximoCursor: string | null };
+    };
+    assert.deepEqual(quartaPaginaEncontros.encontros.map((e) => e.id),
+      [ENCONTRO_MULTIFICHAS_ID, ENCONTRO_ID]);
+    assert.equal(quartaPaginaEncontros.paginacao.temMais, false);
+    assert.equal(quartaPaginaEncontros.paginacao.proximoCursor, null);
+    const jogadorEncontros = await requisicao("GET", baseEncontros + "?limite=2", undefined, TOKEN_JOGADOR);
+    assert.equal(jogadorEncontros.status, 403, "jogadores não podem consultar a lista do Mestre");
     for (const query of ["?limite=0", "?limite=101", "?limite=1.5", "?limite=2&cursor=inválido"]) {
       const resposta = await requisicao("GET", baseEncontros + query);
       assert.equal(resposta.status, 400, "encontros " + query);
