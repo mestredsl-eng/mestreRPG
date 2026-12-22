@@ -723,6 +723,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(respostaConfig.ok, true);
     assert.equal(respostaConfig.revisao, 1);
 
+    const clienteTentaDefinirNotaObjetivos = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-objetivo-forjado",
+      contribuicoes: payloadProposta.contribuicoes.map((entrada) => ({
+        ...entrada,
+        valores: { ...entrada.valores, objetivos: 10 },
+      })),
+    });
+    assert.equal(clienteTentaDefinirNotaObjetivos.status, 400,
+      "o cliente não pode enviar nem forjar a nota automática de Objetivos");
+
     // Vampiro: a morte só é definitiva após a destruição do caixão pessoal.
     // O timestamp da destruição e a epoch canônica de morte precisam ser
     // o mesmo evento e ambos ocorrer dentro da janela do encontro.
