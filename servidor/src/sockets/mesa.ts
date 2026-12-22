@@ -1915,15 +1915,15 @@ function socket_handlers(
               campoSel,
             );
             if (cobranca.tipo === "erro") {
-              if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" as const };
-              if (cobranca.erro === "poder_nao_identificado") return { tipo: "erro" as const, erro: "poder_nao_identificado" };
-              if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido" };
-              return { tipo: "erro" as const, erro: "poder_nao_adquirido" };
+              if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" as const, poderKey: null };
+              if (cobranca.erro === "poder_nao_identificado") return { tipo: "erro" as const, erro: "poder_nao_identificado", poderKey: null };
+              if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido", poderKey: null };
+              return { tipo: "erro" as const, erro: "poder_nao_adquirido", poderKey: null };
             }
             if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const, poderKey: poderIdentificado };
             // o ledger C2 só aceita ids UUID — testId fora do formato é
             // fail-closed (nunca debita com identidade ambígua)
-            if (!UUID_TESTE_RE.test(tRow.id)) return { tipo: "erro" as const, erro: "test_id_invalido" };
+            if (!UUID_TESTE_RE.test(tRow.id)) return { tipo: "erro" as const, erro: "test_id_invalido", poderKey: null };
             const resSangue = registrarUsoD10((cRow.data ?? {}) as Record<string, unknown>, {
               personagemId: cRow.id,
               testId: tRow.id,
@@ -1936,9 +1936,9 @@ function socket_handlers(
             if (!resSangue.ok) {
               if (resSangue.codigo === "saldo_insuficiente") {
                 // Não exponha o saldo calculado no ACK: a origem da capacidade pode ser um campo privado da ficha.
-                return { tipo: "sangueInsuficiente" as const, custo: cobranca.custo };
+                return { tipo: "sangueInsuficiente" as const, custo: cobranca.custo, poderKey: null };
               }
-              return { tipo: "erro" as const, erro: resSangue.codigo };
+              return { tipo: "erro" as const, erro: resSangue.codigo, poderKey: null };
             }
             return { tipo: "debitar" as const, poderKey: cobranca.poderKey, dados: resSangue.dados, info: { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo } };
           };
