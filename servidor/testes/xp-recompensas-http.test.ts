@@ -1630,7 +1630,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         membershipId: string;
         characterId: string;
         primeiraParticipacaoEm: string | null;
-        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number };
       }>;
     };
     assert.equal(evidencia.avaliacaoXp.snapshotsCompletos, true);
@@ -1646,8 +1646,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(
       evidencia.participantes.map((p) => p.indicadoresAutomaticos),
       [
-        { quantidade: 1, impactoTatico: 15 },
-        { quantidade: 1, impactoTatico: 15 },
+        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0 },
+        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0 },
       ],
     );
 
@@ -1659,12 +1659,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       contribuicoes: [
         {
           characterId: PERSONAGEM_JOGADOR,
-          valores: { objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+          valores: { resultadoColetivo: 0 },
           justificativa: "Contribuição da ficha A registrada em seu próprio ator.",
         },
         {
           characterId: PERSONAGEM_JOGADOR_B,
-          valores: { objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+          valores: { resultadoColetivo: 0 },
           justificativa: "Contribuição da ficha B registrada em seu próprio ator.",
         },
       ],
