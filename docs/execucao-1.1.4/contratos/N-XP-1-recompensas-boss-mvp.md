@@ -207,3 +207,48 @@ Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade
 - `homologacao-progressao.mjs` abre a aba Recompensas XP no navegador como Mestre, confirma que o seletor vazio e a ausência de botão de paginação são estados válidos, e verifica que a aba não é exposta ao jogador.
 - Para proposta importada, o painel exibe `HISTÓRICO NÃO VERIFICÁVEL` independentemente do status armazenado no pacote; não mostra a mensagem `Concedidos` nem afirma que houve lançamento no ledger desta campanha. Somente propostas com evidência verificável podem ser apresentadas como aprovadas/concedidas localmente. O contador de encontros sem evidência considera apenas encontros que ainda não têm proposta.
 - A rota de ajuste aplica a mesma restrição do painel: não altera proposta de backup externo e não ajusta cálculo cuja revisão de configuração da campanha mudou; ambos retornam HTTP 409 com código específico. A aprovação também revalida a revisão e recusa campanha cuja configuração mudou depois da proposta, sem conceder saldo. Propostas obsoletas precisam ser substituídas por nova proposta com a configuração atual; os testes HTTP cobrem ajuste e aprovação obsoletos.
+
+
+## Calibração inicial autorizada pelo Dono — 2026-12-22
+
+O Dono autorizou definir uma calibração inicial editável por campanha. Esta calibração é uma **referência inicial de produto**, não uma tabela global imutável nem um ruling de equilíbrio definitivo. O servidor a expõe para o painel; ela só passa a valer quando o Mestre revisa e salva. Nenhuma campanha existente é alterada automaticamente. Cada salvamento incrementa a revisão e propostas anteriores continuam presas à revisão original.
+
+### Pesos iniciais dos critérios
+
+| Critério | Peso | Participação |
+|---|---:|---:|
+| Quantidade de ações/tentativas legítimas | 0,20 | 20% |
+| Impacto tático observável | 0,35 | 35% |
+| Objetivos | 0,20 | 20% |
+| Momento crítico | 0,10 | 10% |
+| Resultado coletivo | 0,15 | 15% |
+| **Total** | **1,00** | **100%** |
+
+O impacto tático recebe a maior participação porque é o sinal mecânico observável mais forte; quantidade reconhece participação legítima sem transformar repetição em dano; objetivos e resultado coletivo preservam contribuição além do combate direto; momento crítico tem peso menor para não premiar apenas um instante isolado. Objetivos, momento crítico e resultado coletivo continuam exigindo justificativa do Mestre enquanto não houver eventos canônicos que os quantifiquem.
+
+### Bases iniciais por tier
+
+- Boss: **100 XP**
+- MVP: **150 XP**
+- DEUS: **250 XP**
+
+A ordem é estritamente crescente. Os valores são pontos de partida configuráveis por campanha, não um direito automático por derrotar o NPC.
+
+### Dificuldade e risco por rodada
+
+A escala inicial permitida é discreta: **0,50; 0,75; 1,00; 1,25; 1,50; 1,75; 2,00**. O valor 1,00 é neutro; 0,50/0,75 reduzem o fator; 1,25 a 2,00 aumentam progressivamente. O Mestre escolhe um valor por dimensão e rodada com base nos retratos e eventos observados. A API rejeita valores fora da escala, inclusive números intermediários, para que o mesmo critério seja aplicado em todas as campanhas. Os multiplicadores globais de dificuldade e risco da configuração começam em 1,00.
+
+### Fórmula inicial
+
+`XP total = base do tier × média(dificuldade por rodada) × média(risco por rodada) × multiplicador global de dificuldade × multiplicador global de risco`
+
+O total é arredondado para o inteiro mais próximo. O rateio entre personagens continua proporcional à pontuação normalizada dos cinco critérios, usando maiores restos e desempate cronológico. Se uma contribuição legítima receber pontuação zero ou uma parcela inteira zero, a proposta permanece bloqueada; não se cria piso artificial nem se remove participante silenciosamente.
+
+### Salvaguardas
+
+- O formulário recebe a sugestão apenas para revisão; não grava configuração ao abrir a tela.
+- O Mestre pode alterar pesos, bases e multiplicadores antes de salvar.
+- O servidor valida a escala de dificuldade/risco, não apenas o navegador.
+- A configuração salva é versionada e auditada; a proposta congela a revisão e os fatores usados.
+- A calibração não automatiza magnitude de controle/suporte nem avanço de objetivos: esses critérios seguem com justificativa do Mestre.
+- Os números deverão ser observados em campanhas reais e poderão ser revistos por nova revisão; não alterar retroativamente propostas já criadas.
