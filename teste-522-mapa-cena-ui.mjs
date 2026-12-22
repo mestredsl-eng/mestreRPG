@@ -1104,6 +1104,71 @@ try {
       && await painelPopulacao.getByText("NPC Oculto do Mestre", { exact: true }).count() === 0);
 
   const buscaGlobalMestre = painelPopulacao.getByLabel("Buscar em toda a população NPC");
+
+  // Regressão da corrida de paginação: segurar uma página antiga, iniciar
+  // uma busca nova e só então liberar a resposta obsoleta. O carregamento
+  // integral precisa limpar carregandoMais, ou o botão ficará travado.
+  let segurarPaginaNpc = true;
+  let sinalizarPaginaNpc: (() => void) | null = null;
+  let liberarPaginaNpc: (() => void) | null = null;
+  const paginaNpcInterceptada = new Promise<void>((resolve) => {
+    sinalizarPaginaNpc = resolve;
+  });
+  const gatePaginaNpc = new Promise<void>((resolve) => {
+    liberarPaginaNpc = resolve;
+  });
+  const rotaPopulacao = `**/api/campaigns/${c.campId}/mapa/populacao?*`;
+  await pageMestre.route(rotaPopulacao, async (route) => {
+    const url = new URL(route.request().url());
+    if (segurarPaginaNpc && url.searchParams.has("cursor")) {
+      segurarPaginaNpc = false;
+      sinalizarPaginaNpc?.();
+      await gatePaginaNpc;
+    }
+    await route.continue();
+  });
+  await painelPopulacao.getByRole("button", { name: "Carregar mais NPCs", exact: true }).click();
+  await paginaNpcInterceptada;
+  await buscaGlobalMestre.fill("NPC Oculto do Mestre");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Oculto do Mestre");
+  }, null, { timeout: 10000 });
+  const respostaObsoleta = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 10000 });
+  liberarPaginaNpc?.();
+  await respostaObsoleta;
+  await buscaGlobalMestre.fill("");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    const botao = [...(painel?.querySelectorAll("button") ?? [])]
+      .find((el) => el.textContent?.includes("Carregar mais NPCs"));
+    return painel?.querySelectorAll(".mapa-populacao-npc-btn").length === 100
+      && botao instanceof HTMLButtonElement && !botao.disabled;
+  }, null, { timeout: 15000 });
+  const carregarMaisAposBusca = painelPopulacao.getByRole("button", {
+    name: "Carregar mais NPCs", exact: true,
+  });
+  t("refresh/busca durante paginação não deixa Carregar mais NPCs preso",
+    await carregarMaisAposBusca.isEnabled(), await carregarMaisAposBusca.textContent());
+  const segundaPaginaUi = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 10000 });
+  await carregarMaisAposBusca.click();
+  await segundaPaginaUi;
+  await pageMestre.waitForFunction(() =>
+    document.querySelectorAll(".mapa-populacao .mapa-populacao-npc-btn").length > 100,
+  null, { timeout: 10000 });
+  t("paginação continua funcional depois de descartar a página obsoleta",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() > 100);
+  await pageMestre.unroute(rotaPopulacao);
+
   await buscaGlobalMestre.fill("NPC Visível da Cena");
   await pageMestre.waitForFunction(() => {
     const painel = document.querySelector(".mapa-populacao");
