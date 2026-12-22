@@ -13,7 +13,8 @@ export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
 
 /**
  * Extrai apenas indicadores cuja ocorrência já está comprovada no encontro.
- * Quantidade conta cada ataque tentado, defesa tentada e movimento efetivado;
+ * Quantidade conta ataques, defesas, testes D10, movimentos efetivados e ações livres
+ * que o Mestre confirmou como legítimas;
  * esquiva bem-sucedida é parte da defesa e não pode ser contada duas vezes.
  * Impacto tático observável soma HP realmente removido, dano absorvido e
  * HP efetivamente recuperado por uma ação de cura validada pelo Mestre.
@@ -28,12 +29,13 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   ataquesRegistrados: number;
   defesasTentadas: number;
   testesAcao: number;
+  acoesLivres?: number;
   movimentos: number;
   danoAplicado: number;
   danoAbsorvido: number;
   curaAplicada: number;
 }): IndicadoresAutomaticosXp {
-  const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.movimentos];
+  const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
   if ([...contagens, ...impactos].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0

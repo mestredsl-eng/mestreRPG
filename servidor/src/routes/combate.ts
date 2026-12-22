@@ -6,6 +6,7 @@
 // payloadHash na criação; mutações do mestre em audit_logs + eventos
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
@@ -117,6 +118,17 @@ const ataqueSchema = z.object({
 }).strict();
 
 const movimentoSchema = z.object({ requestId: requestIdCampo }).strict();
+
+const acaoLivreSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  characterId: z.string().trim().min(1).max(200),
+  categoria: z.enum([
+    "conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho",
+    "social", "exploracao", "combate", "cura", "controle", "suporte", "objetivo",
+    "interacao", "outro",
+  ]),
+  descricao: z.string().trim().min(3).max(500),
+}).strict();
 
 interface EconomiaRodada {
   rodada: number;
@@ -1165,6 +1177,91 @@ combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, 
   }
 });
 
+
+
+ // Ação tática livre — confirmação exclusiva do Mestre, sem teste D10.
+ // Registra quantidade/participação; não presume consequência mecânica.
+combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = acaoLivreSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const actionRequestId = "acao-livre:" + d.requestId;
+  const requestHash = hashRequest(req.membership!.id, {
+    encontroId: req.params.encontroId, characterId: d.characterId,
+    categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+  });
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const data = objetoXp(encontro.data) ?? {};
+      if (data.__xpEvidenciaImportadaNaoVerificada === true) fail(409, "evidencia_importada_nao_verificada");
+      const participantes = Array.isArray(encontro.participantes)
+        ? encontro.participantes.map(objetoXp).filter((p): p is Record<string, unknown> => !!p) : [];
+      const identidades = objetoXp(data.__xpPersonagens) ?? {};
+      const participante = participantes.find((p) =>
+        typeof p.atorId === "string" && identidades[p.atorId] === d.characterId
+        && (p.tipo === "npc"
+          ? p.refId === d.characterId && p.atorId === "npc:" + d.characterId
+          : p.tipo === "jogador" && typeof p.refId === "string"
+            && (p.characterId === undefined || p.characterId === d.characterId)),
+      );
+      if (!participante || typeof participante.atorId !== "string") fail(422, "personagem_nao_participa_do_encontro");
+      const [personagem] = tx.select({
+        id: characters.id, membershipId: characters.membershipId, isNpc: characters.isNpc,
+      }).from(characters).where(and(
+        eq(characters.id, d.characterId), eq(characters.campaignId, campaignId),
+      )).limit(1).all();
+      if (!personagem
+        || (participante.tipo === "npc"
+          ? !personagem.isNpc || personagem.id !== participante.refId
+          : personagem.isNpc || personagem.membershipId !== participante.refId)) {
+        fail(422, "identidade_do_personagem_divergente");
+      }
+      const existente = tx.select().from(combatEncounterActions).where(and(
+        eq(combatEncounterActions.encounterId, encontro.id),
+        eq(combatEncounterActions.requestId, actionRequestId),
+      )).limit(1).get();
+      if (existente) {
+        const payload = objetoXp(existente.payload);
+        const hashPayload = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : null;
+        if (!payload || existente.payloadHash !== hashPayload || payload.hash !== requestHash
+          || payload.characterId !== d.characterId || payload.categoria !== d.categoria || payload.descricao !== d.descricao) {
+          fail(409, "request_id_acao_livre_divergente");
+        }
+        return { encontro, replay: true };
+      }
+      const agora = new Date();
+      const acao = {
+        requestId: actionRequestId, hash: requestHash, atorId: participante.atorId,
+        characterId: d.characterId, tipo: "acao_livre", categoria: d.categoria,
+        descricao: d.descricao, justificativaMestre: d.descricao, estado: "decidida",
+        rodada: encontro.rodada, em: agora.toISOString(),
+      };
+      const payloadHash = createHash("sha256").update(JSON.stringify(acao)).digest("hex");
+      const ultima = tx.select({ sequence: combatEncounterActions.sequence })
+        .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, encontro.id))
+        .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+      tx.insert(combatEncounterActions).values({
+        encounterId: encontro.id, sequence: (ultima?.sequence ?? -1) + 1,
+        requestId: actionRequestId, payloadHash, payload: acao, createdAt: agora,
+      }).run();
+      const [atualizado] = tx.update(combatEncounters).set({ updatedAt: agora })
+        .where(eq(combatEncounters.id, encontro.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.acao_livre_mestre", {
+        encontroId: encontro.id, atorId: participante.atorId, characterId: d.characterId,
+        categoria: d.categoria, rodada: encontro.rodada, requestId: actionRequestId,
+      });
+      return { encontro: atualizado, replay: false };
+    });
+    res.json({ encontro: encontroPublico(out.encontro, true), replay: out.replay });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
+  }
+});
 
 // ------------------------------------------------------------ C2
 // Movimento — ação separada da ação principal (C-ACT: 1 ação + 1

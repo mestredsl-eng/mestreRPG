@@ -22,6 +22,8 @@ export interface MetricaContribuicao {
   ataquesBemSucedidos: number;
   /** Testes de ação TEST-1 vinculados explicitamente ao encontro. */
   testesAcao: number;
+  /** Ações táticas livres registradas e confirmadas pelo Mestre. */
+  acoesLivres: number;
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
@@ -58,6 +60,7 @@ export interface MetricaContribuicaoRodada {
   defesas: number;
   testesAcao: number;
   testesAcaoBemSucedidos: number;
+  acoesLivres: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
   poderesPorKey: Record<string, number>;
@@ -138,6 +141,7 @@ function adicionarMapa(
     ataquesBemSucedidos: 0,
     testesAcao: 0,
     testesAcaoBemSucedidos: 0,
+    acoesLivres: 0,
     acoesPorCategoria: {},
     poderesUsados: 0,
     poderesPorKey: {},
@@ -244,7 +248,7 @@ export function resumirContribuicaoCombate(
     if (!atual) {
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
@@ -559,6 +563,16 @@ export function resumirContribuicaoCombate(
     const tipo = acao?.tipo;
     const categoriaAcao = texto(acao?.categoria);
     const outcomeAcao = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
+    const categoriaAcaoLivreValida = typeof acao?.categoria === "string"
+      && ["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social",
+        "exploracao", "combate", "cura", "controle", "suporte", "objetivo", "interacao", "outro"]
+        .includes(acao.categoria);
+    const descricaoAcaoLivre = texto(acao?.descricao);
+    const acaoLivreValida = tipo === "acao_livre"
+      && requestId?.startsWith("acao-livre:")
+      && acao?.estado === "decidida" && categoriaAcaoLivreValida
+      && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
+      && texto(acao?.justificativaMestre) === descricaoAcaoLivre;
     const alvosEfeitoBrutos = acao?.alvosEfeitoConfirmado;
     const alvosEfeitoConfirmado = Array.isArray(alvosEfeitoBrutos) ? alvosEfeitoBrutos : [];
     const alvosEfeitoUnicos = new Set(alvosEfeitoConfirmado);
@@ -584,10 +598,11 @@ export function resumirContribuicaoCombate(
 
     if (!acao || !requestId || !hash || !atorId || !characterId || !participante
       || !identidadeValida
-      || (tipo !== "movimento" && tipo !== "teste")
+      || (tipo !== "movimento" && tipo !== "teste" && tipo !== "acao_livre")
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
       || !instanteNaJanelaDoEncontro(em ?? "", rodada as number, contexto)
       || (tipo === "movimento" && !requestId.startsWith("movimento:"))
+      || (tipo === "acao_livre" && !acaoLivreValida)
       || (tipo === "teste" && (
         !requestId.startsWith("teste:") || !texto(acao?.testId)
         || acao?.estado !== "decidida"
@@ -645,6 +660,21 @@ export function resumirContribuicaoCombate(
       }
       metrica.movimentos++;
       resumoRodada.movimentos++;
+    } else if (tipo === "acao_livre") {
+      const categoria = acao?.categoria as string;
+      const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
+      const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
+      if (!Number.isSafeInteger(metrica.acoesLivres + 1)
+        || !Number.isSafeInteger(resumoRodada.acoesLivres + 1)
+        || !Number.isSafeInteger(contagemCategoria + 1)
+        || !Number.isSafeInteger(contagemCategoriaRodada + 1)) {
+        acoesInvalidas++;
+        continue;
+      }
+      metrica.acoesLivres++;
+      resumoRodada.acoesLivres++;
+      metrica.acoesPorCategoria[categoria] = contagemCategoria + 1;
+      resumoRodada.acoesPorCategoria[categoria] = contagemCategoriaRodada + 1;
     } else {
       const sangueGasto = acao?.sangueGasto as number ?? 0;
       const curaAplicada = acao?.curaAplicada as number ?? 0;

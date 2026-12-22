@@ -749,6 +749,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       esquivasBemSucedidas: item.metrica.esquivasBemSucedidas,
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
+      acoesLivres: item.metrica.acoesLivres,
       acoesPorCategoria: item.metrica.acoesPorCategoria,
       sucessosPorCategoria: sucessosPorCategoriaXp(acoes, {
         characterId: item.metrica.characterId,
@@ -764,7 +765,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       municaoConsumida: item.metrica.municaoConsumida,
       municoesPorTipo: item.metrica.municoesPorTipo,
       evidenciaContribuicaoMinima: {
-        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao,
+        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao + item.metrica.acoesLivres,
         reacao: item.metrica.defesasTentadas,
         movimento: item.metrica.movimentos,
         sangueConsumido: item.metrica.sangueGasto,
@@ -823,7 +824,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       const rodada = i + 1;
       const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
