@@ -112,7 +112,7 @@ Regras de proteção:
 
 ### Elegibilidade e morte
 - **Condição para gerar recompensa:** só existe proposta de XP quando o Boss/MVP/DEUS é definitivamente derrotado. Encerrar, interromper, abandonar ou perder o encontro sem a derrota definitiva do desafio não habilita recompensa de XP por este contrato. Para Vampiros, a derrota só é definitiva com a destruição do caixão; HP zero/torpor isoladamente não habilitam a recompensa.
-- NPCs das categorias **Boss, MVP e DEUS**, incluindo **Cain**, são elegíveis e seguem os mesmos critérios de contribuição, dificuldade e risco. A exclusão anterior de DEUS/Cain está revogada.
+- **Ruling do Dono:** NPCs das categorias **Boss, MVP e DEUS**, incluindo **Cain**, são elegíveis e seguem os mesmos critérios de contribuição, dificuldade e risco. A exclusão anterior de DEUS/Cain está revogada. Esse é o critério de produto; a disponibilidade técnica de criação/atribuição de Cain é registrada separadamente nas dependências abaixo.
 - **DEUS possui recompensa-base superior à de Boss e MVP.** Ainda não há valor, percentual ou multiplicador definido para essa superioridade.
 - A morte do mesmo indivíduo é definitiva: não aplicar cooldown ou redução progressiva por reaparecimento/derrota repetida do mesmo Boss/MVP.
 - Para vampiros, HP zero ou derrota não significam morte definitiva; o vampiro só morre quando seu caixão é destruído. A elegibilidade deve respeitar o estado canônico de torpor/morte.
