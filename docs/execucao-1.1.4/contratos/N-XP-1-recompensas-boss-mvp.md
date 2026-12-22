@@ -181,3 +181,9 @@ Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade
 - Depois do método dos maiores restos, se alguma parcela inteira ficar em zero apesar de contribuição positiva, o motor também bloqueia com `contribuicao_minima_pendente_parametros`. O sistema não inventa um piso de XP nem altera o total para acomodar participantes; é preciso adjudicar a escala mínima antes de distribuir.
 - Na aprovação, o NPC derrotado recebe o marcador `__xpRecompensaDefinitiva` na mesma transação do lote e dos saldos dos jogadores. Proposta e aprovação verificam o marcador, bloqueando recompensa de novo encontro para o mesmo Boss/MVP/DEUS na mesma campanha. O selo, a concessão de XP e o lote são atômicos.
 - A homologação HTTP cria outro encontro com ID diferente para o mesmo Boss já premiado e comprova que a proposta é recusada; o fluxo de rejeição usa outro NPC, preservando o teste de rejeição.
+### Janela temporal e rodadas válidas da evidência (#567)
+
+- A leitura de evidência e a criação de proposta passam ao sumarizador o início (`createdAt`), o limite final observado (`updatedAt`) e a quantidade final de rodadas do encontro encerrado.
+- Cada resolução de combate e ação vinculada precisa ter timestamp ISO canônico dentro da janela inclusiva do encontro e número de rodada entre 1 e a última rodada registrada. Evento anterior ao início, posterior ao limite final ou de rodada inexistente invalida a evidência; a proposta fica bloqueada, sem contar parcialmente o registro suspeito.
+- Essa validação implementa o ruling de que somente ações realizadas durante o combate contam. Não usa heurística para ajustar timestamps nem tenta mover ações preparatórias para a primeira rodada.
+- `servidor/testes/xp-contribuicao-combate.test.ts` cobre janela válida, ataque anterior/posterior, rodada além do encerramento, movimento pré-combate e ação após o fim/fora das rodadas.
