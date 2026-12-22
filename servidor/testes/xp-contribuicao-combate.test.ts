@@ -1099,6 +1099,75 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.acoesContadas, 0);
   });
 
+
+  it("preserva avanço e conclusão de objetivo confirmados pelo Mestre por personagem e rodada", () => {
+    const resumo = resumirContribuicaoCombate(
+      participantes,
+      [],
+      [
+        acaoTesteComAlvos({
+          requestId: "teste:encontro-1:objetivo-avanco",
+          hash: "hash-objetivo-avanco",
+          categoria: "objetivo",
+          alvosEfeitoConfirmado: undefined,
+          resultadoObjetivo: "avanco",
+          justificativaMestre: "O grupo abriu o acesso à sala de controle.",
+        }),
+        acaoTesteComAlvos({
+          requestId: "teste:encontro-1:objetivo-conclusao",
+          hash: "hash-objetivo-conclusao",
+          categoria: "objetivo",
+          testId: "objetivo-conclusao",
+          alvosEfeitoConfirmado: undefined,
+          resultadoObjetivo: "conclusao",
+          justificativaMestre: "O objetivo de desligar o reator foi concluído.",
+        }),
+      ],
+      contextoEncontroXp,
+    );
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.objetivosAvancados, 1);
+    assert.equal(jogador?.objetivosConcluidos, 1);
+    assert.equal(rodada?.objetivosAvancados, 1);
+    assert.equal(rodada?.objetivosConcluidos, 1);
+  });
+
+  it("rejeita avanço/conclusão sem categoria Objetivo, justificativa ou sucesso D10", () => {
+    const invalidas = [
+      acaoTesteComAlvos({
+        requestId: "teste:encontro-1:objetivo-categoria-invalida",
+        hash: "hash-objetivo-categoria",
+        categoria: "combate",
+        alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "avanco",
+      }),
+      acaoTesteComAlvos({
+        requestId: "teste:encontro-1:objetivo-sem-sucesso",
+        hash: "hash-objetivo-sem-sucesso",
+        categoria: "objetivo",
+        alvosEfeitoConfirmado: undefined,
+        outcomeMestre: "erro",
+        faixa: "erro",
+        resultadoObjetivo: "conclusao",
+      }),
+      acaoTesteComAlvos({
+        requestId: "teste:encontro-1:objetivo-sem-nota",
+        hash: "hash-objetivo-sem-nota",
+        categoria: "objetivo",
+        alvosEfeitoConfirmado: undefined,
+        justificativaMestre: undefined,
+        resultadoObjetivo: "avanco",
+      }),
+    ];
+    const resumo = resumirContribuicaoCombate(participantes, [], invalidas, contextoEncontroXp);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 3);
+    assert.equal(resumo.acoesContadas, 0);
+  });
+
   it("rejeita ataque anterior ou posterior à janela real do encontro", () => {
     for (const em of [
       "2026-12-14T11:58:59.999Z",

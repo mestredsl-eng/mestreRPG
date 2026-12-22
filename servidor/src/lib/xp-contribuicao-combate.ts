@@ -577,7 +577,8 @@ export function resumirContribuicaoCombate(
       || (["avanco", "conclusao"].includes(resultadoObjetivo ?? "")
         && categoriaAcao === "objetivo"
         && !!texto(acao?.justificativaMestre)
-        && (tipo === "acao_livre" || ["acerto", "acerto_critico"].includes(outcomeAcao ?? "")));
+        && tipo === "teste"
+        && ["acerto", "acerto_critico"].includes(outcomeAcao ?? ""));
     const categoriaAcaoLivreValida = typeof acao?.categoria === "string"
       && ["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social",
         "exploracao", "combate", "cura", "controle", "suporte", "objetivo", "interacao", "outro"]

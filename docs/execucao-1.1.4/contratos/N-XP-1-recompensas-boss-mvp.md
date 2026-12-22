@@ -270,3 +270,10 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 - O registro usa a tabela append-only `combat_encounter_actions`, com `requestId` idempotente, hash do payload e auditoria. Não aceita ficha de outra campanha, ficha que não esteja no snapshot do encontro ou encontro encerrado.
 - O sumarizador conta o evento em `acoesLivres` e o inclui no critério automático de quantidade. Também preserva categoria/rodada para revisão.
 - O evento **não** cria dano, cura, absorção, alvo afetado, sucesso de objetivo nem impacto tático. A descrição comprova somente que o Mestre reconheceu a ocorrência da ação; qualquer consequência mecânica precisa ser registrada pelo sistema próprio correspondente.
+
+
+## Avanço e conclusão de objetivos confirmados pelo Mestre — PR #567
+
+- Na decisão de um teste D10 vinculado ao encontro e classificado como `objetivo`, o Mestre pode registrar `avanco` ou `conclusao`, sempre acompanhado de justificativa.
+- O servidor aceita essa declaração apenas com resultado D10 `acerto` ou `acerto_critico`, preserva-a no evento append-only do encontro e rejeita categoria divergente, falha ou justificativa ausente.
+- A avaliação XP apresenta contagens separadas de avanços e objetivos concluídos por personagem e rodada. Essas contagens documentam a evidência; **não geram nota nem XP automaticamente**. O Mestre continua avaliando e justificando a nota do critério `objetivos` na proposta.
