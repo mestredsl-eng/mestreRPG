@@ -487,7 +487,11 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   const data = objeto(encontro.data) ?? {};
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
-  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes);
+  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes, {
+    inicio: encontro.createdAt,
+    fim: encontro.updatedAt,
+    rodadas: encontro.rodada,
+  });
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
     characterId: item.metrica.characterId,
@@ -709,7 +713,11 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       } as const;
     }
 
-    const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes, dataEncontro.acoes);
+    const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes, dataEncontro.acoes, {
+      inicio: encontro.createdAt,
+      fim: encontro.updatedAt,
+      rodadas: encontro.rodada,
+    });
     if (!metricas.completa) {
       return {
         erro: "A evidência de combate está incompleta; corrija retenção/identidade das resoluções antes de propor XP",
