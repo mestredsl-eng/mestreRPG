@@ -47,12 +47,12 @@ const contribuicao = (
 });
 
 describe("N-XP-1 — indicadores automáticos de contribuição", () => {
-  it("inclui ações livres confirmadas na quantidade sem alterar o impacto", () => {
+  it("inclui ações livres, objetivos e momentos críticos confirmados nos indicadores próprios", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 2, testesAcao: 3, acoesLivres: 4,
       movimentos: 5, danoAplicado: 6, danoAbsorvido: 7, curaAplicada: 8,
-      objetivosAvancados: 2, objetivosConcluidos: 1,
-    }), { quantidade: 15, impactoTatico: 21, objetivos: 3 });
+      objetivosAvancados: 2, objetivosConcluidos: 1, momentosCriticosConfirmados: 2,
+    }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2 });
   });
 
   it("usa apenas avanços/conclusões explicitamente confirmados para o critério Objetivos", () => {
@@ -67,7 +67,7 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1,
       movimentos: 1, danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
-    }), { quantidade: 3, impactoTatico: 0, objetivos: 0 });
+    }), { quantidade: 3, impactoTatico: 0, objetivos: 0, momentoCritico: 0 });
   });
 });
 
@@ -133,22 +133,24 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       contribuicoes: [
         {
           membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
-          valores: { quantidade: 10, impactoTatico: 50, objetivos: 5, momentoCritico: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 10, impactoTatico: 50, objetivos: 5, momentoCritico: 2, resultadoColetivo: 0 },
         },
         {
           membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-          valores: { quantidade: 5, impactoTatico: 25, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 5, impactoTatico: 25, objetivos: 0, momentoCritico: 1, resultadoColetivo: 0 },
         },
       ],
     });
-    assert.equal(resultado.parcelas[0].pontuacao, 6);
-    assert.equal(resultado.parcelas[1].pontuacao, 2);
-    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [75, 25]);
+    assert.equal(resultado.parcelas[0].pontuacao, 8);
+    assert.equal(resultado.parcelas[1].pontuacao, 3);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [73, 27]);
     assert.equal(resultado.parcelas[0].valores.quantidade, 10);
     assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
     assert.equal(resultado.parcelas[0].valores.objetivos, 10,
       "eventos de objetivo confirmados são normalizados automaticamente");
     assert.equal(resultado.parcelas[1].valores.objetivos, 0);
+    assert.equal(resultado.parcelas[0].valores.momentoCritico, 10);
+    assert.equal(resultado.parcelas[1].valores.momentoCritico, 5);
   });
 
   it("rejeita fatores fora da escala calibrada e aceita os extremos", () => {
@@ -168,6 +170,19 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }
   });
 
+  it("deriva momentos críticos apenas de marcações confirmadas e justificadas", () => {
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      momentosCriticosConfirmados: 2,
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 2 });
+    assert.throws(() => calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 0, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      momentosCriticosConfirmados: -1,
+    }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_invalida");
+  });
+
   it("deriva quantidade e impacto tático apenas de evidências persistidas", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 2,
@@ -181,6 +196,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       quantidade: 11,
       impactoTatico: 30,
       objetivos: 0,
+      momentoCritico: 0,
     });
   });
 
@@ -195,7 +211,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       danoAplicado: 0,
       danoAbsorvido: 0,
       curaAplicada: 0,
-    }), { quantidade: 1, impactoTatico: 0, objetivos: 0 });
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0.5,
       defesasTentadas: 0,
