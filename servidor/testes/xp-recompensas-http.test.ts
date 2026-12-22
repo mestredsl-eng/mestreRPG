@@ -910,6 +910,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           origem: string;
           indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number }>;
           acoesObjetivoComSucesso: Record<string, number>;
+          janelaEvidencia: { inicio: string; fim: string; rodadas: number };
+          hashEvidenciaCombate: string;
         };
         calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number; objetivos: number } }[] };
       };
@@ -917,6 +919,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.replay, false);
     assert.equal(criada.proposta.status, "pendente");
     assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
+    assert.match(criada.proposta.avaliacao.hashEvidenciaCombate, /^[a-f0-9]{64}$/);
+    assert.equal(criada.proposta.avaliacao.janelaEvidencia.rodadas, 1);
+    assert.equal(criada.proposta.avaliacao.janelaEvidencia.inicio, "2026-12-20T10:00:00.000Z");
+    assert.equal(criada.proposta.avaliacao.janelaEvidencia.fim, "2026-12-20T10:45:00.000Z");
     assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
       quantidade: 3,
       impactoTatico: 30,
