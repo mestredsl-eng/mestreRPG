@@ -1611,15 +1611,31 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                           <label style={{ minWidth: 220 }}>
                             {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
                             <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, personagens.filter((p) => p.status !== "arquivado").length))} aria-label="Personagens afetados pelo efeito">
-                              {personagens.filter((p) => p.status !== "arquivado").map((p) => (
+                              {personagens.filter((p) => p.status !== "arquivado" && (!t.encontroId
+                                || (encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []).some((participante) =>
+                                  p.isNpc
+                                    ? participante.tipo === "npc" && participante.refId === p.id && participante.atorId === "npc:" + p.id
+                                    : !p.isNpc && participante.tipo === "jogador" && participante.refId === p.membershipId
+                                      && participante.characterId === p.id
+                                ))).map((p) => (
                                 <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
                               ))}
                             </select>
                           </label>
                         )}
+                        {ehMestreAtual && t.acaoCategoria === "objetivo" && (
+                          <label style={{ minWidth: 190 }}>
+                            Resultado do objetivo
+                            <select id={`resultado-objetivo-${t.id}`} defaultValue="">
+                              <option value="">Somente ação/rolagem</option>
+                              <option value="avanco">Avanço confirmado</option>
+                              <option value="conclusao">Objetivo concluído</option>
+                            </select>
+                          </label>
+                        )}
                         {ehMestreAtual && (
                           <>
-                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir ou confirmar efeito)" style={{ minWidth: 160 }} />
+                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir, confirmar efeito ou objetivo)" style={{ minWidth: 160 }} />
                             <button className="secundario" onClick={() => {
                               const sel = document.getElementById(`out-${t.id}`) as HTMLSelectElement;
                               if (!sel.value) return;
@@ -1628,13 +1644,16 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               const alvosEfeitoConfirmado = seletorAlvos
                                 ? Array.from(seletorAlvos.selectedOptions).map((opcao) => opcao.value)
                                 : [];
-                              if (alvosEfeitoConfirmado.length > 0 && !nota?.trim()) {
-                                reportarErro("Justifique a confirmação dos alvos afetados pelo efeito.");
+                              const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
+                              const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
+                              if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo) && !nota?.trim()) {
+                                reportarErro("Justifique a confirmação do efeito ou do avanço/conclusão do objetivo.");
                                 return;
                               }
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
                                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
                               }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
                                 const espera = retryAfterDoAck(r);
                                 if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); }
