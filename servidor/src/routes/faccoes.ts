@@ -4,10 +4,11 @@ import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, companies, factionAccessGrants, factionEvidence,
-  factionKnowledge, factionMembers, factions, internetPublicacoes, npcMemoria, worldPlaces,
+  auditLogs, characters, companies, factionAccessGrants, factionDossiers, factionDossierEvents,
+  factionEvidence, factionKnowledge, factionMembers, factions, internetPublicacoes, npcMemoria, worldPlaces,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
+import { registrarEventoDossieNaTx, reavaliarDossieNaTx } from "../lib/exp2-dossies.js";
 import { requirePapel, type MembershipInfo } from "../lib/permissoes.js";
 import type { Tx } from "../lib/titularidade.js";
 import { CHAVE_CONHECIMENTO_EXISTENCIA, idsFaccoesVisiveisParaPersonagemNaTx, mestreAtivoNaTx, membershipAtivaNaTx, projetarFaccaoNaTx } from "../lib/faccoes.js";
@@ -372,25 +373,178 @@ faccoesRouter.post("/:factionId/acessos/:grantId/revogar",requirePapel("mestre")
   res.json({ok:true,replay:r.replay??false});
 });
 
-faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
+faccoesRouter.post("/:factionId/dossies",requirePapel("mestre"),(req,res)=>{
   const parsed=z.object({
-    knowledgeId:z.string().min(1),
-    sourceType:z.enum(["manual","npc_memoria","publicacao","audit_log","world_place","character","external_url"]),
-    sourceId:z.string().max(2000).nullable().optional(),summary:z.string().trim().min(1).max(3000),
-    confidence:z.enum(["certeza","provavel","duvidosa"]).default("duvidosa"),
+    targetCharacterId:z.string().trim().min(1).max(128),
+    knowledgeId:z.string().trim().min(1).max(128),
     requestId:z.string().trim().min(1).max(100).optional(),
   }).strict().safeParse(req.body??{});
   if(!parsed.success) return erro(res,400,"dados_invalidos");
   const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,factionId:req.params.factionId,...d});
   const r=db.transaction(tx=>{
     if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
+    if(d.requestId) {
+      const [old]=tx.select().from(factionDossiers).where(and(
+        eq(factionDossiers.campaignId,cid(req)),eq(factionDossiers.requestId,d.requestId),
+      )).limit(1).all();
+      if(old) return old.payloadHash===payloadHash
+        ? {status:200,id:old.id,replay:true,statusDossie:old.status}
+        : {status:409,codigo:"requestid_divergente"};
+    }
+    const [faccao]=tx.select({id:factions.id}).from(factions).where(and(
+      eq(factions.id,req.params.factionId),eq(factions.campaignId,cid(req)),eq(factions.status,"ativa"),
+    )).limit(1).all();
+    if(!faccao) return {status:404,codigo:"faccao_nao_encontrada"};
+    const [alvo]=tx.select({id:characters.id}).from(characters).where(and(
+      eq(characters.id,d.targetCharacterId),eq(characters.campaignId,cid(req)),
+    )).limit(1).all();
+    if(!alvo) return {status:400,codigo:"alvo_inexistente_na_campanha"};
     const [knowledge]=tx.select({id:factionKnowledge.id}).from(factionKnowledge).where(and(
       eq(factionKnowledge.id,d.knowledgeId),eq(factionKnowledge.campaignId,cid(req)),
-      eq(factionKnowledge.factionId,req.params.factionId),
+      eq(factionKnowledge.factionId,req.params.factionId),eq(factionKnowledge.status,"ativo"),
     )).limit(1).all();
     if(!knowledge) return {status:404,codigo:"conhecimento_nao_encontrado"};
+    const [existente]=tx.select().from(factionDossiers).where(and(
+      eq(factionDossiers.campaignId,cid(req)),eq(factionDossiers.factionId,req.params.factionId),
+      eq(factionDossiers.targetCharacterId,d.targetCharacterId),
+    )).limit(1).all();
+    if(existente) return existente.knowledgeId===d.knowledgeId
+      ? {status:200,id:existente.id,replay:true,statusDossie:existente.status}
+      : {status:409,codigo:"dossie_existente_com_conhecimento_divergente"};
+    const id=randomUUID(),now=new Date();
+    tx.insert(factionDossiers).values({
+      id,campaignId:cid(req),factionId:req.params.factionId,
+      targetCharacterId:d.targetCharacterId,knowledgeId:d.knowledgeId,status:"pista",
+      statusBeforeConfirmation:null,confirmationBasis:null,confirmedByMembershipId:null,
+      confirmationReason:null,requestId:d.requestId??null,payloadHash:d.requestId?payloadHash:null,
+      createdAt:now,updatedAt:now,
+    }).run();
+    registrarEventoDossieNaTx(tx,{
+      campaignId:cid(req),factionId:req.params.factionId,dossierId:id,actorMembershipId:m.id,
+    },{
+      eventType:"dossie_criado",nextStatus:"pista",
+      reason:"Dossiê criado para alvo canônico da campanha.",
+    });
+    auditar(tx,req,"faccao.dossie.criado",{
+      factionId:req.params.factionId,dossierId:id,targetCharacterId:d.targetCharacterId,
+    });
+    return {status:201,id,replay:false,statusDossie:"pista"};
+  });
+  if("codigo" in r) return erro(res,r.status,r.codigo??"erro");
+  res.status(r.status).json({id:r.id,replay:r.replay,status:r.statusDossie});
+});
+
+faccoesRouter.get("/:factionId/dossies",requirePapel("mestre","jogador"),(req,res)=>{
+  const characterId=typeof req.query.characterId==="string"?req.query.characterId:null;
+  const saida=db.transaction(tx=>{
+    const m=membershipAtualNaTx(tx,req);
+    if(!m||(m.role!=="mestre"&&m.role!=="jogador")) return {ok:false as const,status:403,erro:"Sem acesso"};
+    if(m.role!=="mestre"&&!characterId) return {ok:false as const,status:400,erro:"personagem_obrigatorio"};
+    const visao=projetarFaccaoNaTx(tx,{
+      campaignId:cid(req),factionId:req.params.factionId,membershipId:m.id,
+      role:m.role as "mestre"|"jogador",characterId,
+    });
+    if(!visao) return {ok:false as const,status:404,erro:"faccao_nao_encontrada"};
+    const rows=tx.select().from(factionDossiers).where(and(
+      eq(factionDossiers.campaignId,cid(req)),eq(factionDossiers.factionId,req.params.factionId),
+    )).orderBy(asc(factionDossiers.updatedAt),asc(factionDossiers.id)).all();
+    if(m.role==="mestre") return {ok:true as const,dossies:rows.map((d)=>({
+      ...d,
+      evidencias:tx.select().from(factionEvidence).where(and(
+        eq(factionEvidence.campaignId,cid(req)),eq(factionEvidence.factionId,req.params.factionId),
+        eq(factionEvidence.dossierId,d.id),
+      )).orderBy(asc(factionEvidence.recordedAt),asc(factionEvidence.id)).all(),
+      eventos:tx.select().from(factionDossierEvents).where(and(
+        eq(factionDossierEvents.campaignId,cid(req)),eq(factionDossierEvents.factionId,req.params.factionId),
+        eq(factionDossierEvents.dossierId,d.id),
+      )).orderBy(asc(factionDossierEvents.createdAt),asc(factionDossierEvents.id)).all(),
+    }))};
+    const conhecimentos=(visao as {conhecimentos?:Array<{id:string}>}).conhecimentos??[];
+    const permitidos=new Set(conhecimentos.map((k)=>k.id));
+    return {ok:true as const,dossies:rows.filter((d)=>permitidos.has(d.knowledgeId)).map((d)=>({
+      id:d.id,targetCharacterId:d.targetCharacterId,knowledgeId:d.knowledgeId,
+      status:d.status,createdAt:d.createdAt,updatedAt:d.updatedAt,
+    }))};
+  });
+  if(!saida.ok) return erro(res,saida.status,saida.erro);
+  res.json({dossies:saida.dossies});
+});
+
+faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
+  const parsed=z.object({
+    knowledgeId:z.string().min(1),
+    dossierId:z.string().min(1).optional(),
+    sourceType:z.enum(["manual","npc_memoria","publicacao","audit_log","world_place","character","external_url"]),
+    sourceId:z.string().trim().min(1).max(2000).nullable().optional(),
+    originId:z.string().trim().min(1).max(240).optional(),
+    classification:z.enum(["direta","indireta","testemunhal","documental","derivada"]).default("indireta"),
+    nature:z.enum(["direta","indireta"]).optional(),
+    parentEvidenceId:z.string().min(1).optional(),
+    observedAtWorldMs:z.number().int().nonnegative().optional(),
+    locationId:z.string().min(1).optional(),
+    method:z.string().trim().min(1).max(120).optional(),
+    context:z.string().trim().min(1).max(1200).optional(),
+    adjudicationReason:z.string().trim().min(1).max(1000).optional(),
+    summary:z.string().trim().min(1).max(3000),
+    confidence:z.enum(["certeza","provavel","duvidosa"]).default("duvidosa"),
+    requestId:z.string().trim().min(1).max(100).optional(),
+  }).strict().superRefine((v,ctx)=>{
+    const natureza=v.nature??(v.classification==="direta"?"direta":"indireta");
+    if(v.classification==="direta"&&natureza!=="direta") ctx.addIssue({code:"custom",message:"evidência direta exige natureza direta",path:["nature"]});
+    if((v.classification==="indireta"||v.classification==="testemunhal"||v.classification==="documental"||v.classification==="derivada")&&natureza!=="indireta") ctx.addIssue({code:"custom",message:"evidência indireta/derivada não pode ser direta",path:["nature"]});
+    if(v.classification==="derivada"&&!v.parentEvidenceId) ctx.addIssue({code:"custom",message:"evidência derivada exige parentEvidenceId",path:["parentEvidenceId"]});
+    if(v.classification!=="derivada"&&v.parentEvidenceId) ctx.addIssue({code:"custom",message:"parentEvidenceId só se aplica a evidência derivada",path:["parentEvidenceId"]});
+    if(v.dossierId&&(v.observedAtWorldMs===undefined||!v.method||!v.context)) ctx.addIssue({code:"custom",message:"dossiê exige instante do mundo, método e contexto",path:["dossierId"]});
+    if(v.adjudicationReason&&(natureza!=="direta"||!v.dossierId)) ctx.addIssue({code:"custom",message:"adjudicação exige evidência direta vinculada a dossiê",path:["adjudicationReason"]});
+    if(v.sourceType==="manual"&&v.sourceId) ctx.addIssue({code:"custom",message:"fonte manual não aceita sourceId",path:["sourceId"]});
+    if(v.dossierId&&v.classification!=="derivada"&&v.sourceType==="manual"&&!v.originId) ctx.addIssue({code:"custom",message:"origem manual obrigatória",path:["originId"]});
+    if(v.dossierId&&v.sourceType!=="manual"&&v.originId) ctx.addIssue({code:"custom",message:"origem de fonte registrada é derivada do registro canônico",path:["originId"]});
+    if(!v.dossierId&&v.originId) ctx.addIssue({code:"custom",message:"originId só é aceito em evidência vinculada a dossiê",path:["originId"]});
+  }).safeParse(req.body??{});
+  if(!parsed.success) return erro(res,400,"dados_invalidos");
+  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,factionId:req.params.factionId,...d});
+  const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
+    const [knowledge]=tx.select({id:factionKnowledge.id}).from(factionKnowledge).where(and(
+      eq(factionKnowledge.id,d.knowledgeId),eq(factionKnowledge.campaignId,cid(req)),
+      eq(factionKnowledge.factionId,req.params.factionId),eq(factionKnowledge.status,"ativo"),
+    )).limit(1).all();
+    if(!knowledge) return {status:404,codigo:"conhecimento_nao_encontrado"};
+    let dossie: typeof factionDossiers.$inferSelect | null = null;
+    if(d.dossierId) {
+      const [achado]=tx.select().from(factionDossiers).where(and(
+        eq(factionDossiers.id,d.dossierId),eq(factionDossiers.campaignId,cid(req)),
+        eq(factionDossiers.factionId,req.params.factionId),eq(factionDossiers.knowledgeId,d.knowledgeId),
+      )).limit(1).all();
+      dossie=achado??null;
+      if(!dossie) return {status:404,codigo:"dossie_nao_encontrado"};
+    }
+    if(d.requestId) {
+      const [old]=tx.select().from(factionEvidence).where(and(
+        eq(factionEvidence.campaignId,cid(req)),eq(factionEvidence.requestId,d.requestId),
+      )).limit(1).all();
+      if(old) return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true,statusDossie:dossie?.status??null}:{status:409,codigo:"requestid_divergente"};
+    }
+
+    let pai: typeof factionEvidence.$inferSelect | null = null;
+    if(d.classification==="derivada") {
+      if(!d.dossierId) return {status:400,codigo:"evidencia_derivada_exige_dossie"};
+      const [parent]=tx.select().from(factionEvidence).where(and(
+        eq(factionEvidence.id,d.parentEvidenceId!),
+        eq(factionEvidence.campaignId,cid(req)),
+        eq(factionEvidence.factionId,req.params.factionId),
+        eq(factionEvidence.knowledgeId,d.knowledgeId),
+        eq(factionEvidence.dossierId,d.dossierId),
+      )).limit(1).all();
+      pai=parent??null;
+      if(!pai||!pai.originId) return {status:400,codigo:"origem_pai_indisponivel"};
+      if(pai.integrityStatus!=="integra") return {status:409,codigo:"cadeia_pai_nao_integra"};
+      if(d.sourceType!==pai.sourceType||(d.sourceId??null)!==pai.sourceId) return {status:400,codigo:"fonte_derivada_divergente"};
+    }
+
     let sourceValid=false;
-    if(d.sourceType==="manual") sourceValid=!d.sourceId;
+    if(pai) sourceValid=true;
+    else if(d.sourceType==="manual") sourceValid=!d.sourceId;
     else if(d.sourceId&&d.sourceType==="external_url") {
       try { sourceValid=new URL(d.sourceId).protocol==="https:"; } catch { sourceValid=false; }
     } else if(d.sourceId&&d.sourceType==="npc_memoria") {
@@ -405,22 +559,99 @@ faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
       sourceValid=!!tx.select({id:characters.id}).from(characters).where(and(eq(characters.id,d.sourceId),eq(characters.campaignId,cid(req)))).limit(1).all()[0];
     }
     if(!sourceValid) return {status:400,codigo:"fonte_invalida_ou_de_outra_campanha"};
-    if(d.requestId) {
-      const [old]=tx.select().from(factionEvidence).where(and(
-        eq(factionEvidence.campaignId,cid(req)),eq(factionEvidence.requestId,d.requestId),
+    if(d.locationId) {
+      const [local]=tx.select({id:worldPlaces.id}).from(worldPlaces).where(and(
+        eq(worldPlaces.id,d.locationId),eq(worldPlaces.campaignId,cid(req)),
       )).limit(1).all();
-      if(old) return old.payloadHash===payloadHash?{status:200,id:old.id,replay:true}:{status:409,codigo:"requestid_divergente"};
+      if(!local) return {status:400,codigo:"local_invalido_ou_de_outra_campanha"};
     }
+
     const id=randomUUID();
+    const natureza=d.nature??(d.classification==="direta"?"direta":"indireta");
+    const originId=d.dossierId
+      ? (pai?.originId??(d.sourceType==="manual"?d.originId!.trim():d.sourceType+":"+d.sourceId!.trim()))
+      : null;
     tx.insert(factionEvidence).values({
       id,campaignId:cid(req),factionId:req.params.factionId,knowledgeId:d.knowledgeId,
-      sourceType:d.sourceType,sourceId:d.sourceId??null,summary:d.summary,confidence:d.confidence,
+      sourceType:d.sourceType,sourceId:pai?.sourceId??d.sourceId??null,
+      originId,classification:d.classification,nature:natureza,dossierId:d.dossierId??null,
+      parentEvidenceId:pai?.id??null,observedAtWorldMs:d.observedAtWorldMs??null,
+      locationId:d.locationId??null,method:d.method??null,context:d.context??null,
+      integrityStatus:"integra",adjudicatedByMembershipId:d.adjudicationReason?m.id:null,
+      adjudicationReason:d.adjudicationReason??null,summary:d.summary,confidence:d.confidence,
       recordedByMembershipId:m.id,requestId:d.requestId??null,payloadHash:d.requestId?payloadHash:null,
       recordedAt:new Date(),
     }).run();
-    auditar(tx,req,"faccao.evidencia.registrada",{factionId:req.params.factionId,knowledgeId:d.knowledgeId,evidenceId:id,sourceType:d.sourceType});
-    return {status:201,id,replay:false};
+    if(d.dossierId) {
+      registrarEventoDossieNaTx(tx,{
+        campaignId:cid(req),factionId:req.params.factionId,dossierId:d.dossierId,actorMembershipId:m.id,
+      },{
+        eventType:"evidencia_registrada",evidenceId:id,reason:d.summary,
+      });
+      reavaliarDossieNaTx(tx,{
+        campaignId:cid(req),factionId:req.params.factionId,dossierId:d.dossierId,actorMembershipId:m.id,
+      },"Nova evidência registrada.");
+    }
+    auditar(tx,req,"faccao.evidencia.registrada",{
+      factionId:req.params.factionId,knowledgeId:d.knowledgeId,evidenceId:id,
+      dossierId:d.dossierId??null,sourceType:d.sourceType,classification:d.classification,
+    });
+    const [atualizado]=d.dossierId?tx.select({status:factionDossiers.status}).from(factionDossiers)
+      .where(eq(factionDossiers.id,d.dossierId)).limit(1).all():[];
+    return {status:201,id,replay:false,statusDossie:atualizado?.status??null};
   });
-  if("codigo" in r) return erro(res,r.status,r.codigo ?? "erro");
-  res.status(r.status).json({id:r.id,replay:r.replay});
+  if("codigo" in r) return erro(res,r.status,r.codigo??"erro");
+  res.status(r.status).json({id:r.id,replay:r.replay,statusDossie:r.statusDossie});
+});
+
+faccoesRouter.patch("/:factionId/evidencias/:evidenceId/integridade",requirePapel("mestre"),(req,res)=>{
+  const parsed=z.object({
+    integrityStatus:z.enum(["integra","contestada","cadeia_comprometida"]),
+    reason:z.string().trim().min(1).max(1000),
+    requestId:z.string().trim().min(1).max(100),
+  }).strict().safeParse(req.body??{});
+  if(!parsed.success) return erro(res,400,"dados_invalidos");
+  const m=atual(req),d=parsed.data,payloadHash=hash({actor:m.id,factionId:req.params.factionId,evidenceId:req.params.evidenceId,...d});
+  const r=db.transaction(tx=>{
+    if(!mestreAtualNaTx(tx,req)) return {status:403,codigo:"sem_permissao"};
+    const [oldEvent]=tx.select().from(factionDossierEvents).where(and(
+      eq(factionDossierEvents.campaignId,cid(req)),eq(factionDossierEvents.requestId,d.requestId),
+    )).limit(1).all();
+    if(oldEvent) return oldEvent.payloadHash===payloadHash
+      ? {status:200,replay:true,statusDossie:null}
+      : {status:409,codigo:"requestid_divergente"};
+    const [evidencia]=tx.select().from(factionEvidence).where(and(
+      eq(factionEvidence.id,req.params.evidenceId),
+      eq(factionEvidence.campaignId,cid(req)),eq(factionEvidence.factionId,req.params.factionId),
+    )).limit(1).all();
+    if(!evidencia) return {status:404,codigo:"evidencia_nao_encontrada"};
+    if(!evidencia.dossierId) return {status:409,codigo:"evidencia_sem_dossie_exp2"};
+    const [dossie]=tx.select().from(factionDossiers).where(and(
+      eq(factionDossiers.id,evidencia.dossierId),eq(factionDossiers.campaignId,cid(req)),
+      eq(factionDossiers.factionId,req.params.factionId),
+    )).limit(1).all();
+    if(!dossie) return {status:404,codigo:"dossie_nao_encontrado"};
+    if(evidencia.integrityStatus===d.integrityStatus) return {status:200,replay:true,statusDossie:dossie.status};
+    tx.update(factionEvidence).set({integrityStatus:d.integrityStatus})
+      .where(eq(factionEvidence.id,evidencia.id)).run();
+    const eventType=d.integrityStatus==="contestada"?"evidencia_contestada"
+      :d.integrityStatus==="cadeia_comprometida"?"cadeia_comprometida":"cadeia_revalidada";
+    registrarEventoDossieNaTx(tx,{
+      campaignId:cid(req),factionId:req.params.factionId,dossierId:dossie.id,actorMembershipId:m.id,
+    },{
+      eventType,evidenceId:evidencia.id,previousStatus:evidencia.integrityStatus,
+      nextStatus:d.integrityStatus,reason:d.reason,requestId:d.requestId,payloadHash,
+    });
+    reavaliarDossieNaTx(tx,{
+      campaignId:cid(req),factionId:req.params.factionId,dossierId:dossie.id,actorMembershipId:m.id,
+    },d.reason);
+    auditar(tx,req,"faccao.evidencia."+eventType,{
+      factionId:req.params.factionId,dossierId:dossie.id,evidenceId:evidencia.id,reason:d.reason,
+    });
+    const [atualizado]=tx.select({status:factionDossiers.status}).from(factionDossiers)
+      .where(eq(factionDossiers.id,dossie.id)).limit(1).all();
+    return {status:200,replay:false,statusDossie:atualizado?.status??dossie.status};
+  });
+  if("codigo" in r) return erro(res,r.status,r.codigo??"erro");
+  res.status(r.status).json({ok:true,replay:r.replay,statusDossie:r.statusDossie});
 });
