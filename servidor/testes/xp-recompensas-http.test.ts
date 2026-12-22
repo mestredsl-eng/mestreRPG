@@ -1185,6 +1185,30 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       updatedAt: new Date(),
     }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
 
+    // Elegibilidade da ficha é revalidada no momento do pagamento, não
+    // apenas congelada quando ela entrou no encontro.
+    const fichaAntesBloqueio = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.ok(fichaAntesBloqueio);
+    db.update(schema.characters).set({ status: "bloqueada" })
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).run();
+    const aprovacaoFichaBloqueada = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-ficha-bloqueada" },
+    );
+    assert.equal(aprovacaoFichaBloqueada.status, 409, await aprovacaoFichaBloqueada.clone().text());
+    assert.match(
+      (await aprovacaoFichaBloqueada.json() as { erro: string }).erro,
+      /não está mais aprovada/i,
+    );
+    const fichaSemXpBloqueada = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((fichaSemXpBloqueada?.data as Record<string, unknown>).__xp, undefined,
+      "ficha bloqueada não pode receber XP");
+    db.update(schema.characters).set({ status: "aprovada" })
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).run();
+
     const antesAprovacao = db.select().from(schema.characters)
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
