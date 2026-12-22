@@ -899,7 +899,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       "a epoch de morte precisa corresponder ao ataque letal registrado",
     );
 
-    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
+    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(respostaProposta.status, 201, await respostaProposta.clone().text());
     const criada = await respostaProposta.json() as {
       replay: boolean;
