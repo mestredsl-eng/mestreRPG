@@ -1041,6 +1041,37 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(replayProposta.status, 200);
     assert.equal((await replayProposta.json() as { replay: boolean }).replay, true);
 
+    // Ajustes também dependem da revisão da configuração que originou
+    // a proposta. Configuração alterada exige nova proposta, não um ajuste
+    // sobre um cálculo que já deixou de representar a campanha.
+    const campanhaAntesConfigObsoleta = db.select().from(schema.campaigns)
+      .where(eq(schema.campaigns.id, CAMPANHA_ID)).get();
+    assert.ok(campanhaAntesConfigObsoleta);
+    const settingsOriginais = campanhaAntesConfigObsoleta.settings as Record<string, unknown>;
+    const xpConfigOriginal = settingsOriginais.xpRecompensas as Record<string, unknown>;
+    db.update(schema.campaigns).set({
+      settings: {
+        ...settingsOriginais,
+        xpRecompensas: { ...xpConfigOriginal, revisao: Number(xpConfigOriginal.revisao) + 1 },
+      },
+    }).where(eq(schema.campaigns.id, CAMPANHA_ID)).run();
+    const ajusteConfigObsoleta = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/ajustar",
+      {
+        requestId: "ajuste-xp-config-obsoleta",
+        motivo: "Não deve ajustar cálculo de configuração anterior.",
+        parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 999 }],
+      },
+    );
+    assert.equal(ajusteConfigObsoleta.status, 409);
+    assert.equal(
+      (await ajusteConfigObsoleta.json() as { codigo: string }).codigo,
+      "configuracao_xp_alterada",
+    );
+    db.update(schema.campaigns).set({ settings: settingsOriginais })
+      .where(eq(schema.campaigns.id, CAMPANHA_ID)).run();
+
     const ajuste = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/ajustar", {
       requestId: "ajuste-xp-http-0001",
       motivo: "Ajuste adjudicado pelo Mestre para homologar o fluxo.",
@@ -1104,6 +1135,20 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     db.update(schema.combatEncounters).set({
       data: { ...dadosAntesAlteracao, __xpEvidenciaImportadaNaoVerificada: true },
     }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const ajusteDeBackupImportado = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/ajustar",
+      {
+        requestId: "ajuste-xp-backup-externo",
+        motivo: "Tentativa de alterar proposta histórica importada.",
+        parcelas: [{ characterId: PERSONAGEM_JOGADOR, quantidade: 999 }],
+      },
+    );
+    assert.equal(ajusteDeBackupImportado.status, 409);
+    assert.equal(
+      (await ajusteDeBackupImportado.json() as { codigo: string }).codigo,
+      "evidencia_importada_nao_verificada",
+    );
     const aprovacaoDeBackupImportado = await requisicao(
       "POST",
       base + "/propostas/" + ENCONTRO_ID + "/aprovar",
