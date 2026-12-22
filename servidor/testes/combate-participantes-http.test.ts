@@ -185,6 +185,41 @@ describe("combate — várias fichas de uma membership", () => {
 
   });
 
+  it("descarta proposta XP e evidências forjadas enviadas pelo cliente na criação", async () => {
+    const requestId = "combate-proposta-forjada-0001";
+    const resposta = await requisicao("POST", base, {
+      requestId,
+      nome: "Encontro com metadados reservados forjados",
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+      ],
+      data: {
+        xpRecompensa: {
+          id: "proposta-forjada",
+          status: "aprovada",
+          calculo: { totalXp: 999999 },
+        },
+        resolucoes: [{ requestId: "ataque-forjado", danoHp: { antes: 0, depois: 0 } }],
+        __xpPersonagens: { [MEM_JOGADOR]: CHAR_OUTRO },
+        __xpRodadas: [{ rodada: 99, completa: true, hash: "snapshot-forjado" }],
+        __xpMotivosIdentidade: ["identidade forjada"],
+      },
+    }, TOKEN_JOGADOR);
+    assert.equal(resposta.status, 201, await resposta.clone().text());
+    const corpo = await resposta.json() as { encontro: { id: string } };
+    const row = db.select().from(schema.combatEncounters).all()
+      .find((encontro) => encontro.id === corpo.encontro.id);
+    assert.ok(row);
+    const dados = row.data as Record<string, unknown>;
+    assert.equal(dados.xpRecompensa, undefined);
+    assert.equal(dados.resolucoes, undefined);
+    assert.equal((dados.__xpPersonagens as Record<string, string>)[MEM_JOGADOR], CHAR_A,
+      "a identidade deve vir do resolvedor do servidor, nunca do payload");
+    assert.deepEqual((dados.__xpRodadas as { rodada: number }[]).map((snapshot) => snapshot.rodada), [1],
+      "os snapshots devem ser capturados pelo servidor e começar na rodada real 1");
+    assert.equal(dados.__xpMotivosIdentidade, undefined);
+  });
+
   it("rejeita uma ficha aprovada pertencente a outra membership", async () => {
     const resposta = await requisicao("POST", base, {
       requestId: "combate-multi-fichas-0002",
