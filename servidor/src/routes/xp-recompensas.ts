@@ -1038,22 +1038,34 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
       return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
     }
-    const janelaEvidencia = proposta.avaliacao?.janelaEvidencia;
-    const inicioJanela = typeof janelaEvidencia?.inicio === "string"
-      ? new Date(janelaEvidencia.inicio) : null;
-    const fimJanela = typeof janelaEvidencia?.fim === "string"
-      ? new Date(janelaEvidencia.fim) : null;
+    const janelaBruta = objeto(proposta.avaliacao?.janelaEvidencia);
+    const janelaEvidencia = janelaBruta
+      && typeof janelaBruta.inicio === "string"
+      && typeof janelaBruta.fim === "string"
+      && typeof janelaBruta.rodadas === "number"
+      ? {
+          inicio: janelaBruta.inicio,
+          fim: janelaBruta.fim,
+          rodadas: janelaBruta.rodadas,
+        }
+      : null;
+    const inicioJanela = janelaEvidencia ? new Date(janelaEvidencia.inicio) : null;
+    const fimJanela = janelaEvidencia ? new Date(janelaEvidencia.fim) : null;
+    const criadaEm = new Date(proposta.criadaEm);
     const janelaValida = !!janelaEvidencia && !!inicioJanela && !!fimJanela
       && Number.isFinite(inicioJanela.getTime())
       && Number.isFinite(fimJanela.getTime())
+      && Number.isFinite(criadaEm.getTime())
+      && criadaEm.toISOString() === proposta.criadaEm
       && inicioJanela.toISOString() === janelaEvidencia.inicio
       && fimJanela.toISOString() === janelaEvidencia.fim
       && janelaEvidencia.inicio === encontro.createdAt.toISOString()
       && fimJanela.getTime() >= inicioJanela.getTime()
+      && fimJanela.getTime() <= criadaEm.getTime()
       && Number.isSafeInteger(janelaEvidencia.rodadas)
       && janelaEvidencia.rodadas === encontro.rodada;
     const hashEvidenciaCombateAtual = janelaValida
-      ? hashEvidenciaCombateEncontro(encontro, data, janelaEvidencia)
+      ? hashEvidenciaCombateEncontro(encontro, data, janelaEvidencia!)
       : null;
     const evidenciaCombateAtual = janelaValida
       ? resumirContribuicaoCombate(
