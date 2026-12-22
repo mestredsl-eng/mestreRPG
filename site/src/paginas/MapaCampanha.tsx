@@ -72,6 +72,7 @@ function dividirIds(ids: string[], tamanho = 100): string[][] {
 export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [cursorPopulacaoReferencia, setCursorPopulacaoReferencia] = useState<string | null>(null);
   const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
   const [personagemId, setPersonagemId] = useState<string | null>(null);
   const [residencia, setResidencia] = useState<ResidenciaPersonagem | null>(null);
@@ -127,28 +128,59 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       ?? (acumular ? geracaoPersonagens.current : ++geracaoPersonagens.current);
     setCarregandoPersonagens(true);
     try {
-      const pagina = await api.listarPersonagens(campaignId, false, {
-        ...(souMestre ? {} : { tipo: "jogador" as const }),
-        limite: 50,
-        ...(cursor ? { cursor } : {}),
-      });
+      // O seletor do Mestre combina personagens de jogadores com a população
+      // NPC administrativa. Não depende do diretório/visibilidade pública do NPC.
+      const buscarJogadores = !acumular || !!cursor;
+      const buscarNpcs = souMestre && (!acumular || !!cursorPopulacaoReferencia);
+      const [pagina, paginaNpcs] = await Promise.all([
+        buscarJogadores
+          ? api.listarPersonagens(campaignId, false, {
+              tipo: "jogador",
+              limite: 50,
+              ...(cursor ? { cursor } : {}),
+            })
+          : Promise.resolve(null),
+        buscarNpcs
+          ? api.mapaPopulacaoMestre(campaignId, {
+              limite: 50,
+              ...(acumular && cursorPopulacaoReferencia
+                ? { cursor: cursorPopulacaoReferencia } : {}),
+            })
+          : Promise.resolve(null),
+      ]);
       if (minhaGeracao !== geracaoPersonagens.current) return;
+      const npcResumo: PersonagemResumo[] = (paginaNpcs?.npcs ?? []).map((npc) => ({
+        id: npc.id,
+        name: npc.nome,
+        status: npc.status,
+        dono: null,
+        displayName: "Mestre (NPC)",
+        membershipId: null,
+        ehEu: false,
+        isNpc: true,
+        npcRevelado: false,
+        retrato: null,
+        arquivadoDe: null,
+        updatedAt: "",
+      }));
+      const recebidos = [...(pagina?.personagens ?? []), ...npcResumo];
       setPersonagens((anteriores) => {
         const base = acumular ? anteriores : [];
         const porId = new Map(base.map((p) => [p.id, p]));
-        for (const p of pagina.personagens) porId.set(p.id, p);
+        for (const p of recebidos) porId.set(p.id, p);
         return [...porId.values()];
       });
       if (minhaGeracao !== geracaoPersonagens.current) return;
-      setCursorPersonagens(pagina.nextCursor ?? null);
+      if (pagina) setCursorPersonagens(pagina.nextCursor ?? null);
+      if (souMestre) setCursorPopulacaoReferencia(paginaNpcs?.proximoCursor ?? null);
       if (!souMestre) {
-        const proprio = pagina.personagens.find((p) => p.ehEu && !p.isNpc && STATUS_ATIVOS.has(p.status));
+        const proprio = pagina?.personagens.find((p) => p.ehEu && !p.isNpc && STATUS_ATIVOS.has(p.status));
         if (proprio) setPersonagemId((anterior) => anterior ?? proprio.id);
         else if (!acumular) setPersonagemId(null);
       } else if (!acumular) {
-        const primeiroAtivo = pagina.personagens.find((p) => STATUS_ATIVOS.has(p.status));
+        const primeiroAtivo = recebidos.find((p) => STATUS_ATIVOS.has(p.status));
         setPersonagemId((anterior) =>
-          anterior && pagina.personagens.some((p) => p.id === anterior) ? anterior : primeiroAtivo?.id ?? null,
+          anterior && recebidos.some((p) => p.id === anterior) ? anterior : primeiroAtivo?.id ?? null,
         );
       }
     } catch (e) {
@@ -165,6 +197,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     setPersonagens([]);
     setPersonagemId(null);
     setCursorPersonagens(null);
+    setCursorPopulacaoReferencia(null);
     setProjecao(null);
     setLugares([]);
     setCaminhos([]);
@@ -615,8 +648,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
               ))}
             </select>
           </label>
-          {cursorPersonagens && (
-            <button type="button" className="secundario" onClick={() => void carregarPersonagens(cursorPersonagens, true)} disabled={carregandoPersonagens}>
+          {(cursorPersonagens || cursorPopulacaoReferencia) && (
+            <button type="button" className="secundario" onClick={() => void carregarPersonagens(cursorPersonagens ?? undefined, true)} disabled={carregandoPersonagens}>
               {carregandoPersonagens ? "Carregando…" : "Carregar mais personagens"}
             </button>
           )}
