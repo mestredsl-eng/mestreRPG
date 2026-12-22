@@ -4,7 +4,7 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -52,6 +52,11 @@ const CATEGORIAS_ACAO: { valor: string; rotulo: string }[] = [
   { valor: "social", rotulo: "Social" },
   { valor: "exploracao", rotulo: "Exploração" },
   { valor: "combate", rotulo: "Combate" },
+  { valor: "cura", rotulo: "Cura/recuperação" },
+  { valor: "controle", rotulo: "Controle/enfraquecimento" },
+  { valor: "suporte", rotulo: "Suporte/benefícios" },
+  { valor: "objetivo", rotulo: "Objetivo" },
+  { valor: "interacao", rotulo: "Interação tática" },
   { valor: "outro", rotulo: "Outro" },
 ];
 const ROTULO_CATEGORIA_ACAO = new Map(CATEGORIAS_ACAO.map((c) => [c.valor, c.rotulo]));
@@ -63,6 +68,174 @@ function rotuloCategoriaAcao(categoria: string | null | undefined): string | nul
 interface Props {
   campaignId: string;
   campanha: CampanhaResumo | null;
+}
+
+function PainelEncontrosCombate({
+  campaignId,
+  personagens,
+  encontros,
+  aoCriado,
+  aoAtualizado,
+  aoErro,
+}: {
+  campaignId: string;
+  personagens: PersonagemResumo[];
+  encontros: EncontroCombateMesa[];
+  aoCriado: (encontro: EncontroCombateMesa) => void;
+  aoAtualizado: (encontro: EncontroCombateMesa) => void;
+  aoErro: (mensagem: string) => void;
+}) {
+  const [nome, setNome] = useState("");
+  const [local, setLocal] = useState("");
+  const [dados, setDados] = useState("1");
+  const [selecionados, setSelecionados] = useState<string[]>([]);
+  const [salvando, setSalvando] = useState(false);
+  const [operacaoEncontro, setOperacaoEncontro] = useState<string | null>(null);
+
+  const elegiveis = personagens.filter((p) =>
+    p.status === "aprovada"
+    && (p.isNpc ? p.npcRevelado === true : typeof p.membershipId === "string" && p.membershipId.length > 0),
+  );
+  const selecionadosValidos = selecionados.filter((id) => elegiveis.some((p) => p.id === id));
+  const quantidadeDados = Number(dados);
+  const dadosValidos = Number.isInteger(quantidadeDados) && quantidadeDados >= 1 && quantidadeDados <= 10;
+
+  const alternar = (id: string, marcado: boolean) => {
+    setSelecionados((atuais) => marcado
+      ? (atuais.includes(id) || atuais.length >= 50 ? atuais : [...atuais, id])
+      : atuais.filter((atual) => atual !== id));
+  };
+
+  const criar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (salvando) return;
+    if (!dadosValidos) { aoErro("Use de 1 a 10 dados d20 por participante."); return; }
+    const escolhidos = elegiveis.filter((p) => selecionadosValidos.includes(p.id));
+    const participantes: ParticipanteEntradaCombate[] = [];
+    for (const p of escolhidos) {
+      if (p.isNpc) {
+        participantes.push({ tipo: "npc", characterId: p.id });
+      } else if (typeof p.membershipId === "string" && p.membershipId.trim()) {
+        participantes.push({ tipo: "jogador", membershipId: p.membershipId, characterId: p.id });
+      }
+    }
+    if (participantes.length === 0) {
+      aoErro("Selecione pelo menos uma ficha aprovada para iniciar o encontro.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const resposta = await api.criarEncontroCombate(campaignId, {
+        nome: nome.trim() || undefined,
+        local: local.trim() || undefined,
+        dados: quantidadeDados,
+        participantes,
+        requestId: crypto.randomUUID(),
+      });
+      aoCriado(resposta.encontro);
+      setNome("");
+      setLocal("");
+      setSelecionados([]);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível criar o encontro.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const atualizarTurno = async (encontro: EncontroCombateMesa, acao: "avancar" | "voltar") => {
+    if (operacaoEncontro) return;
+    setOperacaoEncontro(encontro.id);
+    try {
+      const resposta = await api.atualizarTurnoEncontro(campaignId, encontro.id, { acao });
+      aoAtualizado(resposta.encontro);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível avançar a rodada.");
+    } finally {
+      setOperacaoEncontro(null);
+    }
+  };
+
+  const encerrarEncontro = async (encontro: EncontroCombateMesa) => {
+    if (operacaoEncontro) return;
+    setOperacaoEncontro(encontro.id);
+    try {
+      const resposta = await api.encerrarEncontroCombate(campaignId, encontro.id, crypto.randomUUID());
+      aoAtualizado(resposta.encontro);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível encerrar o encontro.");
+    } finally {
+      setOperacaoEncontro(null);
+    }
+  };
+
+  return (
+    <section className="cartao">
+      <h3>Encontros de combate</h3>
+      <p className="meta">O Mestre escolhe cada ficha que entra no combate. O mesmo jogador pode participar com mais de um personagem; cada ficha terá iniciativa, turno e economia separados. A recompensa XP continua limitada a uma ficha por jogador.</p>
+      <form className="formulario" onSubmit={(e) => void criar(e)}>
+        <div className="grade-2">
+          <label>Nome do encontro
+            <input value={nome} maxLength={200} onChange={(e) => setNome(e.target.value)} placeholder="Ex.: Emboscada no beco" />
+          </label>
+          <label>Local
+            <input value={local} maxLength={300} onChange={(e) => setLocal(e.target.value)} placeholder="Local do combate" />
+          </label>
+        </div>
+        <label>Dados d20 por ficha
+          <input type="number" min="1" max="10" step="1" value={dados} onChange={(e) => setDados(e.target.value)} />
+        </label>
+        <fieldset className="lista-meta" style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 10 }}>
+          <legend>Fichas participantes ({selecionadosValidos.length}/50)</legend>
+          {elegiveis.length === 0 && <p className="meta">Nenhuma ficha aprovada e visível está disponível para o encontro.</p>}
+          {elegiveis.map((p) => (
+            <label className="check" key={p.id} style={{ display: "flex", alignItems: "center", gap: 8, margin: "6px 0" }}>
+              <input
+                type="checkbox"
+                checked={selecionadosValidos.includes(p.id)}
+                disabled={!selecionadosValidos.includes(p.id) && selecionadosValidos.length >= 50}
+                onChange={(e) => alternar(p.id, e.target.checked)}
+              />
+              <span>{p.isNpc ? "NPC" : "Jogador"} · {p.name} · {p.isNpc ? (p.npcRevelado ? "visível" : "oculto") : (p.displayName ?? p.dono ?? "Jogador")}</span>
+            </label>
+          ))}
+        </fieldset>
+        <button type="submit" disabled={salvando || selecionadosValidos.length === 0 || !dadosValidos}>
+          {salvando ? "Criando encontro…" : "Criar encontro e congelar fichas"}
+        </button>
+      </form>
+      <div className="lista-meta">
+        <strong>Encontros ativos ({encontros.length})</strong>
+        {encontros.length === 0
+          ? <p className="meta">Nenhum encontro ativo.</p>
+          : encontros.map((encontro) => {
+            const indiceAtual = encontro.atual;
+            const atorAtual = typeof indiceAtual === "number" && Number.isSafeInteger(indiceAtual)
+              ? encontro.ordem[indiceAtual]
+              : undefined;
+            return (
+            <article key={encontro.id} style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
+              <strong>{encontro.nome ?? "Encontro sem nome"}</strong>
+              <p className="meta">Rodada {encontro.rodada} · {encontro.participantes.length} ficha(s)
+                {atorAtual
+                  ? " · Vez: " + (encontro.participantes.find((p) => p.atorId === atorAtual)?.nome ?? "—")
+                  : " · Sem turno definido"}
+              </p>
+              <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
+              <div className="linha linha-botoes">
+                <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
+                  onClick={() => void atualizarTurno(encontro, "voltar")}>Voltar turno</button>
+                <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
+                  onClick={() => void atualizarTurno(encontro, "avancar")}>Avançar turno / rodada</button>
+                <button type="button" className="perigo" disabled={operacaoEncontro !== null}
+                  onClick={() => void encerrarEncontro(encontro)}>Encerrar encontro</button>
+              </div>
+            </article>
+            );
+          })}
+      </div>
+    </section>
+  );
 }
 
 interface TimerView { status?: string; remainingMs?: number; totalMs?: number; endsAt?: number; servidorAgora?: number }
@@ -341,6 +514,15 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     mensagensFaladasRef.current.clear();
   }, [sessao.id]);
   const [papel, setPapel] = useState<string>(souMestre ? "mestre" : "jogador");
+  const [encontrosCombate, setEncontrosCombate] = useState<EncontroCombateMesa[]>([]);
+  useEffect(() => {
+    if (papel === "espectador") { setEncontrosCombate([]); return; }
+    let ativo = true;
+    api.listarEncontrosCombate(campaignId)
+      .then((resposta) => { if (ativo) setEncontrosCombate(resposta.encontros.filter((e) => e.estado === "ativo")); })
+      .catch(() => { if (ativo) setEncontrosCombate([]); });
+    return () => { ativo = false; };
+  }, [campaignId, papel]);
   // papel ATUAL vem do ACK de mesa:entrar — a prop inicial só serve
   // para o primeiro render; após cada entrada/reentrada o servidor é
   // a fonte de verdade para todos os controles administrativos.
@@ -1195,6 +1377,21 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
 
         {/* coluna direita: painéis */}
         <div className="mesa-lateral">
+          {ehMestreAtual && sessaoAtual.status !== "encerrada" && (
+            <PainelEncontrosCombate
+              campaignId={campaignId}
+              personagens={personagens}
+              encontros={encontrosCombate}
+              aoCriado={(encontro) => setEncontrosCombate((atuais) => [
+                encontro,
+                ...atuais.filter((atual) => atual.id !== encontro.id),
+              ])}
+              aoAtualizado={(encontro) => setEncontrosCombate((atuais) => encontro.estado === "ativo"
+                ? [encontro, ...atuais.filter((atual) => atual.id !== encontro.id)]
+                : atuais.filter((atual) => atual.id !== encontro.id))}
+              aoErro={reportarErro}
+            />
+          )}
           {/* turno */}
           <section className="cartao">
             <h3>Turno</h3>
@@ -1346,13 +1543,14 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               sessionId={sessao.id}
               campaignId={campaignId}
               personagens={personagens.filter((p) => p.ehEu && !p.isNpc && p.status !== "arquivado")}
+              encontros={encontrosCombate}
               aoErro={reportarErro}
             />
           )}
 
           {/* desafio D10 pela ficha (mestre) — fluxo principal */}
           {ehMestreAtual && (
-            <DesafioD10 sessionId={sessao.id} campaignId={campaignId} personagens={personagens} aoErro={reportarErro} ehMestre={ehMestreAtual} />
+            <DesafioD10 sessionId={sessao.id} campaignId={campaignId} personagens={personagens} encontros={encontrosCombate} aoErro={reportarErro} ehMestre={ehMestreAtual} />
           )}
 
           {/* teste manual genérico (mestre) — opção secundária */}
@@ -1464,16 +1662,31 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         <section className="cartao">
           <h3>Decisões recentes</h3>
           <table className="tabela">
-            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th></tr></thead>
+            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th><th>Recuperação</th></tr></thead>
             <tbody>
-              {testesRecentes.map((t) => (
-                <tr key={t.id}>
-                  <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
-                  <td><span className={`badge badge-${classeBadgeOutcome(t.outcome ?? t.status)}`}>{t.outcome ?? t.status}</span></td>
-                  <td>{t.acao ?? "—"}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag"> {rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}</td>
-                  <td>{t.outcomeNote ?? "—"}</td>
-                </tr>
-              ))}
+              {testesRecentes.map((t) => {
+                const encontro = t.encontroId ? encontrosCombate.find((e) => e.id === t.encontroId) : undefined;
+                const curaBemSucedida = t.status === "decidido"
+                  && (t.outcome === "acerto" || t.outcome === "acerto_critico")
+                  && (t.acaoCategoria === "cura" || t.acaoCategoria === "suporte");
+                return (
+                  <tr key={t.id}>
+                    <td>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</td>
+                    <td><span className={`badge badge-${classeBadgeOutcome(t.outcome ?? t.status)}`}>{t.outcome ?? t.status}</span></td>
+                    <td>{t.acao ?? "—"}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag"> {rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}</td>
+                    <td>{t.outcomeNote ?? "—"}</td>
+                    <td>{ehMestreAtual && encontro && curaBemSucedida ? (
+                      <AplicarCuraTeste
+                        teste={t}
+                        encontro={encontro}
+                        personagens={personagens}
+                        aoErro={reportarErro}
+                        aoAplicar={() => { recarregarFiltrado(); recarregarPersonagens(); }}
+                      />
+                    ) : "—"}</td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </section>
@@ -1656,8 +1869,9 @@ async function carregarGruposTeste(campaignId: string, characterId: string): Pro
   return [...porSecao.entries()].map(([titulo, campos]) => ({ titulo, campos }));
 }
 
-function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = false }: {
-  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; aoErro: (e: string | null) => void; ehMestre?: boolean;
+function DesafioD10({ sessionId, campaignId, personagens, encontros, aoErro, ehMestre = false }: {
+  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; encontros: EncontroCombateMesa[];
+  aoErro: (e: string | null) => void; ehMestre?: boolean;
 }) {
   // Fluxo principal: o formulário já abre visível — o mestre não precisa
   // descobrir uma ação escondida para solicitar teste pela ficha.
@@ -1672,6 +1886,7 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   // (mesmo seed canônico do jogador; metadado, sem efeito mecânico).
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
+  const [encontroId, setEncontroId] = useState("");
 
   const escolherPersonagem = async (id: string) => {
     setCharacterId(id);
@@ -1700,8 +1915,13 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
         <form className="formulario" onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (!campoSel) { aoErro("Escolha a habilidade/atributo do personagem"); return; }
+          if (encontroId && (!acao.trim() || acaoCategoria === "combate")) {
+            aoErro("Para vincular ao combate, descreva uma ação não ofensiva e selecione a categoria adequada.");
+            return;
+          }
           getSocket().emit("mesa:teste:pedir", {
             sessionId, characterId, campoId: campoSel.id,
+            ...(encontroId ? { encontroId } : {}),
             ...(campoSel.elementoKey ? { elementoKey: campoSel.elementoKey } : {}),
             rotulo: campoSel.label,
             dadosLados: 10, malus: Math.max(0, Math.round(negativos) || 0),
@@ -1752,6 +1972,12 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
             </label>
             <label className="check"><input type="checkbox" checked={privado} onChange={(e) => setPrivado(e.target.checked)} /> Desafio privado</label>
           </div>
+          <label>Vincular a encontro ativo (opcional)
+            <select value={encontroId} onChange={(e) => setEncontroId(e.target.value)}>
+              <option value="">Teste fora de combate</option>
+              {encontros.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome ?? "Encontro"} — rodada {encontro.rodada}</option>)}
+            </select>
+          </label>
           <div className="grade-2">
             <label>Ação declarada (opcional)
               <input value={acao} maxLength={200} onChange={(e) => setAcao(e.target.value)} placeholder="Ex.: forçar a porta do cofre" />
@@ -1783,19 +2009,91 @@ function DesafioD10({ sessionId, campaignId, personagens, aoErro, ehMestre = fal
   );
 }
 
+/** Aplica HP real como efeito de uma ação D10 de cura/suporte já
+ *  aprovada pelo Mestre e vinculada ao mesmo encontro. O servidor valida
+ *  novamente a identidade, a faixa e a oportunidade antes de gravar. */
+function AplicarCuraTeste({ teste, encontro, personagens, aoErro, aoAplicar }: {
+  teste: TesteMesa;
+  encontro: EncontroCombateMesa;
+  personagens: PersonagemResumo[];
+  aoErro: (e: string | null) => void;
+  aoAplicar: () => void;
+}) {
+  const [alvoId, setAlvoId] = useState("");
+  const [quantidade, setQuantidade] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const participantes = encontro.participantes ?? [];
+  const alvos = personagens.filter((personagem) => personagem.status !== "arquivado" && participantes.some((participante) =>
+    personagem.isNpc
+      ? participante.tipo === "npc" && participante.refId === personagem.id && participante.atorId === "npc:" + personagem.id
+      : !!personagem.membershipId && participante.tipo === "jogador"
+        && participante.refId === personagem.membershipId && participante.atorId === personagem.membershipId,
+  ));
+  const curaRegistrada = teste.curaAplicada;
+  useEffect(() => {
+    if (!alvos.some((alvo) => alvo.id === alvoId)) setAlvoId(alvos.length === 1 ? alvos[0].id : "");
+  }, [alvos.map((alvo) => alvo.id).join(","), alvoId]);
+
+  const aplicar = async (event: FormEvent) => {
+    event.preventDefault();
+    const valor = quantidade.trim() === "" ? NaN : Number(quantidade);
+    if (!alvoId || !Number.isSafeInteger(valor) || valor <= 0) {
+      aoErro("Escolha um participante e informe uma quantidade inteira positiva de HP.");
+      return;
+    }
+    setSalvando(true);
+    aoErro(null);
+    try {
+      await api.alterarHp(alvoId, {
+        acao: "recuperar",
+        quantidade: valor,
+        motivo: "Cura aplicada após ação D10 " + (teste.acao ?? teste.id),
+        encontroId: encontro.id,
+        testId: teste.id,
+      });
+      setQuantidade("");
+      aoAplicar();
+      aoErro(null);
+    } catch (e) {
+      aoErro(e instanceof Error ? e.message : "Não foi possível aplicar a recuperação");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  if (typeof curaRegistrada === "number") {
+    const alvo = personagens.find((p) => p.id === teste.curaAlvoCharacterId);
+    return <span className="meta">+{curaRegistrada} HP em {alvo?.name ?? "alvo registrado"}</span>;
+  }
+  if (!alvos.length) return <span className="meta">Sem alvo participante disponível</span>;
+  return (
+    <form className="formulario" onSubmit={aplicar}>
+      <select aria-label="Alvo da recuperação" value={alvoId} onChange={(e) => setAlvoId(e.target.value)} required>
+        <option value="">Escolher alvo…</option>
+        {alvos.map((alvo) => <option key={alvo.id} value={alvo.id}>{alvo.name}</option>)}
+      </select>
+      <input aria-label="Quantidade de HP recuperado" type="number" min="1" step="1" value={quantidade}
+        onChange={(e) => setQuantidade(e.target.value)} placeholder="HP" required />
+      <button type="submit" disabled={salvando || !alvoId}>{salvando ? "Aplicando…" : "Aplicar cura"}</button>
+    </form>
+  );
+}
+
 /** TEST-1 — declaração de ação do jogador: ele descreve a intenção, a
  *  categoria (opcional, seed canônico) e a capacidade da PRÓPRIA ficha
  *  que acredita pertinente. Pool, malus, dificuldade e outcome são
  *  derivados/decididos no servidor e pelo mestre — o formulário não os
  *  expõe (o handler rejeita mecânica vinda do jogador). */
-function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
-  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; aoErro: (e: string | null) => void;
+function DeclararAcao({ sessionId, campaignId, personagens, encontros, aoErro }: {
+  sessionId: string; campaignId: string; personagens: PersonagemResumo[]; encontros: EncontroCombateMesa[];
+  aoErro: (e: string | null) => void;
 }) {
   const [characterId, setCharacterId] = useState("");
   const [grupos, setGrupos] = useState<GrupoTeste[]>([]);
   const [selecao, setSelecao] = useState("");
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
+  const [encontroId, setEncontroId] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [enviando, setEnviando] = useState(false);
 
@@ -1831,10 +2129,15 @@ function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
         if (!acaoTxt) { aoErro("Descreva a ação que seu personagem tenta realizar"); return; }
         if (acaoTxt.length > 200) { aoErro("Ação muito longa (máx. 200 caracteres)"); return; }
         if (!campoSel) { aoErro("Escolha a capacidade da ficha que sustenta a ação"); return; }
+        if (encontroId && acaoCategoria === "combate") {
+          aoErro("Ataques ofensivos usam a ação de ataque do encontro, não o teste tático vinculado.");
+          return;
+        }
         if (enviando) return;
         setEnviando(true);
         getSocket().emit("mesa:teste:pedir", {
           sessionId, characterId, campoId: campoSel.id,
+          ...(encontroId ? { encontroId } : {}),
           ...(campoSel.elementoKey ? { elementoKey: campoSel.elementoKey } : {}),
           rotulo: campoSel.label,
           acao: acaoTxt,
@@ -1880,6 +2183,12 @@ function DeclararAcao({ sessionId, campaignId, personagens, aoErro }: {
             </select>
           </label>
         </div>
+        <label>Vincular a encontro ativo (opcional)
+          <select value={encontroId} onChange={(e) => setEncontroId(e.target.value)}>
+            <option value="">Teste fora de combate</option>
+            {encontros.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome ?? "Encontro"} — rodada {encontro.rodada}</option>)}
+          </select>
+        </label>
         {campoSel && (
           <p className="meta">
             {Math.round(campoSel.valor)} dado{Math.round(campoSel.valor) === 1 ? "" : "s"} positivo{Math.round(campoSel.valor) === 1 ? "" : "s"} (valor do campo) — pool final definido pela campanha

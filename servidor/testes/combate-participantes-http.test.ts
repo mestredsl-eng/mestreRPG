@@ -1,0 +1,210 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
+
+const MESTRE_ID = "usr-combate-multi-mestre";
+const JOGADOR_ID = "usr-combate-multi-jogador";
+const CAMPANHA_ID = "cmp-combate-multi";
+const MEM_MESTRE = "mem-combate-multi-mestre";
+const MEM_JOGADOR = "mem-combate-multi-jogador";
+const CHAR_A = "char-combate-multi-a";
+const CHAR_B = "char-combate-multi-b";
+const CHAR_OUTRO = "char-combate-multi-outro";
+const TOKEN_MESTRE = "token-combate-multi-mestre";
+const TOKEN_JOGADOR = "token-combate-multi-jogador";
+
+let db!: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
+let schema!: typeof import("../src/db/schema.js");
+let servidor: Server | undefined;
+let baseUrl = "";
+
+async function requisicao(method: string, path: string, body?: unknown, token = TOKEN_MESTRE) {
+  const headers: Record<string, string> = { authorization: "Bearer " + token };
+  const init: RequestInit = { method, headers };
+  if (body !== undefined) {
+    headers["content-type"] = "application/json";
+    init.body = JSON.stringify(body);
+  }
+  return fetch(baseUrl + path, init);
+}
+
+before(async () => {
+  const temporario = await criarBancoTemporario();
+  db = temporario.db;
+  schema = await import("../src/db/schema.js");
+  const { hashToken } = await import("../src/lib/password.js");
+  const tokenHash = await hashToken(TOKEN_MESTRE);
+  const tokenHashJogador = await hashToken(TOKEN_JOGADOR);
+  const agora = new Date();
+
+  db.insert(schema.users).values([
+    {
+      id: MESTRE_ID, username: "mestre-combate-multi", email: "mestre-combate-multi@example.test",
+      displayName: "Mestre", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: JOGADOR_ID, username: "jogador-combate-multi", email: "jogador-combate-multi@example.test",
+      displayName: "Jogador com duas fichas", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.campaigns).values({
+    id: CAMPANHA_ID, name: "Combate com várias fichas", ownerId: MESTRE_ID,
+    createdAt: agora, updatedAt: agora,
+  }).run();
+
+  db.insert(schema.memberships).values([
+    {
+      id: MEM_MESTRE, campaignId: CAMPANHA_ID, userId: MESTRE_ID, role: "mestre",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: MEM_JOGADOR, campaignId: CAMPANHA_ID, userId: JOGADOR_ID, role: "jogador",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.authSessions).values([
+    {
+      id: "sess-combate-multi-mestre", userId: MESTRE_ID, tokenHash,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+    {
+      id: "sess-combate-multi-jogador", userId: JOGADOR_ID, tokenHash: tokenHashJogador,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+  ]).run();
+
+  db.insert(schema.characters).values([
+    {
+      id: CHAR_A, campaignId: CAMPANHA_ID, membershipId: MEM_JOGADOR,
+      name: "Ficha A", status: "aprovada", isNpc: false, data: {},
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: CHAR_B, campaignId: CAMPANHA_ID, membershipId: MEM_JOGADOR,
+      name: "Ficha B", status: "aprovada", isNpc: false, data: {},
+      createdAt: agora, updatedAt: new Date(agora.getTime() + 1),
+    },
+    {
+      id: CHAR_OUTRO, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Ficha de outra membership", status: "aprovada", isNpc: false, data: {},
+      createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+
+  const express = (await import("express")).default;
+  const { combateRouter } = await import("../src/routes/combate.js");
+  const app = express();
+  app.use(express.json({ limit: "1mb" }));
+  app.use("/api/campaigns/:campaignId/encontros", combateRouter);
+  servidor = createServer(app);
+  await new Promise<void>((resolve) => servidor!.listen(0, "127.0.0.1", resolve));
+  baseUrl = "http://127.0.0.1:" + (servidor.address() as AddressInfo).port;
+});
+
+after(async () => {
+  if (servidor?.listening) {
+    await new Promise<void>((resolve, reject) => {
+      servidor!.close((err) => err ? reject(err) : resolve());
+    });
+  }
+  await fecharBanco();
+});
+
+describe("combate — várias fichas de uma membership", () => {
+  const base = "/api/campaigns/" + CAMPANHA_ID + "/encontros";
+
+  it("cria atores separados e congela duas fichas aprovadas do mesmo jogador", async () => {
+    const resposta = await requisicao("POST", base, {
+      requestId: "combate-multi-fichas-0001",
+      nome: "Duas fichas do mesmo jogador",
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_B },
+      ],
+    });
+    assert.equal(resposta.status, 201, await resposta.clone().text());
+    const corpo = await resposta.json() as {
+      encontro: {
+        id: string;
+        rodada: number;
+        ordem: string[];
+        participantes: { atorId: string; nome: string; tipo: string; refId: string; characterId?: string }[];
+        data: {
+          __xpPersonagens: Record<string, string>;
+          __xpRodadas: { rodada: number; completa: boolean; motivosIncompletude: string[] }[];
+        };
+      };
+    };
+    const { encontro } = corpo;
+    assert.equal(encontro.participantes.length, 2);
+    assert.equal(new Set(encontro.participantes.map((p) => p.atorId)).size, 2);
+    assert.equal(new Set(encontro.ordem).size, 2);
+    assert.deepEqual(
+      encontro.participantes.map((p) => [p.refId, p.characterId, encontro.data.__xpPersonagens[p.atorId]]),
+      [
+        [MEM_JOGADOR, CHAR_A, CHAR_A],
+        [MEM_JOGADOR, CHAR_B, CHAR_B],
+      ],
+    );
+    assert.deepEqual(
+      encontro.participantes.map((p) => p.nome).sort(),
+      ["Ficha A", "Ficha B"],
+    );
+    assert.equal(encontro.data.__xpRodadas[0].rodada, 1);
+
+    const primeiroAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
+    assert.equal(primeiroAvanco.status, 200, await primeiroAvanco.clone().text());
+    assert.equal((await primeiroAvanco.json() as { encontro: { rodada: number } }).encontro.rodada, 1);
+    const segundoAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
+    assert.equal(segundoAvanco.status, 200, await segundoAvanco.clone().text());
+    const rodadaSeguinte = await segundoAvanco.json() as {
+      encontro: { rodada: number; data: { __xpRodadas: { rodada: number; completa: boolean; motivosIncompletude: string[] }[] } };
+    };
+    assert.equal(rodadaSeguinte.encontro.rodada, 2);
+    assert.deepEqual(rodadaSeguinte.encontro.data.__xpRodadas.map((snapshot) => snapshot.rodada), [1, 2]);
+    assert.ok(!rodadaSeguinte.encontro.data.__xpRodadas[1].completa,
+      "a captura identifica a ausência do template de ficha no fixture, sem fingir snapshot completo");
+
+    const leituraJogador = await requisicao("GET", base + "/" + encontro.id, undefined, TOKEN_JOGADOR);
+    assert.equal(leituraJogador.status, 200, await leituraJogador.clone().text());
+    const encontroPublico = (await leituraJogador.json() as {
+      encontro: {
+        data?: unknown;
+        participantes: { atorId: string; characterId?: string }[];
+      };
+    }).encontro;
+    assert.equal(encontroPublico.data, undefined, "dados internos de XP não podem ser enviados ao jogador");
+    assert.ok(encontroPublico.participantes.every((p) => p.characterId === undefined),
+      "IDs reais das fichas não podem ser revelados no elenco público");
+    assert.ok(encontroPublico.participantes.every((p) => !p.atorId.includes(CHAR_A) && !p.atorId.includes(CHAR_B)),
+      "atores públicos são opacos e não incluem IDs de ficha");
+
+  });
+
+  it("rejeita uma ficha aprovada pertencente a outra membership", async () => {
+    const resposta = await requisicao("POST", base, {
+      requestId: "combate-multi-fichas-0002",
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_OUTRO },
+      ],
+    });
+    assert.equal(resposta.status, 422, await resposta.clone().text());
+    assert.equal((await resposta.json() as { erro: string }).erro, "personagem_jogador_invalido");
+  });
+
+  it("rejeita repetir a mesma ficha do mesmo jogador no elenco", async () => {
+    const resposta = await requisicao("POST", base, {
+      requestId: "combate-multi-fichas-0003",
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+      ],
+    });
+    assert.equal(resposta.status, 422, await resposta.clone().text());
+    assert.equal((await resposta.json() as { erro: string }).erro, "participante_duplicado");
+  });
+});

@@ -1,0 +1,1088 @@
+import { Router, type Response } from "express";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { getDb } from "../db/index.js";
+import { auditLogs, campaigns, characters, combatEncounters, memberships, users, xpLotes } from "../db/schema.js";
+import { requireAuth } from "../middleware/auth.js";
+import { requirePapel } from "../lib/permissoes.js";
+import { pontosSelados } from "../lib/pontos.js";
+import { aplicarXp } from "../lib/progressao.js";
+import { emitirCampanha } from "../lib/io.js";
+import { morteVigente } from "../lib/morte.js";
+import { lerEstadoVampiro } from "../lib/vampiros.js";
+import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import {
+  validarSnapshotAvaliacaoXpRodada,
+  type SnapshotAvaliacaoXpRodada,
+} from "../lib/xp-avaliacao-rodada.js";
+import {
+  calcularIndicadoresAutomaticosXp,
+  calcularRecompensaXp,
+  configuracaoXpRecompensaSchema,
+  type IndicadoresAutomaticosXp,
+  type ContribuicaoXpPersonagem,
+  type FatorRodadaXp,
+  type ResultadoCalculoXpRecompensa,
+} from "../lib/xp-recompensas.js";
+
+const db = getDb();
+export const xpRecompensasRouter = Router();
+xpRecompensasRouter.use(requireAuth);
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type TierXp = "boss" | "mvp" | "deus";
+type StatusPropostaXp = "pendente" | "rejeitada" | "aprovada";
+
+interface PropostaXpPersistida {
+  id: string;
+  requestId: string;
+  payloadHash: string;
+  status: StatusPropostaXp;
+  criadaEm: string;
+  criadaPor: string;
+  configuracaoRevisao: number;
+  desafio: { characterId: string; nome: string; tier: TierXp };
+  avaliacao: {
+    origem: "complemento_mestre" | "automatica_parcial";
+    fatoresRodada: FatorRodadaXp[];
+    justificativas: Record<string, string>;
+    indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
+    acoesObjetivoComSucesso?: Record<string, number>;
+    snapshotsRodada: Array<{ rodada: number; hash: string }>;
+  };
+  calculo: ResultadoCalculoXpRecompensa;
+  parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
+  ajuste?: { requestId: string; payloadHash: string; motivo: string; autorId: string; em: string };
+  rejeicao?: { requestId: string; payloadHash: string; motivo: string; autorId: string; em: string };
+  aprovacao?: { requestId: string; loteRequestId: string; em: string; totalXp: number };
+}
+
+const objeto = (valor: unknown): Record<string, unknown> | null =>
+  valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Record<string, unknown> : null;
+
+const numeroPositivo = z.number().finite().gt(0).max(1000);
+// Quantidade e impactoTatico são derivados no servidor a partir das
+// resoluções do combate. O cliente só pode completar os critérios que
+// ainda dependem de leitura contextual do Mestre.
+const valoresComplementaresSchema = z.object({
+  objetivos: z.number().finite().min(0).max(1_000_000_000),
+  momentoCritico: z.number().finite().min(0).max(1_000_000_000),
+  resultadoColetivo: z.number().finite().min(0).max(1_000_000_000),
+}).strict();
+
+const fatorRodadaSchema = z.object({
+  rodada: z.number().int().min(1).max(1000),
+  dificuldade: numeroPositivo,
+  risco: numeroPositivo,
+}).strict();
+
+const proporSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  encontroId: z.string().trim().min(1).max(100),
+  desafioCharacterId: z.string().trim().min(1).max(100),
+  fatoresRodada: z.array(fatorRodadaSchema).min(1).max(1000),
+  contribuicoes: z.array(z.object({
+    characterId: z.string().trim().min(1).max(100),
+    valores: valoresComplementaresSchema,
+    justificativa: z.string().trim().min(1).max(1000),
+  }).strict()).min(1).max(100),
+}).strict();
+
+const ajustarSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  motivo: z.string().trim().min(1).max(500),
+  parcelas: z.array(z.object({
+    characterId: z.string().trim().min(1).max(100),
+    quantidade: z.number().int().min(1).max(1_000_000),
+  }).strict()).min(1).max(100),
+}).strict();
+
+const decidirSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  motivo: z.string().trim().min(1).max(500).optional(),
+}).strict();
+
+function hashPayload(valor: unknown): string {
+  return createHash("sha256").update(JSON.stringify(valor)).digest("hex");
+}
+
+const cursorPropostasXpSchema = z.object({
+  updatedAt: z.number().int().nonnegative().safe(),
+  id: z.string().trim().min(1).max(100),
+}).strict();
+
+function decodificarCursorPropostasXp(valor: string) {
+  if (!/^[A-Za-z0-9_-]+$/.test(valor) || valor.length > 512) return null;
+  try {
+    const json = Buffer.from(valor, "base64url").toString("utf8");
+    if (Buffer.from(json, "utf8").toString("base64url") !== valor) return null;
+    const parsed = cursorPropostasXpSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function codificarCursorPropostasXp(encontro: typeof combatEncounters.$inferSelect): string {
+  return Buffer.from(JSON.stringify({
+    updatedAt: encontro.updatedAt.getTime(),
+    id: encontro.id,
+  }), "utf8").toString("base64url");
+}
+
+function erro(res: Response, status: number, mensagem: string, codigo?: string) {
+  return res.status(status).json({ erro: mensagem, ...(codigo ? { codigo } : {}) });
+}
+
+function settingsObjeto(settings: unknown): Record<string, unknown> {
+  return objeto(settings) ?? {};
+}
+
+function lerConfiguracao(settings: unknown): { revisao: number; configuracao: unknown } {
+  const xp = objeto(settingsObjeto(settings).xpRecompensas);
+  const revisao = xp && Number.isSafeInteger(xp.revisao) && Number(xp.revisao) >= 1
+    ? Number(xp.revisao) : 0;
+  return { revisao, configuracao: xp?.configuracao ?? null };
+}
+
+function propostaDoEncontro(data: unknown): PropostaXpPersistida | null {
+  const proposta = objeto(objeto(data)?.xpRecompensa);
+  if (!proposta || typeof proposta.id !== "string" || typeof proposta.status !== "string") return null;
+  return proposta as unknown as PropostaXpPersistida;
+}
+
+function participantesDoSnapshot(value: unknown): Array<{
+  atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
+}> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const p = objeto(item);
+    if (!p || typeof p.atorId !== "string" || typeof p.refId !== "string"
+      || (p.tipo !== "jogador" && p.tipo !== "npc")) return [];
+    return [{
+      atorId: p.atorId,
+      nome: typeof p.nome === "string" ? p.nome : p.atorId,
+      tipo: p.tipo,
+      refId: p.refId,
+      ...(typeof p.characterId === "string" ? { characterId: p.characterId } : {}),
+    }];
+  });
+}
+
+function avaliarSnapshotsXpEncontro(
+  dataValue: unknown,
+  participantes: ReturnType<typeof participantesDoSnapshot>,
+  rodadas: number,
+): {
+  ok: boolean;
+  motivo: string | null;
+  snapshots: SnapshotAvaliacaoXpRodada[];
+  encontrados: number;
+  invalidos: number;
+} {
+  const data = objeto(dataValue) ?? {};
+  const brutos = Array.isArray(data.__xpRodadas) ? data.__xpRodadas : [];
+  const snapshots = brutos.filter(validarSnapshotAvaliacaoXpRodada)
+    .sort((a, b) => a.rodada - b.rodada);
+  const invalidos = brutos.length - snapshots.length;
+  if (!Number.isSafeInteger(rodadas) || rodadas < 1 || brutos.length !== rodadas
+    || invalidos > 0 || snapshots.length !== rodadas
+    || snapshots.some((snapshot, index) => snapshot.rodada !== index + 1)) {
+    return { ok: false, motivo: "snapshots_xp_ausentes_ou_invalidos", snapshots, encontrados: brutos.length, invalidos };
+  }
+  const identidades = objeto(data.__xpPersonagens) ?? {};
+  const atoresEsperados = new Map(participantes.map((p) => [p.atorId, p]));
+  for (const snapshot of snapshots) {
+    if (!snapshot.completa || snapshot.participantes.length !== participantes.length) {
+      return { ok: false, motivo: "snapshot_xp_incompleto", snapshots, encontrados: brutos.length, invalidos };
+    }
+    const encontrados = new Map(snapshot.participantes.map((p) => [p.atorId, p]));
+    if (encontrados.size !== atoresEsperados.size) {
+      return { ok: false, motivo: "snapshot_xp_participantes_divergentes", snapshots, encontrados: brutos.length, invalidos };
+    }
+    for (const [atorId, participante] of atoresEsperados) {
+      const perfil = encontrados.get(atorId);
+      const characterIdEsperado = participante.tipo === "jogador"
+        ? identidades[atorId]
+        : participante.refId;
+      if (!perfil || perfil.tipo !== participante.tipo
+        || typeof characterIdEsperado !== "string"
+        || perfil.characterId !== characterIdEsperado
+        || (participante.characterId !== undefined && participante.characterId !== characterIdEsperado)) {
+        return { ok: false, motivo: "snapshot_xp_identidade_divergente", snapshots, encontrados: brutos.length, invalidos };
+      }
+    }
+  }
+  return { ok: true, motivo: null, snapshots, encontrados: brutos.length, invalidos };
+}
+
+function tierNpc(data: unknown): TierXp | null {
+  const reservado = objeto(data);
+  const metadata = objeto(reservado?.__npcTier);
+  const tier = metadata?.tier ?? reservado?.__npcTier;
+  return tier === "boss" || tier === "mvp" || tier === "deus" ? tier : null;
+}
+
+function desafioDefinitivamenteDerrotado(dataValue: unknown): boolean {
+  const data = objeto(dataValue);
+  if (!data) return false;
+  if (Object.prototype.hasOwnProperty.call(data, "__vampiro")) {
+    const estado = lerEstadoVampiro(data);
+    return !!estado && !!estado.caixaoDestruidoEm && !!morteVigente(data);
+  }
+  return !!morteVigente(data);
+}
+
+function buscarDesafioNaTx(
+  tx: Tx,
+  campaignId: string,
+  encontro: typeof combatEncounters.$inferSelect,
+  characterId: string,
+) {
+  const participante = participantesDoSnapshot(encontro.participantes)
+    .find((p) => p.tipo === "npc" && p.refId === characterId && p.atorId === "npc:" + characterId);
+  if (!participante) return { erro: "O desafio selecionado não pertence ao snapshot NPC deste encontro" } as const;
+  const personagem = tx.select().from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, true),
+  )).limit(1).get();
+  if (!personagem) return { erro: "NPC do desafio não encontrado nesta campanha" } as const;
+  const tier = tierNpc(personagem.data);
+  if (!tier) return { erro: "O NPC precisa estar classificado como Boss, MVP ou DEUS" } as const;
+  if (!desafioDefinitivamenteDerrotado(personagem.data)) {
+    return {
+      erro: "O desafio ainda não foi definitivamente derrotado; HP zero ou torpor de vampiro não bastam",
+      codigo: "desafio_nao_derrotado",
+    } as const;
+  }
+  // O marcador fica no próprio NPC e é gravado na mesma transação do
+  // ledger XP. Assim a derrota definitiva só pode gerar um lote, inclusive
+  // quando outro encontro recebe um ID diferente; não é preciso varrer o
+  // histórico completo de encontros a cada proposta.
+  const dadosPersonagem = objeto(personagem.data) ?? {};
+  const recompensaAnterior = objeto(dadosPersonagem.__xpRecompensaDefinitiva);
+  if (recompensaAnterior) {
+    return {
+      erro: "Este Boss/MVP/DEUS já teve recompensa aprovada nesta campanha; a derrota é definitiva e não pode ser explorada novamente",
+      codigo: "desafio_ja_recompensado",
+    } as const;
+  }
+  return { personagem, tier } as const;
+}
+
+function participantesComEvidencia(
+  snapshot: ReturnType<typeof participantesDoSnapshot>,
+  metricas: ReturnType<typeof resumirContribuicaoCombate>["participantes"],
+) {
+  return metricas.flatMap((metrica) => {
+    const realizouAcao = metrica.ataquesRegistrados > 0
+      || metrica.defesasTentadas > 0
+      || metrica.esquivasBemSucedidas > 0
+      || metrica.danoAbsorvido > 0
+      || metrica.movimentos > 0
+      || metrica.testesAcao > 0;
+    if (!realizouAcao) return [];
+    const vinculo = snapshot.find((p) =>
+      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
+        && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
+    );
+    return vinculo ? [{ metrica, membershipId: vinculo.refId }] : [];
+  });
+}
+
+function sucessosPorCategoriaXp(
+  acoesValue: unknown,
+  filtro: { characterId: string; atorIds: string[]; rodada?: number },
+): Record<string, number> {
+  const acoes = Array.isArray(acoesValue) ? acoesValue : [];
+  const contagens: Record<string, number> = {};
+  const ids = new Set<string>();
+  for (const raw of acoes) {
+    const acao = objeto(raw);
+    if (!acao || acao.tipo !== "teste" || acao.estado !== "decidida"
+      || acao.characterId !== filtro.characterId
+      || typeof acao.atorId !== "string" || !filtro.atorIds.includes(acao.atorId)
+      || (filtro.rodada !== undefined && acao.rodada !== filtro.rodada)
+      || typeof acao.requestId !== "string" || typeof acao.hash !== "string"
+      || typeof acao.categoria !== "string" || acao.categoria.length === 0
+      || !["acerto", "acerto_critico"].includes(String(acao.outcomeMestre))
+      || ids.has(acao.requestId)) continue;
+    ids.add(acao.requestId);
+    contagens[acao.categoria] = (contagens[acao.categoria] ?? 0) + 1;
+  }
+  return contagens;
+}
+
+function somarSucessosPorCategoriaXp(
+  acoes: unknown,
+  metricas: Array<{ characterId: string; atorIds: string[] }>,
+  rodada?: number,
+): Record<string, number> {
+  const total: Record<string, number> = {};
+  for (const metrica of metricas) {
+    const parciais = sucessosPorCategoriaXp(acoes, {
+      characterId: metrica.characterId,
+      atorIds: metrica.atorIds,
+      ...(rodada === undefined ? {} : { rodada }),
+    });
+    for (const [categoria, quantidade] of Object.entries(parciais)) {
+      total[categoria] = (total[categoria] ?? 0) + quantidade;
+    }
+  }
+  return total;
+}
+
+function gravarAuditoriaNaTx(
+  tx: Tx,
+  actorId: string,
+  campaignId: string,
+  action: string,
+  detail: unknown,
+  agora: Date,
+) {
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    actorId,
+    campaignId,
+    guildId: null,
+    action,
+    detail,
+    createdAt: agora,
+  }).run();
+}
+
+xpRecompensasRouter.get("/:campaignId/xp-recompensas/config", requirePapel("mestre"), (req, res) => {
+  const campanha = db.select().from(campaigns)
+    .where(eq(campaigns.id, req.params.campaignId)).limit(1).get();
+  if (!campanha) return erro(res, 404, "Campanha não encontrada");
+  const estado = lerConfiguracao(campanha.settings);
+  return res.json({
+    revisao: estado.revisao,
+    configuracao: estado.configuracao,
+    criterios: ["quantidade", "impactoTatico", "objetivos", "momentoCritico", "resultadoColetivo"],
+    exigeConfiguracaoExplicita: true,
+  });
+});
+
+xpRecompensasRouter.put("/:campaignId/xp-recompensas/config", requirePapel("mestre"), (req, res) => {
+  const parsed = configuracaoXpRecompensaSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ erro: "Configuração de XP inválida", detalhes: parsed.error.issues });
+  const campaignId = req.params.campaignId;
+  const agora = new Date();
+  const atualizada = db.transaction((tx) => {
+    const campanha = tx.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1).get();
+    if (!campanha) return null;
+    const settings = settingsObjeto(campanha.settings);
+    const anterior = lerConfiguracao(settings);
+    const novoEstado = { revisao: anterior.revisao + 1, configuracao: parsed.data };
+    tx.update(campaigns).set({
+      settings: { ...settings, xpRecompensas: novoEstado },
+      updatedAt: agora,
+    }).where(eq(campaigns.id, campaignId)).run();
+    gravarAuditoriaNaTx(tx, req.usuario!.id, campaignId, "campanha.xp_recompensas.configurada", {
+      revisaoAnterior: anterior.revisao,
+      revisaoNova: novoEstado.revisao,
+      configuracao: parsed.data,
+    }, agora);
+    return novoEstado;
+  });
+  if (!atualizada) return erro(res, 404, "Campanha não encontrada");
+  emitirCampanha(campaignId, "xp-recompensa:configurada", { revisao: atualizada.revisao });
+  return res.json({ ok: true, ...atualizada });
+});
+
+
+xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("mestre"), (req, res) => {
+  const campaignId = req.params.campaignId;
+  const encontros = db.select().from(combatEncounters).where(and(
+    eq(combatEncounters.campaignId, campaignId),
+    eq(combatEncounters.estado, "encerrado"),
+  )).orderBy(desc(combatEncounters.updatedAt)).limit(100).all();
+  const itens = encontros.map((encontro) => {
+    const snapshot = participantesDoSnapshot(encontro.participantes);
+    const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
+      const npc = db.select().from(characters).where(and(
+        eq(characters.id, p.refId),
+        eq(characters.campaignId, campaignId),
+        eq(characters.isNpc, true),
+      )).limit(1).get();
+      if (!npc) return [];
+      const tier = tierNpc(npc.data);
+      return tier ? [{
+        characterId: npc.id,
+        nome: npc.name,
+        tier,
+        derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data),
+      }] : [];
+    });
+    const proposta = propostaDoEncontro(encontro.data);
+    return {
+      id: encontro.id,
+      nome: encontro.nome ?? "Encontro sem nome",
+      rodada: encontro.rodada,
+      atualizadoEm: encontro.updatedAt,
+      desafios,
+      propostaStatus: proposta?.status ?? null,
+    };
+  });
+  return res.json({ encontros: itens });
+});
+
+xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evidencias", requirePapel("mestre"), (req, res) => {
+  const campanhaId = req.params.campaignId;
+  const encontro = db.select().from(combatEncounters).where(and(
+    eq(combatEncounters.id, req.params.encontroId),
+    eq(combatEncounters.campaignId, campanhaId),
+  )).limit(1).get();
+  if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
+  const data = objeto(encontro.data) ?? {};
+  const snapshot = participantesDoSnapshot(encontro.participantes);
+  const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
+  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes);
+  const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
+    membershipId: item.membershipId,
+    characterId: item.metrica.characterId,
+    nome: item.metrica.nome,
+    primeiraParticipacaoEm: item.metrica.primeiraAcaoEm,
+    indicadoresAutomaticos: calcularIndicadoresAutomaticosXp(item.metrica),
+    metricasObservadas: {
+      ataquesRegistrados: item.metrica.ataquesRegistrados,
+      ataquesBemSucedidos: item.metrica.ataquesBemSucedidos,
+      etapasD10: item.metrica.etapasD10,
+      etapasD10Passaram: item.metrica.etapasD10Passaram,
+      danoAplicado: item.metrica.danoAplicado,
+      danoRecebido: item.metrica.danoRecebido,
+      danoAbsorvido: item.metrica.danoAbsorvido,
+      defesasTentadas: item.metrica.defesasTentadas,
+      esquivasBemSucedidas: item.metrica.esquivasBemSucedidas,
+      testesAcao: item.metrica.testesAcao,
+      testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
+      acoesPorCategoria: item.metrica.acoesPorCategoria,
+      sucessosPorCategoria: sucessosPorCategoriaXp(data.acoes, {
+        characterId: item.metrica.characterId,
+        atorIds: item.metrica.atorIds,
+      }),
+      acoesObjetivoD10ComSucesso: sucessosPorCategoriaXp(data.acoes, {
+        characterId: item.metrica.characterId,
+        atorIds: item.metrica.atorIds,
+      }).objetivo ?? 0,
+      poderesUsados: item.metrica.poderesUsados,
+      sangueGasto: item.metrica.sangueGasto,
+      municaoConsumida: item.metrica.municaoConsumida,
+      municoesPorTipo: item.metrica.municoesPorTipo,
+      evidenciaContribuicaoMinima: {
+        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao,
+        reacao: item.metrica.defesasTentadas,
+        movimento: item.metrica.movimentos,
+        sangueConsumido: item.metrica.sangueGasto,
+        municaoConsumida: item.metrica.municaoConsumida,
+        poderesUsados: item.metrica.poderesUsados,
+      },
+      rodadas: item.metrica.rodadas,
+      movimentos: item.metrica.movimentos,
+      curaAplicada: item.metrica.curaAplicada,
+    },
+  }));
+  const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
+    const npc = db.select().from(characters).where(and(
+      eq(characters.id, p.refId),
+      eq(characters.campaignId, campanhaId),
+      eq(characters.isNpc, true),
+    )).limit(1).get();
+    if (!npc) return [];
+    const tier = tierNpc(npc.data);
+    return tier ? [{
+      characterId: npc.id,
+      nome: npc.name,
+      tier,
+      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data),
+    }] : [];
+  });
+  return res.json({
+    encontro: { id: encontro.id, nome: encontro.nome ?? "Encontro sem nome", estado: encontro.estado, rodada: encontro.rodada },
+    avaliacaoXp: {
+      snapshotsCompletos: avaliacaoXp.ok,
+      motivo: avaliacaoXp.motivo,
+      snapshotsEncontrados: avaliacaoXp.encontrados,
+      snapshotsInvalidos: avaliacaoXp.invalidos,
+      snapshotsEsperados: encontro.rodada,
+    },
+    snapshotsAvaliacaoXp: avaliacaoXp.snapshots,
+    evidencia: {
+      completa: resumo.completa,
+      motivoIncompleto: resumo.motivoIncompleto,
+      resolucoesLidas: resumo.resolucoesLidas,
+      resolucoesContadas: resumo.resolucoesContadas,
+      duplicatasIgnoradas: resumo.duplicatasIgnoradas,
+      resolucoesInvalidas: resumo.resolucoesInvalidas,
+      acoesLidas: resumo.acoesLidas,
+      acoesContadas: resumo.acoesContadas,
+      acoesDuplicadas: resumo.acoesDuplicadas,
+      acoesInvalidas: resumo.acoesInvalidas,
+    },
+    participantes,
+    desafios,
+    rodadasNecessarias: Array.from({ length: encontro.rodada }, (_, i) => i + 1),
+    evidenciaPorRodada: Array.from({ length: encontro.rodada }, (_, i) => {
+      const rodada = i + 1;
+      const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
+        rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
+        acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
+        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0,
+        municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
+      };
+      return {
+        ...metricasRodada,
+        sucessosPorCategoria: somarSucessosPorCategoriaXp(data.acoes, resumo.participantes, rodada),
+      };
+    }),
+  });
+});
+
+xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("mestre"), (req, res) => {
+  const campaignId = req.params.campaignId;
+  const limiteRaw = req.query.limite;
+  const cursorRaw = req.query.cursor;
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 100
+    || (cursorRaw !== undefined && typeof cursorRaw !== "string")) {
+    return erro(res, 400, "Paginação de propostas inválida", "paginacao_invalida");
+  }
+
+  const cursor = typeof cursorRaw === "string"
+    ? decodificarCursorPropostasXp(cursorRaw)
+    : null;
+  if (cursorRaw !== undefined && !cursor) {
+    return erro(res, 400, "Cursor de propostas inválido", "cursor_invalido");
+  }
+
+  const filtros = [
+    eq(combatEncounters.campaignId, campaignId),
+    eq(combatEncounters.estado, "encerrado"),
+    sql`json_type(${combatEncounters.data}, '$.xpRecompensa') = 'object'`,
+  ];
+  if (cursor) {
+    const dataCursor = new Date(cursor.updatedAt);
+    filtros.push(or(
+      lt(combatEncounters.updatedAt, dataCursor),
+      and(
+        eq(combatEncounters.updatedAt, dataCursor),
+        lt(combatEncounters.id, cursor.id),
+      ),
+    )!);
+  }
+  const linhas = db.select().from(combatEncounters)
+    .where(and(...filtros))
+    .orderBy(desc(combatEncounters.updatedAt), desc(combatEncounters.id))
+    .limit(limite + 1)
+    .all();
+  const temMais = linhas.length > limite;
+  const encontros = linhas.slice(0, limite);
+  const ultimo = encontros[encontros.length - 1];
+  return res.json({
+    propostas: encontros.flatMap((encontro) => {
+      const proposta = propostaDoEncontro(encontro.data);
+      return proposta ? [{
+        encontroId: encontro.id,
+        encontroNome: encontro.nome ?? "Encontro sem nome",
+        encontroRodada: encontro.rodada,
+        proposta,
+      }] : [];
+    }),
+    paginacao: {
+      limite,
+      temMais,
+      proximoCursor: temMais && ultimo ? codificarCursorPropostasXp(ultimo) : null,
+    },
+  });
+});
+
+/**
+ * As ações de Cura, Controle, Suporte, Objetivo e Interação vinculadas ao
+ * encontro têm tentativas, categoria, recursos e resultado final persistidos.
+ * A cura efetiva é medida pelo HP realmente aplicado. Ainda não existe uma
+ * fonte canônica para a magnitude dos efeitos não-HP, nem escala numérica
+ * adjudicada para converter os snapshots de combate em dificuldade/risco;
+ * esses complementos permanecem explícitos e justificados pelo Mestre.
+ */
+xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("mestre"), (req, res) => {
+  const parsed = proporSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ erro: "Dados da proposta inválidos", detalhes: parsed.error.issues });
+  const campaignId = req.params.campaignId;
+  const dados = parsed.data;
+  const payloadHash = hashPayload(dados);
+  const agora = new Date();
+
+  const resultado = db.transaction((tx) => {
+    const campanha = tx.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1).get();
+    if (!campanha) return { erro: "Campanha não encontrada", status: 404 } as const;
+    const estadoConfig = lerConfiguracao(campanha.settings);
+    const configValida = configuracaoXpRecompensaSchema.safeParse(estadoConfig.configuracao);
+    if (!configValida.success || estadoConfig.revisao < 1) {
+      return { erro: "Configure pesos, bases Boss/MVP/DEUS, multiplicadores e arredondamento antes de gerar propostas", codigo: "configuracao_xp_ausente", status: 409 } as const;
+    }
+
+    const encontro = tx.select().from(combatEncounters).where(and(
+      eq(combatEncounters.id, dados.encontroId),
+      eq(combatEncounters.campaignId, campaignId),
+    )).limit(1).get();
+    if (!encontro) return { erro: "Encontro não encontrado nesta campanha", status: 404 } as const;
+    if (encontro.estado !== "encerrado") {
+      return { erro: "O encontro precisa estar encerrado antes de gerar uma proposta", codigo: "encontro_nao_encerrado", status: 409 } as const;
+    }
+
+    const dataEncontro = objeto(encontro.data) ?? {};
+    const snapshot = participantesDoSnapshot(encontro.participantes);
+    const avaliacaoXp = avaliarSnapshotsXpEncontro(dataEncontro, snapshot, encontro.rodada);
+    const existente = propostaDoEncontro(dataEncontro);
+    if (existente) {
+      if (existente.requestId === dados.requestId && existente.payloadHash === payloadHash) {
+        return { replay: true, proposta: existente } as const;
+      }
+      return { erro: "Este encontro já possui proposta; ajuste, aprove ou rejeite a proposta existente", codigo: "proposta_existente", status: 409 } as const;
+    }
+    if (!avaliacaoXp.ok) {
+      return {
+        erro: "Os snapshots automáticos por rodada estão ausentes, incompletos ou divergentes; não é seguro criar proposta XP",
+        codigo: avaliacaoXp.motivo ?? "snapshots_xp_invalidos",
+        status: 409,
+      } as const;
+    }
+
+    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, dados.desafioCharacterId);
+    if ("erro" in desafio) {
+      return {
+        erro: desafio.erro,
+        codigo: "codigo" in desafio ? desafio.codigo : "desafio_invalido",
+        status: 409,
+      } as const;
+    }
+
+    const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes, dataEncontro.acoes);
+    if (!metricas.completa) {
+      return {
+        erro: "A evidência de combate está incompleta; corrija retenção/identidade das resoluções antes de propor XP",
+        codigo: metricas.motivoIncompleto ?? "evidencia_incompleta",
+        status: 409,
+      } as const;
+    }
+    if (dados.fatoresRodada.length !== encontro.rodada) {
+      return { erro: "Informe dificuldade e risco para todas as rodadas do encontro, sem lacunas", codigo: "fatores_rodada_incompletos", status: 409 } as const;
+    }
+
+    const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
+    const idsEsperados = new Set(candidatos.map((p) => p.metrica.characterId));
+    const idsRecebidos = new Set(dados.contribuicoes.map((p) => p.characterId));
+    if (idsRecebidos.size !== dados.contribuicoes.length
+      || idsRecebidos.size !== idsEsperados.size
+      || [...idsEsperados].some((id) => !idsRecebidos.has(id))) {
+      return {
+        erro: "Informe exatamente uma avaliação para cada personagem jogador com evidência; não omita nem duplique participantes",
+        codigo: "contribuicoes_incompletas",
+        status: 409,
+      } as const;
+    }
+
+    const contribuicoes: ContribuicaoXpPersonagem[] = [];
+    const justificativas: Record<string, string> = {};
+    const indicadoresAutomaticos: Record<string, IndicadoresAutomaticosXp> = {};
+    const acoesObjetivoComSucesso: Record<string, number> = {};
+    for (const entrada of dados.contribuicoes) {
+      const candidato = candidatos.find((p) => p.metrica.characterId === entrada.characterId);
+      if (!candidato || !candidato.metrica.primeiraAcaoEm) {
+        return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
+      }
+      const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+      indicadoresAutomaticos[entrada.characterId] = indicadores;
+      const sucessosCategoria = sucessosPorCategoriaXp(dataEncontro.acoes, {
+        characterId: candidato.metrica.characterId,
+        atorIds: candidato.metrica.atorIds,
+      });
+      const quantidadeAcoesObjetivoComSucesso = sucessosCategoria.objetivo ?? 0;
+      acoesObjetivoComSucesso[entrada.characterId] = quantidadeAcoesObjetivoComSucesso;
+      contribuicoes.push({
+        membershipId: candidato.membershipId,
+        characterId: candidato.metrica.characterId,
+        primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
+        valores: {
+          ...indicadores,
+          ...entrada.valores,
+          // Sucesso em uma ação D10 de categoria Objetivo prova a ação e
+          // seu resultado, não prova avanço/conclusão do objetivo do encontro.
+          // O critério numérico Objetivos permanece avaliação justificada do Mestre
+          // até existir evento canônico que registre a mudança do objetivo.
+        },
+      });
+      justificativas[entrada.characterId] = entrada.justificativa;
+    }
+
+    let calculo: ResultadoCalculoXpRecompensa;
+    try {
+      calculo = calcularRecompensaXp({
+        tier: desafio.tier,
+        configuracao: configValida.data,
+        fatoresRodada: dados.fatoresRodada,
+        contribuicoes,
+      });
+    } catch (e) {
+      const codigo = e && typeof e === "object" && "codigo" in e
+        ? String((e as { codigo: unknown }).codigo) : "calculo_invalido";
+      return { erro: e instanceof Error ? e.message : "Não foi possível calcular a recompensa", codigo, status: 409 } as const;
+    }
+
+    const proposta: PropostaXpPersistida = {
+      id: crypto.randomUUID(),
+      requestId: dados.requestId,
+      payloadHash,
+      status: "pendente",
+      criadaEm: agora.toISOString(),
+      criadaPor: req.usuario!.id,
+      configuracaoRevisao: estadoConfig.revisao,
+      desafio: { characterId: desafio.personagem.id, nome: desafio.personagem.name, tier: desafio.tier },
+      avaliacao: {
+        origem: "automatica_parcial",
+        fatoresRodada: dados.fatoresRodada,
+        justificativas,
+        indicadoresAutomaticos,
+        acoesObjetivoComSucesso,
+        snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
+          rodada: snapshot.rodada,
+          hash: snapshot.hash,
+        })),
+      },
+      calculo,
+    };
+    tx.update(combatEncounters).set({
+      data: { ...dataEncontro, xpRecompensa: proposta },
+      updatedAt: agora,
+    }).where(eq(combatEncounters.id, encontro.id)).run();
+    gravarAuditoriaNaTx(tx, req.usuario!.id, campaignId, "campanha.xp_recompensa.proposta_criada", {
+      encontroId: encontro.id,
+      propostaId: proposta.id,
+      requestId: dados.requestId,
+      tier: desafio.tier,
+      totalXp: calculo.totalXp,
+      personagens: calculo.parcelas.map((p) => ({ characterId: p.characterId, quantidade: p.quantidade })),
+      configuracaoRevisao: estadoConfig.revisao,
+      origemAvaliacao: proposta.avaliacao.origem,
+      indicadoresAutomaticos,
+      acoesObjetivoComSucesso,
+    }, agora);
+    return { replay: false, proposta } as const;
+  });
+
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta", resultado.codigo);
+  if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: dados.encontroId, status: "pendente" });
+  return res.status(resultado.replay ? 200 : 201).json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
+});
+
+xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/ajustar", requirePapel("mestre"), (req, res) => {
+  const parsed = ajustarSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ erro: "Ajuste inválido", detalhes: parsed.error.issues });
+  const campaignId = req.params.campaignId;
+  const agora = new Date();
+  const ajusteHash = hashPayload(parsed.data);
+
+  const resultado = db.transaction((tx) => {
+    const encontro = tx.select().from(combatEncounters).where(and(
+      eq(combatEncounters.id, req.params.encontroId),
+      eq(combatEncounters.campaignId, campaignId),
+    )).limit(1).get();
+    if (!encontro) return { erro: "Encontro não encontrado", status: 404 } as const;
+    const data = objeto(encontro.data) ?? {};
+    const proposta = propostaDoEncontro(data);
+    if (!proposta) return { erro: "Proposta não encontrada", status: 404 } as const;
+    if (proposta.ajuste?.requestId === parsed.data.requestId) {
+      if (proposta.ajuste.payloadHash === ajusteHash) return { proposta, replay: true } as const;
+      return { erro: "requestId de ajuste reutilizado com conteúdo diferente", codigo: "request_id_payload_divergente", status: 409 } as const;
+    }
+    if (proposta.status !== "pendente") return { erro: "Somente propostas pendentes podem ser ajustadas", status: 409 } as const;
+
+    const anterior = proposta.parcelasAjustadas ?? proposta.calculo.parcelas.map((p) => ({
+      membershipId: p.membershipId, characterId: p.characterId, quantidade: p.quantidade,
+    }));
+    const antesIds = anterior.map((p) => p.characterId).sort();
+    const novosIds = parsed.data.parcelas.map((p) => p.characterId).sort();
+    if (antesIds.length !== novosIds.length || antesIds.some((id, i) => id !== novosIds[i])
+      || new Set(novosIds).size !== novosIds.length) {
+      return { erro: "O ajuste deve preservar os personagens selecionados pelo cálculo", status: 400 } as const;
+    }
+    const membershipPorCharacter = new Map(anterior.map((p) => [p.characterId, p.membershipId]));
+    const parcelasAjustadas = parsed.data.parcelas.map((p) => ({
+      membershipId: membershipPorCharacter.get(p.characterId)!,
+      characterId: p.characterId,
+      quantidade: p.quantidade,
+    }));
+    const novaProposta: PropostaXpPersistida = {
+      ...proposta,
+      parcelasAjustadas,
+      ajuste: {
+        requestId: parsed.data.requestId,
+        payloadHash: ajusteHash,
+        motivo: parsed.data.motivo,
+        autorId: req.usuario!.id,
+        em: agora.toISOString(),
+      },
+    };
+    tx.update(combatEncounters).set({
+      data: { ...data, xpRecompensa: novaProposta },
+      updatedAt: agora,
+    }).where(eq(combatEncounters.id, encontro.id)).run();
+    gravarAuditoriaNaTx(tx, req.usuario!.id, campaignId, "campanha.xp_recompensa.ajustada", {
+      encontroId: encontro.id,
+      propostaId: proposta.id,
+      requestId: parsed.data.requestId,
+      motivo: parsed.data.motivo,
+      parcelas: parcelasAjustadas,
+    }, agora);
+    return { proposta: novaProposta, replay: false } as const;
+  });
+
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta", resultado.codigo);
+  if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "pendente" });
+  return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
+});
+
+xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/rejeitar", requirePapel("mestre"), (req, res) => {
+  const parsed = decidirSchema.safeParse(req.body);
+  if (!parsed.success) return erro(res, 400, "Informe requestId e motivo da rejeição");
+  const motivoRejeicao = parsed.data.motivo;
+  if (!motivoRejeicao) return erro(res, 400, "Informe requestId e motivo da rejeição");
+  const campaignId = req.params.campaignId;
+  const agora = new Date();
+  const rejeicaoHash = hashPayload(parsed.data);
+
+  const resultado = db.transaction((tx) => {
+    const encontro = tx.select().from(combatEncounters).where(and(
+      eq(combatEncounters.id, req.params.encontroId),
+      eq(combatEncounters.campaignId, campaignId),
+    )).limit(1).get();
+    if (!encontro) return { erro: "Encontro não encontrado", status: 404 } as const;
+    const data = objeto(encontro.data) ?? {};
+    const proposta = propostaDoEncontro(data);
+    if (!proposta) return { erro: "Proposta não encontrada", status: 404 } as const;
+    if (proposta.rejeicao?.requestId === parsed.data.requestId) {
+      if (proposta.rejeicao.payloadHash === rejeicaoHash) return { proposta, replay: true } as const;
+      return { erro: "requestId de rejeição reutilizado com conteúdo diferente", codigo: "request_id_payload_divergente", status: 409 } as const;
+    }
+    if (proposta.status !== "pendente") return { erro: "Somente propostas pendentes podem ser rejeitadas", status: 409 } as const;
+    const novaProposta: PropostaXpPersistida = {
+      ...proposta,
+      status: "rejeitada",
+      rejeicao: { requestId: parsed.data.requestId, payloadHash: rejeicaoHash, motivo: motivoRejeicao, autorId: req.usuario!.id, em: agora.toISOString() },
+    };
+    tx.update(combatEncounters).set({
+      data: { ...data, xpRecompensa: novaProposta },
+      updatedAt: agora,
+    }).where(eq(combatEncounters.id, encontro.id)).run();
+    gravarAuditoriaNaTx(tx, req.usuario!.id, campaignId, "campanha.xp_recompensa.rejeitada", {
+      encontroId: encontro.id,
+      propostaId: proposta.id,
+      requestId: parsed.data.requestId,
+      payloadHash: rejeicaoHash,
+      motivo: motivoRejeicao,
+    }, agora);
+    return { proposta: novaProposta, replay: false } as const;
+  });
+
+  if ("erro" in resultado) return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta", resultado.codigo);
+  if (!resultado.replay) emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "rejeitada" });
+  return res.json({ ok: true, replay: resultado.replay, proposta: resultado.proposta });
+});
+
+xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/aprovar", requirePapel("mestre"), (req, res) => {
+  const parsed = decidirSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ erro: "requestId inválido", detalhes: parsed.error.issues });
+  const campaignId = req.params.campaignId;
+  const requestId = parsed.data.requestId;
+  const agora = new Date();
+
+  const resultado = db.transaction((tx) => {
+    const campanha = tx.select().from(campaigns).where(eq(campaigns.id, campaignId)).limit(1).get();
+    if (!campanha) return { tipo: "falha", status: 404, erro: "Campanha não encontrada" } as const;
+    const encontro = tx.select().from(combatEncounters).where(and(
+      eq(combatEncounters.id, req.params.encontroId),
+      eq(combatEncounters.campaignId, campaignId),
+    )).limit(1).get();
+    if (!encontro) return { tipo: "falha", status: 404, erro: "Encontro não encontrado" } as const;
+    const data = objeto(encontro.data) ?? {};
+    const proposta = propostaDoEncontro(data);
+    if (!proposta) return { tipo: "falha", status: 404, erro: "Proposta não encontrada" } as const;
+
+    if (proposta.status === "aprovada" && proposta.aprovacao?.requestId === requestId) {
+      const lote = tx.select().from(xpLotes).where(and(
+        eq(xpLotes.campaignId, campaignId),
+        eq(xpLotes.requestId, proposta.aprovacao.loteRequestId),
+      )).limit(1).get();
+      if (lote) return { tipo: "repetido", totalXp: lote.totalXp, parcelas: lote.itens } as const;
+    }
+    if (proposta.status !== "pendente") {
+      return { tipo: "falha", status: 409, erro: "A proposta não está pendente de aprovação" } as const;
+    }
+    if (encontro.estado !== "encerrado") {
+      return { tipo: "falha", status: 409, erro: "O encontro não está encerrado" } as const;
+    }
+
+    const estadoConfig = lerConfiguracao(campanha.settings);
+    if (estadoConfig.revisao !== proposta.configuracaoRevisao) {
+      return { tipo: "falha", status: 409, erro: "A configuração da campanha mudou após a proposta; gere uma nova proposta" } as const;
+    }
+    const snapshotAtual = avaliarSnapshotsXpEncontro(
+      data, participantesDoSnapshot(encontro.participantes), encontro.rodada,
+    );
+    const hashesSnapshotAtual = snapshotAtual.snapshots.map((snapshot) => ({
+      rodada: snapshot.rodada, hash: snapshot.hash,
+    }));
+    if (!snapshotAtual.ok
+      || !Array.isArray(proposta.avaliacao?.snapshotsRodada)
+      || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
+      return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
+    }
+    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId);
+    if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
+      return { tipo: "falha", status: 409, erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
+    }
+
+    const parcelas = proposta.parcelasAjustadas ?? proposta.calculo.parcelas.map((p) => ({
+      membershipId: p.membershipId, characterId: p.characterId, quantidade: p.quantidade,
+    }));
+    if (parcelas.length === 0 || parcelas.some((p) => !Number.isSafeInteger(p.quantidade) || p.quantidade <= 0)
+      || new Set(parcelas.map((p) => p.characterId)).size !== parcelas.length
+      || new Set(parcelas.map((p) => p.membershipId)).size !== parcelas.length) {
+      return { tipo: "falha", status: 409, erro: "Rateio ajustado inválido ou com mais de uma ficha por jogador" } as const;
+    }
+
+    const planos: Array<{ characterId: string; membershipId: string; quantidade: number; dados: Record<string, unknown> }> = [];
+    for (const parcela of parcelas) {
+      const personagem = tx.select().from(characters).where(eq(characters.id, parcela.characterId)).limit(1).get();
+      if (!personagem || personagem.campaignId !== campaignId || personagem.isNpc
+        || personagem.membershipId !== parcela.membershipId || personagem.status === "arquivado") {
+        return { tipo: "falha", status: 409, erro: "Ficha deixou de pertencer à campanha/membership da proposta ou está arquivada" } as const;
+      }
+      const dados = objeto(personagem.data) ?? {};
+      if (!pontosSelados(dados)) {
+        return { tipo: "falha", status: 409, erro: "Ficha sem selo de pontos; não pode receber XP" } as const;
+      }
+      if (morteVigente(dados)) {
+        return { tipo: "falha", status: 409, erro: "Personagem com morte vigente não pode receber esta recompensa" } as const;
+      }
+      const membership = tx.select().from(memberships).where(and(
+        eq(memberships.id, parcela.membershipId),
+        eq(memberships.campaignId, campaignId),
+      )).limit(1).get();
+      if (!membership) {
+        return { tipo: "falha", status: 409, erro: "Membership histórica da participação não foi encontrada nesta campanha" } as const;
+      }
+      planos.push({ characterId: personagem.id, membershipId: parcela.membershipId, quantidade: parcela.quantidade, dados });
+    }
+
+    const [autor] = tx.select({ displayName: users.displayName, username: users.username })
+      .from(users).where(eq(users.id, req.usuario!.id)).limit(1).all();
+    const autorNome = autor?.displayName || autor?.username || "Mestre";
+    const totalXp = planos.reduce((soma, p) => soma + p.quantidade, 0);
+    if (!Number.isSafeInteger(totalXp) || totalXp <= 0) {
+      return { tipo: "falha", status: 409, erro: "Total XP inválido" } as const;
+    }
+    const loteRequestId = "xp-encontro-" + encontro.id;
+    const payloadHash = hashPayload({
+      encontroId: encontro.id,
+      propostaId: proposta.id,
+      configuracaoRevisao: proposta.configuracaoRevisao,
+      itens: planos.map(({ characterId, quantidade }) => ({ characterId, quantidade }))
+        .sort((a, b) => a.characterId.localeCompare(b.characterId)),
+    });
+    const loteExistente = tx.select().from(xpLotes).where(and(
+      eq(xpLotes.campaignId, campaignId),
+      eq(xpLotes.requestId, loteRequestId),
+    )).limit(1).get();
+    if (loteExistente) {
+      if (loteExistente.payloadHash !== payloadHash) {
+        return { tipo: "falha", status: 409, erro: "Já existe lançamento diferente vinculado a este encontro" } as const;
+      }
+      return { tipo: "repetido", totalXp: loteExistente.totalXp, parcelas: loteExistente.itens } as const;
+    }
+
+    const dadosDesafio = objeto(desafio.personagem.data) ?? {};
+    const marcadorDesafio = {
+      campanhaId: campaignId,
+      encontroId: encontro.id,
+      propostaId: proposta.id,
+      tier: proposta.desafio.tier,
+      aprovadoEm: agora.toISOString(),
+      loteRequestId,
+    };
+    const atualizacaoDesafio = tx.update(characters).set({
+      data: { ...dadosDesafio, __xpRecompensaDefinitiva: marcadorDesafio },
+      updatedAt: agora,
+    }).where(and(
+      eq(characters.id, proposta.desafio.characterId),
+      eq(characters.campaignId, campaignId),
+      eq(characters.isNpc, true),
+    )).run();
+    if (atualizacaoDesafio.changes !== 1) {
+      return { tipo: "falha", status: 409, erro: "O desafio mudou ou saiu da campanha antes de selar a recompensa" } as const;
+    }
+
+    const itensAplicados: Array<{ characterId: string; quantidade: number; saldoResultante: number }> = [];
+    for (const plano of planos) {
+      const aplicado = aplicarXp(plano.dados, plano.quantidade, {
+        tipo: "concessao",
+        motivo: "Recompensa pela derrota de " + proposta.desafio.tier.toUpperCase() + " " + proposta.desafio.nome + " no encontro " + (encontro.nome ?? encontro.id),
+        autorId: req.usuario!.id,
+        autorNome,
+        loteRequestId,
+      });
+      tx.update(characters).set({ data: aplicado.dados, updatedAt: agora })
+        .where(eq(characters.id, plano.characterId)).run();
+      itensAplicados.push({
+        characterId: plano.characterId,
+        quantidade: plano.quantidade,
+        saldoResultante: aplicado.estado.saldo,
+      });
+    }
+
+    tx.insert(xpLotes).values({
+      id: crypto.randomUUID(),
+      campaignId,
+      requestId: loteRequestId,
+      payloadHash,
+      motivo: "N-XP-1 — " + proposta.desafio.tier.toUpperCase() + " " + proposta.desafio.nome + " — encontro " + encontro.id,
+      itens: itensAplicados,
+      totalPersonagens: itensAplicados.length,
+      totalXp,
+      createdBy: req.usuario!.id,
+      createdAt: agora,
+    }).run();
+
+    const propostaAprovada: PropostaXpPersistida = {
+      ...proposta,
+      status: "aprovada",
+      aprovacao: { requestId, loteRequestId, em: agora.toISOString(), totalXp },
+    };
+    tx.update(combatEncounters).set({
+      data: { ...data, xpRecompensa: propostaAprovada },
+      updatedAt: agora,
+    }).where(eq(combatEncounters.id, encontro.id)).run();
+    gravarAuditoriaNaTx(tx, req.usuario!.id, campaignId, "campanha.xp_recompensa.aprovada", {
+      encontroId: encontro.id,
+      propostaId: proposta.id,
+      requestId,
+      loteRequestId,
+      totalXp,
+      itens: itensAplicados,
+    }, agora);
+    return { tipo: "ok", totalXp, parcelas: itensAplicados } as const;
+  });
+
+  if (resultado.tipo === "falha") return erro(res, typeof resultado.status === "number" ? resultado.status : 409, typeof resultado.erro === "string" ? resultado.erro : "Erro ao processar proposta");
+  if (resultado.tipo === "ok") {
+    for (const item of resultado.parcelas) emitirCampanha(campaignId, "personagens:atualizados", { characterId: item.characterId });
+    emitirCampanha(campaignId, "xp-recompensa:atualizada", { encontroId: req.params.encontroId, status: "aprovada", totalXp: resultado.totalXp });
+  }
+  return res.json({ ok: true, replay: resultado.tipo === "repetido", totalXp: resultado.totalXp, parcelas: resultado.parcelas });
+});

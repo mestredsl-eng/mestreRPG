@@ -257,6 +257,16 @@ jobs:
           npm run test:editor-cartografico-http --workspace servidor
       - name: Testes de integridade do pacote de marcadores e ocorrências de morte
         run: npx tsx --test servidor/testes/map-markers.test.ts
+      - name: Testes unitários dos snapshots factuais XP por rodada (N-XP-1)
+        run: npx tsx --test servidor/testes/xp-avaliacao-rodada.test.ts
+      - name: Testes unitários de evidência de contribuição XP por combate (N-XP-1)
+        run: npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts
+      - name: Testes do cálculo/configuração de recompensas XP (N-XP-1)
+        run: npx tsx --test servidor/testes/xp-recompensas.test.ts
+      - name: Homologação HTTP/SQLite do fluxo de recompensas XP (N-XP-1)
+        run: npx tsx --test servidor/testes/xp-recompensas-http.test.ts
+      - name: Homologação HTTP/SQLite de várias fichas por jogador em combate (#567)
+        run: npx tsx --test servidor/testes/combate-participantes-http.test.ts
       - name: Testes unitários do resolvedor de combate e imunidade por material (#522 C3)
         run: npx tsx --test servidor/testes/combate-ataque.test.ts
       - name: Testes unitários das declarações portáteis de cena C4

@@ -1,0 +1,183 @@
+# Contrato — N-XP-1: sugestão de XP para desafios Boss/MVP/DEUS
+
+Target release: v1.1.4  
+Refs #522, #286
+
+> **Escopo atual da PR (#567): fluxo N-XP-1 com evidência de combate parcialmente automatizada.** Além da configuração de XP por campanha, cálculo/rateio, proposta, ajuste/rejeição/aprovação e concessão idempotente pelo ledger canônico, a PR liga ações D10 TEST-1 ao encontro com ator/ficha/rodada/requestId/hash, registra resultado final do Mestre e consumo real de Poder/Sangue, e captura HP efetivamente recuperado quando o Mestre aprova uma ação de Cura/Suporte e aplica recuperação a participante. A evidência também apresenta fatos por rodada. Ainda dependem de julgamento do Mestre a avaliação de objetivos, momento crítico, resultado coletivo e escala numérica de dificuldade/risco; controle/suporte sem efeito mecânico canônico têm tentativa/resultado registrados, mas nenhuma magnitude fictícia é atribuída.
+
+## Objetivo
+Calcular uma recompensa sugerida pelo sistema para desafios Boss/MVP/DEUS, mas só conceder XP após confirmação explícita do Mestre, usando a progressão e o ledger atuais.
+
+## Reuso obrigatório
+Progressão XP, ledger/histórico, encontros e iniciativa C1, cadeia C2–C4, tier NPC, personagens, participação/ações persistidas e permissões do Mestre.
+
+## Escopo
+1. Auditar os eventos de encontro/combate e as ações persistidas para definir contribuição legítima, não mera presença.
+2. Produzir uma proposta explicável por participante: motivo, contribuição reconhecida, faixa/valor sugerido, desafio e estado pendente.
+3. Apresentar a proposta ao Mestre para aprovar, ajustar ou rejeitar; nenhuma concessão é automática.
+4. Na aprovação, lançar XP pelo serviço canônico de progressão e ledger; operação transacional, auditável e idempotente.
+5. Identificar a recompensa por encontro/desafio/participante para impedir replay e duplicação.
+6. Aplicar controles anti-farm contra alternância artificial de personagens, dano combinado entre aliados, participação artificial, repetição de ações sem oportunidade/impacto válido e encontros sem risco real. Não presumir reaparecimento do mesmo NPC: a morte é definitiva conforme as regras de cada natureza; em vampiros, só ocorre com a destruição do caixão.
+7. Não premiar personagem morto/inelegível quando regras existentes vedarem a progressão; preservar histórico e justificar rejeições.
+
+## Limites
+Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. Não inventar tabela numérica: derivar sugestão do sistema de XP atual e de contrato TG, deixando parâmetros sem fonte formal bloqueados para adjudicação. O Mestre conserva a decisão final.
+
+## Aceite
+- Propostas para Boss, MVP e DEUS com trilha de cálculo.
+- Sem alteração de XP antes da confirmação; rejeitar/editar não altera saldo.
+- Aprovação repetida/replay não duplica lançamento.
+- Testes de participação, múltiplos personagens/contas, farm, encontro repetido e isolamento de campanha.
+- Builds e regressões de XP/combate verdes; FILHO/INTER/TG aprovam.
+
+Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos serviços de XP.
+
+## Evidência observável de combate já disponível
+- `servidor/src/lib/xp-contribuicao-combate.ts`: função pura `resumirContribuicaoCombate` lê os snapshots de participantes e as resoluções persistidas; agrupa por characterId e calcula contagens auditáveis de ataques, etapas D10, dano efetivamente aplicado a HP, dano recebido, dano absorvido por proteção/armadura, defesas/esquivas, movimentos por rodada, rodadas e janela temporal. O dano absorvido é validado por `bruto - proteção = final` (limitado ao bruto); imunidade de espécie não é convertida em proteção.
+- Retry com requestId é contado uma vez. Resolução legada sem requestId é preservada como linha separada, mas marca a evidência `resolucoes_sem_request_id` como incompleta; não se usa heurística temporal que possa apagar um ataque legítimo. Movimentos agora são persistidos também em `combat_encounters.data.acoes`, com requestId/hash determinístico, ator, characterId efetivamente resolvido, rodada e instante; repetição idêntica é replay e conflito de payload não gera segunda ação.
+- A retenção atual limita `combat_encounters.data.resolucoes` a 500; encontro que atinge esse teto fica `resolucoes_no_limite_retencao` e não pode gerar proposta automática como evidência completa.
+- O módulo de evidência não concede XP nem aplica bônus por morte/último golpe. A concessão permanece separada no fluxo de aprovação Mestre.
+- `servidor/testes/xp-contribuicao-combate.test.ts` cobre dano aplicado vs. dano bruto, retry, participação por rodada, ausência de atribuição por último golpe, ausência de requestId e truncamento.
+- Uma membership pode aparecer em resoluções com personagens distintos: cada ficha mantém métrica separada e conserva o mesmo `atorId`/membership como vínculo. Essa evidência não soma personagens nem marca a membership como ambígua; a etapa de cálculo futura deve ranquear as fichas e selecionar somente a de maior contribuição (empate: primeira participação), conforme ruling do Dono.
+- A CI da branch inclui `npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts`.
+
+**Limite declarado:** o snapshot de participantes preserva membershipId para jogadores, não um userId histórico imutável por resolução. O serviço futuro deve resolver/registrar identidade anti-farm de forma consistente no momento da proposta; não fundir automaticamente personagens apenas por nome nem confiar em titularidade atual para reescrever fatos passados.
+
+## Auditoria de reuso — 2026-12-14
+
+### Evidência persistida que já existe
+- `combat_encounters` guarda participantes como snapshot com `atorId`, tipo e refId, além de campanha, estado, rodada e ordem. Não premiar apenas essa presença.
+- `combat_encounters.data.resolucoes` guarda até 500 resoluções de ataque: `atacante.characterId`, `alvo.characterId`, IDs de ator, rodada, timestamp, tipo/arma, cada etapa D10, sucesso, defesa/esquiva, imunidade, dano e `danoHp.antes/depois/morte`. A escrita da resolução, economia e HP ocorre na mesma transação de ataque.
+- `combat_encounters.data.economia` mantém por ator flags de ação/reação e limita ações por rodada; é útil para anti-farm/replay, mas não é em si prova suficiente de contribuição.
+- `audit_logs` contém declarações C4 e eventos de combate; usar somente quando a resolução não trouxer evidência direta, nunca somar eventos duplicados do mesmo ataque.
+- Progressão já tem `characters.data.__xp`, `aplicarXp()` e `xp_lotes`; `POST /xp-lote` implementa tudo-ou-nada, Mestre-only, hash de payload, requestId, ledger e auditoria. A proposta aprovada deve chamar o mesmo serviço, não criar ledger novo.
+- Os eventos de ledger já aceitam `loteRequestId` e `sessaoId`; isso permite vincular concessão ao desafio e à sessão sem nova tabela financeira.
+
+### Contribuição que pode ser calculada sem inferir intenção
+A proposta pode descrever, por personagem:
+1. ataques efetivamente resolvidos e aprovados por rodada;
+2. etapas D10 concluídas e resultados persistidos;
+3. dano final efetivamente aplicado ao alvo (não o bruto antes de armadura);
+4. dano bruto efetivamente absorvido pela proteção/armadura do defensor, sem contar proteção excedente ao bruto nem imunidade passiva de espécie;
+5. defesa/esquiva efetiva e dano evitado quando a resolução gravada o comprovar;
+5. participação distribuída ao longo de rodadas, evitando que um único último golpe determine a recompensa;
+6. vínculo do personagem ao ator e campanha no snapshot original.
+
+Regras de proteção:
+- Duplicatas/replay são deduplicados por resolução/requestId; não contar retry.
+- A mesma conta usando personagens alternados precisa ser agrupada para análise anti-farm sem fundir os saldos de personagem.
+- NPC, jogador, Mestre que controla NPC e personagem arquivado/morto devem ser distinguidos pelo snapshot e status efetivo ao aprovar.
+- Encontro encerrado, tier e campanha devem ser revalidados no momento da aprovação; o tier não pode ser alterado retroativamente para aumentar proposta.
+- Nenhuma pontuação pode usar apenas presença, iniciativa ou último golpe como critério exclusivo.
+
+### Lacunas e ruling
+- Não existe hoje uma tabela oficial de valores/coeficientes XP por tier Boss/MVP nem regra adjudicada que converta dano, testes ou objetivos em XP. Portanto a implementação não deve criar pesos ou pisos/tetos arbitrários.
+- A primeira entrega segura pode registrar contribuição explicável e devolver estado `aguardando_parametros` quando a campanha não tiver configuração oficial aprovada. A aprovação do Mestre não pode transformar uma sugestão sem cálculo válido em lançamento automático.
+- A proposta deve congelar o snapshot da evidência e a versão do cálculo, com requestId idempotente, para que retry/reabertura do encontro não altere a base histórica.
+
+### Dependências
+- A taxonomia comum/Boss/MVP/DEUS e o endpoint Mestre-only estão sendo implementados em #566. A PR pode avançar na auditoria/prova de contribuição; a elegibilidade financeira Boss/MVP/DEUS depende de #566 validada e parâmetros TG/Dono.
+- Boss, MVP e DEUS são elegíveis à recompensa de XP, incluindo Cain, e seguem os mesmos critérios de contribuição, dificuldade e risco. A ordem das recompensas-base está adjudicada: **Boss < MVP < DEUS**. Os valores absolutos e as diferenças/multiplicadores numéricos ainda não foram definidos.
+
+## Implementação funcional adicionada nesta PR
+
+- Configuração Mestre-only em `campaigns.settings.xpRecompensas`, versionada por revisão. Exige os cinco pesos não negativos e soma positiva, bases inteiras positivas com Boss < MVP < DEUS, multiplicadores positivos de dificuldade/risco e regra de arredondamento explicitamente selecionada. Não existe preset nem valor padrão.
+- Motor puro `servidor/src/lib/xp-recompensas.ts`: normaliza os pesos; usa médias dos fatores informados por rodada; escolhe somente uma ficha por membership, pela maior pontuação e, no empate, primeira participação; distribui XP inteiro pelo método dos maiores restos com desempate cronológico e ID imutável.
+- Rotas Mestre-only em `servidor/src/routes/xp-recompensas.ts`: configurar, listar encontros fechados, consultar evidência, criar proposta pendente, ajustar distribuição com motivo, rejeitar e aprovar.
+- A proposta congela desafio/tier, versão da configuração, fatores e justificativas; fica em `combat_encounters.data.xpRecompensa`. Mudança de configuração invalida a aprovação da proposta antiga.
+- A aprovação revalida campanha, encerramento, tier e derrota definitiva, elegibilidade das fichas, selo de pontos e associação histórica personagem/membership. A concessão usa `aplicarXp()`, `xp_lotes`, auditoria e transação única; requestId determinístico do encontro impede duplicação/replay.
+- Para Vampiros, HP zero/torpor não qualificam: exige caixão destruído e morte vigente. NPC precisa pertencer ao snapshot NPC do encontro e estar classificado Boss/MVP/DEUS pelo marcador canônico.
+- A tela Mestre está na aba **Recompensas XP** da campanha; permite editar parâmetros, examinar evidência, criar proposta, ajustar, rejeitar e aprovar.
+- A Mesa Virtual permite vincular explicitamente testes D10 TEST-1 a encontro ativo. O servidor valida ator/personagem no snapshot, turno e economia; registra tentativa pendente e só a contabiliza após rolagem real. A decisão final do Mestre substitui a faixa sugerida no cálculo de êxito.
+- Ações vinculadas preservam categoria (cura, controle, suporte, objetivo, interação etc.), rodada, requestId/hash, sucesso/resultado e recursos realmente debitados. Sem vínculo a um encontro, o teste segue como teste comum de sessão e não entra no XP.
+- Cura/recuperação é conectada ao endpoint canônico de HP: somente após decisão final de sucesso do Mestre em Cura/Suporte, e aplicada a alvo participante do mesmo encontro, o sistema registra o delta inteiro de HP realmente recuperado (respeitando máximo e histórico). A mesma ação não pode ser aplicada duas vezes.
+- A projeção das métricas apresenta por rodada ataques, defesas, testes D10/êxitos, movimentos, dano, absorção, cura aplicada, Poderes/Sangue e personagens atuantes. Metadados de hash/requestId do vínculo permanecem no servidor; a Mesa recebe apenas encontro e resultado público da cura.
+- Testes unitários cobrem configuração obrigatória, ordem dos tiers, ausência de defaults, seleção por membership, desempate cronológico, arredondamento e maiores restos; testes de evidência cobrem ações D10, decisão divergente do Mestre, uso de Poder/Sangue e cura; homologação HTTP/SQLite cobre indicadores automáticos e evidência por rodada.
+
+### Limites reais que ainda impedem automação integral
+
+- A evidência automática validada cobre ataques tentados, defesas/esquivas, movimentos efetivamente gastos e testes D10 TEST-1 vinculados explicitamente ao encontro. A quantidade é calculada no servidor por ataque + defesa + movimento + ação D10 válida; esquiva faz parte da defesa e não duplica a contagem.
+- O impacto de HP observável é calculado como dano realmente aplicado + absorção efetiva por proteção + HP realmente recuperado em ação de Cura/Suporte aprovada pelo Mestre. O cliente não envia esses valores. Cura sem decisão final de sucesso, sem alvo participante ou repetida é recusada; o HP real, o evento de encontro e a metadata do teste são gravados na mesma transação.
+- Controle, suporte, objetivos e interação podem ser registrados como tentativas D10 autorizadas com resultado final, rodada e recursos utilizados. Contudo, a magnitude de buff/debuff/controle, avanço/conclusão de objetivos, momento crítico e resultado coletivo ainda não possuem um modelo de efeito/atribuição canônico que permita quantificação automática sem julgamento. Eles permanecem complementos justificados do Mestre.
+- Dificuldade e risco continuam com fatores numéricos por rodada informados pelo Mestre. A API e a tela mostram os fatos observados por rodada (participantes atuantes, ataques, defesas, testes, êxitos, movimentos, dano, absorção, cura e recursos). A fórmula, normalização, escalas e coeficientes numéricos não foram adjudicados; não se convertem esses fatos em multiplicadores inventados.
+- A proposta identifica a origem como `automatica_parcial` e congela indicadores objetivos, avaliação contextual do Mestre, fatores por rodada e revisão da configuração. O saldo permanece inalterado até aprovação explícita.
+- Portanto, a instrumentação de ataques, defesa, movimento, ações D10 vinculadas, uso de Poder/Sangue e cura efetiva está implementada; **a pontuação integral automática, a quantificação dos efeitos de controle/suporte/objetivos e a derivação automática de dificuldade/risco ainda não estão concluídas**.
+- A seleção por membership respeita o snapshot e não soma fichas diferentes; a regra de seleção posterior permanece maior contribuição e, em empate exato, primeira participação cronológica.
+
+## Decisões do Dono — quiz de XP (2026-12-19)
+
+### Elegibilidade e morte
+- **Condição para gerar recompensa:** só existe proposta de XP quando o Boss/MVP/DEUS é definitivamente derrotado. Encerrar, interromper, abandonar ou perder o encontro sem a derrota definitiva do desafio não habilita recompensa de XP por este contrato. Para Vampiros, a derrota só é definitiva com a destruição do caixão; HP zero/torpor isoladamente não habilitam a recompensa.
+- NPCs das categorias **Boss, MVP e DEUS**, incluindo **Cain**, são elegíveis e seguem os mesmos critérios de contribuição, dificuldade e risco. A exclusão anterior de DEUS/Cain está revogada.
+- **DEUS possui recompensa-base superior à de Boss e MVP.** Ainda não há valor, percentual ou multiplicador definido para essa superioridade.
+- A morte do mesmo indivíduo é definitiva: não aplicar cooldown ou redução progressiva por reaparecimento/derrota repetida do mesmo Boss/MVP.
+- Para vampiros, HP zero ou derrota não significam morte definitiva; o vampiro só morre quando seu caixão é destruído. A elegibilidade deve respeitar o estado canônico de torpor/morte.
+
+### Contribuição individual e distribuição
+- A recompensa é calculada individualmente conforme a contribuição de cada jogador.
+- Entram na avaliação: dano causado; cura/recuperação; proteção/dano absorvido; controle/enfraquecimento; suporte/benefícios; cumprimento dos objetivos do encontro.
+- Os pesos variam conforme o impacto real da contribuição naquele encontro. Avaliar quantidade mensurável, efeito tático, avanço/conclusão dos objetivos, momento crítico e impacto no resultado coletivo.
+- A recompensa total do encontro combina categoria (Boss/MVP/DEUS), dificuldade e risco; depois é distribuída proporcionalmente à contribuição dos participantes.
+- Dificuldade e risco são calculados automaticamente a partir dos personagens e inimigos, considerando nível/geração/categoria, quantidades, HP/armadura/defesas/resistências, ataques/dano/atributos/poderes, recursos e condições atuais, capacidades especiais/imunidades/fraquezas.
+- Recalcular dificuldade e risco a cada rodada. Para consolidar o encontro, usar a média da dificuldade e a média do risco de todas as rodadas, preservando o histórico por rodada.
+
+### Limite por jogador
+- Cada jogador pode receber XP por apenas um personagem em cada encontro.
+- Se controlar mais de um personagem, recebe o personagem com maior contribuição.
+- Em empate exato, recebe o personagem que participou primeiro do encontro, pela ordem cronológica registrada.
+- Não somar contribuições de vários personagens para formar uma recompensa única, nem conceder XP a mais de um personagem do mesmo jogador.
+
+### Ações contabilizadas
+- Só contam ações realizadas durante o combate; preparação pré-combate não entra na contribuição.
+- Contam ações ofensivas e não ofensivas, incluindo movimentação, esquiva, defesa, interação e ações táticas.
+- Toda tentativa legítima conta mesmo sem efeito, com contribuição mínima maior que zero. Uma tentativa legítima é permitida pelas regras, consome uma ação/oportunidade real, usa o recurso exigido quando aplicável e tem alvo/objetivo válido. Tentativas repetidas também contam quando cada execução é permitida.
+- A contribuição mínima de uma tentativa sem efeito varia conforme o tipo de ação, a oportunidade consumida e os recursos exigidos; não há valor numérico adjudicado.
+- Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam.
+
+### Resoluções técnicas complementares — sem nova decisão de regra
+
+- O saldo e o histórico continuam no domínio canônico `__xp`; a concessão deve reutilizar o serviço/lote/ledger existente, Mestre-only, com transação, auditoria e idempotência. Não criar XP, moeda ou ledger paralelo.
+- A concessão canônica existente valida quantidade inteira positiva. Portanto o montante total e cada parcela lançada devem ser inteiros.
+- Para distribuir um total inteiro proporcionalmente às contribuições, usar o método dos maiores restos: calcular quotas exatas; atribuir primeiro a parte inteira de cada quota; distribuir os XP restantes pelas maiores partes fracionárias. Empate de resto: ordem cronológica da primeira participação; persistindo empate, identificador imutável do participante. Assim, a soma das parcelas é exatamente o total do encontro.
+- Para agrupar múltiplos personagens do mesmo jogador, usar o `membershipId` preservado no snapshot do encontro. Não inferir titularidade histórica pelo proprietário atual da ficha. Se faltar identidade/ordem histórica, a proposta fica incompleta em vez de escolher arbitrariamente.
+- A seleção do personagem elegível já está definida pelo Dono: maior contribuição no encontro; empate exato, primeiro personagem a participar. Nenhuma soma entre personagens e no máximo uma ficha premiada por membership.
+- A elegibilidade de morte deve ser revalidada no estado canônico no momento da aprovação; para Vampiros, não tratar HP zero/derrota como morte, pois só a destruição do caixão encerra a existência.
+
+
+### Parâmetros ainda não adjudicados
+- Para tentativas legítimas sem efeito, a **contribuição mínima será calculada automaticamente pelo sistema**, usando o tipo de ação, a oportunidade efetivamente consumida e os recursos realmente gastos quando exigidos. O resultado deve ser sempre maior que zero para uma tentativa legítima sem efeito; ações gratuitas sem impacto tático real continuam sem pontuação. Usar apenas dados canônicos da resolução, sem inventar custos ou oportunidades. A escala numérica/normalização e os coeficientes ainda não têm valores adjudicados; até serem definidos, não apresentar pontuação numérica como final.
+- Os cinco critérios usados para avaliar o impacto real — quantidade mensurável, efeito tático, avanço/conclusão dos objetivos, momento crítico e resultado coletivo — terão **pesos configuráveis pelo Mestre em cada campanha**. A configuração deve identificar os cinco critérios, validar pesos numéricos não negativos, exigir soma positiva e normalizar os pesos configurados para comparação proporcional. Não aplicar pesos iguais ou defaults silenciosos quando faltar configuração.
+- A recompensa-base da categoria será ajustada por **dois multiplicadores independentes**: um de dificuldade e outro de risco. Ambos são configuráveis pelo Mestre em cada campanha e aplicados separadamente à base do tier. Os valores/faixas numéricos e a regra de arredondamento intermediário/final ainda não estão definidos; não usar defaults silenciosos.
+- A tabela de recompensa-base é **configurável pelo Mestre em cada campanha**, sem valor global obrigatório. Cada campanha deve manter sua própria configuração, validada e versionada; a configuração deve respeitar a ordem **Boss < MVP < DEUS**. A ausência de configuração válida deve bloquear a proposta automática, sem inventar ou usar silenciosamente um valor padrão.
+- Permanecem em aberto a fórmula numérica, os valores absolutos das bases e as diferenças/multiplicadores numéricos entre categorias (incluindo quanto MVP supera Boss e quanto DEUS supera MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
+- Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
+
+## Atualização de implementação — snapshots factuais por rodada (#567)
+
+- Ao iniciar um encontro, o servidor congela a ficha aprovada vinculada a cada ator/membership em `combat_encounters.data.__xpPersonagens`. Ataques, movimentos e demais ações posteriores resolvem a mesma identidade histórica; alterações posteriores em `updatedAt` não trocam a ficha no meio do combate.
+- No início da rodada 1 e em cada avanço de rodada, é persistido um snapshot versionado em `combat_encounters.data.__xpRodadas`. Cada retrato guarda os seis grupos de fatos definidos pelo Dono: progressão/geração/tier, composição/quantidade, HP/vitalidade/defesa/armadura/proteção, atributos/perícias/armas/poderes/defeitos, sangue/capacidade/munição/ações e capacidades especiais/imunidades/fraquezas/torpor/caixão.
+- Os retratos são ordenados e protegidos por SHA-256 calculado no servidor. O endpoint Mestre-only expõe os dados por rodada; o cliente não fornece nem substitui os fatos. Encontros legados sem identidade/snapshot completo ficam explicitamente incompletos e não geram proposta.
+- A criação da proposta congela os hashes de todas as rodadas. A aprovação revalida integridade, sequência, cobertura de participantes e identidade congelada; mudança/remoção de snapshot depois da revisão bloqueia a concessão.
+- TEST-1 conserva contagens de tentativas e resultados finais por categoria (incluindo cura, controle, suporte, objetivo e interação), tanto por personagem quanto por rodada. Cura continua usando apenas o HP efetivamente aplicado na transação canônica.
+- A capacidade de Sangue vem de `resolverCapacidadeSangue()`; saldo/validade, munição e estoque vêm dos ledgers/inventários canônicos. Não se somam snapshots de fichas diferentes.
+
+### Limite técnico que permanece bloqueado
+
+Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade e risco por rodada. Ainda não há decisão formal de escala, normalização, função de combinação ou coeficientes numéricos que converta esses fatos em multiplicadores. Assim, a tela mantém os fatores numéricos como complemento explícito do Mestre e não os rotula como automáticos. Da mesma forma, tentativas/êxitos de controle, suporte e objetivos são registrados, mas o valor mecânico de seus efeitos só poderá ser quantificado quando os respectivos subsistemas produzirem eventos tipados de magnitude/resultado canônicos. Não usar heurística ou coeficiente improvisado.
+
+### Seleção explícita de várias fichas do mesmo jogador — #567
+
+- A entrada de participante jogador aceita `membershipId` e, opcionalmente, `characterId`. Quando o mesmo jogador participa com mais de uma ficha, cada personagem precisa ser indicado explicitamente; fichas repetidas, de outra membership, de outra campanha, NPC ou não aprovadas são recusadas.
+- Cada ficha explícita recebe um `atorId` próprio (`jogador:<membershipId>:<characterId>), iniciativa e economia independentes. O `refId` continua sendo a membership, permitindo agrupar as fichas para a regra de uma única recompensa por jogador.
+- O servidor congela `atorId → characterId` em `combat_encounters.data.__xpPersonagens`; movimento, ataque, testes D10 e snapshots resolvem a mesma ficha histórica. Alterar `updatedAt` ou aprovar outra ficha durante o encontro não muda o vínculo.
+- A proposta conserva métricas separadas por ficha e a função de cálculo seleciona a maior contribuição dentro da membership; empate exato usa a primeira participação cronológica. Nunca soma fichas e nunca paga mais de uma parcela para a mesma membership.
+- Encontros legados sem `characterId` explícito seguem o ator antigo baseado na membership; o mapa de identidade ausente é tratado como legado, e não como prova de seleção múltipla. Novos encontros com seleção múltipla usam o identificador por ficha.
+- Homologação HTTP/SQLite em `servidor/testes/combate-participantes-http.test.ts` cobre duas fichas da mesma membership, identidade congelada, ficha pertencente a outra membership e duplicação da mesma ficha. Testes do sumarizador validam a separação das duas identidades explícitas e rejeitam ficha divergente.
+
+### Proteção de contribuição mínima e anti-farm por desafio definitivo
+
+- A configuração segue o ruling original: cada um dos cinco pesos é não negativo e a soma precisa ser positiva; nenhum peso individual é forçado a ser maior que zero.
+- O cálculo normaliza os pesos, mas não descarta silenciosamente uma ficha com evidência legítima: se sua pontuação resultar em zero, bloqueia a proposta com `contribuicao_minima_pendente_parametros`.
+- Depois do método dos maiores restos, se alguma parcela inteira ficar em zero apesar de contribuição positiva, o motor também bloqueia com `contribuicao_minima_pendente_parametros`. O sistema não inventa um piso de XP nem altera o total para acomodar participantes; é preciso adjudicar a escala mínima antes de distribuir.
+- Na aprovação, o NPC derrotado recebe o marcador `__xpRecompensaDefinitiva` na mesma transação do lote e dos saldos dos jogadores. Proposta e aprovação verificam o marcador, bloqueando recompensa de novo encontro para o mesmo Boss/MVP/DEUS na mesma campanha. O selo, a concessão de XP e o lote são atômicos.
+- A homologação HTTP cria outro encontro com ID diferente para o mesmo Boss já premiado e comprova que a proposta é recusada; o fluxo de rejeição usa outro NPC, preservando o teste de rejeição.

@@ -21,17 +21,20 @@ import {
   type CombatEncounterRow, type ParticipanteResolvido,
 } from "../lib/combate.js";
 import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../lib/combate-cenas.js";
-import { estruturaFichaSchema, type EstruturaFicha } from "../lib/ficha.js";
+import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "../lib/ficha.js";
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
-  nivelCampoFicha, resolverAtaque, tipoArmaDoCadastro,
+  nivelCampoFicha, poolDefesa, resolverAtaque, tipoArmaDoCadastro,
   type ArmaCombate, type DeclaracaoCenaCombate, type FichaCombatente, type TipoArmaCombate,
 } from "../lib/combate-ataque.js";
 import { aplicarDanoCombateNaTx } from "../lib/combate-vida.js";
+import { hpAtualEfetivo, hpMaximo, lerVitalidade, resumoVitalidade } from "../lib/vida.js";
+import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
+import { criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
 } from "../lib/assinatura-cena-combate.js";
@@ -47,7 +50,12 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 const requestIdCampo = z.string().trim().min(8).max(100).optional();
 
 const participanteSchema = z.discriminatedUnion("tipo", [
-  z.object({ tipo: z.literal("jogador"), membershipId: z.string().trim().min(1).max(200) }).strict(),
+  z.object({
+    tipo: z.literal("jogador"),
+    membershipId: z.string().trim().min(1).max(200),
+    /** Ficha aprovada escolhida explicitamente; permite vários personagens da mesma membership. */
+    characterId: z.string().trim().min(1).max(200).optional(),
+  }).strict(),
   z.object({ tipo: z.literal("npc"), characterId: z.string().trim().min(1).max(200) }).strict(),
 ]);
 
@@ -132,19 +140,42 @@ interface FichaCarregada extends FichaCombatente {
 }
 
 /** Personagem da ficha de um participante: NPC usa refId direto;
- *  jogador resolve o personagem aprovado mais recente da membership
- *  (LIMIT-1 ⇒ no máximo 1 ativo; legado pode ter >1 — escolhe o de
- *  updatedAt mais recente, lacuna documentada). */
+ *  jogador congela a ficha aprovada escolhida ao criar o encontro. Encontros
+ *  legados sem o mapa histórico continuam usando o fallback anterior, mas
+ *  seus snapshots XP ficam incompletos e não podem originar proposta. */
 function fichaDoParticipanteNaTx(
-  tx: Tx, campaignId: string, p: ParticipanteResolvido,
+  tx: Tx, campaignId: string, p: ParticipanteResolvido, dadosEncontro?: unknown,
 ): FichaCarregada | null {
   let charRow: { id: string; name: string; data: unknown; templateVersionId: string | null } | undefined;
+  const dataSnapshot = dadosEncontro && typeof dadosEncontro === "object" && !Array.isArray(dadosEncontro)
+    ? dadosEncontro as Record<string, unknown> : {};
+  const identidadesXp = dataSnapshot.__xpPersonagens && typeof dataSnapshot.__xpPersonagens === "object"
+    && !Array.isArray(dataSnapshot.__xpPersonagens)
+    ? dataSnapshot.__xpPersonagens as Record<string, unknown> : {};
+  const characterIdCongelado = identidadesXp[p.atorId];
+  if (p.tipo === "jogador" && typeof characterIdCongelado === "string"
+    && p.characterId && p.characterId !== characterIdCongelado) return null;
   if (p.tipo === "npc") {
+    const id = typeof characterIdCongelado === "string" ? characterIdCongelado : p.refId;
+    if (id !== p.refId) return null;
     [charRow] = tx.select({
       id: characters.id, name: characters.name, data: characters.data,
       templateVersionId: characters.templateVersionId,
     }).from(characters).where(and(
-      eq(characters.id, p.refId), eq(characters.campaignId, campaignId),
+      eq(characters.id, id), eq(characters.campaignId, campaignId), eq(characters.isNpc, true),
+    )).limit(1).all();
+  } else if (typeof characterIdCongelado === "string" || typeof p.characterId === "string") {
+    // Ficha explicitamente escolhida ou congelada ao criar o encontro.
+    // A membership continua sendo conferida em todas as leituras.
+    const characterId = typeof characterIdCongelado === "string" ? characterIdCongelado : p.characterId!;
+    [charRow] = tx.select({
+      id: characters.id, name: characters.name, data: characters.data,
+      templateVersionId: characters.templateVersionId,
+    }).from(characters).where(and(
+      eq(characters.id, characterId),
+      eq(characters.campaignId, campaignId),
+      eq(characters.membershipId, p.refId),
+      eq(characters.isNpc, false), eq(characters.status, "aprovada"),
     )).limit(1).all();
   } else {
     [charRow] = tx.select({
@@ -173,6 +204,258 @@ function fichaDoParticipanteNaTx(
     dadosRow: (charRow.data ?? {}) as Record<string, unknown>,
     regras: carregarRegrasSincrono(tx, campaignId) as FichaCombatente["regras"],
   };
+}
+
+type SnapshotXp = ReturnType<typeof criarSnapshotAvaliacaoXpRodada>;
+
+function objetoXp(valor: unknown): Record<string, unknown> | null {
+  return valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Record<string, unknown> : null;
+}
+
+function numeroFichaXp(valor: unknown): number | null {
+  return typeof valor === "number" && Number.isFinite(valor) && valor >= 0 ? valor : null;
+}
+
+/**
+ * Congela a ficha aprovada que representa cada participante neste encontro.
+ * A identidade é vinculada ao ator/membership no momento da criação; editar
+ * updatedAt ou aprovar outra ficha depois não reatribui ações já realizadas.
+ */
+function congelarPersonagensXpNaTx(
+  tx: Tx, campaignId: string, participantes: ParticipanteResolvido[],
+): { porAtor: Record<string, string>; motivos: string[] } {
+  const porAtor: Record<string, string> = {};
+  const motivos: string[] = [];
+  for (const participante of participantes) {
+    // Explicit player characterId and NPC refId were validated by
+    // resolverParticipantesNaTx in this transaction. Freeze that identity
+    // independently of whether the ficha template is currently readable;
+    // factual snapshot capture can still mark the profile incomplete.
+    if (participante.tipo === "jogador" && participante.characterId) {
+      porAtor[participante.atorId] = participante.characterId;
+      continue;
+    }
+    if (participante.tipo === "npc") {
+      porAtor[participante.atorId] = participante.refId;
+      continue;
+    }
+    const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante);
+    if (!ficha) {
+      motivos.push("ficha_indisponivel:" + participante.atorId);
+      continue;
+    }
+    porAtor[participante.atorId] = ficha.characterId;
+  }
+  return { porAtor, motivos };
+}
+
+/**
+ * Captura os fatos dos seis grupos aprovados no início de cada rodada:
+ * progressão/geração/tier; quantidade; sobrevivência; capacidade ofensiva;
+ * recursos/uso; capacidades especiais. Dados não são convertidos em
+ * dificuldade/risco porque a escala numérica correspondente ainda não foi
+ * aprovada. O snapshot é exclusivo do Mestre e fica congelado no encontro.
+ */
+function capturarAvaliacaoXpRodadaNaTx(
+  tx: Tx,
+  campaignId: string,
+  encontroId: string,
+  participantes: ParticipanteResolvido[],
+  dadosEncontro: Record<string, unknown>,
+  rodada: number,
+  origem: "inicio_encontro" | "inicio_rodada",
+): SnapshotXp {
+  const capturadaEm = new Date().toISOString();
+  const perfis: PerfilPersonagemXpRodada[] = [];
+  const motivos = Array.isArray(dadosEncontro.__xpMotivosIdentidade)
+    ? (dadosEncontro.__xpMotivosIdentidade as unknown[]).filter((x): x is string => typeof x === "string")
+    : [];
+  const resolucoes = Array.isArray(dadosEncontro.resolucoes) ? dadosEncontro.resolucoes : [];
+  const acoes = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+
+  const identidadesCongeladas = objetoXp(dadosEncontro.__xpPersonagens) ?? {};
+  for (const participante of participantes) {
+    if (participante.tipo === "jogador" && typeof identidadesCongeladas[participante.atorId] !== "string") {
+      motivos.push("identidade_da_ficha_nao_congelada:" + participante.atorId);
+      continue;
+    }
+    const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante, dadosEncontro);
+    if (!ficha) {
+      motivos.push("ficha_historica_indisponivel:" + participante.atorId);
+      continue;
+    }
+    const regras = ficha.regras;
+    if (!regras) {
+      motivos.push("regras_indisponiveis:" + ficha.characterId);
+      continue;
+    }
+    const dados = ficha.dadosRow;
+    const equipamentos = tx.select().from(equipmentEntries)
+      .where(eq(equipmentEntries.characterId, ficha.characterId)).all();
+    const inventario = tx.select().from(inventoryEntries)
+      .where(eq(inventoryEntries.characterId, ficha.characterId)).all();
+    const categoria = categoriaEspecieMorte(ficha.estrutura, dados, regras.config.sangue).categoria;
+    const estadoVampiro = Object.prototype.hasOwnProperty.call(dados, "__vampiro")
+      ? lerEstadoVampiro(dados) : null;
+    const tierRaw = objetoXp(dados.__npcTier);
+    const tierValor = tierRaw?.tier ?? dados.__npcTier;
+    const tier = participante.tipo !== "npc" ? "comum"
+      : tierValor === "boss" || tierValor === "mvp" || tierValor === "deus" ? tierValor : "comum";
+
+    const estatisticas: EstatisticaFichaXp[] = [];
+    for (const campo of todosCampos(ficha.estrutura)) {
+      const valor = dados[campo.id];
+      const semantico = typeof campo.semantico === "string" ? campo.semantico : "nao_classificado";
+      const regraKind = typeof campo.regraKind === "string" ? campo.regraKind
+        : typeof campo.regra?.kind === "string" ? campo.regra.kind : null;
+      const regraKey = typeof campo.regra?.key === "string" ? campo.regra.key : null;
+      const base = {
+        campoId: campo.id,
+        rotulo: campo.label,
+        semantico,
+        categoria: typeof campo.categoria === "string" ? campo.categoria : null,
+        regraKind,
+        regraKey,
+      };
+      const nivel = numeroFichaXp(valor);
+      if (nivel !== null) {
+        estatisticas.push({ ...base, elementoKey: null, valor: nivel });
+      } else if (Array.isArray(valor)) {
+        for (const item of valor) {
+          const elemento = objetoXp(item);
+          const nivelItem = numeroFichaXp(elemento?.nivel);
+          const key = typeof elemento?.key === "string" ? elemento.key : null;
+          if (nivelItem === null || !key) continue;
+          estatisticas.push({
+            ...base,
+            campoId: campo.id + ":" + key,
+            rotulo: campo.label + " — " + (typeof elemento?.nome === "string" ? elemento.nome : key),
+            elementoKey: key,
+            valor: nivelItem,
+          });
+        }
+      }
+    }
+    const poderes = estatisticas.filter((item) =>
+      item.regraKind === "poder" || item.semantico === "poder",
+    );
+    const defeitos = estatisticas.filter((item) =>
+      item.regraKind === "defeito" || item.semantico === "defeito",
+    );
+
+    const pools: Record<string, number> = {};
+    const camposTeste = [
+      ["forca", "Força"], ["destreza", "Destreza"], ["armas_fogo", "Armas de Fogo"],
+      ["armas_brancas", "Armas Brancas"], ["luta", "Luta"], ["humanidade", "Humanidade"],
+      ["coragem", "Coragem"], ["auto_controlhe", "Auto Controlhe"],
+    ] as const;
+    for (const [chave, rotulo] of camposTeste) {
+      pools[chave] = nivelCampoFicha(ficha.estrutura, dados, chave, rotulo)?.nivel ?? 0;
+    }
+
+    const armas = [
+      ...equipamentos.map((item) => ({
+        id: item.id, nome: item.name, data: item.data, kind: item.kind,
+        origem: "equipamento" as const, quantidade: 1, equipada: item.equipped,
+      })),
+      ...inventario.map((item) => ({
+        id: item.id, nome: item.name, data: item.data, kind: null,
+        origem: "inventario" as const,
+        quantidade: Number.isFinite(item.quantity) ? Math.max(0, Math.floor(item.quantity)) : 0,
+        equipada: false,
+      })),
+    ].flatMap((item) => {
+      const tipo = tipoArmaDoCadastro(item.data, item.kind, regras);
+      if (!tipo) return [];
+      const arma = armaDeCadastro(item.data, tipo, item.nome, regras);
+      return [{
+        id: item.id,
+        nome: item.nome,
+        origem: item.origem,
+        tipo,
+        danoMaximo: arma.danoMaximo ?? null,
+        lados: arma.lados ?? null,
+        quantidade: item.quantidade,
+        equipada: item.equipada,
+      }];
+    });
+
+    const sangue = lerSangue(dados);
+    const capacidadeSangue = resolverCapacidadeSangue(ficha.estrutura, dados, regras.config.sangue);
+    const municoes = inventario.flatMap((item) => {
+      const tipo = municaoTipoDaArma(item.data);
+      if (!tipo) return [];
+      const quantidade = Number.isFinite(item.quantity) && item.quantity >= 0 ? item.quantity : 0;
+      return [{ itemId: item.id, nome: item.name, tipo, quantidade }];
+    });
+    const vitalidade = resumoVitalidade(regras.config.vitalidade, dados);
+    const hpMaximoAtual = hpMaximo(regras.config.hp, ficha.estrutura, dados);
+    const hpAtual = hpAtualEfetivo(regras.config.hp, ficha.estrutura, dados);
+    const defesa = poolDefesa(ficha);
+    const protecaoArmadura = dadosProtecaoArmadura(equipamentos.filter((item) => item.equipped));
+    const protecaoNatural = dadosProtecaoNaturalEspecie(categoria);
+    const acoesRodada = resumirAcoesPersonagemXp({
+      characterId: ficha.characterId,
+      atorId: participante.atorId,
+      rodada,
+      resolucoes,
+      acoes,
+    });
+    const imunidadesConhecidas = categoria === "V" || categoria === "L"
+      ? ["armas_comuns_e_desarmado"] : [];
+    const emTorpor = estadoVampiro?.torporDentroCaixao === true;
+    const fraquezasConhecidas = emTorpor
+      ? ["fogo", "luz_solar", "consagrado", "sobrenatural"] : [];
+
+    perfis.push({
+      atorId: participante.atorId,
+      characterId: ficha.characterId,
+      nome: ficha.nome,
+      tipo: participante.tipo,
+      tier,
+      geracao: estadoVampiro?.geracao ?? null,
+      especie: categoria,
+      progressao: { estatisticas, geracao: estadoVampiro?.geracao ?? null, tier },
+      sobrevivencia: {
+        hpMaximo: hpMaximoAtual,
+        hpAtual,
+        vitalidadeNivel: lerVitalidade(dados).nivel,
+        vitalidadeNome: vitalidade?.nome ?? null,
+        penalidadeVitalidade: vitalidade?.penalidadeDados ?? null,
+        bloqueiaAcoes: vitalidade?.bloqueiaAcoes ?? null,
+        poolEsquiva: defesa.pool,
+        defesaGenerica: defesa.generico,
+        protecaoArmadura,
+        protecaoNatural,
+      },
+      ofensiva: { pools, armas, poderes },
+      recursos: {
+        sangueSaldo: sangue.valido ? sangue.estado.saldo : null,
+        sangueCapacidade: capacidadeSangue.disponivel ? capacidadeSangue.capacidade : null,
+        sangueValido: sangue.valido,
+        municoes,
+        acoes: acoesRodada,
+      },
+      capacidadesEspeciais: {
+        imunidadesConhecidas,
+        fraquezasConhecidas,
+        naturezaOculta: null,
+        emTorpor,
+        caixaoDestruido: !!estadoVampiro?.caixaoDestruidoEm,
+        poderesAtivos: poderes,
+        defeitos,
+      },
+    });
+  }
+
+  return criarSnapshotAvaliacaoXpRodada({
+    rodada,
+    capturadaEm,
+    origem,
+    participantes: perfis,
+    motivosIncompletude: motivos,
+  });
 }
 
 function municaoTipoDaArma(armaData: unknown): string | null {
@@ -227,6 +510,7 @@ interface ResolucaoGravada {
   atacante: { atorId: string; nome: string; characterId: string };
   alvo: { atorId: string; nome: string; characterId: string };
   arma: { tipo: string; rotulo: string | null; entryId: string | null };
+  municaoConsumida?: { itemId: string; tipo: string; quantidade: number } | null;
   resultado: unknown;
   cena?: DeclaracaoCenaCombate & {
     atorId: string;
@@ -431,7 +715,12 @@ function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
     ...e, data: { ...(e.data as Record<string, unknown>), cicloIniciativaId: cicloIniciativaId(e) },
   };
   const { data: _omit, ...resto } = e;
-  return resto;
+  const participantes = (e.participantes as ParticipanteResolvido[]).map((p) => {
+    if (p.tipo !== "jogador" || !p.characterId) return p;
+    const { characterId: _idPrivado, ...publico } = p;
+    return publico;
+  });
+  return { ...resto, participantes };
 }
 
 function eventoCombate(tx: Tx, campaignId: string, atorId: string | undefined, acao: "combate.encontro" | "combate.encerrado" | "combate.iniciativa" | "combate.ataque" | "combate.movimento" | "combate.cena", e: CombatEncounterRow) {
@@ -475,7 +764,10 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const {
     economia: _economia, resolucoes: _resolucoes,
     cenasC4: _cenasC4, cenasC4Ativas: _cenasC4Ativas,
-    cenasC4Requests: _cenasC4Requests, ...data
+    cenasC4Requests: _cenasC4Requests,
+    __xpPersonagens: _xpPersonagens, __xpRodadas: _xpRodadas,
+    __xpMotivosIdentidade: _xpMotivosIdentidade,
+    ...data
   } = d.data ?? {};
   try {
     const out = db.transaction((tx) => {
@@ -495,13 +787,24 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       }
       const iniciativa = rolarOrdemIniciativa(participantes, d.dados ?? 1);
       const ordem = iniciativa.map((r) => r.atorId);
+      const encontroId = crypto.randomUUID();
+      const identidadesXp = congelarPersonagensXpNaTx(tx, campaignId, participantes);
+      const dataComIdentidades = {
+        ...data,
+        __xpPersonagens: identidadesXp.porAtor,
+        __xpMotivosIdentidade: identidadesXp.motivos,
+      };
+      const snapshotInicialXp = capturarAvaliacaoXpRodadaNaTx(
+        tx, campaignId, encontroId, participantes, dataComIdentidades, 1, "inicio_encontro",
+      );
       const [row] = tx.insert(combatEncounters).values({
-        id: crypto.randomUUID(), campaignId,
+        id: encontroId, campaignId,
         nome: d.nome ?? null, estado: "ativo", rodada: 1,
         iniciativa, ordem, atual: ordem.length ? 0 : null,
         participantes, local: d.local ?? null,
         requestId: d.requestId ?? null, payloadHash: hash,
-        createdBy: req.usuario!.id, data: { ...data, cicloIniciativaId: crypto.randomUUID() },
+        createdBy: req.usuario!.id,
+        data: { ...dataComIdentidades, __xpRodadas: [snapshotInicialXp], cicloIniciativaId: crypto.randomUUID() },
         createdAt: new Date(), updatedAt: new Date(),
       }).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encontro_criado", {
@@ -518,6 +821,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e as Error).message);
     const msg = (e as Error).message;
     if (msg === "jogador_invalido") return erro(res, 422, "jogador_invalido");
+    if (msg === "personagem_jogador_invalido") return erro(res, 422, "personagem_jogador_invalido");
     if (msg === "npc_invalido") return erro(res, 422, "npc_invalido");
     if (msg === "participante_duplicado") return erro(res, 422, "participante_duplicado");
     if (msg === "participantes_vazio") return erro(res, 422, "participantes_vazio");
@@ -601,8 +905,26 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       const ordem = e.ordem as string[];
       const { atual, deltaRodada } = avancarCursorEncontro(ordem, e.atual, d.acao, d.indice);
       const rodada = Math.max(1, e.rodada + deltaRodada);
-      const [row] = tx.update(combatEncounters).set({ atual, rodada, updatedAt: new Date() })
-        .where(eq(combatEncounters.id, e.id)).returning().all();
+      const dataAtual = (e.data ?? {}) as Record<string, unknown>;
+      const snapshotsAtuais = Array.isArray(dataAtual.__xpRodadas) ? dataAtual.__xpRodadas : [];
+      const snapshotDaRodada = snapshotsAtuais.some((valor) =>
+        objetoXp(valor)?.rodada === rodada,
+      );
+      const dataAtualizada = deltaRodada > 0 && !snapshotDaRodada
+        ? {
+            ...dataAtual,
+            __xpRodadas: [
+              ...snapshotsAtuais,
+              capturarAvaliacaoXpRodadaNaTx(
+                tx, campaignId, e.id, e.participantes as ParticipanteResolvido[],
+                dataAtual, rodada, "inicio_rodada",
+              ),
+            ],
+          }
+        : dataAtual;
+      const [row] = tx.update(combatEncounters).set({
+        atual, rodada, data: dataAtualizada, updatedAt: new Date(),
+      }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.turno", {
         encontroId: e.id, acao: d.acao, atual, rodada,
       });
@@ -666,13 +988,13 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       const atorId = atorDaVez(e);
       if (!atorId) fail(409, "sem_vez");
-      if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
-        fail(403, "nao_e_sua_vez");
-      }
       const participantes = e.participantes as ParticipanteResolvido[];
       const participante = participantes.find((p) => p.atorId === atorId);
       if (!participante) fail(422, "participante_invalido");
-      const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante);
+      if (req.membership!.role === "jogador" && (participante.tipo !== "jogador" || participante.refId !== req.membership!.id)) {
+        fail(403, "nao_e_sua_vez");
+      }
+      const fichaMovimento = fichaDoParticipanteNaTx(tx, campaignId, participante, e.data);
       if (!fichaMovimento) fail(422, "ficha_indisponivel");
       if (Object.prototype.hasOwnProperty.call(fichaMovimento.dadosRow, "__vampiro")) {
         const estadoVampiro = lerEstadoVampiro(fichaMovimento.dadosRow);
@@ -680,21 +1002,52 @@ combateRouter.post("/:encontroId/movimento", requirePapel("mestre", "jogador"), 
           fail(409, "vampiro_em_torpor_imovel");
         }
       }
+      const dataEncontro = (e.data ?? {}) as Record<string, unknown>;
+      const acoesAtuais = Array.isArray(dataEncontro.acoes) ? dataEncontro.acoes : [];
+      const movimentoRequestId = "movimento:" + e.id + ":" + atorId + ":" + e.rodada;
+      const movimentoHash = hashRequest(atorId, {
+        encontroId: e.id, atorId, characterId: fichaMovimento.characterId,
+        tipo: "movimento", rodada: e.rodada, requestIdCliente: d.requestId ?? null,
+      });
+      const movimentoExistente = acoesAtuais
+        .map((valor) => valor && typeof valor === "object" && !Array.isArray(valor) ? valor as Record<string, unknown> : null)
+        .find((acao) => acao?.requestId === movimentoRequestId);
+      if (movimentoExistente) {
+        // Sem requestId do cliente, uma segunda chamada é uma nova tentativa,
+        // não um replay comprovável. Com requestId, só repetição idêntica do
+        // pedido original pode receber ACK de replay.
+        if (!d.requestId || movimentoExistente.requestIdCliente !== d.requestId) {
+          fail(409, "movimento_ja_usado");
+        }
+        if (movimentoExistente.hash !== movimentoHash) fail(409, "movimento_replay_divergente");
+        return { encontro: e, replay: true };
+      }
       const econ = economiaNaTx(e);
       const uso = econ.porAtor[atorId] ?? {};
       if (uso.movimento) fail(409, "movimento_ja_usado");
       econ.porAtor[atorId] = { ...uso, movimento: true };
+      const agora = new Date();
+      const acaoMovimento = {
+        requestId: movimentoRequestId,
+        hash: movimentoHash,
+        atorId,
+        characterId: fichaMovimento.characterId,
+        tipo: "movimento",
+        rodada: e.rodada,
+        requestIdCliente: d.requestId ?? null,
+        em: agora.toISOString(),
+      };
       const [row] = tx.update(combatEncounters).set({
-        data: { ...(e.data as Record<string, unknown>), economia: econ },
-        updatedAt: new Date(),
+        data: { ...dataEncontro, economia: econ, acoes: [...acoesAtuais, acaoMovimento] },
+        updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.movimento", {
-        encontroId: e.id, atorId, rodada: e.rodada,
+        encontroId: e.id, atorId, characterId: fichaMovimento.characterId, rodada: e.rodada,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.movimento", row);
-      return { encontro: row };
+      return { encontro: row, replay: false };
     });
-    res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre") });
+    res.json({ encontro: encontroPublico(out.encontro, req.membership!.role === "mestre"), replay: out.replay ?? false });
   } catch (e2) {
     const s = (e2 as { status?: number }).status;
     if (s === 403 || s === 404 || s === 409) return erro(res, s, (e2 as Error).message);
@@ -828,7 +1181,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       if (e.estado !== "ativo") fail(409, "encontro_nao_ativo");
       const atorId = atorDaVez(e);
       if (!atorId) fail(409, "sem_vez");
-      if (req.membership!.role === "jogador" && atorId !== req.membership!.id) {
+      const participanteDaVez = (e.participantes as ParticipanteResolvido[]).find((p) => p.atorId === atorId);
+      if (!participanteDaVez) fail(422, "participante_invalido");
+      if (req.membership!.role === "jogador" && (participanteDaVez.tipo !== "jogador" || participanteDaVez.refId !== req.membership!.id)) {
         fail(403, "nao_e_sua_vez");
       }
       // Idempotência por requestId: replay devolve a resolução gravada.
@@ -874,8 +1229,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       const usoAtacante = econ.porAtor[atorId] ?? {};
       if (usoAtacante.acao) fail(409, "acao_ja_usada");
 
-      const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP);
-      const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP);
+      const fichaAtacante = fichaDoParticipanteNaTx(tx, campaignId, atacanteP, e.data);
+      const fichaAlvo = fichaDoParticipanteNaTx(tx, campaignId, alvoP, e.data);
       if (!fichaAtacante || !fichaAlvo) fail(422, "ficha_indisponivel");
       const estadoVampiroAtacante = Object.prototype.hasOwnProperty.call(fichaAtacante.dadosRow, "__vampiro")
         ? lerEstadoVampiro(fichaAtacante.dadosRow) : null;
@@ -954,7 +1309,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         ...dadosProtecaoArmadura(equipadosAlvo),
         ...dadosProtecaoNaturalEspecie(especieAlvo),
       ];
-      const hpAntes = (() => { const h = (fichaAlvo.dadosRow.__hp as { atual?: number } | undefined); return typeof h?.atual === "number" ? h.atual : null; })();
+      const hpAntes = hpAtualEfetivo(
+        fichaAlvo.regras.config.hp, fichaAlvo.estrutura, fichaAlvo.dadosRow,
+      );
       const usoAlvo = econ.porAtor[alvoP.atorId] ?? {};
       // Em torpor, o alvo continua consciente, mas está fisicamente imóvel:
       // não pode esquivar nem gastar reação defensiva.
@@ -987,7 +1344,13 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
       // inicial (Armas de Fogo) foi superada; falha nela = arma não
       // disparou, sem consumo (decisão documentada p/ revisão TG).
       const disparou = tipoArmaEfetivo === "arma_fogo" && resultado.testes[0]?.passou === true;
-      if (municao && disparou) consumirMuniçãoNaTx(tx, municao.id, municao.quantity);
+      let municaoConsumida: NonNullable<ResolucaoGravada["municaoConsumida"]> | null = null;
+      if (municao && disparou) {
+        const tipoConsumido = municaoTipoDaArma(municao.data);
+        if (!tipoConsumido) fail(422, "arma_sem_tipo_municao");
+        municaoConsumida = { itemId: municao.id, tipo: tipoConsumido, quantidade: 1 };
+        consumirMuniçãoNaTx(tx, municao.id, municao.quantity);
+      }
 
       // ---- Registro + economia ----
       const agora = new Date();
@@ -1001,6 +1364,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         atacante: { atorId, nome: atacanteP.nome, characterId: fichaAtacante.characterId },
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
         arma: { tipo: tipoArmaEfetivo, rotulo: arma.rotulo ?? null, entryId },
+        municaoConsumida,
         resultado,
         ...(cenaParaRegistro ? { cena: cenaParaRegistro } : {}),
         danoHp,

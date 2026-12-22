@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AuthProvider, useAuth } from "./auth";
 import { api, type ConviteGuildaPreview, type HealthStatus } from "./api";
 import Login from "./paginas/Login";
@@ -29,6 +29,27 @@ const NAV_PRIMARIA: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
   { id: "novidades", rotulo: "Novidades", icone: "novidades" },
   { id: "guildas", rotulo: "Guildas", icone: "guildas" },
 ];
+
+/**
+ * Usa o rótulo como alvo de rolagem quando ele está realmente visível.
+ * No mobile, o texto do botão "Voltar às campanhas" é reduzido a 1×1px
+ * por acessibilidade visual; nesse caso, o próprio botão/ícone é o alvo.
+ */
+function alvoVisualNav(botao: HTMLButtonElement): HTMLElement {
+  const rotulo = botao.querySelector<HTMLElement>("span:not(.contador-nao-lidas)");
+  if (!rotulo) return botao;
+  const estilo = window.getComputedStyle(rotulo);
+  const retangulo = rotulo.getBoundingClientRect();
+  if (
+    estilo.display === "none" ||
+    estilo.visibility === "hidden" ||
+    retangulo.width <= 1 ||
+    retangulo.height <= 1
+  ) {
+    return botao;
+  }
+  return rotulo;
+}
 
 /** Botão "Menu" do topo no mobile (≤640px) — abre o painel com toda a nav. */
 
@@ -245,27 +266,43 @@ function Shell() {
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
 
-  useEffect(() => {
+  // Zera a posição somente ao trocar entre a navegação global e uma
+  // campanha. A quantidade de abas pode mudar depois, quando permissões e
+  // dados da campanha terminam de carregar; isso não deve reiniciar o scroll.
+  useLayoutEffect(() => {
+    const nav = topoNavRef.current;
+    if (nav) nav.scrollLeft = 0;
+  }, [campanhaAberta]);
+
+  // Mede limites e instala observadores sempre que a estrutura da navegação
+  // muda, sem alterar a posição horizontal já escolhida pelo usuário.
+  useLayoutEffect(() => {
     const nav = topoNavRef.current;
     if (!nav) return;
-    nav.scrollLeft = 0;
 
     const medir = () => {
-      const grupos = [...nav.children].filter(
-        (el) => !el.classList.contains("topo-nav-scroll-control"),
-      );
-      const gap = Number.parseFloat(getComputedStyle(nav).columnGap) || 0;
-      const larguraConteudo = grupos.reduce(
-        (total, el) => total + Math.max(el.scrollWidth, el.getBoundingClientRect().width),
-        0,
-      ) + Math.max(0, grupos.length - 1) * gap;
-      const maxScroll = nav.scrollWidth - nav.clientWidth;
-      const overflow = larguraConteudo > nav.clientWidth + 1;
+      // Usa os próprios botões como limites reais do conteúdo. A largura
+      // intrínseca do grupo/nav não é confiável quando a tablist é rolável
+      // e seus filhos excedem a caixa em breakpoints intermediários.
+      const botoes = [...nav.querySelectorAll<HTMLButtonElement>(".topo-grupo button")]
+        .filter((botao) => botao.getClientRects().length > 0);
+      // A homologação e a percepção visual usam o rótulo, não a caixa do
+      // botão. Medir o mesmo elemento evita desativar a seta antes de o texto
+      // inteiro estar dentro da janela horizontal.
+      const alvos = botoes.map(alvoVisualNav);
+      const navRect = nav.getBoundingClientRect();
+      const limiteEsquerdo = navRect.left + nav.clientLeft;
+      const limiteDireito = limiteEsquerdo + nav.clientWidth;
+      const primeiroRect = alvos[0]?.getBoundingClientRect();
+      const ultimoRect = alvos.at(-1)?.getBoundingClientRect();
+      const esquerda = !!primeiroRect && primeiroRect.left < limiteEsquerdo - 1;
+      const direita = !!ultimoRect && ultimoRect.right > limiteDireito + 1;
+      const overflow = esquerda || direita;
       setRolagemNav((atual) => {
         const proximo = {
           overflow,
-          esquerda: overflow && nav.scrollLeft > 1,
-          direita: overflow && nav.scrollLeft < maxScroll - 1,
+          esquerda,
+          direita,
         };
         return atual.overflow === proximo.overflow &&
           atual.esquerda === proximo.esquerda &&
@@ -289,9 +326,33 @@ function Shell() {
     };
   }, [campanhaAberta, navegacaoCampanha?.abas.length, usuario?.isAdmin]);
 
+  // Ao navegar por teclado ou selecionar uma aba que está fora da janela
+  // horizontal (especialmente no mobile), manter a aba ativa enquadrada.
+  // O foco sozinho não é suficiente em todos os navegadores quando a
+  // tablist é atualizada pelo estado controlado do componente da campanha.
+  useEffect(() => {
+    const ativa = navegacaoCampanha?.ativa;
+    const nav = topoNavRef.current;
+    if (!campanhaAberta || !ativa || !nav) return;
+    const abaAtiva = nav.querySelector<HTMLElement>(`#aba-${CSS.escape(ativa)}`);
+    abaAtiva?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
+  }, [campanhaAberta, navegacaoCampanha?.ativa, navegacaoCampanha?.abas.length]);
+
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
-    if (nav) nav.scrollBy({ left: direcao * Math.max(nav.clientWidth * 0.8, 120), behavior: "auto" });
+    if (!nav) return;
+
+    // As setas levam diretamente ao limite real do scrollport. Isso evita
+    // depender do retângulo de um descendente (ícone/rótulo) que pode variar
+    // entre breakpoints e garante que a última aba inteira fique acessível.
+    const maximo = Math.max(0, nav.scrollWidth - nav.clientWidth);
+    const destino = direcao > 0 ? maximo : 0;
+    const comportamentoAnterior = nav.style.scrollBehavior;
+    nav.style.scrollBehavior = "auto";
+    nav.scrollLeft = destino;
+    window.requestAnimationFrame(() => {
+      nav.style.scrollBehavior = comportamentoAnterior;
+    });
   };
 
   const iniciaisConta = (usuario?.displayName || usuario?.username || "•")

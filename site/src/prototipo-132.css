@@ -84,6 +84,15 @@
   cursor: not-allowed;
 }
 
+.topo nav.topo-nav > .topo-grupo {
+  /* Expõe a largura intrínseca completa do grupo para o scroll do nav.
+     Sem max-content, campanhas estreitas podem deixar os botões excedentes
+     fora do scrollWidth do pai, embora o grupo ainda os renderize. */
+  width: max-content;
+  min-width: max-content;
+  flex: none;
+}
+
 .topo nav.topo-nav .topo-nav-primaria {
   display: flex;
   align-items: center;
@@ -96,6 +105,9 @@
    segunda barra ou quebrar em outra linha. */
 .topo nav.topo-nav .topo-nav-campanha {
   margin: 0;
+  flex: 0 0 max-content;
+  width: max-content;
+  min-width: max-content;
   flex-wrap: nowrap;
   gap: 0.25rem;
 }
@@ -190,6 +202,20 @@
 .topo .topo-nav-util button.sair:hover {
   color: #e69aa1;
   background: rgba(119, 42, 55, .22);
+}
+
+/* Em celulares compactos, a última aba precisa caber na própria janela
+   rolável. Os ícones são redundantes com o texto e ocupam largura útil. */
+@media (max-width: 390px) {
+  .topo nav.topo-nav .topo-nav-campanha button {
+    gap: 0;
+    padding-inline: 0.15rem;
+    font-size: 0.68rem;
+  }
+
+  .topo nav.topo-nav .topo-nav-campanha button .icone-interface {
+    display: none;
+  }
 }
 
 /* ---- 6. Responsividade mobile ---- */
