@@ -173,7 +173,7 @@ async function request(
   const headers: Record<string, string> = {};
   if (token) headers.authorization = "Bearer " + token;
   if (body !== undefined) headers["content-type"] = "application/json";
-  return fetch(baseUrl + path, {
+  return originalFetch(baseUrl + path, {
     method,
     headers,
     ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
@@ -188,6 +188,9 @@ test("ACL bloqueia anônimo e jogador; material de um Mestre não aparece para o
 
   const player = await request("GET", base, undefined, TOKEN_PLAYER);
   assert.equal(player.status, 403);
+
+  const foreignCampaign = await request("GET", "/api/campaigns/" + OTHER_CAMPAIGN + "/ia-mestra", undefined, TOKEN_MASTER);
+  assert.equal(foreignCampaign.status, 403);
 
   const otherMaster = await request("GET", base, undefined, TOKEN_MASTER2);
   assert.equal(otherMaster.status, 200);
@@ -235,7 +238,7 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
     characterId: NPC,
     consent: true,
   });
-  assert.equal(response.status, 201, await response.text());
+  assert.equal(response.status, 201, "a geração deve responder 201");
   const payload = await response.json() as { item: { id: string; kind: string; status: string; content: string; metadata: Record<string, unknown> } };
   assert.equal(payload.item.kind, "rascunho");
   assert.equal(payload.item.status, "pendente");
