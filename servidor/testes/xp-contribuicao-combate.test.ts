@@ -875,4 +875,103 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
   });
 
 
+  const contextoEncontroXp = {
+    inicio: new Date("2026-12-14T11:59:00.000Z"),
+    fim: new Date("2026-12-14T12:10:00.000Z"),
+    rodadas: 2,
+  };
+
+  const movimentoValido = (overrides: Record<string, unknown> = {}) => ({
+    requestId: "movimento:encontro-1:membership-j1:1",
+    hash: "hash-movimento-contexto",
+    atorId: "membership-j1",
+    characterId: "char-j1",
+    tipo: "movimento",
+    rodada: 1,
+    em: "2026-12-14T12:01:00.000Z",
+    ...overrides,
+  });
+
+  it("aceita resoluções e ações dentro do período e das rodadas do encontro", () => {
+    const resumoAtaque = resumirContribuicaoCombate(
+      participantes,
+      [ataque()],
+      [],
+      contextoEncontroXp,
+    );
+    const resumoMovimento = resumirContribuicaoCombate(
+      participantes,
+      [],
+      [movimentoValido()],
+      contextoEncontroXp,
+    );
+    assert.equal(resumoAtaque.completa, true);
+    assert.equal(resumoAtaque.resolucoesContadas, 1);
+    assert.equal(resumoMovimento.completa, true);
+    assert.equal(resumoMovimento.acoesContadas, 1);
+  });
+
+  it("rejeita ataque anterior ou posterior à janela real do encontro", () => {
+    for (const em of [
+      "2026-12-14T11:58:59.999Z",
+      "2026-12-14T12:10:00.001Z",
+    ]) {
+      const resumo = resumirContribuicaoCombate(
+        participantes,
+        [ataque({ em })],
+        [],
+        contextoEncontroXp,
+      );
+      assert.equal(resumo.completa, false, em);
+      assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas", em);
+      assert.equal(resumo.resolucoesInvalidas, 1, em);
+      assert.equal(resumo.resolucoesContadas, 0, em);
+    }
+  });
+
+  it("rejeita ataque gravado em rodada posterior à última rodada do encontro", () => {
+    const resumo = resumirContribuicaoCombate(
+      participantes,
+      [ataque({ rodada: 3 })],
+      [],
+      contextoEncontroXp,
+    );
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "resolucoes_invalidas");
+    assert.equal(resumo.resolucoesInvalidas, 1);
+    assert.equal(resumo.resolucoesContadas, 0);
+  });
+
+  it("rejeita movimento preparado antes do encontro mesmo com identidade válida", () => {
+    const resumo = resumirContribuicaoCombate(
+      participantes,
+      [],
+      [movimentoValido({ em: "2026-12-14T11:58:00.000Z" })],
+      contextoEncontroXp,
+    );
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 1);
+    assert.equal(resumo.acoesContadas, 0);
+  });
+
+  it("rejeita ação gravada depois do encerramento ou fora das rodadas", () => {
+    for (const overrides of [
+      { em: "2026-12-14T12:11:00.000Z" },
+      { rodada: 3 },
+    ]) {
+      const resumo = resumirContribuicaoCombate(
+        participantes,
+        [],
+        [movimentoValido(overrides)],
+        contextoEncontroXp,
+      );
+      assert.equal(resumo.completa, false);
+      assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+      assert.equal(resumo.acoesInvalidas, 1);
+      assert.equal(resumo.acoesContadas, 0);
+    }
+  });
+
+
 });
