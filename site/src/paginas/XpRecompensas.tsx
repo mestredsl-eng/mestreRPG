@@ -15,7 +15,7 @@ type FormContribuicao = {
 type FatorForm = { rodada: number; dificuldade: string; risco: string };
 
 const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
-  { id: "quantidade", label: "Ações efetivas registradas" },
+  { id: "quantidade", label: "Quantidade de ações e tentativas legítimas" },
   { id: "impactoTatico", label: "Impacto tático mensurável" },
   { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
   { id: "momentoCritico", label: "Momento crítico" },
@@ -451,7 +451,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
             ))}
             <h3>Contribuição por personagem</h3>
-            <p className="meta">O servidor calcula quantidade de ações válidas (ataques, defesas, movimentos e testes D10 vinculados ao encontro) e impacto em HP observável (dano realmente aplicado, absorção e cura efetiva). Cura só entra após decisão bem-sucedida do Mestre e aplicação de HP real a um participante. Controle, suporte e objetivos têm suas tentativas D10, resultado e recursos registrados; magnitude de efeitos, avanço do objetivo, momento crítico e resultado coletivo continuam como avaliação contextual justificada do Mestre.</p>
+            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados e testes D10 vinculados e decididos. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático é separado e soma apenas HP realmente removido, dano absorvido e cura efetiva. Cura só entra após decisão bem-sucedida do Mestre e aplicação real de HP. Controle, suporte e objetivos mantêm tentativas, resultados e recursos registrados; a magnitude dos efeitos, o avanço do objetivo, o momento crítico e o resultado coletivo continuam como avaliação contextual justificada do Mestre.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
