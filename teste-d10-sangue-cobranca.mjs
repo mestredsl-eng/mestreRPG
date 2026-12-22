@@ -689,13 +689,27 @@ try {
           if (decisao?.ok === true) {
             const dbAcao = abrirDb(BANCO);
             let acaoPersistida;
+            let linhaAcao;
+            let acoesJsonRestantes;
             try {
               const row = dbAcao.prepare("select data from combat_encounters where id=?").get(encontroId);
               const data = row ? JSON.parse(row.data) : {};
-              acaoPersistida = Array.isArray(data.acoes)
-                ? data.acoes.find((item) => item?.testId === pedido.id)
-                : null;
+              acoesJsonRestantes = Array.isArray(data.acoes) ? data.acoes : [];
+              linhaAcao = dbAcao.prepare(
+                "select sequence, request_id, payload_hash, payload from combat_encounter_actions where encounter_id=? and request_id=?",
+              ).get(encontroId, pedido.requestId);
+              acaoPersistida = linhaAcao ? JSON.parse(linhaAcao.payload) : null;
             } finally { dbAcao.close(); }
+            const hashAcao = acaoPersistida
+              ? crypto.createHash("sha256").update(JSON.stringify(acaoPersistida)).digest("hex")
+              : null;
+            t("decisão D10 gravada append-only com sequência/requestId/hash", !!linhaAcao
+              && linhaAcao.sequence === 0
+              && linhaAcao.request_id === pedido.requestId
+              && linhaAcao.payload_hash === hashAcao
+              && acaoPersistida?.requestId === pedido.requestId,
+              JSON.stringify(linhaAcao).slice(0, 220));
+            t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
             t("evento do encontro preserva a chave canônica do Poder", acaoPersistida?.poderKey === "poder_fogo",
               JSON.stringify(acaoPersistida).slice(0, 220));
             t("evento distingue Poder usado de Sangue gasto", acaoPersistida?.poderKey === "poder_fogo"
@@ -708,8 +722,21 @@ try {
             t("endpoint XP contabiliza Poder sem inventar Sangue", evidenciaXp.status === 200
               && participanteXp?.metricasObservadas?.poderesUsados === 1
               && participanteXp?.metricasObservadas?.poderesPorKey?.poder_fogo === 1
-              && participanteXp?.metricasObservadas?.sangueGasto === 0,
+              && participanteXp?.metricasObservadas?.sangueGasto === 0
+              && evidenciaXp.json?.evidencia?.acoesNormalizadasLidas === 1,
               `status=${evidenciaXp.status} ${JSON.stringify(participanteXp?.metricasObservadas).slice(0, 260)}`);
+            const dbAdulterar = abrirDb(BANCO);
+            try {
+              dbAdulterar.prepare("update combat_encounter_actions set payload_hash='hash-forjado' where encounter_id=? and request_id=?")
+                .run(encontroId, pedido.requestId);
+            } finally { dbAdulterar.close(); }
+            const evidenciaAdulterada = await req(BASE, "GET",
+              `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
+              { cookie: c.cookieMestre });
+            t("hash adulterado bloqueia a evidência XP", evidenciaAdulterada.status === 200
+              && evidenciaAdulterada.json?.evidencia?.completa === false
+              && evidenciaAdulterada.json?.evidencia?.acoesInvalidas === 1,
+              JSON.stringify(evidenciaAdulterada.json?.evidencia).slice(0, 220));
             t("saldo de Sangue permanece inalterado", saldoSangue(charSelControle) === saldoAntes,
               `antes=${saldoAntes} depois=${saldoSangue(charSelControle)}`);
           }

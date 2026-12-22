@@ -1748,6 +1748,26 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         payload,
         createdAt: agora,
       }],
+      combatEncounterActions: [{
+        encounterId: id,
+        sequence: 0,
+        requestId: "teste-acao-normalizada-restore-0001",
+        payloadHash: "hash-payload-acao-normalizada",
+        payload: {
+          requestId: "teste-acao-normalizada-restore-0001",
+          hash: "hash-solicitacao-original",
+          tipo: "teste",
+          estado: "decidida",
+          testId: "teste-d10-normalizado",
+          categoria: "suporte",
+          atorId: "membership-jogador",
+          characterId: "char-jogador",
+          rodada: 1,
+          em: agora.toISOString(),
+          outcomeMestre: "acerto",
+        },
+        createdAt: agora,
+      }],
     } as unknown as Parameters<typeof inserirEstado>[1];
 
     db.transaction((tx) => inserirEstado(tx, pacoteNovo, { origem: "interna" }));
@@ -1760,5 +1780,14 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(restaurado.payloadHash, payload.hash);
     assert.deepEqual(restaurado.payload, payload);
     assert.equal(restaurado.createdAt.getTime(), agora.getTime());
+
+    const acaoRestaurada = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, id)).get();
+    assert.ok(acaoRestaurada, "decisão D10 filha deve ser restaurada");
+    assert.equal(acaoRestaurada.sequence, 0);
+    assert.equal(acaoRestaurada.requestId, "teste-acao-normalizada-restore-0001");
+    assert.equal(acaoRestaurada.payloadHash, "hash-payload-acao-normalizada");
+    assert.equal(acaoRestaurada.createdAt.getTime(), agora.getTime());
+    assert.equal((acaoRestaurada.payload as Record<string, unknown>).outcomeMestre, "acerto");
   });
 });
