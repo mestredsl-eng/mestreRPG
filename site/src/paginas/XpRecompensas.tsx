@@ -23,7 +23,6 @@ const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
 ];
 
 const CRITERIOS_COMPLEMENTARES: { id: XpCriterioComplementar; label: string }[] = [
-  { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
   { id: "momentoCritico", label: "Momento crítico" },
   { id: "resultadoColetivo", label: "Resultado coletivo" },
 ];
@@ -36,7 +35,7 @@ const formularioVazio = (): FormConfig => ({
 });
 
 const valoresVazios = (): Record<XpCriterioComplementar, string> => ({
-  objetivos: "", momentoCritico: "", resultadoColetivo: "",
+  momentoCritico: "", resultadoColetivo: "",
 });
 
 function numero(value: string): number {
@@ -265,7 +264,6 @@ export default function XpRecompensas({ campaignId }: Props) {
           return {
             characterId: p.characterId,
             valores: {
-              objetivos: numero(form?.valores.objetivos ?? ""),
               momentoCritico: numero(form?.valores.momentoCritico ?? ""),
               resultadoColetivo: numero(form?.valores.resultadoColetivo ?? ""),
             },
@@ -488,16 +486,16 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
             ))}
             <h3>Contribuição por personagem</h3>
-            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático é separado e soma apenas HP realmente removido, dano absorvido e cura efetiva. Cura só entra após decisão bem-sucedida do Mestre e aplicação real de HP. Para Controle e Suporte, o Mestre pode confirmar os personagens afetados/beneficiados. Para Objetivos, pode registrar avanço ou conclusão após um teste D10 bem-sucedido. Essas declarações são validadas, preservadas no histórico e exibidas como evidência contextual; não se convertem automaticamente em pontuação nem substituem a justificativa do critério.</p>
+            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos agora usa automaticamente os avanços e conclusões registrados em ações D10 bem-sucedidas e justificados pelo Mestre, normalizados em relação ao maior total do encontro. Para Controle e Suporte, os alvos confirmados seguem como evidência contextual; ainda não representam magnitude ou duração do efeito. Momento crítico e resultado coletivo continuam exigindo avaliação justificada.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
-                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s) e {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável (dano aplicado, absorção e cura efetiva).</p>
+                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s), {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável e {p.indicadoresAutomaticos.objetivos} avanço(s)/conclusão(ões) de objetivo confirmado(s).</p>
                 <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.acoesLivres ?? 0} ação(ões) livre(s) confirmada(s) pelo Mestre, {p.metricasObservadas.testesAcao ?? 0} ação(ões) D10 vinculada(s), {p.metricasObservadas.testesAcaoBemSucedidos ?? 0} êxito(s), {p.metricasObservadas.poderesUsados ?? 0} Poder(es), {p.metricasObservadas.sangueGasto ?? 0} Sangue gasto, {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido e {p.metricasObservadas.curaAplicada ?? 0} recuperado; {p.metricasObservadas.alvosControleConfirmados ?? 0} alvo(s) de Controle confirmado(s) e {p.metricasObservadas.alvosSuporteConfirmados ?? 0} alvo(s) de Suporte confirmado(s).</p>
                 <p className="meta">Poderes identificados no encontro: {Object.entries(p.metricasObservadas.poderesPorKey).map(([key, quantidade]) => key + " × " + quantidade).join(" · ") || "nenhum uso de Poder comprovado"}.</p>
                 <p className="meta">Categorias D10 tentadas: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(p.metricasObservadas.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</p>
-                <p className="meta">Ações D10 da categoria Objetivo com decisão de sucesso: {p.metricasObservadas.acoesObjetivoD10ComSucesso}. Avanços confirmados pelo Mestre: {p.metricasObservadas.objetivosAvancados ?? 0}; objetivos concluídos: {p.metricasObservadas.objetivosConcluidos ?? 0}. Os registros servem de evidência para a avaliação do critério Objetivos; não atribuem nota automática nem substituem a justificativa do Mestre.</p>
+                <p className="meta">Ações D10 da categoria Objetivo com decisão de sucesso: {p.metricasObservadas.acoesObjetivoD10ComSucesso}. Avanços confirmados pelo Mestre: {p.metricasObservadas.objetivosAvancados ?? 0}; objetivos concluídos: {p.metricasObservadas.objetivosConcluidos ?? 0}. Esses eventos alimentam o critério Objetivos de forma automática. A contagem não mede complexidade, importância nem magnitude do objetivo.</p>
                 <p className="meta">Contribuição mínima observável: oportunidades consumidas — ação principal {p.metricasObservadas.evidenciaContribuicaoMinima.acaoPrincipal}, reação/defesa {p.metricasObservadas.evidenciaContribuicaoMinima.reacao}, movimento {p.metricasObservadas.evidenciaContribuicaoMinima.movimento}; recursos gastos — Sangue {p.metricasObservadas.evidenciaContribuicaoMinima.sangueConsumido}, munição {p.metricasObservadas.evidenciaContribuicaoMinima.municaoConsumida}, Poderes {p.metricasObservadas.evidenciaContribuicaoMinima.poderesUsados} ({Object.entries(p.metricasObservadas.municoesPorTipo).map(([tipo, quantidade]) => tipo + " " + quantidade).join(" · ") || "sem tipo registrado"}). Ações legítimas sem efeito permanecem comprovadas, sem criar coeficiente fictício.</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   {CRITERIOS_COMPLEMENTARES.map((criterio) => (
