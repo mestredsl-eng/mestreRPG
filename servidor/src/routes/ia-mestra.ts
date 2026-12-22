@@ -125,7 +125,7 @@ iaMestraRouter.post("/gerar", requirePapelAuth("mestre"), limiteGeracao, async (
         approvedBy: null, approvedAt: null, createdAt: now, updatedAt: now,
       }).run();
       return true;
-    });
+    })();
 
     if (!persisted) {
       res.status(403).json({ erro: "permissao_revogada", mensagem: "A permissão de Mestre foi removida durante a geração." });
@@ -281,7 +281,7 @@ iaMestraRouter.post("/:itemId/memoria", requirePapel("mestre"), async (req, res)
     )).run();
 
     return { status: "created" as const, memoryId };
-  });
+  })();
 
   if (result.status === "invalid" || !result.memoryId) {
     res.status(409).json({ erro: "rascunho_alterado", mensagem: "A proposta não está mais aprovada para virar memória." });
