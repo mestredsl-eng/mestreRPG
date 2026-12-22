@@ -547,15 +547,50 @@ function resolucoesPersistidasNoDb(e: CombatEncounterRow): unknown {
   return [...(Array.isArray(legado) ? legado : []), ...novas];
 }
 
-function resolucoesDoEncontro(tx: Tx, e: CombatEncounterRow): ResolucaoGravada[] {
+/**
+ * Replay procura só o requestId pedido. A tabela filha possui índice UNIQUE
+ * (encontro, requestId), evitando carregar/materializar o combate inteiro a
+ * cada ataque. O JSON legado continua consultado (máximo histórico antigo)
+ * e conflito entre legado/normalizado é tratado como corrupção.
+ */
+function resolucaoPorRequestIdNaTx(
+  tx: Tx,
+  e: CombatEncounterRow,
+  requestId: string,
+): ResolucaoGravada | null {
   const data = (e.data ?? {}) as Record<string, unknown>;
-  const bruto = resolucoesPersistidasNaTx(tx, e.id, data);
-  if (!Array.isArray(bruto)) {
-    const erroHistorico = new Error("resolucoes_invalidas") as Error & { status: number };
-    erroHistorico.status = 409;
-    throw erroHistorico;
+  const bruto = data.resolucoes;
+  if (bruto !== undefined && bruto !== null && !Array.isArray(bruto)) {
+    fail(409, "resolucoes_invalidas");
   }
-  return bruto as ResolucaoGravada[];
+  const legadas = Array.isArray(bruto)
+    ? bruto.filter((valor): valor is ResolucaoGravada =>
+      !!valor && typeof valor === "object" && !Array.isArray(valor)
+      && (valor as Record<string, unknown>).requestId === requestId)
+    : [];
+  const normalizada = tx.select({
+    requestId: combatEncounterResolutions.requestId,
+    payloadHash: combatEncounterResolutions.payloadHash,
+    payload: combatEncounterResolutions.payload,
+  }).from(combatEncounterResolutions)
+    .where(and(
+      eq(combatEncounterResolutions.encounterId, e.id),
+      eq(combatEncounterResolutions.requestId, requestId),
+    ))
+    .get();
+  if (legadas.length + (normalizada ? 1 : 0) > 1) {
+    fail(409, "requestId de resolução duplicado");
+  }
+  if (normalizada) {
+    const payload = normalizada.payload;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)
+      || (payload as Record<string, unknown>).requestId !== normalizada.requestId
+      || (payload as Record<string, unknown>).hash !== normalizada.payloadHash) {
+      fail(409, "resolucoes_invalidas");
+    }
+    return payload as ResolucaoGravada;
+  }
+  return legadas[0] ?? null;
 }
 
 function detalheAuditoriaComoObjeto(value: unknown): Record<string, unknown> | null {
@@ -1227,9 +1262,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         fail(403, "nao_e_sua_vez");
       }
       // Idempotência por requestId: replay devolve a resolução gravada.
-      const resolucoes = resolucoesDoEncontro(tx, e);
       if (d.requestId) {
-        const prev = resolucoes.find((r) => r.requestId === d.requestId);
+        const prev = resolucaoPorRequestIdNaTx(tx, e, d.requestId);
         if (prev) {
           if (hash && prev.hash !== hash) fail(409, "requestId já utilizado com payload diferente");
           return { resolucao: prev.cena ? prev : prev.resultado, encontro: e, replay: true };
