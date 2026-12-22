@@ -165,9 +165,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(resumo.participantes, [],
       "ataque e dano absorvido entre personagens jogadores não entram no rateio individual");
     assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
-      rodada: r.rodada, ataques: r.ataques, danoAplicado: r.danoAplicado,
-    })), [{ rodada: 1, ataques: 1, danoAplicado: 10 }],
-      "o resumo factual da rodada preserva o evento sem premiar os participantes");
+      rodada: r.rodada, ataques: r.ataques, danoAplicado: r.danoAplicado, personagensAtuantes: r.personagensAtuantes,
+    })), [{ rodada: 1, ataques: 1, danoAplicado: 10, personagensAtuantes: 2 }],
+      "o resumo factual preserva os dois participantes sem premiá-los");
   });
 
   it("não atribui bônus por último golpe/morte nem usa dano bruto não aplicado", () => {
