@@ -199,11 +199,10 @@ const objeto = (valor: unknown): Record<string, unknown> | null =>
     ? valor as Record<string, unknown> : null;
 
 const numeroPositivo = z.number().finite().gt(0).max(1000);
-// Quantidade e impactoTatico são derivados no servidor a partir das
-// resoluções do combate. O cliente só pode completar os critérios que
-// ainda dependem de leitura contextual do Mestre.
+// Quantidade, impactoTatico e objetivos são derivados no servidor a partir
+// das resoluções/eventos do encontro. O cliente só completa os critérios
+// contextuais que ainda dependem de leitura justificada do Mestre.
 const valoresComplementaresSchema = z.object({
-  objetivos: z.number().finite().min(0).max(10),
   momentoCritico: z.number().finite().min(0).max(10),
   resultadoColetivo: z.number().finite().min(0).max(10),
 }).strict();
@@ -1028,12 +1027,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
           ...entrada.valores,
           // Evidência derivada no servidor é sempre autoritativa e vem por último:
           // mesmo se o schema complementar evoluir, o cliente não substitui
-          // quantidade/impacto calculados das resoluções do combate.
+          // quantidade, impacto e objetivo confirmado são derivados das
+          // resoluções/eventos append-only; o cliente não os pode substituir.
           ...indicadores,
-          // Sucesso em uma ação D10 de categoria Objetivo prova a ação e
-          // seu resultado, não prova avanço/conclusão do objetivo do encontro.
-          // O critério numérico Objetivos permanece avaliação justificada do Mestre
-          // até existir evento canônico que registre a mudança do objetivo.
         },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
