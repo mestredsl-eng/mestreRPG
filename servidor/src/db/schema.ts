@@ -3169,6 +3169,25 @@ export const combatEncounters = sqliteTable("combat_encounters", {
   index("combat_encounters_estado_idx").on(t.campaignId, t.estado),
 ]);
 
+// Novos eventos de ataque são append-only e não regravam o JSON do encontro.
+// A sequência é estável por encontro; payload preserva a resolução canônica
+// completa. Resoluções anteriores à migration permanecem em data.resolucoes.
+export const combatEncounterResolutions = sqliteTable("combat_encounter_resolutions", {
+  encounterId: text("encounter_id").notNull().references(() => combatEncounters.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  payload: text("payload", { mode: "json" }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({
+    columns: [t.encounterId, t.sequence],
+    name: "combat_encounter_resolutions_encounter_id_sequence_pk",
+  }),
+  index("combat_encounter_resolutions_encounter_sequence_idx").on(t.encounterId, t.sequence),
+  index("combat_encounter_resolutions_encounter_request_idx").on(t.encounterId, t.requestId),
+]);
+
 // ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------
 // Ocorrência canônica por morte confirmada — criada NA MESMA TX do epoch
 // __morte (avaliarMorte). Dedup por UNIQUE(campaignId, victim, morteEm):

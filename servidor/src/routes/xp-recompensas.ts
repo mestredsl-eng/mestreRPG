@@ -3,7 +3,7 @@ import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { auditLogs, campaigns, characters, combatEncounters, memberships, users, xpLotes } from "../db/schema.js";
+import { auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, memberships, users, xpLotes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { pontosSelados } from "../lib/pontos.js";
@@ -32,6 +32,32 @@ export const xpRecompensasRouter = Router();
 xpRecompensasRouter.use(requireAuth);
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function combinarResolucoesEncontro(dataValue: unknown, linhas: Array<{ payload: unknown }>): unknown {
+  const data = objeto(dataValue) ?? {};
+  const legado = data.resolucoes;
+  if (legado !== undefined && legado !== null && !Array.isArray(legado)) return legado;
+  return [...(Array.isArray(legado) ? legado : []), ...linhas.map((linha) => linha.payload)];
+}
+
+function resolucoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect): unknown {
+  const linhas = db.select({ payload: combatEncounterResolutions.payload })
+    .from(combatEncounterResolutions)
+    .where(eq(combatEncounterResolutions.encounterId, encontro.id))
+    .orderBy(combatEncounterResolutions.sequence)
+    .all();
+  return combinarResolucoesEncontro(encontro.data, linhas);
+}
+
+function resolucoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelect): unknown {
+  const linhas = tx.select({ payload: combatEncounterResolutions.payload })
+    .from(combatEncounterResolutions)
+    .where(eq(combatEncounterResolutions.encounterId, encontro.id))
+    .orderBy(combatEncounterResolutions.sequence)
+    .all();
+  return combinarResolucoesEncontro(encontro.data, linhas);
+}
+
 type TierXp = "boss" | "mvp" | "deus";
 type StatusPropostaXp = "pendente" | "rejeitada" | "aprovada";
 
@@ -285,6 +311,7 @@ function desafioDefinitivamenteDerrotado(
   dataValue: unknown,
   characterId: string,
   encontro: typeof combatEncounters.$inferSelect,
+  resolucoesOverride?: unknown,
 ): boolean {
   const data = objeto(dataValue);
   if (!data) return false;
@@ -299,8 +326,10 @@ function desafioDefinitivamenteDerrotado(
       && instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro);
   }
 
-  const dadosEncontro = objeto(encontro.data) ?? {};
-  const resolucoes = Array.isArray(dadosEncontro.resolucoes) ? dadosEncontro.resolucoes : [];
+  const resolucoes = resolucoesOverride === undefined
+    ? resolucoesEncontroNoDb(encontro)
+    : resolucoesOverride;
+  if (!Array.isArray(resolucoes)) return false;
   return resolucoes.some((valor) => {
     const resolucao = objeto(valor);
     const alvo = objeto(resolucao?.alvo);
@@ -318,6 +347,7 @@ function buscarDesafioNaTx(
   campaignId: string,
   encontro: typeof combatEncounters.$inferSelect,
   characterId: string,
+  resolucoesOverride?: unknown,
 ) {
   const participante = participantesDoSnapshot(encontro.participantes)
     .find((p) => p.tipo === "npc" && p.refId === characterId && p.atorId === "npc:" + characterId);
@@ -342,7 +372,10 @@ function buscarDesafioNaTx(
     } as const;
   }
 
-  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro)) {
+  const resolucoes = resolucoesOverride === undefined
+    ? resolucoesEncontroNaTx(tx, encontro)
+    : resolucoesOverride;
+  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro, resolucoes)) {
     return {
       erro: "A derrota definitiva precisa estar registrada dentro deste encontro; morte anterior, HP zero ou torpor de vampiro não bastam",
       codigo: "desafio_nao_derrotado",
@@ -565,7 +598,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   }
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
-  const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes, {
+  const resolucoes = resolucoesEncontroNoDb(encontro);
+  const resumo = resumirContribuicaoCombate(snapshot, resolucoes, data.acoes, {
     inicio: encontro.createdAt,
     fim: encontro.updatedAt,
     rodadas: encontro.rodada,
@@ -627,7 +661,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       characterId: npc.id,
       nome: npc.name,
       tier,
-      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro),
+      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro, resolucoes),
     }] : [];
   });
   return res.json({
@@ -768,6 +802,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const dataEncontro = objeto(encontro.data) ?? {};
+    const resolucoes = resolucoesEncontroNaTx(tx, encontro);
     if (evidenciaXpImportadaNaoVerificada(dataEncontro)) {
       return {
         erro: "Este encontro veio de um backup externo. O histórico foi preservado, mas a origem das evidências não pode ser verificada para gerar XP.",
@@ -792,7 +827,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       } as const;
     }
 
-    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, dados.desafioCharacterId);
+    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, dados.desafioCharacterId, resolucoes);
     if ("erro" in desafio) {
       return {
         erro: desafio.erro,
@@ -801,7 +836,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       } as const;
     }
 
-    const metricas = resumirContribuicaoCombate(snapshot, dataEncontro.resolucoes, dataEncontro.acoes, {
+    const metricas = resumirContribuicaoCombate(snapshot, resolucoes, dataEncontro.acoes, {
       inicio: encontro.createdAt,
       fim: encontro.updatedAt,
       rodadas: encontro.rodada,
@@ -885,7 +920,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       fim: encontro.updatedAt.toISOString(),
       rodadas: encontro.rodada,
     };
-    const hashEvidenciaCombate = hashEvidenciaCombateEncontro(encontro, dataEncontro, janelaEvidencia);
+    const hashEvidenciaCombate = hashEvidenciaCombateEncontro(
+      encontro, { ...dataEncontro, resolucoes }, janelaEvidencia,
+    );
     const proposta: PropostaXpPersistida = {
       id: crypto.randomUUID(),
       requestId: dados.requestId,
@@ -1091,6 +1128,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     )).limit(1).get();
     if (!encontro) return { tipo: "falha", status: 404, erro: "Encontro não encontrado" } as const;
     const data = objeto(encontro.data) ?? {};
+    const resolucoes = resolucoesEncontroNaTx(tx, encontro);
     const proposta = propostaDoEncontro(data);
     if (!proposta) return { tipo: "falha", status: 404, erro: "Proposta não encontrada" } as const;
     if (evidenciaXpImportadaNaoVerificada(data)) {
@@ -1158,12 +1196,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       && Number.isSafeInteger(janelaEvidencia.rodadas)
       && janelaEvidencia.rodadas === encontro.rodada;
     const hashEvidenciaCombateAtual = janelaValida
-      ? hashEvidenciaCombateEncontro(encontro, data, janelaEvidencia!)
+      ? hashEvidenciaCombateEncontro(encontro, { ...data, resolucoes }, janelaEvidencia!)
       : null;
     const evidenciaCombateAtual = janelaValida
       ? resumirContribuicaoCombate(
           participantesDoSnapshot(encontro.participantes),
-          data.resolucoes,
+          resolucoes,
           data.acoes,
           { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
         )
@@ -1174,7 +1212,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || proposta.avaliacao.hashEvidenciaCombate !== hashEvidenciaCombateAtual) {
       return { tipo: "falha", status: 409, erro: "A janela, as resoluções, ações ou identidades usadas para calcular a contribuição mudaram ou perderam integridade após a proposta; aprovação bloqueada" } as const;
     }
-    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId);
+    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId, resolucoes);
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
       return { tipo: "falha", status: 409, erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
     }

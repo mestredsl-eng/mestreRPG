@@ -20,7 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
+  combatEncounters, combatEncounterResolutions, deathOccurrences, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
   experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
@@ -1979,6 +1979,9 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
     origem,
   );
   inserir(tx, combatEncounters, encontrosImportados);
+  // Resoluções normalizadas são restauradas depois dos encontros (FK pai);
+  // pacotes antigos continuam válidos por meio do JSON legado.
+  inserir(tx, combatEncounterResolutions, dados.combatEncounterResolutions);
   return rel;
 }
 

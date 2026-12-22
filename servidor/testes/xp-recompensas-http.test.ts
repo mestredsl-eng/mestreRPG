@@ -381,7 +381,7 @@ before(async () => {
       { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", tipo: "npc", refId: NPC_BOSS },
     ],
     data: {
-      resolucoes: [resolucao],
+      resolucoes: [],
       acoes: [movimento, testeObjetivo],
       __xpPersonagens: identidadesXpEncontro,
       __xpRodadas: [snapshotXpDoEncontro()],
@@ -389,6 +389,14 @@ before(async () => {
     createdBy: MESTRE_ID,
     createdAt: new Date("2026-12-20T10:00:00.000Z"),
     updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+  }).run();
+  db.insert(schema.combatEncounterResolutions).values({
+    encounterId: ENCONTRO_ID,
+    sequence: 0,
+    requestId: resolucao.requestId,
+    payloadHash: resolucao.hash,
+    payload: resolucao,
+    createdAt: new Date("2026-12-20T10:30:00.000Z"),
   }).run();
 
   const encontroMultifichasAgora = new Date("2026-12-20T10:00:00.000Z");
@@ -1190,14 +1198,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     db.update(schema.combatEncounters).set({
       data: dadosAntesAlteracao,
     }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
-    const resolucoesAntesAlteracao = dadosAntesAlteracao.resolucoes as Record<string, unknown>[];
-    const resolucoesAlteradas = resolucoesAntesAlteracao.map((item, indice) =>
-      indice === 0 ? { ...item, hash: "hash-atk-xp-http-adulterado" } : item,
-    );
-    db.update(schema.combatEncounters).set({
-      data: { ...dadosAntesAlteracao, resolucoes: resolucoesAlteradas },
-      updatedAt: new Date(),
-    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const resolucaoNormalizada = db.select().from(schema.combatEncounterResolutions)
+      .where(eq(schema.combatEncounterResolutions.encounterId, ENCONTRO_ID)).get();
+    assert.ok(resolucaoNormalizada, "resolução deveria estar na tabela append-only");
+    const payloadResolucaoOriginal = resolucaoNormalizada.payload;
+    const payloadResolucaoAlterado = {
+      ...(payloadResolucaoOriginal as Record<string, unknown>),
+      hash: "hash-atk-xp-http-adulterado",
+    };
+    db.update(schema.combatEncounterResolutions).set({
+      payload: payloadResolucaoAlterado,
+    }).where(eq(schema.combatEncounterResolutions.encounterId, ENCONTRO_ID)).run();
     const aprovacaoComEvidenciaAlterada = await requisicao(
       "POST",
       base + "/propostas/" + ENCONTRO_ID + "/aprovar",
@@ -1208,6 +1219,9 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       (await aprovacaoComEvidenciaAlterada.json() as { erro: string }).erro,
       /resoluções, ações ou identidades.*mudaram/i,
     );
+    db.update(schema.combatEncounterResolutions).set({
+      payload: payloadResolucaoOriginal,
+    }).where(eq(schema.combatEncounterResolutions.encounterId, ENCONTRO_ID)).run();
     const jogadorSemXpAposAdulteracao = db.select().from(schema.characters)
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((jogadorSemXpAposAdulteracao?.data as Record<string, unknown>).__xp, undefined,

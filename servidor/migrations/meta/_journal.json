@@ -757,6 +757,13 @@
       "when": 1797806677778,
       "tag": "0109_character_residences",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797946126780,
+      "tag": "0110_combat_encounter_resolutions",
+      "breakpoints": true
     }
   ]
 }

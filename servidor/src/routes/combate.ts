@@ -10,7 +10,7 @@ import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
+  auditLogs, characters, combatEncounters, combatEncounterResolutions, equipmentEntries, inventoryEntries, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -271,7 +271,8 @@ function capturarAvaliacaoXpRodadaNaTx(
   const motivos = Array.isArray(dadosEncontro.__xpMotivosIdentidade)
     ? (dadosEncontro.__xpMotivosIdentidade as unknown[]).filter((x): x is string => typeof x === "string")
     : [];
-  const resolucoes = Array.isArray(dadosEncontro.resolucoes) ? dadosEncontro.resolucoes : [];
+  const historicoResolucao = resolucoesPersistidasNaTx(tx, encontroId, dadosEncontro);
+  const resolucoes = Array.isArray(historicoResolucao) ? historicoResolucao : [];
   const acoes = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
 
   const identidadesCongeladas = objetoXp(dadosEncontro.__xpPersonagens) ?? {};
@@ -521,15 +522,40 @@ interface ResolucaoGravada {
   danoHp: { antes: number | null; depois: number | null; morte: boolean; morteEm?: string | null } | null;
 }
 
-function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
+function resolucoesPersistidasNaTx(tx: Tx, encontroId: string, data: Record<string, unknown>): unknown {
+  const legado = data.resolucoes;
+  if (legado !== undefined && legado !== null && !Array.isArray(legado)) return legado;
+  const novas = tx.select({ payload: combatEncounterResolutions.payload })
+    .from(combatEncounterResolutions)
+    .where(eq(combatEncounterResolutions.encounterId, encontroId))
+    .orderBy(combatEncounterResolutions.sequence)
+    .all()
+    .map((linha) => linha.payload);
+  return [...(Array.isArray(legado) ? legado : []), ...novas];
+}
+
+function resolucoesPersistidasNoDb(e: CombatEncounterRow): unknown {
   const data = (e.data ?? {}) as Record<string, unknown>;
-  const bruto = data.resolucoes;
-  if (bruto !== undefined && bruto !== null && !Array.isArray(bruto)) {
+  const legado = data.resolucoes;
+  if (legado !== undefined && legado !== null && !Array.isArray(legado)) return legado;
+  const novas = db.select({ payload: combatEncounterResolutions.payload })
+    .from(combatEncounterResolutions)
+    .where(eq(combatEncounterResolutions.encounterId, e.id))
+    .orderBy(combatEncounterResolutions.sequence)
+    .all()
+    .map((linha) => linha.payload);
+  return [...(Array.isArray(legado) ? legado : []), ...novas];
+}
+
+function resolucoesDoEncontro(tx: Tx, e: CombatEncounterRow): ResolucaoGravada[] {
+  const data = (e.data ?? {}) as Record<string, unknown>;
+  const bruto = resolucoesPersistidasNaTx(tx, e.id, data);
+  if (!Array.isArray(bruto)) {
     const erroHistorico = new Error("resolucoes_invalidas") as Error & { status: number };
     erroHistorico.status = 409;
     throw erroHistorico;
   }
-  return Array.isArray(bruto) ? bruto as ResolucaoGravada[] : [];
+  return bruto as ResolucaoGravada[];
 }
 
 function detalheAuditoriaComoObjeto(value: unknown): Record<string, unknown> | null {
@@ -717,9 +743,12 @@ function cicloIniciativaId(encontro: CombatEncounterRow): string {
 /** Projeção de leitura: `data` é espaço do mestre (declarações de
  *  cobertura/LoS e notas internas) — jogador nunca recebe. */
 function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
-  if (ehMestre) return {
-    ...e, data: { ...(e.data as Record<string, unknown>), cicloIniciativaId: cicloIniciativaId(e) },
-  };
+  if (ehMestre) {
+    const data = { ...(e.data as Record<string, unknown>), cicloIniciativaId: cicloIniciativaId(e) };
+    const resolucoes = resolucoesPersistidasNoDb(e);
+    if (Array.isArray(resolucoes)) data.resolucoes = resolucoes;
+    return { ...e, data };
+  }
   const { data: _omit, ...resto } = e;
   const participantes = (e.participantes as ParticipanteResolvido[]).map((p) => {
     if (p.tipo !== "jogador" || !p.characterId) return p;
@@ -1195,7 +1224,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         fail(403, "nao_e_sua_vez");
       }
       // Idempotência por requestId: replay devolve a resolução gravada.
-      const resolucoes = resolucoesDoEncontro(e);
+      const resolucoes = resolucoesDoEncontro(tx, e);
       if (d.requestId) {
         const prev = resolucoes.find((r) => r.requestId === d.requestId);
         if (prev) {
@@ -1383,12 +1412,25 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         ...(cenaParaRegistro ? { cena: cenaParaRegistro } : {}),
         danoHp,
       };
-      const resolucoesNovas = [...resolucoes, resolucao];
+      const dadosAtuais = (e.data ?? {}) as Record<string, unknown>;
+      const ultimaSequencia = tx.select({ sequence: combatEncounterResolutions.sequence })
+        .from(combatEncounterResolutions)
+        .where(eq(combatEncounterResolutions.encounterId, e.id))
+        .orderBy(desc(combatEncounterResolutions.sequence))
+        .limit(1)
+        .get();
+      const resolucoesLegadas = Array.isArray(dadosAtuais.resolucoes) ? dadosAtuais.resolucoes : [];
+      const sequence = Math.max(resolucoesLegadas.length, (ultimaSequencia?.sequence ?? -1) + 1);
+      tx.insert(combatEncounterResolutions).values({
+        encounterId: e.id,
+        sequence,
+        requestId: resolucao.requestId,
+        payloadHash: resolucao.hash,
+        payload: resolucao,
+        createdAt: agora,
+      }).run();
       const [row] = tx.update(combatEncounters).set({
-        data: {
-          ...(e.data as Record<string, unknown>),
-          economia: econ, resolucoes: resolucoesNovas,
-        },
+        data: { ...dadosAtuais, economia: econ },
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.ataque", {
