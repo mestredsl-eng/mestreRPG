@@ -984,6 +984,42 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal((await ajusteDivergente.json() as { codigo: string }).codigo, "request_id_payload_divergente");
 
 
+    // A proposta congela também o conjunto de eventos que gerou as métricas.
+    // Alterar uma resolução após a avaliação precisa impedir a concessão,
+    // mesmo que os snapshots factuais por rodada permaneçam intactos.
+    const encontroAntesAlteracao = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, ENCONTRO_ID)).get();
+    assert.ok(encontroAntesAlteracao);
+    const dadosAntesAlteracao = encontroAntesAlteracao.data as Record<string, unknown>;
+    const resolucoesAntesAlteracao = dadosAntesAlteracao.resolucoes as Record<string, unknown>[];
+    const resolucoesAlteradas = resolucoesAntesAlteracao.map((item, indice) =>
+      indice === 0 ? { ...item, hash: "hash-atk-xp-http-adulterado" } : item,
+    );
+    db.update(schema.combatEncounters).set({
+      data: { ...dadosAntesAlteracao, resolucoes: resolucoesAlteradas },
+      updatedAt: new Date(),
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const aprovacaoComEvidenciaAlterada = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-evidencia-alterada" },
+    );
+    assert.equal(aprovacaoComEvidenciaAlterada.status, 409, await aprovacaoComEvidenciaAlterada.clone().text());
+    assert.match(
+      (await aprovacaoComEvidenciaAlterada.json() as { erro: string }).erro,
+      /resoluções, ações ou identidades.*mudaram/i,
+    );
+    const jogadorSemXpAposAdulteracao = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((jogadorSemXpAposAdulteracao?.data as Record<string, unknown>).__xp, undefined,
+      "evidência alterada nunca pode conceder XP");
+    // Restaura os eventos originais do banco de teste para provar que a
+    // aprovação normal continua possível após retirar a adulteração.
+    db.update(schema.combatEncounters).set({
+      data: dadosAntesAlteracao,
+      updatedAt: new Date(),
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+
     const antesAprovacao = db.select().from(schema.characters)
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
