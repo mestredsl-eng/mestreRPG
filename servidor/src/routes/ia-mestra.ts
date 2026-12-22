@@ -224,19 +224,72 @@ iaMestraRouter.post("/:itemId/memoria", requirePapel("mestre"), async (req, res)
     res.status(404).json({ erro: "rascunho_aprovado_nao_encontrado" });
     return;
   }
-  const now = new Date();
-  const id = randomUUID();
-  await db.insert(iaNarrativeItems).values({
-    id, campaignId: item.campaignId, sessionId: item.sessionId, ownerId: item.ownerId,
-    kind: "memoria", category: item.category, title: item.title, content: item.content,
-    universe: item.universe, edition: item.edition, status: "aprovado",
-    sourceRefs: item.sourceRefs,
-    metadata: { originItemId: item.id, origin: "aprovacao_explicita_do_mestre" },
-    version: 1, approvedBy: req.usuario!.id, approvedAt: now, createdAt: now, updatedAt: now,
+
+  const result = db.transaction((tx) => {
+    const current = tx.select().from(iaNarrativeItems).where(and(
+      eq(iaNarrativeItems.id, item.id),
+      eq(iaNarrativeItems.campaignId, item.campaignId),
+      eq(iaNarrativeItems.ownerId, req.usuario!.id),
+    )).get();
+    if (!current || current.kind !== "rascunho" || current.status !== "aprovado") {
+      return { status: "invalid" as const, memoryId: null };
+    }
+
+    const metadata = current.metadata && typeof current.metadata === "object"
+      ? current.metadata as Record<string, unknown>
+      : {};
+    const alreadyCreated = metadata.memoryItemId;
+    if (typeof alreadyCreated === "string" && alreadyCreated.length > 0) {
+      return { status: "existing" as const, memoryId: alreadyCreated };
+    }
+
+    const now = new Date();
+    const memoryId = randomUUID();
+    tx.insert(iaNarrativeItems).values({
+      id: memoryId,
+      campaignId: current.campaignId,
+      sessionId: current.sessionId,
+      ownerId: current.ownerId,
+      kind: "memoria",
+      category: current.category,
+      title: current.title,
+      content: current.content,
+      universe: current.universe,
+      edition: current.edition,
+      status: "aprovado",
+      sourceRefs: current.sourceRefs,
+      metadata: { originItemId: current.id, origin: "aprovacao_explicita_do_mestre" },
+      version: 1,
+      approvedBy: req.usuario!.id,
+      approvedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    }).run();
+
+    tx.update(iaNarrativeItems).set({
+      metadata: { ...metadata, memoryItemId: memoryId },
+      updatedAt: now,
+    }).where(and(
+      eq(iaNarrativeItems.id, current.id),
+      eq(iaNarrativeItems.status, "aprovado"),
+    )).run();
+
+    return { status: "created" as const, memoryId };
   });
-  await audit(req, "ia_mestra.salvar_memoria", { itemId: id, sourceItemId: item.id }, { campaignId: item.campaignId });
-  const [memory] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, id)).limit(1);
-  res.status(201).json({ item: memory });
+
+  if (result.status === "invalid" || !result.memoryId) {
+    res.status(409).json({ erro: "rascunho_alterado", mensagem: "A proposta não está mais aprovada para virar memória." });
+    return;
+  }
+
+  await audit(req, "ia_mestra.salvar_memoria", {
+    itemId: result.memoryId,
+    sourceItemId: item.id,
+    repeatedRequest: result.status === "existing",
+  }, { campaignId: item.campaignId });
+
+  const [memory] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, result.memoryId)).limit(1);
+  res.status(result.status === "created" ? 201 : 200).json({ item: memory });
 });
 
 iaMestraRouter.delete("/:itemId", requirePapel("mestre"), async (req, res) => {

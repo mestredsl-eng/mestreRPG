@@ -291,7 +291,13 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   const approve = await request("POST", itemPath + "/aprovar", {});
   assert.equal(approve.status, 200);
   const saveMemory = await request("POST", itemPath + "/memoria", {});
-  assert.equal(saveMemory.status, 201, await saveMemory.text());
+  assert.equal(saveMemory.status, 201, "a primeira gravação de memória deve responder 201");
+  const savedMemory = await saveMemory.json() as { item: { id: string } };
+
+  const saveMemoryAgain = await request("POST", itemPath + "/memoria", {});
+  assert.equal(saveMemoryAgain.status, 200, "repetir a operação deve ser idempotente");
+  const repeatedMemory = await saveMemoryAgain.json() as { item: { id: string } };
+  assert.equal(repeatedMemory.item.id, savedMemory.item.id);
 
   const all = await db.select().from(schema.iaNarrativeItems).where(
     (await import("drizzle-orm")).eq(schema.iaNarrativeItems.campaignId, CAMPAIGN),
