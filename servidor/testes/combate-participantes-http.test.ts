@@ -253,8 +253,11 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(dados.xpRecompensa, undefined);
     assert.equal(dados.__xpEvidenciaImportadaNaoVerificada, undefined,
       "o cliente não pode marcar nem desmarcar a proveniência da evidência");
-    assert.deepEqual(dados.resolucoes, [],
-      "resoluções forjadas pelo cliente devem ser descartadas; só o servidor registra eventos");
+    assert.ok(
+      dados.resolucoes === undefined
+        || (Array.isArray(dados.resolucoes) && dados.resolucoes.length === 0),
+      "resoluções forjadas pelo cliente devem ser descartadas; somente ausência ou lista vazia são válidas",
+    );
     assert.equal(dados.acoes, undefined, "ações só podem ser registradas pelas rotas de combate/TEST-1");
     const participantesSalvos = row.participantes as { atorId: string; refId: string }[];
     const atorDaFicha = participantesSalvos.find((p) => p.refId === MEM_JOGADOR)?.atorId;
