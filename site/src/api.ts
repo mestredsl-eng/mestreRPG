@@ -156,7 +156,7 @@ export interface PropostaRecompensaXp {
      origem: "complemento_mestre" | "automatica_parcial";
      fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
      justificativas: Record<string, string>;
-     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos: number }>;
+     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos?: number }>;
      objetivosAutomaticos?: Record<string, number>;
    };
   calculo: {
