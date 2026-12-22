@@ -256,6 +256,19 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(resultado.parcelas[0].quantidade, 600);
   });
 
+  it("usa a base DEUS configurada no cálculo do tier DEUS", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "deus",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
+    });
+    assert.equal(resultado.base, configuracao.bases.deus);
+    assert.equal(resultado.base, 250);
+    assert.equal(resultado.totalXp, 250);
+    assert.equal(resultado.parcelas[0].quantidade, 250);
+  });
+
   it("seleciona somente a ficha de maior contribuição de cada membership", () => {
     const resultado = calcularRecompensaXp({
       tier: "boss",
