@@ -275,6 +275,8 @@ function desafioDefinitivamenteDerrotado(
     const danoHp = objeto(resolucao?.danoHp);
     return alvo?.characterId === characterId
       && danoHp?.morte === true
+      && danoHp?.morteEm === morte.em
+      && instanteDentroDoEncontro(danoHp?.morteEm, encontro)
       && instanteDentroDoEncontro(resolucao?.em, encontro);
   });
 }
