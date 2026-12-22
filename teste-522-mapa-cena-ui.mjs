@@ -1109,12 +1109,12 @@ try {
   // uma busca nova e só então liberar a resposta obsoleta. O carregamento
   // integral precisa limpar carregandoMais, ou o botão ficará travado.
   let segurarPaginaNpc = true;
-  let sinalizarPaginaNpc: (() => void) | null = null;
-  let liberarPaginaNpc: (() => void) | null = null;
-  const paginaNpcInterceptada = new Promise<void>((resolve) => {
+  let sinalizarPaginaNpc = null;
+  let liberarPaginaNpc = null;
+  const paginaNpcInterceptada = new Promise((resolve) => {
     sinalizarPaginaNpc = resolve;
   });
-  const gatePaginaNpc = new Promise<void>((resolve) => {
+  const gatePaginaNpc = new Promise((resolve) => {
     liberarPaginaNpc = resolve;
   });
   const rotaPopulacao = `**/api/campaigns/${c.campId}/mapa/populacao?*`;
