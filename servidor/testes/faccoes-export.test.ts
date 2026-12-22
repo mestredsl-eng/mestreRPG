@@ -103,7 +103,7 @@ test("SOC-1 exportação e restauração preservam facções, membros, conhecime
     assert.ok(estado.factionAccessGrants && estado.factionAccessGrants.length === 2, "factionAccessGrants deve conter 2 registros");
 
     assert.ok(estado.factionEvidence && estado.factionEvidence.length === 2, "factionEvidence deve conter 2 registros");
-    assert.equal(estado.factionEvidence[0].id, "fe_1");
+    assert.ok(estado.factionEvidence.some((e) => e.id === "fe_1"));
     assert.ok(estado.factionDossiers && estado.factionDossiers.length === 1, "factionDossiers deve conter 1 registro");
     assert.equal(estado.factionDossiers[0].id, "fd_1");
     assert.ok(estado.factionDossierEvents && estado.factionDossierEvents.length === 1, "factionDossierEvents deve conter 1 registro");

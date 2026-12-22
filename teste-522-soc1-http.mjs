@@ -216,6 +216,19 @@ try {
     sql1("select status from faction_dossiers where id=?", dossierId)?.status === "pista",
     `status=${contestWitness.status} ${JSON.stringify(contestWitness.json)}`);
 
+  const adjudicada = await R("POST", `/${f1}/evidencias`, { cookie: mestre, body: {
+    knowledgeId: knowledge1, dossierId, sourceType: "manual", originId: "prova-primaria-adjudicada",
+    classification: "testemunhal", nature: "direta", observedAtWorldMs: 1204,
+    method: "depoimento ocular registrado", context: "O observador presenciou o evento no local",
+    adjudicationReason: "O Mestre verificou a origem primária e adjudicou a evidência como inequívoca.",
+    summary: "Depoimento ocular inequívoco.", confidence: "certeza", requestId: "exp2-http-adjudicada",
+  }});
+  t("uma evidência testemunhal direta adjudicada pelo Mestre confirma sozinha", adjudicada.status === 201 &&
+    adjudicada.json?.statusDossie === "sobrenatural_confirmado" &&
+    sql1("select confirmation_basis from faction_dossiers where id=?", dossierId)?.confirmation_basis === "evidencia_direta_inequivoca" &&
+    sql1("select m.role from memberships m join faction_dossiers d on d.confirmed_by_membership_id=m.id where d.id=?", dossierId)?.role === "mestre",
+    `status=${adjudicada.status} ${JSON.stringify(adjudicada.json)}`);
+
   view = await R("GET", `/${f1}/visao`, { cookie: mestre });
   t("Mestre mantém visão administrativa com evidências", view.status === 200 &&
     Array.isArray(view.json?.membros) && Array.isArray(view.json?.evidencias) &&

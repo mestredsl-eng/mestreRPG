@@ -399,6 +399,10 @@ faccoesRouter.post("/:factionId/dossies",requirePapel("mestre"),(req,res)=>{
       eq(characters.id,d.targetCharacterId),eq(characters.campaignId,cid(req)),
     )).limit(1).all();
     if(!alvo) return {status:400,codigo:"alvo_inexistente_na_campanha"};
+    const [faccao]=tx.select({status:factions.status}).from(factions).where(and(
+      eq(factions.id,req.params.factionId),eq(factions.campaignId,cid(req)),
+    )).limit(1).all();
+    if(!faccao||faccao.status!=="ativa") return {status:404,codigo:"faccao_nao_encontrada"};
     const [knowledge]=tx.select({id:factionKnowledge.id}).from(factionKnowledge).where(and(
       eq(factionKnowledge.id,d.knowledgeId),eq(factionKnowledge.campaignId,cid(req)),
       eq(factionKnowledge.factionId,req.params.factionId),eq(factionKnowledge.status,"ativo"),
@@ -491,14 +495,14 @@ faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
   }).strict().superRefine((v,ctx)=>{
     const natureza=v.nature??(v.classification==="direta"?"direta":"indireta");
     if(v.classification==="direta"&&natureza!=="direta") ctx.addIssue({code:"custom",message:"evidência direta exige natureza direta",path:["nature"]});
-    if((v.classification==="indireta"||v.classification==="testemunhal"||v.classification==="documental"||v.classification==="derivada")&&natureza!=="indireta") ctx.addIssue({code:"custom",message:"evidência indireta/derivada não pode ser direta",path:["nature"]});
+    if((v.classification==="indireta"||v.classification==="derivada")&&natureza!=="indireta") ctx.addIssue({code:"custom",message:"evidência indireta/derivada não pode ser direta",path:["nature"]});
     if(v.classification==="derivada"&&!v.parentEvidenceId) ctx.addIssue({code:"custom",message:"evidência derivada exige parentEvidenceId",path:["parentEvidenceId"]});
     if(v.classification!=="derivada"&&v.parentEvidenceId) ctx.addIssue({code:"custom",message:"parentEvidenceId só se aplica a evidência derivada",path:["parentEvidenceId"]});
     if(v.dossierId&&(v.observedAtWorldMs===undefined||!v.method||!v.context)) ctx.addIssue({code:"custom",message:"dossiê exige instante do mundo, método e contexto",path:["dossierId"]});
     if(v.adjudicationReason&&(natureza!=="direta"||!v.dossierId)) ctx.addIssue({code:"custom",message:"adjudicação exige evidência direta vinculada a dossiê",path:["adjudicationReason"]});
     if(v.sourceType==="manual"&&v.sourceId) ctx.addIssue({code:"custom",message:"fonte manual não aceita sourceId",path:["sourceId"]});
     if(v.dossierId&&v.classification!=="derivada"&&v.sourceType==="manual"&&!v.originId) ctx.addIssue({code:"custom",message:"origem manual obrigatória",path:["originId"]});
-    if(v.dossierId&&v.sourceType!=="manual"&&v.originId) ctx.addIssue({code:"custom",message:"origem de fonte registrada é derivada do registro canônico",path:["originId"]});
+    if(v.classification==="derivada"&&v.originId) ctx.addIssue({code:"custom",message:"evidência derivada herda a origem do registro pai",path:["originId"]});
     if(!v.dossierId&&v.originId) ctx.addIssue({code:"custom",message:"originId só é aceito em evidência vinculada a dossiê",path:["originId"]});
   }).safeParse(req.body??{});
   if(!parsed.success) return erro(res,400,"dados_invalidos");
@@ -569,7 +573,7 @@ faccoesRouter.post("/:factionId/evidencias",requirePapel("mestre"),(req,res)=>{
     const id=randomUUID();
     const natureza=d.nature??(d.classification==="direta"?"direta":"indireta");
     const originId=d.dossierId
-      ? (pai?.originId??(d.sourceType==="manual"?d.originId!.trim():d.sourceType+":"+d.sourceId!.trim()))
+      ? (pai?.originId??d.originId?.trim()??(d.sourceType==="manual"?d.originId!.trim():d.sourceType+":"+d.sourceId!.trim()))
       : null;
     tx.insert(factionEvidence).values({
       id,campaignId:cid(req),factionId:req.params.factionId,knowledgeId:d.knowledgeId,
