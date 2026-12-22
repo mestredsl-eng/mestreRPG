@@ -75,17 +75,61 @@ try {
   const empOpId = empOp.json?.id;
   const contaOp = empOpId ? (await R("POST", `/companies/${empOpId}/contas`, { cookie: mestre, body: { type: "corrente", name: "Operacao", balanceReais: 0 } })).json?.id : null;
 
-  // NPC socorrista empregado da operadora
+  // Um empregado cuja membership foi removida também deixa de ser elegível.
+  const usuarioRemovidoId = crypto.randomUUID();
+  const membershipRemovidaId = crypto.randomUUID();
+  const npcMembershipRemovidaId = crypto.randomUUID();
+  exec("insert into users (id,username,display_name,password_hash,is_admin,status,created_at,updated_at) values (?,?,?,?,0,'ativo',?,?)",
+    usuarioRemovidoId, `npc_retirado_${usuarioRemovidoId.slice(0,8)}`, "Operador removido", "x", agora, agora);
+  exec("insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,'jogador','ativo',?,?,?)",
+    membershipRemovidaId, campId, usuarioRemovidoId, agora, agora, agora);
+  exec("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    npcMembershipRemovidaId, campId, membershipRemovidaId, null, "Socorrista sem membership", "{}", "{}", "aprovada", 1, agora - 40000, agora - 40000);
+  const admMembershipRemovida = empOpId ? await R("POST", `/companies/${empOpId}/employees`, {
+    cookie: mestre, body: { characterId: npcMembershipRemovidaId, cargo: "socorrista" },
+  }) : { status: 0 };
+  const empregoMembershipRemovida = sql1("select id from employments where company_id=? and character_id=?", empOpId, npcMembershipRemovidaId);
+  if (empregoMembershipRemovida?.id) exec("update employments set created_at=? where id=?", agora - 40000, empregoMembershipRemovida.id);
+  exec("update memberships set status='removido' where id=?", membershipRemovidaId);
+
+  // Candidatos inválidos são deliberadamente mais antigos que o socorrista
+  // saudável: o despacho não pode escolher ficha arquivada nem NPC morto.
+  const npcArquivadoId = crypto.randomUUID();
+  exec("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    npcArquivadoId, campId, cenario.membMestre, null, "Socorrista Arquivado", "{}", "{}", "aprovada", 1, agora - 30000, agora - 30000);
+  const admArquivado = empOpId ? await R("POST", `/companies/${empOpId}/employees`, {
+    cookie: mestre, body: { characterId: npcArquivadoId, cargo: "socorrista" },
+  }) : { status: 0 };
+  const empregoArquivado = sql1("select id from employments where company_id=? and character_id=?", empOpId, npcArquivadoId);
+  if (empregoArquivado?.id) exec("update employments set created_at=? where id=?", agora - 30000, empregoArquivado.id);
+  exec("update characters set status='arquivado' where id=?", npcArquivadoId);
+
+  const npcMortoId = crypto.randomUUID();
+  const dadosMorte = JSON.stringify({
+    __morte: [{ em: new Date(agora - 20000).toISOString(), causa: "Morte registrada no teste", revertidaEm: null }],
+  });
+  exec("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    npcMortoId, campId, cenario.membMestre, null, "Socorrista Morto", dadosMorte, "{}", "aprovada", 1, agora - 20000, agora - 20000);
+  const admMorto = empOpId ? await R("POST", `/companies/${empOpId}/employees`, {
+    cookie: mestre, body: { characterId: npcMortoId, cargo: "socorrista" },
+  }) : { status: 0 };
+  const empregoMorto = sql1("select id from employments where company_id=? and character_id=?", empOpId, npcMortoId);
+  if (empregoMorto?.id) exec("update employments set created_at=? where id=?", agora - 20000, empregoMorto.id);
+
+  // NPC socorrista empregado e elegível da operadora
   const npcId = crypto.randomUUID();
-  {
-    const db = abrirDb(BANCO);
-    db.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
-      .run(npcId, campId, cenario.membMestre, null, "Socorrista CV2", "{}", "{}", "aprovada", 1, agora, agora);
-    db.close();
-  }
-  const adm = empOpId ? await R("POST", `/companies/${empOpId}/employees`, { cookie: mestre, body: { characterId: npcId, cargo: "socorrista" } }) : { status: 0 };
-  t("setup completo", !!charV && !!lugId && !!empOpId && !!contaOp && adm.status < 300,
-    `lug=${lugId} op=${empOpId} contaOp=${contaOp} adm=${adm.status} ${JSON.stringify(adm.json).slice(0, 120)}`);
+  exec("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)",
+    npcId, campId, cenario.membMestre, null, "Socorrista CV2", "{}", "{}", "aprovada", 1, agora, agora);
+  const adm = empOpId ? await R("POST", `/companies/${empOpId}/employees`, {
+    cookie: mestre, body: { characterId: npcId, cargo: "socorrista" },
+  }) : { status: 0 };
+  t("setup completo: candidatos inválidos + socorrista elegível",
+    !!charV && !!lugId && !!empOpId && !!contaOp && adm.status < 300
+      && admArquivado.status < 300 && admMorto.status < 300 && admMembershipRemovida.status < 300
+      && sql1("select status from memberships where id=?", membershipRemovidaId)?.status === "removido"
+      && sql1("select status from characters where id=?", npcArquivadoId)?.status === "arquivado"
+      && JSON.parse(sql1("select data from characters where id=?", npcMortoId)?.data ?? "{}").__morte?.length === 1,
+    `lug=${lugId} op=${empOpId} contaOp=${contaOp} adm=${adm.status} arquivado=${admArquivado.status} morto=${admMorto.status}`);
 
   const novoChamado = (body, cookie) => R("POST", "/emergencias", { cookie: cookie ?? j1.cookie, body });
   const cidCall = (r) => r.json?.chamada?.id ?? r.json?.id;
@@ -94,7 +138,7 @@ try {
   let r = await novoChamado({ tipo: "medica", descricao: "Dor no peito", cobrar_cidadao: true, requestId: "cv2-sm-chamado1" });
   t("create → 201", [200, 201].includes(r.status), `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
   const call1 = cidCall(r);
-  t("status despachado + NPC atribuído", r.json?.chamada?.status === "despachado" && r.json?.chamada?.despachadoParaId === npcId,
+  t("despacho ignora NPC arquivado e morto e escolhe o socorrista elegível", r.json?.chamada?.status === "despachado" && r.json?.chamada?.despachadoParaId === npcId,
     JSON.stringify(r.json?.chamada).slice(0, 250));
   t("custo snapshot medica=1500", r.json?.chamada?.custoCents === 1500, `custo=${r.json?.chamada?.custoCents}`);
   // replay idempotente
