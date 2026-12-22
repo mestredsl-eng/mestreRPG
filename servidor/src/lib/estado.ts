@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { eq, inArray, getTableColumns } from "drizzle-orm";
+import { asc, eq, inArray, getTableColumns } from "drizzle-orm";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
   assinarLedgerXp, assinarPacoteV2, obterChaveAssinatura, impressaoDigitalFicha,
@@ -165,6 +165,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     combatEncounterResolutions: idsEncontrosCombate.length
       ? await db.select().from(combatEncounterResolutions)
         .where(inArray(combatEncounterResolutions.encounterId, idsEncontrosCombate))
+        .orderBy(asc(combatEncounterResolutions.encounterId), asc(combatEncounterResolutions.sequence))
       : [],
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
