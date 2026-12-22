@@ -354,8 +354,14 @@ export const api = {
   salvarConfiguracaoRecompensaXp: (cid: string, configuracao: ConfiguracaoRecompensaXp) =>
     requisicao<{ ok: boolean; revisao: number; configuracao: ConfiguracaoRecompensaXp }>(
       "/campaigns/" + cid + "/xp-recompensas/config", { method: "PUT", body: JSON.stringify(configuracao) }),
-  listarEncontrosRecompensaXp: (cid: string) =>
-    requisicao<{ encontros: EncontroRecompensaXp[] }>("/campaigns/" + cid + "/xp-recompensas/encontros"),
+  listarEncontrosRecompensaXp: (cid: string, cursor?: string) => {
+    const parametros = new URLSearchParams({ limite: "50" });
+    if (cursor) parametros.set("cursor", cursor);
+    return requisicao<{
+      encontros: EncontroRecompensaXp[];
+      paginacao: { limite: number; temMais: boolean; proximoCursor: string | null };
+    }>("/campaigns/" + cid + "/xp-recompensas/encontros?" + parametros.toString());
+  },
   obterEvidenciaEncontroXp: (cid: string, encontroId: string) =>
     requisicao<EvidenciaEncontroXp>("/campaigns/" + cid + "/xp-recompensas/encontros/" + encodeURIComponent(encontroId) + "/evidencias"),
   listarPropostasRecompensaXp: (cid: string, cursor?: string) => {

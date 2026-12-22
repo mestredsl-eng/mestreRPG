@@ -112,24 +112,24 @@ function hashPayload(valor: unknown): string {
   return createHash("sha256").update(JSON.stringify(valor)).digest("hex");
 }
 
-const cursorPropostasXpSchema = z.object({
+const cursorXpSchema = z.object({
   updatedAt: z.number().int().nonnegative().safe(),
   id: z.string().trim().min(1).max(100),
 }).strict();
 
-function decodificarCursorPropostasXp(valor: string) {
+function decodificarCursorXp(valor: string) {
   if (!/^[A-Za-z0-9_-]+$/.test(valor) || valor.length > 512) return null;
   try {
     const json = Buffer.from(valor, "base64url").toString("utf8");
     if (Buffer.from(json, "utf8").toString("base64url") !== valor) return null;
-    const parsed = cursorPropostasXpSchema.safeParse(JSON.parse(json));
+    const parsed = cursorXpSchema.safeParse(JSON.parse(json));
     return parsed.success ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
-function codificarCursorPropostasXp(encontro: typeof combatEncounters.$inferSelect): string {
+function codificarCursorXp(encontro: typeof combatEncounters.$inferSelect): string {
   return Buffer.from(JSON.stringify({
     updatedAt: encontro.updatedAt.getTime(),
     id: encontro.id,
@@ -468,10 +468,40 @@ xpRecompensasRouter.put("/:campaignId/xp-recompensas/config", requirePapel("mest
 
 xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("mestre"), (req, res) => {
   const campaignId = req.params.campaignId;
-  const encontros = db.select().from(combatEncounters).where(and(
+  const limiteRaw = req.query.limite;
+  const cursorRaw = req.query.cursor;
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 100
+    || (cursorRaw !== undefined && typeof cursorRaw !== "string")) {
+    return erro(res, 400, "Paginação de encontros inválida", "paginacao_invalida");
+  }
+  const cursor = typeof cursorRaw === "string" ? decodificarCursorXp(cursorRaw) : null;
+  if (cursorRaw !== undefined && !cursor) {
+    return erro(res, 400, "Cursor de encontros inválido", "cursor_invalido");
+  }
+  const filtros = [
     eq(combatEncounters.campaignId, campaignId),
     eq(combatEncounters.estado, "encerrado"),
-  )).orderBy(desc(combatEncounters.updatedAt)).limit(100).all();
+  ];
+  if (cursor) {
+    const dataCursor = new Date(cursor.updatedAt);
+    filtros.push(or(
+      lt(combatEncounters.updatedAt, dataCursor),
+      and(
+        eq(combatEncounters.updatedAt, dataCursor),
+        lt(combatEncounters.id, cursor.id),
+      ),
+    )!);
+  }
+  const linhas = db.select().from(combatEncounters)
+    .where(and(...filtros))
+    .orderBy(desc(combatEncounters.updatedAt), desc(combatEncounters.id))
+    .limit(limite + 1)
+    .all();
+  const temMais = linhas.length > limite;
+  const encontros = linhas.slice(0, limite);
+  const ultimo = encontros[encontros.length - 1];
   const itens = encontros.map((encontro) => {
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
@@ -500,7 +530,14 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
       evidenciaVerificavel: !evidenciaXpImportadaNaoVerificada(encontro.data),
     };
   });
-  return res.json({ encontros: itens });
+  return res.json({
+    encontros: itens,
+    paginacao: {
+      limite,
+      temMais,
+      proximoCursor: temMais && ultimo ? codificarCursorXp(ultimo) : null,
+    },
+  });
 });
 
 xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evidencias", requirePapel("mestre"), (req, res) => {
@@ -639,10 +676,10 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
   }
 
   const cursor = typeof cursorRaw === "string"
-    ? decodificarCursorPropostasXp(cursorRaw)
+    ? decodificarCursorXp(cursorRaw)
     : null;
   if (cursorRaw !== undefined && !cursor) {
-    return erro(res, 400, "Cursor de propostas inválido", "cursor_invalido");
+    return erro(res, 400, "Cursor XP inválido", "cursor_invalido");
   }
 
   const filtros = [
@@ -682,7 +719,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
     paginacao: {
       limite,
       temMais,
-      proximoCursor: temMais && ultimo ? codificarCursorPropostasXp(ultimo) : null,
+      proximoCursor: temMais && ultimo ? codificarCursorXp(ultimo) : null,
     },
   });
 });

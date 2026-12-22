@@ -68,6 +68,9 @@ export default function XpRecompensas({ campaignId }: Props) {
   const [revisaoConfig, setRevisaoConfig] = useState(0);
   const [formConfig, setFormConfig] = useState<FormConfig>(formularioVazio);
   const [encontros, setEncontros] = useState<EncontroRecompensaXp[]>([]);
+  const [cursorEncontros, setCursorEncontros] = useState<string | null>(null);
+  const [temMaisEncontros, setTemMaisEncontros] = useState(false);
+  const [carregandoMaisEncontros, setCarregandoMaisEncontros] = useState(false);
   const [propostas, setPropostas] = useState<{ encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp; evidenciaVerificavel: boolean }[]>([]);
   const [cursorPropostas, setCursorPropostas] = useState<string | null>(null);
   const [temMaisPropostas, setTemMaisPropostas] = useState(false);
@@ -98,6 +101,8 @@ export default function XpRecompensas({ campaignId }: Props) {
       setRevisaoConfig(cfg.revisao);
       setFormConfig(configParaFormulario(cfg.configuracao));
       setEncontros(encontrosResp.encontros);
+      setCursorEncontros(encontrosResp.paginacao.proximoCursor);
+      setTemMaisEncontros(encontrosResp.paginacao.temMais);
       setPropostas(propostasResp.propostas);
       setCursorPropostas(propostasResp.paginacao.proximoCursor);
       setTemMaisPropostas(propostasResp.paginacao.temMais);
@@ -109,6 +114,25 @@ export default function XpRecompensas({ campaignId }: Props) {
   }, [campaignId]);
 
   useEffect(() => { void recarregar(); }, [recarregar]);
+
+  const carregarMaisEncontros = async () => {
+    if (!cursorEncontros || carregandoMaisEncontros) return;
+    setCarregandoMaisEncontros(true);
+    setErro(null);
+    try {
+      const resposta = await api.listarEncontrosRecompensaXp(campaignId, cursorEncontros);
+      setEncontros((atuais) => {
+        const ids = new Set(atuais.map((item) => item.id));
+        return [...atuais, ...resposta.encontros.filter((item) => !ids.has(item.id))];
+      });
+      setCursorEncontros(resposta.paginacao.proximoCursor);
+      setTemMaisEncontros(resposta.paginacao.temMais);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais encontros");
+    } finally {
+      setCarregandoMaisEncontros(false);
+    }
+  };
 
   const carregarMaisPropostas = async () => {
     if (!cursorPropostas || carregandoMaisPropostas) return;
@@ -394,6 +418,12 @@ export default function XpRecompensas({ campaignId }: Props) {
             {encontrosDisponiveis.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome} — {encontro.rodada} rodada(s)</option>)}
           </select>
         </label>
+        {temMaisEncontros && (
+          <button type="button" disabled={carregandoMaisEncontros || carregando}
+            onClick={() => void carregarMaisEncontros()}>
+            {carregandoMaisEncontros ? "Carregando…" : "Carregar mais encontros"}
+          </button>
+        )}
         {evidencia && (
           <form onSubmit={gerarProposta}>
             <p><strong>Integridade das resoluções:</strong> {evidencia.evidencia.completa ? "completa" : "incompleta"} · {evidencia.evidencia.resolucoesContadas}/{evidencia.evidencia.resolucoesLidas} resoluções válidas · {evidencia.evidencia.acoesContadas}/{evidencia.evidencia.acoesLidas} ações registradas</p>

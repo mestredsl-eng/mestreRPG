@@ -499,6 +499,48 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       updatedAt: semPropostaEm,
     }).run();
 
+    const baseEncontros = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas/encontros";
+    const primeiraPaginaEncontrosResp = await requisicao("GET", baseEncontros + "?limite=2");
+    assert.equal(primeiraPaginaEncontrosResp.status, 200, await primeiraPaginaEncontrosResp.clone().text());
+    const primeiraPaginaEncontros = await primeiraPaginaEncontrosResp.json() as {
+      encontros: { id: string; evidenciaVerificavel: boolean }[];
+      paginacao: { limite: number; temMais: boolean; proximoCursor: string | null };
+    };
+    assert.equal(primeiraPaginaEncontros.paginacao.limite, 2);
+    assert.equal(primeiraPaginaEncontros.paginacao.temMais, true);
+    assert.ok(primeiraPaginaEncontros.paginacao.proximoCursor);
+    assert.deepEqual(primeiraPaginaEncontros.encontros.map((e) => e.id),
+      ["enc-xp-sem-proposta-paginacao", ids[4]]);
+    assert.equal(primeiraPaginaEncontros.encontros[1].evidenciaVerificavel, false);
+
+    const segundaPaginaEncontrosResp = await requisicao(
+      "GET", baseEncontros + "?limite=2&cursor=" + encodeURIComponent(primeiraPaginaEncontros.paginacao.proximoCursor!),
+    );
+    assert.equal(segundaPaginaEncontrosResp.status, 200, await segundaPaginaEncontrosResp.clone().text());
+    const segundaPaginaEncontros = await segundaPaginaEncontrosResp.json() as {
+      encontros: { id: string }[];
+      paginacao: { temMais: boolean; proximoCursor: string | null };
+    };
+    assert.deepEqual(segundaPaginaEncontros.encontros.map((e) => e.id), [ids[3], ids[2]]);
+    assert.equal(segundaPaginaEncontros.paginacao.temMais, true);
+    assert.ok(segundaPaginaEncontros.paginacao.proximoCursor);
+
+    const terceiraPaginaEncontrosResp = await requisicao(
+      "GET", baseEncontros + "?limite=2&cursor=" + encodeURIComponent(segundaPaginaEncontros.paginacao.proximoCursor!),
+    );
+    assert.equal(terceiraPaginaEncontrosResp.status, 200, await terceiraPaginaEncontrosResp.clone().text());
+    const terceiraPaginaEncontros = await terceiraPaginaEncontrosResp.json() as {
+      encontros: { id: string }[];
+      paginacao: { temMais: boolean; proximoCursor: string | null };
+    };
+    assert.deepEqual(terceiraPaginaEncontros.encontros.map((e) => e.id), [ids[1], ids[0]]);
+    assert.equal(terceiraPaginaEncontros.paginacao.temMais, false);
+    assert.equal(terceiraPaginaEncontros.paginacao.proximoCursor, null);
+    for (const query of ["?limite=0", "?limite=101", "?limite=1.5", "?limite=2&cursor=inválido"]) {
+      const resposta = await requisicao("GET", baseEncontros + query);
+      assert.equal(resposta.status, 400, "encontros " + query);
+    }
+
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas/propostas";
     const primeiraResposta = await requisicao("GET", base + "?limite=2");
     assert.equal(primeiraResposta.status, 200, await primeiraResposta.clone().text());
