@@ -50,6 +50,7 @@ interface PropostaXpPersistida {
     indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
     acoesObjetivoComSucesso?: Record<string, number>;
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
+    janelaEvidencia: { inicio: string; fim: string; rodadas: number };
     hashEvidenciaCombate: string;
   };
   calculo: ResultadoCalculoXpRecompensa;
@@ -223,14 +224,18 @@ function avaliarSnapshotsXpEncontro(
 function hashEvidenciaCombateEncontro(
   encontro: typeof combatEncounters.$inferSelect,
   data: Record<string, unknown>,
+  janela: { inicio: string; fim: string; rodadas: number },
 ): string {
-  // A proposta depende exatamente destas entradas: roster/identidade congelada,
-  // resolução de ataques e ações TEST-1/movimento, além do número de rodadas.
-  // updatedAt não entra: a própria gravação da proposta atualiza essa coluna.
+  // A proposta depende exatamente destas entradas: janela original,
+  // roster/identidade congelada, resoluções e ações vinculadas ao combate.
+  // O fim vem da janela persistida, pois salvar a proposta altera updatedAt.
   return hashPayload({
     versao: 1,
-    inicio: encontro.createdAt.toISOString(),
-    rodadaFinal: encontro.rodada,
+    inicio: janela.inicio,
+    fim: janela.fim,
+    rodadaFinal: janela.rodadas,
+    inicioAtual: encontro.createdAt.toISOString(),
+    rodadaAtual: encontro.rodada,
     participantes: encontro.participantes ?? null,
     identidades: data.__xpPersonagens ?? null,
     resolucoes: data.resolucoes ?? null,
@@ -808,7 +813,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       return { erro: e instanceof Error ? e.message : "Não foi possível calcular a recompensa", codigo, status: 409 } as const;
     }
 
-    const hashEvidenciaCombate = hashEvidenciaCombateEncontro(encontro, dataEncontro);
+    const janelaEvidencia = {
+      inicio: encontro.createdAt.toISOString(),
+      fim: encontro.updatedAt.toISOString(),
+      rodadas: encontro.rodada,
+    };
+    const hashEvidenciaCombate = hashEvidenciaCombateEncontro(encontro, dataEncontro, janelaEvidencia);
     const proposta: PropostaXpPersistida = {
       id: crypto.randomUUID(),
       requestId: dados.requestId,
@@ -824,6 +834,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         justificativas,
         indicadoresAutomaticos,
         acoesObjetivoComSucesso,
+        janelaEvidencia,
         hashEvidenciaCombate,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
@@ -1027,10 +1038,36 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
       return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
     }
-    const hashEvidenciaCombateAtual = hashEvidenciaCombateEncontro(encontro, data);
-    if (typeof proposta.avaliacao?.hashEvidenciaCombate !== "string"
+    const janelaEvidencia = proposta.avaliacao?.janelaEvidencia;
+    const inicioJanela = typeof janelaEvidencia?.inicio === "string"
+      ? new Date(janelaEvidencia.inicio) : null;
+    const fimJanela = typeof janelaEvidencia?.fim === "string"
+      ? new Date(janelaEvidencia.fim) : null;
+    const janelaValida = !!inicioJanela && !!fimJanela
+      && Number.isFinite(inicioJanela.getTime())
+      && Number.isFinite(fimJanela.getTime())
+      && inicioJanela.toISOString() === janelaEvidencia.inicio
+      && fimJanela.toISOString() === janelaEvidencia.fim
+      && janelaEvidencia.inicio === encontro.createdAt.toISOString()
+      && fimJanela.getTime() >= inicioJanela.getTime()
+      && Number.isSafeInteger(janelaEvidencia.rodadas)
+      && janelaEvidencia.rodadas === encontro.rodada;
+    const hashEvidenciaCombateAtual = janelaValida
+      ? hashEvidenciaCombateEncontro(encontro, data, janelaEvidencia)
+      : null;
+    const evidenciaCombateAtual = janelaValida
+      ? resumirContribuicaoCombate(
+          participantesDoSnapshot(encontro.participantes),
+          data.resolucoes,
+          data.acoes,
+          { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia.rodadas },
+        )
+      : null;
+    if (!janelaValida
+      || !evidenciaCombateAtual?.completa
+      || typeof proposta.avaliacao?.hashEvidenciaCombate !== "string"
       || proposta.avaliacao.hashEvidenciaCombate !== hashEvidenciaCombateAtual) {
-      return { tipo: "falha", status: 409, erro: "As resoluções, ações ou identidades usadas para calcular a contribuição mudaram após a proposta; aprovação bloqueada" } as const;
+      return { tipo: "falha", status: 409, erro: "A janela, as resoluções, ações ou identidades usadas para calcular a contribuição mudaram ou perderam integridade após a proposta; aprovação bloqueada" } as const;
     }
     const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId);
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
