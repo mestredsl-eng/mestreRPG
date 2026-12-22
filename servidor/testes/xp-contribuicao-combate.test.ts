@@ -69,6 +69,8 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.deepEqual(calcularIndicadoresAutomaticosXp(defensor!), {
       quantidade: 1,
       impactoTatico: 0,
+      objetivos: 0,
+      momentoCritico: 0,
     });
   });
 
@@ -165,11 +167,15 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     const atacante = resumo.participantes.find((p) => p.characterId === "char-j1");
     const defensor = resumo.participantes.find((p) => p.characterId === "char-j2");
     assert.equal(atacante?.ataquesRegistrados, 1, "a tentativa legítima ainda conta em quantidade");
-    assert.deepEqual(calcularIndicadoresAutomaticosXp(atacante!), { quantidade: 1, impactoTatico: 0 },
+    assert.deepEqual(calcularIndicadoresAutomaticosXp(atacante!), {
+      quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+    },
       "ataque legítimo sem impacto em PvP mantém contribuição de quantidade, sem impacto fictício");
     assert.equal(atacante?.danoAplicado, 0, "dano entre jogadores não credita contribuição ofensiva");
     assert.equal(defensor?.defesasTentadas, 1, "a reação defensiva legítima ainda conta em quantidade");
-    assert.deepEqual(calcularIndicadoresAutomaticosXp(defensor!), { quantidade: 1, impactoTatico: 0 },
+    assert.deepEqual(calcularIndicadoresAutomaticosXp(defensor!), {
+      quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+    },
       "defesa legítima mantém contribuição mínima de quantidade sem pontuar o dano recebido");
     assert.equal(defensor?.danoRecebido, 0, "dano PvP não credita contribuição defensiva");
     assert.equal(defensor?.danoAbsorvido, 0, "absorção de dano PvP não pode ser usada para farm");
