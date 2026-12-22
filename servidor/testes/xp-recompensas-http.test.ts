@@ -57,7 +57,6 @@ const payloadProposta = {
   contribuicoes: [{
     characterId: PERSONAGEM_JOGADOR,
     valores: {
-      objetivos: 0,
       momentoCritico: 2,
       resultadoColetivo: 1,
     },
@@ -108,6 +107,8 @@ const testeObjetivo = {
   categoria: "objetivo",
   estado: "decidida",
   outcomeMestre: "acerto",
+  resultadoObjetivo: "avanco",
+  justificativaMestre: "O jogador avançou o objetivo tático do encontro.",
   poderKey: "celeridade",
   sangueGasto: 1,
   rodada: 1,
@@ -893,7 +894,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       }[];
       participantes: {
         characterId: string;
-        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number };
         metricasObservadas: {
           acoesPorCategoria: Record<string, number>;
           sucessosPorCategoria: Record<string, number>;
@@ -913,6 +914,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(participanteXp?.indicadoresAutomaticos, {
       quantidade: 3,
       impactoTatico: 30,
+      objetivos: 1,
     });
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
@@ -1151,8 +1153,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.proposta.calculo.totalXp, 100);
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
       p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico, p.valores.objetivos,
-    ]), [[PERSONAGEM_JOGADOR, 100, 10, 10, 0]],
-    "valores da parcela são normalizados para escala 0–10; os fatos brutos 3/30 ficam em indicadoresAutomaticos");
+    ]), [[PERSONAGEM_JOGADOR, 100, 10, 10, 10]],
+    "valores da parcela são normalizados para escala 0–10; os fatos brutos 3/30/1 ficam em indicadoresAutomaticos");
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
