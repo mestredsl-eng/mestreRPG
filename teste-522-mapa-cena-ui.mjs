@@ -769,10 +769,10 @@ try {
     { headers: { cookie: c.cookieMestre } },
   );
   const dadosBuscaLocalNpc = await buscaLocalNpc.json();
-  t("busca global encontra NPC pelo nome do local atual",
+  t("busca global encontra NPC pelo nome do local atual, mesmo com outros NPCs no mesmo lugar",
     buscaLocalNpc.status === 200
-      && dadosBuscaLocalNpc.npcs?.length === 1
-      && dadosBuscaLocalNpc.npcs[0]?.id === npcSecreto);
+      && dadosBuscaLocalNpc.npcs?.some((npc) => npc.id === npcSecreto)
+      && dadosBuscaLocalNpc.npcs.every((npc) => npc.lugarAtual?.id === lugarIsolado));
 
   const buscaLiteralNpc = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("%")}`,
@@ -1301,7 +1301,9 @@ try {
     const opcoesAntes = await seletorReferencia.locator("option").count();
     const respostaPagina = pageMestre.waitForResponse((resposta) => {
       const url = new URL(resposta.url());
-      return url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+      const paginaJogadores = url.pathname.endsWith(`/campaigns/${c.campId}/characters`);
+      const paginaNpcs = url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`);
+      return (paginaJogadores || paginaNpcs)
         && url.searchParams.has("cursor") && resposta.status() === 200;
     }, { timeout: 15000 });
     await carregarMais.click();
