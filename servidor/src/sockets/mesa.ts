@@ -2294,7 +2294,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[] }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       if (!consumirOuRecusar(socket, "testeDecidir", cb)) return;
@@ -2324,6 +2324,21 @@ function socket_handlers(
       // autoritativa — divergir dela exige justificativa narrativa
       // (outcomeNote), preservando a trilha de auditoria (spec §13.4).
       const notaDecisao = typeof payload.nota === "string" && payload.nota.trim() ? payload.nota.trim().slice(0, 2000) : null;
+      const alvosEfeitoBrutos: unknown = payload.alvosEfeitoConfirmado;
+      if (alvosEfeitoBrutos !== undefined && (
+        !Array.isArray(alvosEfeitoBrutos)
+        || alvosEfeitoBrutos.length > 20
+        || alvosEfeitoBrutos.some((id) => typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 100)
+        || new Set(alvosEfeitoBrutos).size !== alvosEfeitoBrutos.length
+      )) {
+        cb?.({ ok: false, erro: "A lista de alvos do efeito deve conter até 20 personagens distintos e válidos" });
+        return;
+      }
+      const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
+      if (alvosEfeitoConfirmado.length > 0 && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados pelo efeito" });
+        return;
+      }
       if (teste.outcomeSugerido && teste.outcomeSugerido !== payload.outcome && !notaDecisao) {
         cb?.({ ok: false, erro: "Resultado diverge do calculado pelo motor — justificativa obrigatória" });
         return;
@@ -2366,9 +2381,53 @@ function socket_handlers(
               if (acaoXp.hash !== hashXp || acaoXp.testId !== atual.id || acaoXp.estado !== "rolada" || acaoFinalXp) {
                 throw new Error("evidencia_teste_vinculada_divergente");
               }
+              if (alvosEfeitoConfirmado.length > 0) {
+                const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
+                if (!["controle", "suporte"].includes(categoria)
+                  || !["acerto", "acerto_critico"].includes(payload.outcome)) {
+                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
+                }
+                const ids = tx.select({
+                  id: characters.id,
+                  membershipId: characters.membershipId,
+                  isNpc: characters.isNpc,
+                }).from(characters).where(and(
+                  eq(characters.campaignId, encontroXp.campaignId),
+                  inArray(characters.id, alvosEfeitoConfirmado),
+                )).all();
+                if (ids.length !== alvosEfeitoConfirmado.length) {
+                  throw new Error("alvo_efeito_fora_da_campanha");
+                }
+                const participantesSnapshot = Array.isArray(encontroXp.participantes)
+                  ? encontroXp.participantes as Record<string, unknown>[]
+                  : [];
+                const identidadesXp = dadosEncontroXp.__xpPersonagens
+                  && typeof dadosEncontroXp.__xpPersonagens === "object"
+                  && !Array.isArray(dadosEncontroXp.__xpPersonagens)
+                  ? dadosEncontroXp.__xpPersonagens as Record<string, unknown>
+                  : {};
+                for (const alvo of ids) {
+                  const pertenceAoEncontro = participantesSnapshot.some((bruto) => {
+                    if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
+                    const participante = bruto as Record<string, unknown>;
+                    if (alvo.isNpc) {
+                      return participante.tipo === "npc"
+                        && participante.refId === alvo.id
+                        && participante.atorId === "npc:" + alvo.id;
+                    }
+                    return participante.tipo === "jogador"
+                      && participante.refId === alvo.membershipId
+                      && typeof participante.atorId === "string"
+                      && (participante.characterId === alvo.id
+                        || identidadesXp[participante.atorId] === alvo.id);
+                  });
+                  if (!pertenceAoEncontro) throw new Error("alvo_efeito_nao_participa_do_encontro");
+                }
+              }
               acaoFinalXp = {
                 ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
+                ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
               };
               return acaoFinalXp;
             });
@@ -2401,6 +2460,8 @@ function socket_handlers(
             tx.update(combatEncounters).set({
               data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
             }).where(eq(combatEncounters.id, encontroXp.id)).run();
+          } else if (alvosEfeitoConfirmado.length > 0) {
+            throw new Error("alvos_efeito_exigem_acao_vinculada_ao_encontro");
           }
           return { changes: resultadoUpdate.changes };
         });

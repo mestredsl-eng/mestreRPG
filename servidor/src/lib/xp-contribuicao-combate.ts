@@ -36,6 +36,10 @@ export interface MetricaContribuicao {
   danoAplicado: number;
   /** Recuperação real de HP registrada a partir de ação de cura vinculada. */
   curaAplicada: number;
+  /** Alvos de Controle que o Mestre confirmou como afetados no encontro. */
+  alvosControleConfirmados: number;
+  /** Alvos de Suporte que o Mestre confirmou como beneficiados no encontro. */
+  alvosSuporteConfirmados: number;
   danoRecebido: number;
   /** Dano bruto efetivamente absorvido por armadura/proteção (limitado ao bruto). */
   danoAbsorvido: number;
@@ -62,6 +66,8 @@ export interface MetricaContribuicaoRodada {
   danoAplicado: number;
   danoAbsorvido: number;
   curaAplicada: number;
+  alvosControleConfirmados: number;
+  alvosSuporteConfirmados: number;
   sangueGasto: number;
   municaoConsumida: number;
   municoesPorTipo: Record<string, number>;
@@ -143,6 +149,8 @@ function adicionarMapa(
     etapasD10Passaram: 0,
     danoAplicado: 0,
     curaAplicada: 0,
+    alvosControleConfirmados: 0,
+    alvosSuporteConfirmados: 0,
     danoRecebido: 0,
     danoAbsorvido: 0,
     defesasTentadas: 0,
@@ -238,7 +246,7 @@ export function resumirContribuicaoCombate(
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
         acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
-        curaAplicada: 0, sangueGasto: 0,
+        curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       porRodada.set(rodada, atual);
@@ -549,6 +557,21 @@ export function resumirContribuicaoCombate(
     const rodada = acao?.rodada;
     const em = instanteIsoCanonico(acao?.em);
     const tipo = acao?.tipo;
+    const categoriaAcao = texto(acao?.categoria);
+    const outcomeAcao = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
+    const alvosEfeitoBrutos = acao?.alvosEfeitoConfirmado;
+    const alvosEfeitoConfirmado = Array.isArray(alvosEfeitoBrutos) ? alvosEfeitoBrutos : [];
+    const alvosEfeitoUnicos = new Set(alvosEfeitoConfirmado);
+    const alvosEfeitoValidos = alvosEfeitoBrutos === undefined
+      || (Array.isArray(alvosEfeitoBrutos)
+        && alvosEfeitoBrutos.length <= 20
+        && alvosEfeitoBrutos.every((id) => typeof id === "string" && id.length > 0 && id.length <= 100)
+        && alvosEfeitoUnicos.size === alvosEfeitoBrutos.length);
+    const alvosEfeitoCoerentes = alvosEfeitoBrutos === undefined
+      || (Array.isArray(alvosEfeitoBrutos) && (alvosEfeitoBrutos.length === 0
+        || (["controle", "suporte"].includes(categoriaAcao ?? "")
+          && ["acerto", "acerto_critico"].includes(outcomeAcao ?? "")
+          && !!texto(acao?.justificativaMestre))));
     const participante = atorId ? porAtor.get(atorId) : undefined;
     const identidadeValida = participante?.tipo === "npc"
       ? participante.refId === characterId && atorId === "npc:" + characterId
@@ -570,6 +593,7 @@ export function resumirContribuicaoCombate(
         || acao?.estado !== "decidida"
         || !texto(acao?.outcomeMestre)
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
+        || !alvosEfeitoValidos || !alvosEfeitoCoerentes
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || (acao?.sangueGasto !== undefined && (
           typeof acao.sangueGasto !== "number"
@@ -627,12 +651,14 @@ export function resumirContribuicaoCombate(
       const poderKey = texto(acao?.poderKey);
       const quantidadePoderes = poderKey ? 1 : 0;
       const categoria = acao?.categoria as string;
-      const faixaFinal = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
+      const faixaFinal = outcomeAcao;
       const acaoBemSucedida = faixaFinal === "acerto" || faixaFinal === "acerto_critico";
       const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
       const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
       const contagemPoder = poderKey ? metrica.poderesPorKey[poderKey] ?? 0 : 0;
       const contagemPoderRodada = poderKey ? resumoRodada.poderesPorKey[poderKey] ?? 0 : 0;
+      const alvosControle = categoria === "controle" ? alvosEfeitoConfirmado.length : 0;
+      const alvosSuporte = categoria === "suporte" ? alvosEfeitoConfirmado.length : 0;
       if (!Number.isSafeInteger(contagemCategoria + 1)
         || !Number.isSafeInteger(contagemCategoriaRodada + 1)
         || !Number.isSafeInteger(metrica.testesAcao + 1)
@@ -640,6 +666,10 @@ export function resumirContribuicaoCombate(
         || !Number.isSafeInteger(metrica.poderesUsados + quantidadePoderes)
         || (poderKey !== null && (!Number.isSafeInteger(contagemPoder + 1) || !Number.isSafeInteger(contagemPoderRodada + 1)))
         || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)
+        || !Number.isSafeInteger(metrica.alvosControleConfirmados + alvosControle)
+        || !Number.isSafeInteger(metrica.alvosSuporteConfirmados + alvosSuporte)
+        || !Number.isSafeInteger(resumoRodada.alvosControleConfirmados + alvosControle)
+        || !Number.isSafeInteger(resumoRodada.alvosSuporteConfirmados + alvosSuporte)
         || !Number.isSafeInteger(resumoRodada.testesAcao + 1)
         || !Number.isSafeInteger(resumoRodada.testesAcaoBemSucedidos + (acaoBemSucedida ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.poderesUsados + quantidadePoderes)
@@ -660,6 +690,10 @@ export function resumirContribuicaoCombate(
       }
       metrica.sangueGasto += sangueGasto;
       if (curaAplicada > 0) metrica.curaAplicada += curaAplicada;
+      metrica.alvosControleConfirmados += alvosControle;
+      metrica.alvosSuporteConfirmados += alvosSuporte;
+      resumoRodada.alvosControleConfirmados += alvosControle;
+      resumoRodada.alvosSuporteConfirmados += alvosSuporte;
       resumoRodada.testesAcao++;
       if (acaoBemSucedida) resumoRodada.testesAcaoBemSucedidos++;
       resumoRodada.sangueGasto += sangueGasto;

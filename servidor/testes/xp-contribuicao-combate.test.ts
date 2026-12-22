@@ -997,6 +997,67 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumoMovimento.acoesContadas, 1);
   });
 
+  const acaoTesteComAlvos = (overrides: Record<string, unknown> = {}) => ({
+    requestId: "teste:encontro-1:controle-1",
+    hash: "hash-acao-controle",
+    atorId: "membership-j1",
+    characterId: "char-j1",
+    tipo: "teste",
+    testId: "controle-1",
+    categoria: "controle",
+    estado: "decidida",
+    faixa: "acerto",
+    outcomeMestre: "acerto",
+    justificativaMestre: "O Mestre confirmou o alvo afetado.",
+    alvosEfeitoConfirmado: ["boss-1"],
+    rodada: 1,
+    em: "2026-12-14T12:02:00.000Z",
+    ...overrides,
+  });
+
+  it("preserva alvos confirmados de Controle e Suporte como evidência separada do HP", () => {
+    const resumo = resumirContribuicaoCombate(
+      participantes,
+      [],
+      [
+        acaoTesteComAlvos({ requestId: "teste:encontro-1:controle-1", hash: "hash-1", alvosEfeitoConfirmado: ["boss-1", "char-j1"] }),
+        acaoTesteComAlvos({
+          requestId: "teste:encontro-1:suporte-1", hash: "hash-2", testId: "suporte-1",
+          categoria: "suporte", alvosEfeitoConfirmado: ["boss-1"],
+        }),
+      ],
+      contextoEncontroXp,
+    );
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.testesAcaoBemSucedidos, 2);
+    assert.equal(jogador?.alvosControleConfirmados, 2);
+    assert.equal(jogador?.alvosSuporteConfirmados, 1);
+    assert.equal(rodada?.alvosControleConfirmados, 2);
+    assert.equal(rodada?.alvosSuporteConfirmados, 1);
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(jogador?.danoAbsorvido, 0);
+  });
+
+  it("não aceita alvo de efeito em falha, categoria incompatível ou lista duplicada", () => {
+    const invalidas = [
+      acaoTesteComAlvos({ outcomeMestre: "erro", faixa: "erro" }),
+      acaoTesteComAlvos({ categoria: "objetivo" }),
+      acaoTesteComAlvos({ alvosEfeitoConfirmado: ["boss-1", "boss-1"] }),
+    ];
+    const resumo = resumirContribuicaoCombate(
+      participantes,
+      [],
+      invalidas,
+      contextoEncontroXp,
+    );
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 3);
+    assert.equal(resumo.acoesContadas, 0);
+  });
+
   it("rejeita ataque anterior ou posterior à janela real do encontro", () => {
     for (const em of [
       "2026-12-14T11:58:59.999Z",

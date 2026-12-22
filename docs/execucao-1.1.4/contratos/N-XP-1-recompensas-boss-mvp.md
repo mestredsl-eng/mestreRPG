@@ -255,3 +255,12 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 - A configuração salva é versionada e auditada; a proposta congela a revisão e os fatores usados.
 - A calibração não automatiza magnitude de controle/suporte nem avanço de objetivos: esses critérios seguem com justificativa do Mestre.
 - Os números deverão ser observados em campanhas reais e poderão ser revistos por nova revisão; não alterar retroativamente propostas já criadas.
+
+## Evidência confirmada de alvos de Controle e Suporte — PR #567
+
+- Na decisão Mestre-only de um teste D10 vinculado ao encontro, o Mestre pode selecionar até 20 personagens afetados/beneficiados por uma ação da categoria Controle ou Suporte.
+- O servidor exige justificativa, resultado bem-sucedido, personagens da mesma campanha e presença de cada alvo no snapshot de participantes do encontro. A lista é incluída no evento append-only `combat_encounter_actions`; o hash do payload protege a declaração.
+- A lista é validada novamente pelo sumarizador de XP. Lista duplicada, alvo fora de campanha, categoria incompatível, resultado sem sucesso ou alvo fora do encontro não compõem evidência válida.
+- A tela de evidências apresenta contagens separadas de alvos confirmados para Controle e Suporte, por personagem que executou a ação e por rodada. Isso é uma declaração factual auditável do Mestre; **não mede intensidade, duração, magnitude nem alteração mecânica do efeito**.
+- Essas contagens não são convertidas automaticamente em HP, impacto tático ou XP. Os pesos atuais permanecem inalterados. Até existir um motor canônico de efeitos/condições que registre magnitude e vigência, a avaliação numérica correspondente continua sob justificativa do Mestre.
+

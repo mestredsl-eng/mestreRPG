@@ -1515,14 +1515,35 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             <option value="acerto_critico">Acerto crítico</option>
                           </select>
                         )}
+                        {ehMestreAtual && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
+                          <label style={{ minWidth: 220 }}>
+                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
+                            <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, personagens.filter((p) => p.status !== "arquivado").length))} aria-label="Personagens afetados pelo efeito">
+                              {personagens.filter((p) => p.status !== "arquivado").map((p) => (
+                                <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                         {ehMestreAtual && (
                           <>
-                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir da faixa sugerida)" style={{ minWidth: 160 }} />
+                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir ou confirmar efeito)" style={{ minWidth: 160 }} />
                             <button className="secundario" onClick={() => {
                               const sel = document.getElementById(`out-${t.id}`) as HTMLSelectElement;
                               if (!sel.value) return;
                               const nota = (document.getElementById(`nota-${t.id}`) as HTMLInputElement)?.value;
-                              getSocket().emit("mesa:teste:decidir", { testId: t.id, outcome: sel.value, nota: nota || undefined }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
+                              const seletorAlvos = document.getElementById(`alvos-efeito-${t.id}`) as HTMLSelectElement | null;
+                              const alvosEfeitoConfirmado = seletorAlvos
+                                ? Array.from(seletorAlvos.selectedOptions).map((opcao) => opcao.value)
+                                : [];
+                              if (alvosEfeitoConfirmado.length > 0 && !nota?.trim()) {
+                                reportarErro("Justifique a confirmação dos alvos afetados pelo efeito.");
+                                return;
+                              }
+                              getSocket().emit("mesa:teste:decidir", {
+                                testId: t.id, outcome: sel.value, nota: nota || undefined,
+                                ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                              }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
                                 const espera = retryAfterDoAck(r);
                                 if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); }
                               });
