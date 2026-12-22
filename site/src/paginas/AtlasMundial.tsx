@@ -52,7 +52,7 @@ export default function AtlasMundial({ campaignId }: Props) {
     if (acumular) setCarregandoMaisMapas(true);
     else setCarregandoMapas(true);
     try {
-      const resposta = await api.listarImagensMapa(campaignId, { limite: 100, cursor });
+      const resposta = await api.listarImagensMapa(campaignId, { limite: 50, cursor });
       setMapas((anteriores) => acumular ? mesclarPorId(anteriores, resposta.arquivos) : resposta.arquivos);
       setCursorMapas(resposta.nextCursor ?? null);
       if (!acumular && !mapaIdRef.current) {
