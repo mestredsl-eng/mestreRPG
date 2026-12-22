@@ -1641,7 +1641,13 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                         )}
                         {ehMestreAtual && (
                           <>
-                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir, confirmar efeito ou objetivo)" style={{ minWidth: 160 }} />
+                            {!!t.encontroId && (
+                              <label style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                <input id={`momento-critico-${t.id}`} type="checkbox" />
+                                Momento crítico
+                              </label>
+                            )}
+                            <input id={`nota-${t.id}`} placeholder="Nota narrativa (obrigatória ao divergir, confirmar efeito, objetivo ou momento crítico)" style={{ minWidth: 160 }} />
                             <button className="secundario" onClick={() => {
                               const sel = document.getElementById(`out-${t.id}`) as HTMLSelectElement;
                               if (!sel.value) return;
@@ -1652,18 +1658,20 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                 : [];
                               const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
                               const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
+                              const momentoCriticoConfirmado = (document.getElementById(`momento-critico-${t.id}`) as HTMLInputElement | null)?.checked === true;
                               if (alvosEfeitoConfirmado.length > 20) {
                                 reportarErro("É possível confirmar no máximo 20 alvos por ação.");
                                 return;
                               }
-                              if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo) && !nota?.trim()) {
-                                reportarErro("Justifique a confirmação do efeito ou do avanço/conclusão do objetivo.");
+                              if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo || momentoCriticoConfirmado) && !nota?.trim()) {
+                                reportarErro("Justifique a confirmação do efeito, do avanço/conclusão do objetivo ou do momento crítico.");
                                 return;
                               }
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
                                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
+                                ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
                               }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
                                 const espera = retryAfterDoAck(r);
                                 if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); }
