@@ -849,7 +849,7 @@ try {
   const gatePaginaObsoleta = new Promise<void>((resolve) => {
     liberarPaginaObsoleta = resolve;
   });
-  const rotaPaginaNpc = new RegExp(String.raw`/campaigns/${ids.camp}/characters\\?.*tipo=npc.*cursor=`);
+  const rotaPaginaNpc = new RegExp(String.raw`/campaigns/${ids.camp}/characters\?.*tipo=npc.*cursor=`);
   await pM.route(rotaPaginaNpc, async (route) => {
     if (interceptarUmaPagina) {
       interceptarUmaPagina = false;
