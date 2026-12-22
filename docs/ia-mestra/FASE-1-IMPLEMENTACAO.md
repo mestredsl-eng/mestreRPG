@@ -1,0 +1,86 @@
+# IA Mestra Narrativa — implementação da Fase 1
+
+**Pull Request real:** #636  
+**Identificador da iniciativa nos documentos:** PR 667  
+**Branch:** `feat/pr-667-ia-mestra-narrativa`
+
+## Entrega implementada
+
+- Contratos TypeScript/Zod estritos para pedidos e respostas narrativas.
+- Adaptador a APIs compatíveis com OpenAI Chat Completions usando o `fetch` nativo do Node, sem SDK adicional.
+- Orquestrador com versão de prompt, timeout, limite de saída, validação Zod e proteção contra resposta JSON inválida.
+- Montador de contexto que verifica campanha, sessão pertencente à campanha e NPC pertencente à campanha.
+- Consulta apenas ao conjunto de regras ativo, mensagens públicas/do Mestre/sistema e memórias narrativas aprovadas do próprio Mestre.
+- Exclusão de mensagens privadas de jogadores e de logs de auditoria antes da chamada ao modelo.
+- Reuso da proveniência de `npc_memoria`; referências não são tratadas como conteúdo conhecido pelo NPC.
+- Persistência em `ia_narrative_items`, separada de diário, timeline e memória individual de NPC.
+- API autenticada e Mestre-only, com revalidação transacional da membership antes de salvar a geração.
+- Aba da IA Mestra na campanha, somente para Mestre.
+- Edição, aprovação, rejeição, exclusão e salvamento explícito de memória.
+- Migration SQLite `0110_ia_narrativa`, snapshot Drizzle v7 e testes de contrato.
+- Auditoria limitada a metadados operacionais; prompt e resposta não são escritos nos logs de auditoria.
+
+## Privacidade e consentimento
+
+A chamada externa exige **dois controles independentes**:
+
+1. Operador do servidor define `IA_MESTRA_HABILITADA=true` e `IA_MESTRA_PERMITIR_ENVIO_EXTERNO=true`.
+2. O Mestre confirma, em cada geração, o envio do pedido e do contexto permitido ao provedor configurado.
+
+O contexto pode conter resumo da campanha, regras ativas, mensagens visíveis ao Mestre e memórias narrativas aprovadas. Mensagens privadas de jogadores, logs de auditoria e dados de outras campanhas são excluídos. A interface informa o envio antes da geração. Não inclua dados pessoais desnecessários.
+
+## Configuração
+
+As variáveis devem existir somente no ambiente do processo servidor, por exemplo em `servidor/.env` fora do Git, ou nas configurações seguras do host:
+
+```dotenv
+IA_MESTRA_HABILITADA=false
+IA_MESTRA_PERMITIR_ENVIO_EXTERNO=false
+IA_MESTRA_API_KEY=
+IA_MESTRA_BASE_URL=https://api.openai.com/v1
+IA_MESTRA_MODEL=
+IA_MESTRA_TIMEOUT_MS=45000
+IA_MESTRA_MAX_TOKENS=1800
+IA_MESTRA_LIMITE_HORA=6
+IA_MESTRA_PRECO_ENTRADA_USD_1M=
+IA_MESTRA_PRECO_SAIDA_USD_1M=
+```
+
+Para ativar em ambiente controlado, configurar credencial e modelo Chat Completions compatível, habilitar os dois toggles do servidor e então usar o checkbox de consentimento em cada solicitação. A chave nunca deve ser versionada. O exemplo fica desligado por padrão.
+
+Preços por milhão de tokens são opcionais. Quando definidos, e quando o provedor informa uso de tokens, a aplicação calcula uma estimativa por geração. A estimativa não é uma cobrança nem um teto financeiro: preços e eventuais taxas dependem do provedor/modelo. Sem preços configurados, nenhum custo estimado é exibido.
+
+## API
+
+Base: `/api/campaigns/:campaignId/ia-mestra`
+
+| Método | Caminho | Ação |
+|---|---|---|
+| GET | `/` | Listar materiais privados do Mestre autenticado |
+| POST | `/gerar` | Gerar e persistir rascunho pendente |
+| PATCH | `/:itemId` | Editar rascunho pendente com validação integral |
+| POST | `/:itemId/aprovar` | Aprovar sem publicar no jogo |
+| POST | `/:itemId/rejeitar` | Rejeitar |
+| POST | `/:itemId/memoria` | Copiar proposta aprovada para memória narrativa privada |
+| DELETE | `/:itemId` | Excluir item próprio |
+
+## Regras de domínio
+
+- A IA não recebe ferramentas e não executa código ou ações de domínio.
+- Nenhuma consequência gerada altera o jogo. Cada consequência exige aprovação explícita do Mestre e permanece uma proposta narrativa.
+- Rolagens, testes, combate, regras, economia, HP, turnos, posições, mapas, NAV, N-VIVO e NPCs continuam sob autoridade dos motores existentes.
+- O modo NPC valida o NPC dentro da campanha e consulta a proveniência existente; não cria um motor paralelo nem grava memória de NPC.
+- Edições de Vampiro e Lobisomem são validadas por universo; referências a sistemas conhecidos na campanha bloqueiam mistura entre os dois.
+- O contexto tem limite rígido de 18.000 caracteres. Se excedido, a geração falha sem truncar JSON/contexto silenciosamente.
+- Limites atuais: seis gerações por usuário por hora (configurável), duas simultâneas por usuário, 45 segundos de timeout padrão e 1.800 tokens de saída padrão (ambos configuráveis).
+- O limitador de frequência é por processo. Antes de escalar para múltiplas réplicas, deve usar armazenamento compartilhado.
+- Rascunhos e memórias ficam persistidos até exclusão pelo Mestre ou remoção em cascata da campanha/usuário. Não existe expurgo automático.
+- Materiais de IA são privados e **não entram no pacote JSON de exportação de campanha** nesta fase, para evitar transportar segredos pessoais do Mestre inadvertidamente. O banco local continua incluindo a tabela nos backups integrais do SQLite. A portabilidade explícita entre campanhas/instalações precisa de política própria de titularidade/consentimento.
+- Não há indexação integral de PDFs/livros. O código consulta o conjunto de regras estruturado existente; RAG de obras exige origem/licença, metadados e política de armazenamento.
+- Não há publicação automática para jogadores, interpretação autônoma em tempo real nem aplicação automática de consequências. Esses recursos dependem de contratos específicos de ACL de destinatários, aprovação, idempotência, auditoria e testes por motor.
+
+## Validação e estado
+
+A CI agora inclui o teste `test:ia-mestra`, além do build/TypeScript e das verificações oficiais de migrations. O resultado do pipeline desta atualização precisa ser consultado antes de declarar a PR pronta.
+
+A implementação oferece uma primeira fatia funcional e privada. Não equivale à IA Mestra completa prevista nas fases avançadas; credenciais/modelo e homologação real do provedor ainda precisam existir no ambiente de execução. Revisão independente também permanece necessária antes de retirar o Draft ou fazer merge.

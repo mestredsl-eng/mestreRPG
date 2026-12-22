@@ -1,0 +1,251 @@
+import { Router, type Response } from "express";
+import { and, desc, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { getDb } from "../db/index.js";
+import { iaNarrativeItems, memberships } from "../db/schema.js";
+import { requireAuth } from "../middleware/auth.js";
+import { requirePapel, requirePapelAuth } from "../lib/permissoes.js";
+import { audit } from "../lib/audit.js";
+import { limiteUsuario } from "../lib/ratelimit.js";
+import { entradaGeracaoSchema, saidaNarrativaSchema } from "../ia-mestra/contratos.js";
+import { gerarPropostaNarrativa } from "../ia-mestra/orquestrador.js";
+import { ErroContextoIA } from "../ia-mestra/contexto.js";
+import { ErroProvedorIA } from "../ia-mestra/provedor.js";
+
+const db = getDb();
+export const iaMestraRouter = Router({ mergeParams: true });
+iaMestraRouter.use(requireAuth);
+
+const edicaoRascunhoSchema = z.object({
+  title: z.string().trim().min(1).max(180),
+  content: z.string().min(2).max(30000),
+}).strict();
+
+const limiteGeracao = limiteUsuario({
+  nome: "ia-mestra-geracao",
+  janelaMs: 60 * 60 * 1000,
+  max: Math.min(20, Math.max(1, Number(process.env.IA_MESTRA_LIMITE_HORA) || 6)),
+});
+const emExecucao = new Map<string, number>();
+
+
+function estimarCustoUsd(promptTokens: number | null, completionTokens: number | null): number | null {
+  const inputRaw = process.env.IA_MESTRA_PRECO_ENTRADA_USD_1M?.trim();
+  const outputRaw = process.env.IA_MESTRA_PRECO_SAIDA_USD_1M?.trim();
+  const inputPrice = Number(inputRaw);
+  const outputPrice = Number(outputRaw);
+  if (!inputRaw || !outputRaw || promptTokens === null || completionTokens === null ||
+      !Number.isFinite(inputPrice) || !Number.isFinite(outputPrice) ||
+      inputPrice < 0 || outputPrice < 0) return null;
+  return Number(((promptTokens * inputPrice + completionTokens * outputPrice) / 1_000_000).toFixed(8));
+}
+
+function registrarErro(res: Response, error: unknown) {
+  if (error instanceof ErroContextoIA) {
+    res.status(error.status).json({ erro: "contexto_invalido", mensagem: error.message });
+    return;
+  }
+  if (error instanceof ErroProvedorIA) {
+    const status = error.codigo === "nao_configurado" ? 503 : error.codigo === "timeout" ? 504 : 502;
+    res.status(status).json({ erro: "provedor_ia", mensagem: error.message });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ erro: "contrato_invalido", detalhes: error.issues });
+    return;
+  }
+  if (error instanceof Error && error.message === "A IA retornou JSON inválido; a resposta foi descartada.") {
+    res.status(502).json({ erro: "resposta_ia_invalida", mensagem: error.message });
+    return;
+  }
+  console.error("[ia-mestra] falha interna:", error instanceof Error ? error.message : "erro desconhecido");
+  res.status(500).json({ erro: "falha_ia_mestra", mensagem: "Não foi possível concluir a solicitação narrativa." });
+}
+
+async function buscarItem(campaignId: string, userId: string, itemId: string) {
+  const [item] = await db.select().from(iaNarrativeItems).where(and(
+    eq(iaNarrativeItems.id, itemId),
+    eq(iaNarrativeItems.campaignId, campaignId),
+    eq(iaNarrativeItems.ownerId, userId),
+  )).limit(1);
+  return item ?? null;
+}
+
+iaMestraRouter.get("/", requirePapelAuth("mestre"), async (req, res) => {
+  const itens = await db.select().from(iaNarrativeItems).where(and(
+    eq(iaNarrativeItems.campaignId, req.params.campaignId),
+    eq(iaNarrativeItems.ownerId, req.usuario!.id),
+  )).orderBy(desc(iaNarrativeItems.updatedAt)).limit(50);
+  res.json({ itens });
+});
+
+iaMestraRouter.post("/gerar", requirePapelAuth("mestre"), limiteGeracao, async (req, res) => {
+  let input: z.infer<typeof entradaGeracaoSchema>;
+  try { input = entradaGeracaoSchema.parse(req.body); }
+  catch (error) { registrarErro(res, error); return; }
+
+  const userId = req.usuario!.id;
+  const campaignId = req.params.campaignId;
+  const active = emExecucao.get(userId) ?? 0;
+  if (active >= 2) {
+    res.status(429).json({ erro: "limite_concorrencia", mensagem: "Você já possui duas gerações em andamento." });
+    return;
+  }
+  emExecucao.set(userId, active + 1);
+  try {
+    const generated = await gerarPropostaNarrativa(campaignId, userId, input);
+    const id = randomUUID();
+    const now = new Date();
+    const costEstimateUsd = estimarCustoUsd(generated.promptTokens, generated.completionTokens);
+    const metadata = {
+      model: generated.model,
+      promptVersion: generated.promptVersion,
+      promptTokens: generated.promptTokens,
+      completionTokens: generated.completionTokens,
+      costEstimateUsd,
+      generatedAt: now.toISOString(),
+      externalDataConsentAt: now.toISOString(),
+    };
+
+    const persisted = db.transaction((tx) => {
+      const membership = tx.select({
+        role: memberships.role,
+        status: memberships.status,
+      }).from(memberships).where(and(
+        eq(memberships.campaignId, campaignId),
+        eq(memberships.userId, userId),
+      )).get();
+      if (!membership || membership.status !== "ativo" || membership.role !== "mestre") return false;
+      tx.insert(iaNarrativeItems).values({
+        id, campaignId, sessionId: input.sessionId ?? null, ownerId: userId,
+        kind: "rascunho", category: input.mode, title: generated.output.title,
+        content: JSON.stringify(generated.output), universe: input.universe, edition: input.edition,
+        status: "pendente", sourceRefs: [], metadata, version: 1,
+        approvedBy: null, approvedAt: null, createdAt: now, updatedAt: now,
+      }).run();
+      return true;
+    });
+
+    if (!persisted) {
+      res.status(403).json({ erro: "permissao_revogada", mensagem: "A permissão de Mestre foi removida durante a geração." });
+      return;
+    }
+
+    await audit(req, "ia_mestra.gerar", {
+      itemId: id, mode: input.mode, universe: input.universe, edition: input.edition,
+      model: generated.model, promptVersion: generated.promptVersion,
+      promptTokens: generated.promptTokens, completionTokens: generated.completionTokens,
+      costEstimateUsd,
+    }, { campaignId });
+
+    const [item] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, id)).limit(1);
+    res.status(201).json({ item });
+  } catch (error) {
+    registrarErro(res, error);
+  } finally {
+    const remaining = (emExecucao.get(userId) ?? 1) - 1;
+    if (remaining <= 0) emExecucao.delete(userId);
+    else emExecucao.set(userId, remaining);
+  }
+});
+
+iaMestraRouter.patch("/:itemId", requirePapel("mestre"), async (req, res) => {
+  const parsed = edicaoRascunhoSchema.parse(req.body);
+  let decoded: unknown;
+  try { decoded = JSON.parse(parsed.content); }
+  catch {
+    res.status(400).json({ erro: "json_invalido", mensagem: "O conteúdo deve ser JSON válido." });
+    return;
+  }
+  const output = saidaNarrativaSchema.parse(decoded);
+  const item = await buscarItem(req.params.campaignId, req.usuario!.id, req.params.itemId);
+  if (!item || item.kind !== "rascunho" || item.status !== "pendente") {
+    res.status(404).json({ erro: "rascunho_nao_encontrado", mensagem: "Rascunho editável não encontrado." });
+    return;
+  }
+  const updated = await db.update(iaNarrativeItems).set({
+    title: parsed.title, content: JSON.stringify(output), version: item.version + 1, updatedAt: new Date(),
+  }).where(and(
+    eq(iaNarrativeItems.id, item.id),
+    eq(iaNarrativeItems.status, "pendente"),
+    eq(iaNarrativeItems.version, item.version),
+  )).run();
+  if (updated.changes === 0) {
+    res.status(409).json({ erro: "rascunho_alterado", mensagem: "O rascunho mudou em outra operação. Atualize antes de editar novamente." });
+    return;
+  }
+  await audit(req, "ia_mestra.editar", { itemId: item.id, version: item.version + 1 }, { campaignId: req.params.campaignId });
+  res.json({ item: await buscarItem(req.params.campaignId, req.usuario!.id, item.id) });
+});
+
+iaMestraRouter.post("/:itemId/aprovar", requirePapel("mestre"), async (req, res) => {
+  const item = await buscarItem(req.params.campaignId, req.usuario!.id, req.params.itemId);
+  if (!item || item.kind !== "rascunho" || item.status !== "pendente") {
+    res.status(404).json({ erro: "rascunho_nao_encontrado" });
+    return;
+  }
+  const now = new Date();
+  const updated = await db.update(iaNarrativeItems).set({
+    status: "aprovado", approvedBy: req.usuario!.id, approvedAt: now, updatedAt: now,
+  }).where(and(
+    eq(iaNarrativeItems.id, item.id),
+    eq(iaNarrativeItems.status, "pendente"),
+  )).run();
+  if (updated.changes === 0) {
+    res.status(409).json({ erro: "rascunho_alterado", mensagem: "Este rascunho já foi processado. Atualize a lista." });
+    return;
+  }
+  await audit(req, "ia_mestra.aprovar", { itemId: item.id }, { campaignId: req.params.campaignId });
+  res.json({ ok: true });
+});
+
+iaMestraRouter.post("/:itemId/rejeitar", requirePapel("mestre"), async (req, res) => {
+  const item = await buscarItem(req.params.campaignId, req.usuario!.id, req.params.itemId);
+  if (!item || item.kind !== "rascunho" || item.status !== "pendente") {
+    res.status(404).json({ erro: "rascunho_nao_encontrado" });
+    return;
+  }
+  const updated = await db.update(iaNarrativeItems).set({ status: "rejeitado", updatedAt: new Date() }).where(and(
+    eq(iaNarrativeItems.id, item.id),
+    eq(iaNarrativeItems.status, "pendente"),
+  )).run();
+  if (updated.changes === 0) {
+    res.status(409).json({ erro: "rascunho_alterado", mensagem: "Este rascunho já foi processado. Atualize a lista." });
+    return;
+  }
+  await audit(req, "ia_mestra.rejeitar", { itemId: item.id }, { campaignId: req.params.campaignId });
+  res.json({ ok: true });
+});
+
+iaMestraRouter.post("/:itemId/memoria", requirePapel("mestre"), async (req, res) => {
+  const item = await buscarItem(req.params.campaignId, req.usuario!.id, req.params.itemId);
+  if (!item || item.kind !== "rascunho" || item.status !== "aprovado") {
+    res.status(404).json({ erro: "rascunho_aprovado_nao_encontrado" });
+    return;
+  }
+  const now = new Date();
+  const id = randomUUID();
+  await db.insert(iaNarrativeItems).values({
+    id, campaignId: item.campaignId, sessionId: item.sessionId, ownerId: item.ownerId,
+    kind: "memoria", category: item.category, title: item.title, content: item.content,
+    universe: item.universe, edition: item.edition, status: "aprovado",
+    sourceRefs: item.sourceRefs,
+    metadata: { originItemId: item.id, origin: "aprovacao_explicita_do_mestre" },
+    version: 1, approvedBy: req.usuario!.id, approvedAt: now, createdAt: now, updatedAt: now,
+  });
+  await audit(req, "ia_mestra.salvar_memoria", { itemId: id, sourceItemId: item.id }, { campaignId: item.campaignId });
+  const [memory] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, id)).limit(1);
+  res.status(201).json({ item: memory });
+});
+
+iaMestraRouter.delete("/:itemId", requirePapel("mestre"), async (req, res) => {
+  const item = await buscarItem(req.params.campaignId, req.usuario!.id, req.params.itemId);
+  if (!item) {
+    res.status(404).json({ erro: "item_nao_encontrado" });
+    return;
+  }
+  await db.delete(iaNarrativeItems).where(eq(iaNarrativeItems.id, item.id));
+  await audit(req, "ia_mestra.excluir", { itemId: item.id, kind: item.kind }, { campaignId: item.campaignId });
+  res.json({ ok: true });
+});

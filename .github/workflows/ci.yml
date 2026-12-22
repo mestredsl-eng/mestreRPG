@@ -194,6 +194,8 @@ jobs:
         run: npx tsx servidor/testes/socket-rate-limit.test.ts
       - name: Testes unitários da iniciativa
         run: npm run test:iniciativa --workspace servidor
+      - name: Testes unitários e homologação HTTP da IA Mestra (PR #636)
+        run: npm run test:ia-mestra --workspace servidor
       - name: Testes unitários da régua VTT (#125)
         run: npm run test:regua --workspace servidor
       - name: Testes unitários da convenção D10

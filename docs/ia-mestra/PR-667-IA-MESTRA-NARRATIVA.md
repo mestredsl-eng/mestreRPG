@@ -153,3 +153,16 @@ A implementação deve respeitar a arquitetura atual do monorepo (Node.js/TypeSc
 ## Status
 
 Esta documentação estabelece o contrato inicial e o plano de integração da PR 667. Ela não declara as capacidades acima como implementadas. A implementação deverá ocorrer em etapas verificáveis, com testes e revisão antes do merge.
+
+
+---
+
+## Atualização da Fase 1 — PR #636
+
+A iniciativa deixou de ser apenas documentação: a Fase 1 adiciona um copiloto narrativo privado do Mestre, com contratos TypeScript/Zod, adaptador de provedor compatível com Chat Completions, montagem de contexto com ACL, armazenamento separado de rascunhos/memórias, rotas autenticadas Mestre-only, UI na campanha e testes de contrato/HTTP.
+
+A implementação exige dois opt-ins para envio externo: configuração do operador do servidor (`IA_MESTRA_HABILITADA=true` e `IA_MESTRA_PERMITIR_ENVIO_EXTERNO=true`) e consentimento explícito do Mestre em cada geração. O provedor permanece desligado por padrão. Mensagens privadas de jogadores e logs de auditoria são filtrados antes de montar o prompt.
+
+Rascunhos aprovados não são publicados automaticamente nem mudam o estado do jogo. A memória narrativa é privada por Mestre e separada de `npc_memoria`, timeline e diário. Os registros IA são deliberadamente excluídos do pacote JSON de campanha nesta fase para não propagar segredos privados.
+
+**Ainda não equivale ao escopo final da IA Mestra:** condução autônoma em tempo real, publicação para jogadores, aplicação de consequências pelos serviços de domínio, recuperação documental/RAG de material licenciado, limite financeiro global, portabilidade de memória entre campanhas e homologação independente continuam dependentes de fases e validações próprias. A PR deve permanecer Draft até CI, homologação e revisão independente concluídas.

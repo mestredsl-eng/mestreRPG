@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { api, type IAMestraItem, type IAMestraGeracao } from "../api";
+import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
+
+const MODOS: { value: IAMestraGeracao["mode"]; label: string }[] = [
+  { value: "campanha", label: "Preparar campanha" }, { value: "enredo", label: "Criar enredo" },
+  { value: "cena", label: "Conduzir cena" }, { value: "npc", label: "Desenvolver NPC" },
+  { value: "rumor", label: "Criar rumor" }, { value: "pista", label: "Criar pista" },
+  { value: "consequencia", label: "Propor consequência" }, { value: "resumo", label: "Resumir acontecimentos" },
+  { value: "desfecho", label: "Criar desfechos" },
+];
+function statusLabel(status: string): string {
+  if (status === "pendente") return "Rascunho pendente";
+  if (status === "aprovado") return "Aprovado pelo Mestre";
+  if (status === "rejeitado") return "Rejeitado";
+  return status;
+}
+function formatarConteudo(content: string): string {
+  try { return JSON.stringify(JSON.parse(content), null, 2); } catch { return content; }
+}
+export default function IAMestra({ campaignId, campaignSystem }: { campaignId: string; campaignSystem: string | null }) {
+  const [mode, setMode] = useState<IAMestraGeracao["mode"]>("enredo");
+  const [prompt, setPrompt] = useState("");
+  const [sessionId, setSessionId] = useState("");
+  const [characterId, setCharacterId] = useState("");
+  const [universe, setUniverse] = useState<IAMestraGeracao["universe"]>("original");
+  const [edition, setEdition] = useState<IAMestraGeracao["edition"]>("original");
+  const [tone, setTone] = useState("sombrio, imersivo e coerente");
+  const [consent, setConsent] = useState(false);
+  const [items, setItems] = useState<IAMestraItem[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [title, setTitle] = useState("");
+  const [content, setContent] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const selected = useMemo(() => items.find((item) => item.id === selectedId) ?? null, [items, selectedId]);
+
+  const carregar = useCallback(async () => {
+    try {
+      const response = await api.iaMestraListar(campaignId);
+      setItems(response.itens);
+      setSelectedId((current) => current && response.itens.some((item) => item.id === current) ? current : response.itens[0]?.id ?? null);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível carregar os materiais narrativos.");
+    }
+  }, [campaignId]);
+  useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => {
+    if (!selected) { setTitle(""); setContent(""); return; }
+    setTitle(selected.title);
+    setContent(formatarConteudo(selected.content));
+  }, [selected]);
+
+  const gerar = async (event: FormEvent) => {
+    event.preventDefault();
+    if (loading || prompt.trim().length < 10 || !consent) return;
+    setLoading(true); setNotice(null); setError(null);
+    try {
+      const payload: IAMestraGeracao = {
+        mode, prompt: prompt.trim(), universe, edition, tone: tone.trim(), consent: true,
+        ...(sessionId.trim() ? { sessionId: sessionId.trim() } : {}),
+        ...(characterId.trim() ? { characterId: characterId.trim() } : {}),
+      };
+      const response = await api.iaMestraGerar(campaignId, payload);
+      setPrompt(""); setConsent(false);
+      await carregar(); setSelectedId(response.item.id);
+      setNotice("Proposta gerada e salva como rascunho privado. Nenhuma alteração foi feita no mundo do jogo.");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Não foi possível gerar a proposta.");
+    } finally { setLoading(false); }
+  };
+
+  const salvarEdicao = async () => {
+    if (!selected || selected.kind !== "rascunho" || selected.status !== "pendente" || saving) return;
+    setSaving(true); setError(null);
+    try {
+      JSON.parse(content);
+      await api.iaMestraEditar(campaignId, selected.id, { title, content });
+      await carregar(); setNotice("Rascunho atualizado e validado.");
+    } catch (e) { setError(e instanceof Error ? e.message : "O JSON editado é inválido."); }
+    finally { setSaving(false); }
+  };
+
+  const executarAcao = async (action: "aprovar" | "rejeitar" | "memoria" | "excluir") => {
+    if (!selected || saving) return;
+    setSaving(true); setError(null);
+    try {
+      if (action === "aprovar") await api.iaMestraAprovar(campaignId, selected.id);
+      if (action === "rejeitar") await api.iaMestraRejeitar(campaignId, selected.id);
+      if (action === "memoria") await api.iaMestraSalvarMemoria(campaignId, selected.id);
+      if (action === "excluir") await api.iaMestraExcluir(campaignId, selected.id);
+      await carregar();
+      setNotice(action === "aprovar" ? "Rascunho aprovado. A aprovação não publica o conteúdo para jogadores."
+        : action === "rejeitar" ? "Rascunho rejeitado."
+        : action === "memoria" ? "Material copiado para a memória narrativa privada da campanha."
+        : "Material excluído.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Não foi possível concluir a ação."); }
+    finally { setSaving(false); }
+  };
+
+  return (
+    <div className="pagina-ia-mestra">
+      <section className="cartao">
+        <h2>IA Mestra Narrativa</h2>
+        <p className="meta">Copiloto privado do Mestre para preparar campanhas, cenas, NPCs, pistas, consequências e desfechos. Sistema da campanha: {campaignSystem || "não especificado"}.</p>
+        <p><strong>Controle de cânone:</strong> toda saída nasce como rascunho. A IA não controla personagens de jogadores, não rola dados e não altera fichas, regras, mapas, economia ou estado do jogo.</p>
+      </section>
+      <section className="cartao">
+        <h3>Nova proposta narrativa</h3>
+        <form className="formulario" onSubmit={gerar}>
+          <label>Tipo de criação
+            <select value={mode} onChange={(event) => setMode(event.target.value as IAMestraGeracao["mode"])}>
+              {MODOS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </label>
+          <label>Universo
+            <select value={universe} onChange={(event) => {
+              const value = event.target.value as IAMestraGeracao["universe"];
+              setUniverse(value);
+              if (value === "vampire_the_masquerade") setEdition("V20");
+              else if (value === "werewolf_the_apocalypse") setEdition("W20");
+              else setEdition("original");
+            }}>
+              <option value="original">Criação original / sistema próprio</option>
+              <option value="vampire_the_masquerade">Vampire: The Masquerade</option>
+              <option value="werewolf_the_apocalypse">Werewolf: The Apocalypse</option>
+            </select>
+          </label>
+          <label>Edição
+            <select value={edition} onChange={(event) => setEdition(event.target.value as IAMestraGeracao["edition"])}>
+              <option value="original">Original / não aplicável</option>
+              {universe === "vampire_the_masquerade" && <>
+                <option value="V3">3ª edição</option><option value="Revised">Revised</option><option value="V20">V20</option><option value="V5">V5</option>
+              </>}
+              {universe === "werewolf_the_apocalypse" && <>
+                <option value="W20">W20</option><option value="W5">W5</option>
+              </>}
+            </select>
+          </label>
+          <label>Tom narrativo<input value={tone} onChange={(event) => setTone(event.target.value)} maxLength={80} /></label>
+          <label>ID da sessão (opcional; deve pertencer a esta campanha)<input value={sessionId} onChange={(event) => setSessionId(event.target.value)} maxLength={100} /></label>
+          {mode === "npc" && <label>ID do NPC desta campanha<input value={characterId} onChange={(event) => setCharacterId(event.target.value)} maxLength={100} required /></label>}
+          <label>Instruções para a IA
+            <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={5} minLength={10} maxLength={4000} required placeholder="Descreva o objetivo narrativo, o contexto e o tipo de resultado esperado..." />
+          </label>
+          <label className="linha">
+            <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
+            Autorizo o envio deste pedido e do contexto permitido da campanha ao provedor de IA configurado no servidor.
+          </label>
+          <p className="meta">O contexto inclui dados da campanha, regras ativas, mensagens públicas/do Mestre e memórias narrativas aprovadas. Mensagens privadas entre jogadores e logs de auditoria são excluídos. Não inclua dados pessoais desnecessários.</p>
+          <div className="linha">
+            <button type="submit" disabled={loading || prompt.trim().length < 10 || !consent}>{loading ? "Gerando proposta..." : "Gerar proposta privada"}</button>
+            <span className="meta">4.000 caracteres · 6 gerações/hora por padrão · até duas simultâneas.</span>
+          </div>
+        </form>
+        {loading && <EstadoCarregando>Consultando o provedor de IA e validando a resposta...</EstadoCarregando>}
+      </section>
+      {notice && <section className="cartao"><p role="status">{notice}</p></section>}
+      {error && <EstadoErro aoTentarNovamente={() => void carregar()}>{error}</EstadoErro>}
+      <section className="cartao">
+        <h3>Biblioteca privada do Mestre</h3>
+        {items.length === 0 ? <p className="meta">Ainda não existem rascunhos ou memórias narrativas nesta campanha.</p> : (
+          <div className="lista-ia-mestra">{items.map((item) => (
+            <button key={item.id} type="button" className={item.id === selectedId ? "secundario ativo" : "secundario"} onClick={() => setSelectedId(item.id)}>
+              <strong>{item.title}</strong>
+              <span className="meta">{item.kind === "memoria" ? "Memória" : "Rascunho"} · {statusLabel(item.status)} · {item.category}</span>
+              {typeof item.metadata?.costEstimateUsd === "number" && <span className="meta">Custo estimado: US$ {item.metadata.costEstimateUsd.toFixed(5)}</span>}
+            </button>
+          ))}</div>
+        )}
+      </section>
+      {selected && (
+        <section className="cartao">
+          <div className="linha-entre">
+            <div><h3>{selected.kind === "memoria" ? "Memória narrativa" : "Rascunho narrativo"}</h3><p className="meta">{statusLabel(selected.status)} · v{selected.version} · {selected.universe || "original"} / {selected.edition || "original"}</p></div>
+            <button className="secundario" type="button" disabled={saving} onClick={() => void executarAcao("excluir")}>Excluir</button>
+          </div>
+          <label>Título<input value={title} onChange={(event) => setTitle(event.target.value)} disabled={selected.kind !== "rascunho" || selected.status !== "pendente"} maxLength={180} /></label>
+          <label>Conteúdo estruturado (JSON validado)
+            <textarea value={content} onChange={(event) => setContent(event.target.value)} disabled={selected.kind !== "rascunho" || selected.status !== "pendente"} rows={18} />
+          </label>
+          {selected.kind === "rascunho" && selected.status === "pendente" && <div className="linha">
+            <button type="button" disabled={saving} onClick={() => void salvarEdicao()}>{saving ? "Salvando..." : "Salvar edição"}</button>
+            <button type="button" disabled={saving} onClick={() => void executarAcao("aprovar")}>Aprovar rascunho</button>
+            <button type="button" className="secundario" disabled={saving} onClick={() => void executarAcao("rejeitar")}>Rejeitar</button>
+          </div>}
+          {selected.kind === "rascunho" && selected.status === "aprovado" && <button type="button" disabled={saving} onClick={() => void executarAcao("memoria")}>Salvar como memória narrativa</button>}
+          <p className="meta">Aprovar ou salvar na memória não publica para os jogadores. A integração com os motores de domínio exige uma ação explícita separada.</p>
+        </section>
+      )}
+    </div>
+  );
+}

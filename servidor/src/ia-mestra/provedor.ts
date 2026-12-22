@@ -1,0 +1,84 @@
+export interface MensagemModelo { role: "system" | "user"; content: string; }
+export interface ResultadoModelo {
+  content: string;
+  model: string;
+  promptTokens: number | null;
+  completionTokens: number | null;
+}
+export class ErroProvedorIA extends Error {
+  constructor(
+    public readonly codigo: "nao_configurado" | "timeout" | "indisponivel" | "resposta_invalida",
+    message: string,
+  ) { super(message); this.name = "ErroProvedorIA"; }
+}
+interface ConfigProvedor {
+  apiKey: string; baseUrl: string; model: string; timeoutMs: number; maxTokens: number;
+}
+export function lerConfigProvedor(env: NodeJS.ProcessEnv = process.env): ConfigProvedor | null {
+  if (env.IA_MESTRA_HABILITADA !== "true" || env.IA_MESTRA_PERMITIR_ENVIO_EXTERNO !== "true") return null;
+  const apiKey = env.IA_MESTRA_API_KEY?.trim();
+  const model = env.IA_MESTRA_MODEL?.trim();
+  if (!apiKey || !model) return null;
+  const baseUrl = (env.IA_MESTRA_BASE_URL?.trim() || "https://api.openai.com/v1").replace(/\/+$/, "");
+  let url: URL;
+  try { url = new URL(baseUrl); }
+  catch { throw new ErroProvedorIA("nao_configurado", "IA Mestra: URL do provedor inválida."); }
+  const hostLocal = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && hostLocal)) {
+    throw new ErroProvedorIA("nao_configurado", "IA Mestra: o provedor deve usar HTTPS (HTTP somente em localhost).");
+  }
+  const timeoutMs = Math.min(90000, Math.max(5000, Number(env.IA_MESTRA_TIMEOUT_MS) || 45000));
+  const maxTokens = Math.min(4000, Math.max(400, Number(env.IA_MESTRA_MAX_TOKENS) || 1800));
+  return { apiKey, baseUrl, model, timeoutMs, maxTokens };
+}
+export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<ResultadoModelo> {
+  const config = lerConfigProvedor();
+  if (!config) {
+    throw new ErroProvedorIA(
+      "nao_configurado",
+      "A IA Mestra está desligada. Configure IA_MESTRA_HABILITADA=true, IA_MESTRA_PERMITIR_ENVIO_EXTERNO=true, IA_MESTRA_API_KEY e IA_MESTRA_MODEL no servidor.",
+    );
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), config.timeoutMs);
+  try {
+    const response = await fetch(config.baseUrl + "/chat/completions", {
+      method: "POST",
+      headers: { "Authorization": "Bearer " + config.apiKey, "Content-Type": "application/json" },
+      signal: controller.signal,
+      body: JSON.stringify({
+        model: config.model, messages: mensagens, temperature: 0.75,
+        max_tokens: config.maxTokens, response_format: { type: "json_object" },
+      }),
+    });
+    if (!response.ok) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new ErroProvedorIA("indisponivel", "O provedor de IA recusou a solicitação (HTTP " + response.status + ").");
+    }
+    const payload: unknown = await response.json().catch(() => null);
+    if (!payload || typeof payload !== "object") {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor retornou uma resposta inválida.");
+    }
+    const choices = (payload as { choices?: unknown }).choices;
+    const choice = Array.isArray(choices) ? choices[0] : null;
+    const content = choice && typeof choice === "object"
+      ? (choice as { message?: { content?: unknown } }).message?.content : null;
+    if (typeof content !== "string" || !content.trim() || content.length > 30000) {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor não retornou conteúdo JSON válido dentro do limite.");
+    }
+    const usage = (payload as { usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } }).usage;
+    const model = (payload as { model?: unknown }).model;
+    return {
+      content: content.trim(),
+      model: typeof model === "string" ? model.slice(0, 120) : config.model,
+      promptTokens: typeof usage?.prompt_tokens === "number" ? usage.prompt_tokens : null,
+      completionTokens: typeof usage?.completion_tokens === "number" ? usage.completion_tokens : null,
+    };
+  } catch (error) {
+    if (error instanceof ErroProvedorIA) throw error;
+    if (controller.signal.aborted) throw new ErroProvedorIA("timeout", "O provedor de IA excedeu o tempo limite configurado.");
+    throw new ErroProvedorIA("indisponivel", "Não foi possível comunicar com o provedor de IA.");
+  } finally {
+    clearTimeout(timeout);
+  }
+}

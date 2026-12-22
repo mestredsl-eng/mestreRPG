@@ -616,6 +616,33 @@ export const sessions = sqliteTable("sessions", {
   uniqueIndex("sessions_campaign_number_idx").on(t.campaignId, t.number),
 ]);
 
+// Planejamento narrativo privado da IA Mestra. Não é fonte de verdade do mundo
+// nem substitui sessões, diário, timeline ou memória individual de NPC.
+export const iaNarrativeItems = sqliteTable("ia_narrative_items", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").references(() => sessions.id, { onDelete: "set null" }),
+  ownerId: text("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  category: text("category").notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  universe: text("universe"),
+  edition: text("edition"),
+  status: text("status").notNull().default("pendente"),
+  sourceRefs: text("source_refs", { mode: "json" }).notNull().default([]),
+  metadata: text("metadata", { mode: "json" }).notNull().default({}),
+  version: integer("version").notNull().default(1),
+  approvedBy: text("approved_by").references(() => users.id, { onDelete: "set null" }),
+  approvedAt: integer("approved_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("ia_narrative_items_campaign_status_updated_idx").on(t.campaignId, t.status, t.updatedAt),
+  index("ia_narrative_items_owner_idx").on(t.ownerId, t.campaignId, t.updatedAt),
+  index("ia_narrative_items_session_idx").on(t.campaignId, t.sessionId),
+]);
+
 // Controle de turnos (spec §14) — estado atual da rodada em JSON
 export const turns = sqliteTable("turns", {
   id: id(),

@@ -68,6 +68,7 @@ import { mortesRouter } from "./routes/mortes.js";
 import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
+import { iaMestraRouter } from "./routes/ia-mestra.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -139,6 +140,7 @@ const routers: Router[] = [
   convitesGuildaAdminRouter, convitesGuildaRouter, internetRouter, internetPublicaRouter, internetEscritaRouter,
   faccoesRouter,
   instalacoesExperimentaisRouter,
+  iaMestraRouter,
 ];
 for (const r of routers) {
   blindar(r);
@@ -153,6 +155,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/admin", adminRouter);
 app.use("/api/admin/servidor", servidorRouter);
 app.use("/api/local", localRouter);
+app.use("/api/campaigns/:campaignId/ia-mestra", iaMestraRouter);
 app.use("/api/campaigns", campanhasRouter);
 app.use("/api/campaigns", campanhaIORouter);
 app.use("/api/campaigns", xpLoteRouter);

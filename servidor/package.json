@@ -22,7 +22,8 @@
     "test:instalacoes": "tsx --test testes/instalacoes-experimentais.test.ts",
     "db:check": "node scripts/validar-migrations.mjs && node scripts/db-check.mjs",
     "db:verify-generate": "node scripts/validar-geracao-migrations.mjs",
-    "test:db-migrations": "node --test testes/migrations-integrity.test.mjs testes/drizzle-snapshot-bridge.test.mjs"
+    "test:db-migrations": "node --test testes/migrations-integrity.test.mjs testes/drizzle-snapshot-bridge.test.mjs",
+    "test:ia-mestra": "tsx --test testes/ia-mestra.test.ts testes/ia-mestra-http.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "12.9.0",

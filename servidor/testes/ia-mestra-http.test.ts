@@ -1,0 +1,282 @@
+// Homologação HTTP da IA Mestra com SQLite temporário e provedor simulado.
+// Nunca usa credenciais reais nem acessa banco de campanha de produção.
+import assert from "node:assert/strict";
+import { before, after, beforeEach, afterEach, test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+
+const HERE = fileURLToPath(new URL(".", import.meta.url));
+const ROOT = resolve(HERE, "..", "..");
+const TMP = mkdtempSync(join(tmpdir(), "ia-mestra-http-"));
+const DB_FILE = join(TMP, "banco", "mestre-rpg.db");
+process.env.MESTRE_BANCO = DB_FILE;
+process.env.MESTRE_ARQUIVOS = join(TMP, "arquivos");
+process.env.MESTRE_BACKUPS = join(TMP, "backups");
+process.env.MESTRE_STATE_DIR = join(TMP, "state");
+process.env.IA_MESTRA_HABILITADA = "true";
+process.env.IA_MESTRA_PERMITIR_ENVIO_EXTERNO = "true";
+process.env.IA_MESTRA_API_KEY = "somente-token-falso-de-teste";
+process.env.IA_MESTRA_MODEL = "mock-narrative-model";
+process.env.IA_MESTRA_LIMITE_HORA = "20";
+
+const MASTER = "usr-ia-master";
+const MASTER2 = "usr-ia-master-2";
+const PLAYER = "usr-ia-player";
+const CAMPAIGN = "cmp-ia-main";
+const OTHER_CAMPAIGN = "cmp-ia-other";
+const SESSION = "ses-ia-main";
+const FOREIGN_SESSION = "ses-ia-other";
+const NPC = "npc-ia-main";
+const TOKEN_MASTER = "token-master-ia-test";
+const TOKEN_MASTER2 = "token-master-ia-test-2";
+const TOKEN_PLAYER = "token-player-ia-test";
+
+let db: import("../src/db/index.js").Db;
+let schema: typeof import("../src/db/schema.js");
+let router: typeof import("../src/routes/ia-mestra.js").iaMestraRouter;
+let hashToken: typeof import("../src/lib/password.js").hashToken;
+let fecharBanco: typeof import("../src/db/index.js").fecharBanco;
+let server: ReturnType<typeof createServer>;
+let baseUrl = "";
+const originalFetch = globalThis.fetch;
+
+const narrativeOutput = {
+  title: "A noite das três chaves",
+  summary: "Uma sequência de pistas aponta para um segredo esquecido.",
+  narrative: "A chuva cobre as ruas enquanto uma testemunha procura o grupo.",
+  sections: [{ heading: "Abertura", content: "A testemunha entrega uma fotografia." }],
+  hooks: ["A fotografia mostra uma pessoa desaparecida."],
+  npcProposals: [{
+    name: "Helena", role: "Arquivista", motivation: "Proteger a irmã",
+    secret: "Ocultou um documento", knowledgeLimits: ["Conhece apenas os documentos que consultou."],
+  }],
+  consequences: [{
+    trigger: "O grupo entrega a fotografia", proposal: "Uma facção passa a observar o grupo.",
+    requiresMasterApproval: true,
+  }],
+  possibleEndings: [{
+    title: "O segredo revelado", condition: "O grupo encontra o arquivo",
+    description: "A verdade é exposta, mas um aliado perde a confiança do grupo.",
+  }],
+  openQuestions: ["Quem retirou a terceira chave?"],
+};
+
+async function bootstrap() {
+  const autorizacao = spawnSync("node", [join(ROOT, "scripts", "autorizar-bootstrap.mjs"), "--confirmar-provisionamento"], {
+    env: { ...process.env }, encoding: "utf8",
+  });
+  if (autorizacao.status !== 0) {
+    throw new Error("autorizar-bootstrap falhou: " + autorizacao.stdout + autorizacao.stderr);
+  }
+  const migracao = spawnSync("node", [join(ROOT, "servidor", "dist", "db", "migrate.js")], {
+    env: { ...process.env }, encoding: "utf8",
+  });
+  if (migracao.status !== 0) {
+    throw new Error("migration falhou: " + migracao.stdout + migracao.stderr);
+  }
+
+  const dbModule = await import("../src/db/index.js");
+  db = dbModule.getDb();
+  fecharBanco = dbModule.fecharBanco;
+  schema = await import("../src/db/schema.js");
+  router = (await import("../src/routes/ia-mestra.js")).iaMestraRouter;
+  hashToken = (await import("../src/lib/password.js")).hashToken;
+}
+
+function seed() {
+  const now = new Date();
+  db.insert(schema.users).values([
+    { id: MASTER, username: "mestre-ia", passwordHash: "x", email: "master@example.invalid", createdAt: now, updatedAt: now },
+    { id: MASTER2, username: "mestre-ia-2", passwordHash: "x", email: "master2@example.invalid", createdAt: now, updatedAt: now },
+    { id: PLAYER, username: "jogador-ia", passwordHash: "x", email: "player@example.invalid", createdAt: now, updatedAt: now },
+  ]).run();
+
+  db.insert(schema.campaigns).values([
+    { id: CAMPAIGN, name: "Campanha IA", ownerId: MASTER, system: "Criação original", summary: "Uma cidade isolada e um segredo antigo.", createdAt: now, updatedAt: now },
+    { id: OTHER_CAMPAIGN, name: "Outra campanha", ownerId: MASTER2, system: "Criação original", createdAt: now, updatedAt: now },
+  ]).run();
+
+  db.insert(schema.memberships).values([
+    { id: "mem-ia-master", campaignId: CAMPAIGN, userId: MASTER, role: "mestre", status: "ativo", permissions: {}, createdAt: now, updatedAt: now },
+    { id: "mem-ia-master-2", campaignId: CAMPAIGN, userId: MASTER2, role: "mestre", status: "ativo", permissions: {}, createdAt: now, updatedAt: now },
+    { id: "mem-ia-player", campaignId: CAMPAIGN, userId: PLAYER, role: "jogador", status: "ativo", permissions: {}, createdAt: now, updatedAt: now },
+    { id: "mem-ia-other", campaignId: OTHER_CAMPAIGN, userId: MASTER2, role: "mestre", status: "ativo", permissions: {}, createdAt: now, updatedAt: now },
+  ]).run();
+
+  db.insert(schema.sessions).values([
+    { id: SESSION, campaignId: CAMPAIGN, number: 1, name: "A primeira noite", summary: "O grupo chegou à cidade.", status: "ativa", createdAt: now, updatedAt: now },
+    { id: FOREIGN_SESSION, campaignId: OTHER_CAMPAIGN, number: 1, name: "Sessão alheia", summary: "Não deve cruzar campanhas.", status: "ativa", createdAt: now, updatedAt: now },
+  ]).run();
+
+  db.insert(schema.characters).values({
+    id: NPC, campaignId: CAMPAIGN, membershipId: "mem-ia-master", name: "Helena",
+    data: {}, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now,
+  }).run();
+
+  db.insert(schema.npcMemoria).values({
+    id: "npc-memory-ia", campaignId: CAMPAIGN, characterId: NPC,
+    fonteTipo: "chat_message", fonteId: "source-123", canal: "presenciou",
+    confianca: "certeza", adquiridoEm: now, desatualizadoEm: null, createdAt: now,
+  }).run();
+
+  db.insert(schema.chatMessages).values([
+    { id: "msg-ia-public", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "texto", content: "FATO PÚBLICO: a testemunha chegou.", visibility: "publica", createdAt: new Date(now.getTime() - 3000) },
+    { id: "msg-ia-master", campaignId: CAMPAIGN, sessionId: SESSION, authorId: MASTER, kind: "texto", content: "SEGREDO DO MESTRE: o arquivo está sob a igreja.", visibility: "mestre", createdAt: new Date(now.getTime() - 2000) },
+    { id: "msg-ia-private", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "texto", content: "CONVERSA PRIVADA: plano secreto do jogador.", visibility: "privada", recipients: [MASTER], createdAt: new Date(now.getTime() - 1000) },
+  ]).run();
+
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+  db.insert(schema.authSessions).values([
+    { id: "auth-master-ia", userId: MASTER, tokenHash: hashToken(TOKEN_MASTER), expiresAt, createdAt: now },
+    { id: "auth-master2-ia", userId: MASTER2, tokenHash: hashToken(TOKEN_MASTER2), expiresAt, createdAt: now },
+    { id: "auth-player-ia", userId: PLAYER, tokenHash: hashToken(TOKEN_PLAYER), expiresAt, createdAt: now },
+  ]).run();
+}
+
+before(async () => {
+  await bootstrap();
+  seed();
+});
+
+beforeEach(async () => {
+  const express = await import("express");
+  const app = express.default();
+  app.use(express.json({ limit: "2mb" }));
+  app.use("/api/campaigns/:campaignId/ia-mestra", router);
+  server = createServer(app);
+  await new Promise<void>((resolveListen) => server.listen(0, "127.0.0.1", resolveListen));
+  baseUrl = "http://127.0.0.1:" + (server.address() as AddressInfo).port;
+});
+
+afterEach(async () => {
+  if (server?.listening) {
+    await new Promise<void>((resolveClose, reject) => server.close((error) => error ? reject(error) : resolveClose()));
+  }
+  globalThis.fetch = originalFetch;
+});
+
+after(async () => {
+  try { fecharBanco?.(); } finally { rmSync(TMP, { recursive: true, force: true }); }
+});
+
+async function request(
+  method: string,
+  path: string,
+  body?: unknown,
+  token: string | null = TOKEN_MASTER,
+): Promise<Response> {
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = "Bearer " + token;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  return fetch(baseUrl + path, {
+    method,
+    headers,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  });
+}
+
+const base = "/api/campaigns/" + CAMPAIGN + "/ia-mestra";
+
+test("ACL bloqueia anônimo e jogador; material de um Mestre não aparece para outro", async () => {
+  const anonymous = await request("GET", base, undefined, null);
+  assert.equal(anonymous.status, 401);
+
+  const player = await request("GET", base, undefined, TOKEN_PLAYER);
+  assert.equal(player.status, 403);
+
+  const otherMaster = await request("GET", base, undefined, TOKEN_MASTER2);
+  assert.equal(otherMaster.status, 200);
+  assert.deepEqual((await otherMaster.json() as { itens: unknown[] }).itens, []);
+});
+
+test("consentimento externo explícito e pertença da sessão são validados antes da chamada ao provedor", async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls += 1;
+    throw new Error("O provedor não deveria ser chamado neste teste.");
+  }) as typeof fetch;
+
+  const semConsentimento = await request("POST", base + "/gerar", {
+    mode: "enredo", prompt: "Criar um enredo longo e coerente.", universe: "original", edition: "original",
+  });
+  assert.equal(semConsentimento.status, 400);
+
+  const sessaoDeOutraCampanha = await request("POST", base + "/gerar", {
+    mode: "enredo", prompt: "Criar um enredo longo e coerente.", universe: "original",
+    edition: "original", sessionId: FOREIGN_SESSION, consent: true,
+  });
+  assert.equal(sessaoDeOutraCampanha.status, 404);
+  assert.equal(calls, 0);
+});
+
+test("gera rascunho privado, isola contexto, permite editar/aprovar e salva memória sem alterar o mundo", async () => {
+  let promptEnviado = "";
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const payload = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] };
+    promptEnviado = payload.messages.find((message) => message.role === "user")?.content ?? "";
+    return new Response(JSON.stringify({
+      model: "mock-narrative-model",
+      choices: [{ message: { content: JSON.stringify(narrativeOutput) } }],
+      usage: { prompt_tokens: 123, completion_tokens: 456 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  const response = await request("POST", base + "/gerar", {
+    mode: "npc",
+    prompt: "Crie uma proposta de diálogo coerente com o conhecimento limitado da arquivista.",
+    universe: "original",
+    edition: "original",
+    sessionId: SESSION,
+    characterId: NPC,
+    consent: true,
+  });
+  assert.equal(response.status, 201, await response.text());
+  const payload = await response.json() as { item: { id: string; kind: string; status: string; content: string; metadata: Record<string, unknown> } };
+  assert.equal(payload.item.kind, "rascunho");
+  assert.equal(payload.item.status, "pendente");
+  assert.equal(payload.item.metadata.model, "mock-narrative-model");
+  assert.equal(payload.item.metadata.promptTokens, 123);
+  assert.equal(payload.item.metadata.completionTokens, 456);
+  assert.equal(typeof payload.item.metadata.externalDataConsentAt, "string");
+
+  assert.ok(promptEnviado.includes("FATO PÚBLICO: a testemunha chegou."));
+  assert.ok(promptEnviado.includes("SEGREDO DO MESTRE: o arquivo está sob a igreja."));
+  assert.equal(promptEnviado.includes("CONVERSA PRIVADA: plano secreto do jogador."), false);
+  assert.ok(promptEnviado.includes("source-123"));
+  assert.ok(promptEnviado.includes("presenciou"));
+
+  const playerList = await request("GET", base, undefined, TOKEN_PLAYER);
+  assert.equal(playerList.status, 403);
+  const otherMasterList = await request("GET", base, undefined, TOKEN_MASTER2);
+  assert.equal((await otherMasterList.json() as { itens: unknown[] }).itens.length, 0);
+
+  const itemPath = base + "/" + payload.item.id;
+  const edit = await request("PATCH", itemPath, {
+    title: narrativeOutput.title,
+    content: JSON.stringify(narrativeOutput),
+  });
+  assert.equal(edit.status, 200, await edit.text());
+
+  const approve = await request("POST", itemPath + "/aprovar", {});
+  assert.equal(approve.status, 200);
+  const saveMemory = await request("POST", itemPath + "/memoria", {});
+  assert.equal(saveMemory.status, 201, await saveMemory.text());
+
+  const all = await db.select().from(schema.iaNarrativeItems).where(
+    (await import("drizzle-orm")).eq(schema.iaNarrativeItems.campaignId, CAMPAIGN),
+  );
+  assert.equal(all.length, 2);
+  assert.equal(all.find((item) => item.kind === "rascunho")?.status, "aprovado");
+  assert.equal(all.find((item) => item.kind === "memoria")?.status, "aprovado");
+
+  const character = await db.select().from(schema.characters).where(
+    (await import("drizzle-orm")).eq(schema.characters.id, NPC),
+  ).get();
+  assert.deepEqual(character?.data, {});
+  assert.deepEqual(character?.overrides, {});
+});

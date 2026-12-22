@@ -757,6 +757,13 @@
       "when": 1797806677778,
       "tag": "0109_character_residences",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1797911812888,
+      "tag": "0110_ia_narrativa",
+      "breakpoints": true
     }
   ]
 }
