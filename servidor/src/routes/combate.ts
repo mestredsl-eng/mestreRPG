@@ -744,7 +744,10 @@ function cicloIniciativaId(encontro: CombatEncounterRow): string {
  *  cobertura/LoS e notas internas) — jogador nunca recebe. */
 function encontroPublico(e: CombatEncounterRow, ehMestre: boolean) {
   if (ehMestre) {
-    const data = { ...(e.data as Record<string, unknown>), cicloIniciativaId: cicloIniciativaId(e) };
+    const data: Record<string, unknown> = {
+      ...(e.data as Record<string, unknown>),
+      cicloIniciativaId: cicloIniciativaId(e),
+    };
     const resolucoes = resolucoesPersistidasNoDb(e);
     if (Array.isArray(resolucoes)) data.resolucoes = resolucoes;
     return { ...e, data };
