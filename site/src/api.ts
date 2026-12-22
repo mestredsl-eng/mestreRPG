@@ -238,6 +238,7 @@ export interface MetricasObservadasXp {
   alvosSuporteConfirmados: number;
   objetivosAvancados: number;
   objetivosConcluidos: number;
+  momentosCriticosConfirmados: number;
 }
 
 export interface EstatisticaSnapshotXp {
@@ -346,7 +347,7 @@ export interface EvidenciaEncontroXp {
     movimentos: number; etapasD10: number;
     danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
     alvosControleConfirmados: number; alvosSuporteConfirmados: number;
-    objetivosAvancados: number; objetivosConcluidos: number;
+    objetivosAvancados: number; objetivosConcluidos: number; momentosCriticosConfirmados: number;
     poderesUsados: number; poderesPorKey: Record<string, number>;
     sangueGasto: number; municaoConsumida: number;
     municoesPorTipo: Record<string, number>; personagensAtuantes: number;

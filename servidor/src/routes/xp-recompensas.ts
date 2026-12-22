@@ -780,6 +780,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       alvosSuporteConfirmados: item.metrica.alvosSuporteConfirmados,
       objetivosAvancados: item.metrica.objetivosAvancados,
       objetivosConcluidos: item.metrica.objetivosConcluidos,
+      momentosCriticosConfirmados: item.metrica.momentosCriticosConfirmados,
     },
   }));
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
@@ -830,7 +831,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
         acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
-        objetivosAvancados: 0, objetivosConcluidos: 0, sangueGasto: 0,
+        objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       return {

@@ -46,6 +46,8 @@ export interface MetricaContribuicao {
   objetivosAvancados: number;
   /** Conclusões de objetivo expressamente confirmadas pelo Mestre. */
   objetivosConcluidos: number;
+  /** Ações marcadas pelo Mestre como momentos críticos. */
+  momentosCriticosConfirmados: number;
   danoRecebido: number;
   /** Dano bruto efetivamente absorvido por armadura/proteção (limitado ao bruto). */
   danoAbsorvido: number;
@@ -77,6 +79,7 @@ export interface MetricaContribuicaoRodada {
   alvosSuporteConfirmados: number;
   objetivosAvancados: number;
   objetivosConcluidos: number;
+  momentosCriticosConfirmados: number;
   sangueGasto: number;
   municaoConsumida: number;
   municoesPorTipo: Record<string, number>;
@@ -163,6 +166,7 @@ function adicionarMapa(
     alvosSuporteConfirmados: 0,
     objetivosAvancados: 0,
     objetivosConcluidos: 0,
+    momentosCriticosConfirmados: 0,
     danoRecebido: 0,
     danoAbsorvido: 0,
     defesasTentadas: 0,
@@ -259,7 +263,7 @@ export function resumirContribuicaoCombate(
         acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
-        objetivosAvancados: 0, objetivosConcluidos: 0, sangueGasto: 0,
+        objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       porRodada.set(rodada, atual);
@@ -573,6 +577,10 @@ export function resumirContribuicaoCombate(
     const categoriaAcao = texto(acao?.categoria);
     const outcomeAcao = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
     const resultadoObjetivo = texto(acao?.resultadoObjetivo);
+    const momentoCriticoValido = acao?.momentoCriticoConfirmado === undefined
+      || (acao.momentoCriticoConfirmado === true
+        && !!texto(acao?.justificativaMestre)
+        && (tipo === "teste" || tipo === "acao_livre"));
     const resultadoObjetivoValido = acao?.resultadoObjetivo === undefined
       || (["avanco", "conclusao"].includes(resultadoObjetivo ?? "")
         && categoriaAcao === "objetivo"
@@ -589,7 +597,8 @@ export function resumirContribuicaoCombate(
       && acao?.estado === "decidida" && categoriaAcaoLivreValida
       && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
       && texto(acao?.justificativaMestre) === descricaoAcaoLivre
-      && resultadoObjetivoValido;
+      && resultadoObjetivoValido
+      && momentoCriticoValido;
     const alvosEfeitoBrutos = acao?.alvosEfeitoConfirmado;
     const alvosEfeitoConfirmado = Array.isArray(alvosEfeitoBrutos) ? alvosEfeitoBrutos : [];
     const alvosEfeitoUnicos = new Set(alvosEfeitoConfirmado);
@@ -625,7 +634,7 @@ export function resumirContribuicaoCombate(
         || acao?.estado !== "decidida"
         || !texto(acao?.outcomeMestre)
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
-        || !alvosEfeitoValidos || !alvosEfeitoCoerentes || !resultadoObjetivoValido
+        || !alvosEfeitoValidos || !alvosEfeitoCoerentes || !resultadoObjetivoValido || !momentoCriticoValido
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || (acao?.sangueGasto !== undefined && (
           typeof acao.sangueGasto !== "number"
@@ -687,6 +696,8 @@ export function resumirContribuicaoCombate(
         || !Number.isSafeInteger(metrica.objetivosConcluidos + (resultadoObjetivo === "conclusao" ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.objetivosAvancados + (resultadoObjetivo === "avanco" ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.objetivosConcluidos + (resultadoObjetivo === "conclusao" ? 1 : 0))
+        || !Number.isSafeInteger(metrica.momentosCriticosConfirmados + (acao?.momentoCriticoConfirmado === true ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.momentosCriticosConfirmados + (acao?.momentoCriticoConfirmado === true ? 1 : 0))
         || !Number.isSafeInteger(contagemCategoria + 1)
         || !Number.isSafeInteger(contagemCategoriaRodada + 1)) {
         acoesInvalidas++;
@@ -696,6 +707,7 @@ export function resumirContribuicaoCombate(
       resumoRodada.acoesLivres++;
       if (resultadoObjetivo === "avanco") { metrica.objetivosAvancados++; resumoRodada.objetivosAvancados++; }
       if (resultadoObjetivo === "conclusao") { metrica.objetivosConcluidos++; resumoRodada.objetivosConcluidos++; }
+      if (acao?.momentoCriticoConfirmado === true) { metrica.momentosCriticosConfirmados++; resumoRodada.momentosCriticosConfirmados++; }
       metrica.acoesPorCategoria[categoria] = contagemCategoria + 1;
       resumoRodada.acoesPorCategoria[categoria] = contagemCategoriaRodada + 1;
     } else {
@@ -727,6 +739,8 @@ export function resumirContribuicaoCombate(
         || !Number.isSafeInteger(metrica.objetivosConcluidos + (resultadoObjetivo === "conclusao" ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.objetivosAvancados + (resultadoObjetivo === "avanco" ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.objetivosConcluidos + (resultadoObjetivo === "conclusao" ? 1 : 0))
+        || !Number.isSafeInteger(metrica.momentosCriticosConfirmados + (acao?.momentoCriticoConfirmado === true ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.momentosCriticosConfirmados + (acao?.momentoCriticoConfirmado === true ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.testesAcao + 1)
         || !Number.isSafeInteger(resumoRodada.testesAcaoBemSucedidos + (acaoBemSucedida ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.poderesUsados + quantidadePoderes)
@@ -753,6 +767,7 @@ export function resumirContribuicaoCombate(
       resumoRodada.alvosSuporteConfirmados += alvosSuporte;
       if (resultadoObjetivo === "avanco") { metrica.objetivosAvancados++; resumoRodada.objetivosAvancados++; }
       if (resultadoObjetivo === "conclusao") { metrica.objetivosConcluidos++; resumoRodada.objetivosConcluidos++; }
+      if (acao?.momentoCriticoConfirmado === true) { metrica.momentosCriticosConfirmados++; resumoRodada.momentosCriticosConfirmados++; }
       resumoRodada.testesAcao++;
       if (acaoBemSucedida) resumoRodada.testesAcaoBemSucedidos++;
       resumoRodada.sangueGasto += sangueGasto;
