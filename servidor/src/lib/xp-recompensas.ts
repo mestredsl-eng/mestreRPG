@@ -86,7 +86,31 @@ export const configuracaoXpRecompensaSchema = z.object({
   arredondamentoTotal: z.enum(["floor", "ceil", "round"]),
 }).strict();
 
+
 export type ConfiguracaoXpRecompensa = z.infer<typeof configuracaoXpRecompensaSchema>;
+
+/**
+ * Calibração inicial proposta para campanhas novas. É exibida ao Mestre,
+ * nunca persistida automaticamente. Os valores podem ser editados antes
+ * de salvar e cada salvamento cria uma nova revisão da campanha.
+ */
+export const CALIBRACAO_INICIAL_XP_RECOMPENSA: ConfiguracaoXpRecompensa = {
+  versao: 1,
+  pesos: {
+    quantidade: 0.20,
+    impactoTatico: 0.35,
+    objetivos: 0.20,
+    momentoCritico: 0.10,
+    resultadoColetivo: 0.15,
+  },
+  bases: { boss: 100, mvp: 150, deus: 250 },
+  multiplicadores: { dificuldade: 1, risco: 1 },
+  arredondamentoTotal: "round",
+};
+
+/** Escala explícita de avaliação por rodada; 1 é referência neutra. */
+export const FATORES_RODADA_XP_PERMITIDOS = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
 
 export interface FatorRodadaXp {
   rodada: number;
@@ -298,9 +322,9 @@ export function calcularRecompensaXp(input: {
   for (let i = 0; i < fatores.length; i++) {
     const fator = fatores[i];
     if (!Number.isSafeInteger(fator.rodada) || fator.rodada !== i + 1
-      || !Number.isFinite(fator.dificuldade) || fator.dificuldade <= 0
-      || !Number.isFinite(fator.risco) || fator.risco <= 0) {
-      throw new ErroCalculoXpRecompensa("fator_rodada_invalido", "Dificuldade e risco precisam existir, ser positivos e cobrir todas as rodadas em sequência");
+      || !FATORES_RODADA_XP_PERMITIDOS.includes(fator.dificuldade as typeof FATORES_RODADA_XP_PERMITIDOS[number])
+      || !FATORES_RODADA_XP_PERMITIDOS.includes(fator.risco as typeof FATORES_RODADA_XP_PERMITIDOS[number])) {
+      throw new ErroCalculoXpRecompensa("fator_rodada_invalido", "Dificuldade e risco devem usar a escala calibrada de 0,5 a 2, em passos de 0,25, e cobrir todas as rodadas em sequência");
     }
   }
 
