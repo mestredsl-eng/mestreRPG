@@ -226,14 +226,57 @@ function tierNpc(data: unknown): TierXp | null {
   return tier === "boss" || tier === "mvp" || tier === "deus" ? tier : null;
 }
 
-function desafioDefinitivamenteDerrotado(dataValue: unknown): boolean {
+function instanteDentroDoEncontro(
+  instanteValue: unknown,
+  encontro: typeof combatEncounters.$inferSelect,
+): boolean {
+  if (typeof instanteValue !== "string") return false;
+  const instante = new Date(instanteValue);
+  const inicio = encontro.createdAt.getTime();
+  const fim = encontro.updatedAt.getTime();
+  return Number.isFinite(instante.getTime())
+    && instante.toISOString() === instanteValue
+    && Number.isFinite(inicio)
+    && Number.isFinite(fim)
+    && fim >= inicio
+    && instante.getTime() >= inicio
+    && instante.getTime() <= fim;
+}
+
+/**
+ * Morte anterior ao encontro não prova derrota do desafio naquele combate.
+ * Para NPC comum, exige a resolução letal do próprio encontro (alvo +
+ * danoHp.morte). Para Vampiro, exige que a destruição do caixão e a epoch
+ * canônica de morte ocorram dentro da janela do encontro e no mesmo instante.
+ */
+function desafioDefinitivamenteDerrotado(
+  dataValue: unknown,
+  characterId: string,
+  encontro: typeof combatEncounters.$inferSelect,
+): boolean {
   const data = objeto(dataValue);
   if (!data) return false;
+  const morte = morteVigente(data);
+  if (!morte || !instanteDentroDoEncontro(morte.em, encontro)) return false;
+
   if (Object.prototype.hasOwnProperty.call(data, "__vampiro")) {
     const estado = lerEstadoVampiro(data);
-    return !!estado && !!estado.caixaoDestruidoEm && !!morteVigente(data);
+    return !!estado
+      && !!estado.caixaoDestruidoEm
+      && estado.caixaoDestruidoEm === morte.em
+      && instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro);
   }
-  return !!morteVigente(data);
+
+  const dadosEncontro = objeto(encontro.data) ?? {};
+  const resolucoes = Array.isArray(dadosEncontro.resolucoes) ? dadosEncontro.resolucoes : [];
+  return resolucoes.some((valor) => {
+    const resolucao = objeto(valor);
+    const alvo = objeto(resolucao?.alvo);
+    const danoHp = objeto(resolucao?.danoHp);
+    return alvo?.characterId === characterId
+      && danoHp?.morte === true
+      && instanteDentroDoEncontro(resolucao?.em, encontro);
+  });
 }
 
 function buscarDesafioNaTx(
@@ -253,22 +296,22 @@ function buscarDesafioNaTx(
   if (!personagem) return { erro: "NPC do desafio não encontrado nesta campanha" } as const;
   const tier = tierNpc(personagem.data);
   if (!tier) return { erro: "O NPC precisa estar classificado como Boss, MVP ou DEUS" } as const;
-  if (!desafioDefinitivamenteDerrotado(personagem.data)) {
-    return {
-      erro: "O desafio ainda não foi definitivamente derrotado; HP zero ou torpor de vampiro não bastam",
-      codigo: "desafio_nao_derrotado",
-    } as const;
-  }
-  // O marcador fica no próprio NPC e é gravado na mesma transação do
-  // ledger XP. Assim a derrota definitiva só pode gerar um lote, inclusive
-  // quando outro encontro recebe um ID diferente; não é preciso varrer o
-  // histórico completo de encontros a cada proposta.
+  // O marcador de recompensa é verificado antes da janela de derrota:
+  // um replay de outro encontro contra o mesmo indivíduo continua sendo
+  // identificado como farm, mesmo que a nova tentativa não tenha novo kill.
   const dadosPersonagem = objeto(personagem.data) ?? {};
   const recompensaAnterior = objeto(dadosPersonagem.__xpRecompensaDefinitiva);
   if (recompensaAnterior) {
     return {
       erro: "Este Boss/MVP/DEUS já teve recompensa aprovada nesta campanha; a derrota é definitiva e não pode ser explorada novamente",
       codigo: "desafio_ja_recompensado",
+    } as const;
+  }
+
+  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro)) {
+    return {
+      erro: "A derrota definitiva precisa estar registrada dentro deste encontro; morte anterior, HP zero ou torpor de vampiro não bastam",
+      codigo: "desafio_nao_derrotado",
     } as const;
   }
   return { personagem, tier } as const;
@@ -416,7 +459,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
         characterId: npc.id,
         nome: npc.name,
         tier,
-        derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data),
+        derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro),
       }] : [];
     });
     const proposta = propostaDoEncontro(encontro.data);
@@ -499,7 +542,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       characterId: npc.id,
       nome: npc.name,
       tier,
-      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data),
+      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro),
     }] : [];
   });
   return res.json({
