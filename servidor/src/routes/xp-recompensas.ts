@@ -12,6 +12,7 @@ import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   validarSnapshotAvaliacaoXpRodada,
   type SnapshotAvaliacaoXpRodada,
@@ -509,6 +510,14 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   )).limit(1).get();
   if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
   const data = objeto(encontro.data) ?? {};
+  if (evidenciaXpImportadaNaoVerificada(data)) {
+    return erro(
+      res,
+      409,
+      "Este encontro veio de um backup externo. O histórico foi preservado, mas a origem das evidências de combate não pode ser verificada para gerar XP.",
+      "evidencia_importada_nao_verificada",
+    );
+  }
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
   const resumo = resumirContribuicaoCombate(snapshot, data.resolucoes, data.acoes, {
@@ -711,6 +720,13 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const dataEncontro = objeto(encontro.data) ?? {};
+    if (evidenciaXpImportadaNaoVerificada(dataEncontro)) {
+      return {
+        erro: "Este encontro veio de um backup externo. O histórico foi preservado, mas a origem das evidências não pode ser verificada para gerar XP.",
+        codigo: "evidencia_importada_nao_verificada",
+        status: 409,
+      } as const;
+    }
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const avaliacaoXp = avaliarSnapshotsXpEncontro(dataEncontro, snapshot, encontro.rodada);
     const existente = propostaDoEncontro(dataEncontro);
@@ -1008,6 +1024,14 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     const data = objeto(encontro.data) ?? {};
     const proposta = propostaDoEncontro(data);
     if (!proposta) return { tipo: "falha", status: 404, erro: "Proposta não encontrada" } as const;
+    if (evidenciaXpImportadaNaoVerificada(data)) {
+      return {
+        tipo: "falha",
+        status: 409,
+        codigo: "evidencia_importada_nao_verificada",
+        erro: "Este encontro veio de um backup externo. O histórico da proposta foi preservado, mas a origem das evidências não pode ser verificada para conceder XP.",
+      } as const;
+    }
 
     if (proposta.status === "aprovada" && proposta.aprovacao?.requestId === requestId) {
       const lote = tx.select().from(xpLotes).where(and(
