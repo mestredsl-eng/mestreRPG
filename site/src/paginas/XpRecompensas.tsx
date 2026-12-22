@@ -99,7 +99,7 @@ export default function XpRecompensas({ campaignId }: Props) {
       ]);
       setConfiguracao(cfg.configuracao);
       setRevisaoConfig(cfg.revisao);
-      setFormConfig(configParaFormulario(cfg.configuracao));
+      setFormConfig(configParaFormulario(cfg.configuracao ?? cfg.calibracaoInicial));
       setEncontros(encontrosResp.encontros);
       setCursorEncontros(encontrosResp.paginacao.proximoCursor);
       setTemMaisEncontros(encontrosResp.paginacao.temMais);
@@ -211,7 +211,7 @@ export default function XpRecompensas({ campaignId }: Props) {
     try {
       const resp = await api.obterEvidenciaEncontroXp(campaignId, novoId);
       setEvidencia(resp);
-      setFatores(resp.rodadasNecessarias.map((rodada) => ({ rodada, dificuldade: "", risco: "" })));
+      setFatores(resp.rodadasNecessarias.map((rodada) => ({ rodada, dificuldade: "1", risco: "1" })));
       setContribuicoes(Object.fromEntries(resp.participantes.map((p) => [p.characterId, {
         valores: valoresVazios(),
         justificativa: "",
@@ -356,10 +356,10 @@ export default function XpRecompensas({ campaignId }: Props) {
     <div>
       <section className="cartao">
         <h2>Recompensas de XP — configuração da campanha</h2>
-        <p className="meta">A configuração é própria desta campanha e versionada. Pesos e bases não têm valores padrão.</p>
+        <p className="meta">A configuração é própria desta campanha e versionada. Quando ainda não existe configuração, o formulário recebe uma calibração inicial sugerida; nada é gravado até o Mestre revisar e clicar em “Salvar configuração”.</p>
         <form onSubmit={salvarConfiguracao}>
           <h3>Pesos dos critérios</h3>
-          <p className="meta">Os cinco pesos são não negativos e a soma precisa ser positiva. Cada critério pode receber peso zero; não há pesos iguais ou valores padrão aplicados silenciosamente.</p>
+          <p className="meta">Calibração inicial sugerida: quantidade 20%, impacto tático 35%, objetivos 20%, momento crítico 10% e resultado coletivo 15%. Bases: Boss 100, MVP 150 e DEUS 250 XP. Dificuldade e risco começam neutros (1,0). Revise os valores antes de salvar; todos podem ser alterados por campanha.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             {CRITERIOS.map((criterio) => (
               <label key={criterio.id}>
@@ -464,8 +464,8 @@ export default function XpRecompensas({ campaignId }: Props) {
                 ))}
               </select>
             </label>
-            <h3>Dificuldade e risco por rodada — complemento provisório do Mestre</h3>
-            <p className="meta">Os seis grupos de fatos agora são capturados automaticamente e preservados por rodada acima. Ainda não existe escala/normalização/coeficiente numérico aprovado para converter esses fatos em multiplicadores de dificuldade e risco. Até existir essa calibração do Dono/TG, estes dois campos continuam como avaliação explícita do Mestre e não são apresentados como cálculo automático.</p>
+            <h3>Dificuldade e risco por rodada — escala calibrada do Mestre</h3>
+            <p className="meta">Avalie cada rodada na escala de 0,50 a 2,00, em passos de 0,25. Referência 1,00 = desafio/risco esperado; abaixo de 1 reduz o fator e acima de 1 aumenta. 0,50 representa muito baixo; 0,75 baixo; 1,25 elevado; 1,50 alto; 1,75 muito alto; 2,00 extremo. Use os retratos e eventos observados acima como evidência. O fator continua sendo julgamento explícito do Mestre, não uma inferência automática do sistema.</p>
             <div className="lista-meta">
               {evidencia.evidenciaPorRodada.map((r) => (
                 <p className="meta" key={r.rodada}>
@@ -478,11 +478,11 @@ export default function XpRecompensas({ campaignId }: Props) {
               <div key={fator.rodada} style={{ display: "grid", gridTemplateColumns: "90px 1fr 1fr", gap: 10, alignItems: "end" }}>
                 <strong>Rodada {fator.rodada}</strong>
                 <label>Dificuldade
-                  <input type="number" min="0.0001" max="1000" step="any" required value={fator.dificuldade}
+                  <input type="number" min="0.5" max="2" step="0.25" required value={fator.dificuldade}
                     onChange={(e) => setFatores((at) => at.map((x, i) => i === index ? { ...x, dificuldade: e.target.value } : x))} />
                 </label>
                 <label>Risco
-                  <input type="number" min="0.0001" max="1000" step="any" required value={fator.risco}
+                  <input type="number" min="0.5" max="2" step="0.25" required value={fator.risco}
                     onChange={(e) => setFatores((at) => at.map((x, i) => i === index ? { ...x, risco: e.target.value } : x))} />
                 </label>
               </div>
