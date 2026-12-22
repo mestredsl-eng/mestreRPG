@@ -547,7 +547,7 @@ export function resumirContribuicaoCombate(
           || !Number.isSafeInteger(acao.sangueGasto)
           || acao.sangueGasto < 0
         ))
-        || (acao?.poderKey !== undefined && (
+        || (acao?.poderKey !== undefined && acao.poderKey !== null && (
           typeof acao.poderKey !== "string"
           || acao.poderKey.length < 1
           || acao.poderKey.length > 120
