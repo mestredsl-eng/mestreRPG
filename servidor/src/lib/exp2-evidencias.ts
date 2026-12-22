@@ -12,9 +12,14 @@ export type EvidenciaConfirmacaoEXP2 = {
   origemId: string | null;
   natureza: "direta" | "indireta";
   estado: "validada" | "contestada" | "cadeia_comprometida";
-  /** Só pode ser definido por adjudicação explícita do Mestre/regra formal. */
-  inequivoca?: boolean;
-  justificativaInequivoca?: string | null;
+  /**
+   * A exceção inequívoca exige adjudicação explícita. O serviço chamador deve
+   * validar que a membership pertence ao Mestre ativo antes de preencher.
+   */
+  adjudicacaoInequivoca?: {
+    membershipId: string;
+    justificativa: string;
+  } | null;
 };
 
 export type ResultadoConfirmacaoEXP2 = {
@@ -30,12 +35,21 @@ export type ResultadoConfirmacaoEXP2 = {
 /**
  * Conta origens primárias, não registros. Cópias, republicações e derivados
  * devem receber o mesmo origemId da fonte original.
+ *
+ * IDs repetidos são descartados por inteiro: escolher arbitrariamente a
+ * primeira ocorrência permitiria que a ordem de entrada alterasse a decisão.
  */
 export function avaliarConfirmacaoSobrenaturalEXP2(
   evidencias: readonly EvidenciaConfirmacaoEXP2[],
 ): ResultadoConfirmacaoEXP2 {
+  const ocorrenciasPorId = new Map<string, number>();
+  for (const evidencia of evidencias) {
+    if (typeof evidencia.id !== "string") continue;
+    const id = evidencia.id.trim();
+    if (id.length > 0) ocorrenciasPorId.set(id, (ocorrenciasPorId.get(id) ?? 0) + 1);
+  }
+
   const porOrigem = new Map<string, EvidenciaConfirmacaoEXP2[]>();
-  const idsProcessados = new Set<string>();
   let evidenciasValidas = 0;
 
   for (const evidencia of evidencias) {
@@ -43,15 +57,14 @@ export function avaliarConfirmacaoSobrenaturalEXP2(
       evidencia.estado !== "validada" ||
       typeof evidencia.id !== "string" ||
       evidencia.id.trim().length === 0 ||
+      ocorrenciasPorId.get(evidencia.id.trim()) !== 1 ||
       typeof evidencia.origemId !== "string" ||
       evidencia.origemId.trim().length === 0 ||
-      (evidencia.natureza !== "direta" && evidencia.natureza !== "indireta") ||
-      idsProcessados.has(evidencia.id)
+      (evidencia.natureza !== "direta" && evidencia.natureza !== "indireta")
     ) {
       continue;
     }
 
-    idsProcessados.add(evidencia.id);
     const origem = evidencia.origemId.trim();
     const grupo = porOrigem.get(origem) ?? [];
     grupo.push(evidencia);
@@ -76,12 +89,14 @@ export function avaliarConfirmacaoSobrenaturalEXP2(
   const fonteUnica = fontesIndependentes === 1
     ? [...porOrigem.values()][0]
     : undefined;
-  const diretaInequivoca = fonteUnica?.some((evidencia) =>
-    evidencia.natureza === "direta" &&
-    evidencia.inequivoca === true &&
-    typeof evidencia.justificativaInequivoca === "string" &&
-    evidencia.justificativaInequivoca.trim().length > 0,
-  ) ?? false;
+  const diretaInequivoca = fonteUnica?.some((evidencia) => {
+    const adjudicacao = evidencia.adjudicacaoInequivoca;
+    return evidencia.natureza === "direta" &&
+      typeof adjudicacao?.membershipId === "string" &&
+      adjudicacao.membershipId.trim().length > 0 &&
+      typeof adjudicacao.justificativa === "string" &&
+      adjudicacao.justificativa.trim().length > 0;
+  }) ?? false;
 
   if (diretaInequivoca) {
     return {
