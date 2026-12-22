@@ -3185,7 +3185,7 @@ export const combatEncounterResolutions = sqliteTable("combat_encounter_resoluti
     name: "combat_encounter_resolutions_encounter_id_sequence_pk",
   }),
   index("combat_encounter_resolutions_encounter_sequence_idx").on(t.encounterId, t.sequence),
-  index("combat_encounter_resolutions_encounter_request_idx").on(t.encounterId, t.requestId),
+  uniqueIndex("combat_encounter_resolutions_encounter_request_uq").on(t.encounterId, t.requestId),
 ]);
 
 // ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------

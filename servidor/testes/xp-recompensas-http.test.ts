@@ -477,6 +477,14 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(novas[0].requestId, resolucao.requestId);
     assert.equal(novas[0].payloadHash, resolucao.hash);
     assert.deepEqual(novas[0].payload, resolucao);
+    assert.throws(() => db.insert(schema.combatEncounterResolutions).values({
+      encounterId: ENCONTRO_ID,
+      sequence: 1,
+      requestId: resolucao.requestId,
+      payloadHash: "hash-duplicado",
+      payload: { requestId: resolucao.requestId, hash: "hash-duplicado" },
+      createdAt: new Date(),
+    }).run(), /UNIQUE constraint failed/i, "requestId deve ser único dentro do encontro");
 
     const legado = pacote.combatEncounters?.find((encontro) => encontro.id === ENCONTRO_MULTIFICHAS_ID);
     assert.ok(legado, "encontro legado deve continuar no pacote");

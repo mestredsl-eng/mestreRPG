@@ -20335,13 +20335,13 @@
           ],
           "isUnique": false
         },
-        "combat_encounter_resolutions_encounter_request_idx": {
-          "name": "combat_encounter_resolutions_encounter_request_idx",
+        "combat_encounter_resolutions_encounter_request_uq": {
+          "name": "combat_encounter_resolutions_encounter_request_uq",
           "columns": [
             "encounter_id",
             "request_id"
           ],
-          "isUnique": false
+          "isUnique": true
         }
       },
       "foreignKeys": {

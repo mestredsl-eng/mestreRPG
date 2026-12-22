@@ -14,5 +14,5 @@ CREATE TABLE `combat_encounter_resolutions` (
 CREATE INDEX `combat_encounter_resolutions_encounter_sequence_idx`
   ON `combat_encounter_resolutions` (`encounter_id`, `sequence`);
 --> statement-breakpoint
-CREATE INDEX `combat_encounter_resolutions_encounter_request_idx`
+CREATE UNIQUE INDEX `combat_encounter_resolutions_encounter_request_uq`
   ON `combat_encounter_resolutions` (`encounter_id`, `request_id`);
