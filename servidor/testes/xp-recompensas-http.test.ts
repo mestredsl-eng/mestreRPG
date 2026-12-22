@@ -57,7 +57,6 @@ const payloadProposta = {
   contribuicoes: [{
     characterId: PERSONAGEM_JOGADOR,
     valores: {
-      momentoCritico: 2,
       resultadoColetivo: 1,
     },
     justificativa: "Participou ativamente do combate e contribuiu para a derrota do Boss.",
@@ -109,6 +108,7 @@ const testeObjetivo = {
   outcomeMestre: "acerto",
   resultadoObjetivo: "avanco",
   justificativaMestre: "O jogador avançou o objetivo tático do encontro.",
+  momentoCriticoConfirmado: true,
   poderKey: "celeridade",
   sangueGasto: 1,
   rodada: 1,
@@ -723,16 +723,16 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(respostaConfig.ok, true);
     assert.equal(respostaConfig.revisao, 1);
 
-    const clienteTentaDefinirNotaObjetivos = await requisicao("POST", base + "/propostas", {
+    const clienteTentaDefinirCriteriosAutomaticos = await requisicao("POST", base + "/propostas", {
       ...payloadProposta,
       requestId: "proposta-xp-objetivo-forjado",
       contribuicoes: payloadProposta.contribuicoes.map((entrada) => ({
         ...entrada,
-        valores: { ...entrada.valores, objetivos: 10 },
+        valores: { ...entrada.valores, objetivos: 10, momentoCritico: 10 },
       })),
     });
-    assert.equal(clienteTentaDefinirNotaObjetivos.status, 400,
-      "o cliente não pode enviar nem forjar a nota automática de Objetivos");
+    assert.equal(clienteTentaDefinirCriteriosAutomaticos.status, 400,
+      "o cliente não pode enviar nem forjar notas dos indicadores automáticos");
 
     // Vampiro: a morte só é definitiva após a destruição do caixão pessoal.
     // O timestamp da destruição e a epoch canônica de morte precisam ser
@@ -905,11 +905,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       }[];
       participantes: {
         characterId: string;
-        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number };
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number };
         metricasObservadas: {
           acoesPorCategoria: Record<string, number>;
           sucessosPorCategoria: Record<string, number>;
           acoesObjetivoD10ComSucesso: number;
+          momentosCriticosConfirmados: number;
           municaoConsumida: number;
           municoesPorTipo: Record<string, number>;
           poderesUsados: number; poderesPorKey: Record<string, number>; sangueGasto: number;
@@ -926,6 +927,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       quantidade: 3,
       impactoTatico: 30,
       objetivos: 1,
+      momentoCritico: 1,
     });
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
@@ -941,7 +943,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 30,
       danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
-      defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1,
+      defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, momentosCriticosConfirmados: 1,
       poderesUsados: 1, poderesPorKey: { celeridade: 1 }, sangueGasto: 1,
       municaoConsumida: 1, municoesPorTipo: { "calibre-xp-http": 1 },
     });
@@ -1159,13 +1161,15 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
       quantidade: 3,
       impactoTatico: 30,
+      objetivos: 1,
+      momentoCritico: 1,
     });
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
     assert.equal(criada.proposta.calculo.totalXp, 100);
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
-      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico, p.valores.objetivos,
-    ]), [[PERSONAGEM_JOGADOR, 100, 10, 10, 10]],
-    "valores da parcela são normalizados para escala 0–10; os fatos brutos 3/30/1 ficam em indicadoresAutomaticos");
+      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico, p.valores.objetivos, p.valores.momentoCritico,
+    ]), [[PERSONAGEM_JOGADOR, 100, 10, 10, 10, 10]],
+    "valores da parcela são normalizados para escala 0–10; os fatos brutos 3/30/1/1 ficam em indicadoresAutomaticos");
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
