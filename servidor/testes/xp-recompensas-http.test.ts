@@ -1026,6 +1026,42 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       updatedAt: new Date(),
     }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
 
+    // A janela original também é parte da evidência congelada. Alterá-la
+    // depois da proposta não pode ampliar nem reduzir retroativamente o
+    // período aceito para as ações.
+    const propostaAntesJanela = dadosAntesAlteracao.xpRecompensa as {
+      avaliacao: { janelaEvidencia: { inicio: string; fim: string; rodadas: number } };
+    };
+    const propostaComJanelaAlterada = {
+      ...propostaAntesJanela,
+      avaliacao: {
+        ...propostaAntesJanela.avaliacao,
+        janelaEvidencia: {
+          ...propostaAntesJanela.avaliacao.janelaEvidencia,
+          fim: "2026-12-20T10:44:59.999Z",
+        },
+      },
+    };
+    db.update(schema.combatEncounters).set({
+      data: { ...dadosAntesAlteracao, xpRecompensa: propostaComJanelaAlterada },
+      updatedAt: new Date(),
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const aprovacaoComJanelaAlterada = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-janela-alterada" },
+    );
+    assert.equal(aprovacaoComJanelaAlterada.status, 409, await aprovacaoComJanelaAlterada.clone().text());
+    const jogadorSemXpAposJanelaAlterada = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((jogadorSemXpAposJanelaAlterada?.data as Record<string, unknown>).__xp, undefined,
+      "janela adulterada nunca pode conceder XP");
+
+    db.update(schema.combatEncounters).set({
+      data: dadosAntesAlteracao,
+      updatedAt: new Date(),
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+
     const antesAprovacao = db.select().from(schema.characters)
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
