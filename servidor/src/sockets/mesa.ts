@@ -2297,6 +2297,7 @@ function socket_handlers(
     on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[] }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
+      const outcomeDecisao = payload.outcome;
       if (!consumirOuRecusar(socket, "testeDecidir", cb)) return;
       // mesma regra de teste:rolar — leitura inicial só localiza a
       // sessão; o registro é relido sob o lease antes de qualquer uso
@@ -2384,7 +2385,7 @@ function socket_handlers(
               if (alvosEfeitoConfirmado.length > 0) {
                 const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
                 if (!["controle", "suporte"].includes(categoria)
-                  || !["acerto", "acerto_critico"].includes(payload.outcome)) {
+                  || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
                   throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
                 }
                 const ids = tx.select({
