@@ -51,14 +51,23 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 2, testesAcao: 3, acoesLivres: 4,
       movimentos: 5, danoAplicado: 6, danoAbsorvido: 7, curaAplicada: 8,
-    }), { quantidade: 15, impactoTatico: 21 });
+      objetivosAvancados: 2, objetivosConcluidos: 1,
+    }), { quantidade: 15, impactoTatico: 21, objetivos: 3 });
+  });
+
+  it("usa apenas avanços/conclusões explicitamente confirmados para o critério Objetivos", () => {
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 2, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      objetivosAvancados: 1, objetivosConcluidos: 2,
+    }), { quantidade: 2, impactoTatico: 0, objetivos: 3 });
   });
 
   it("mantém compatibilidade com métricas históricas sem contador de ações livres", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1,
       movimentos: 1, danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
-    }), { quantidade: 3, impactoTatico: 0 });
+    }), { quantidade: 3, impactoTatico: 0, objetivos: 0 });
   });
 });
 
@@ -132,11 +141,14 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
         },
       ],
     });
-    assert.equal(resultado.parcelas[0].pontuacao, 5);
+    assert.equal(resultado.parcelas[0].pontuacao, 6);
     assert.equal(resultado.parcelas[1].pontuacao, 2);
-    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [71, 29]);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [75, 25]);
     assert.equal(resultado.parcelas[0].valores.quantidade, 10);
     assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
+    assert.equal(resultado.parcelas[0].valores.objetivos, 10,
+      "eventos de objetivo confirmados são normalizados automaticamente");
+    assert.equal(resultado.parcelas[1].valores.objetivos, 0);
   });
 
   it("rejeita fatores fora da escala calibrada e aceita os extremos", () => {
@@ -168,6 +180,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }), {
       quantidade: 11,
       impactoTatico: 30,
+      objetivos: 0,
     });
   });
 
@@ -182,7 +195,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       danoAplicado: 0,
       danoAbsorvido: 0,
       curaAplicada: 0,
-    }), { quantidade: 1, impactoTatico: 0 });
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0.5,
       defesasTentadas: 0,
