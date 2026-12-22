@@ -198,16 +198,18 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal("ultimoGolpe" in (jogador ?? {}), false);
   });
 
-  it("marca evidência incompleta quando a janela de 500 resoluções pode ter truncado o encontro", () => {
-    const resolucoes = Array.from({ length: 500 }, (_, i) =>
+  it("mantém evidência completa com mais de 500 resoluções válidas", () => {
+    const resolucoes = Array.from({ length: 501 }, (_, i) =>
       ataque({
         requestId: "atk-" + i,
-        rodada: i + 1,
-        em: new Date(Date.UTC(2026, 11, 14, 12, i % 60, 0)).toISOString(),
+        hash: "hash-atk-" + i,
       }));
     const resumo = resumirContribuicaoCombate(participantes, resolucoes);
-    assert.equal(resumo.completa, false);
-    assert.equal(resumo.motivoIncompleto, "resolucoes_no_limite_retencao");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.motivoIncompleto, null);
+    assert.equal(resumo.resolucoesLidas, 501);
+    assert.equal(resumo.resolucoesContadas, 501);
+    assert.equal(resumo.participantes.find((p) => p.characterId === "char-j1")?.ataquesRegistrados, 501);
   });
 
   it("marca requestId sem hash de payload como evidência incompleta", () => {
