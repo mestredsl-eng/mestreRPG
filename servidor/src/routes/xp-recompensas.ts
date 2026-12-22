@@ -18,6 +18,8 @@ import {
   type SnapshotAvaliacaoXpRodada,
 } from "../lib/xp-avaliacao-rodada.js";
 import {
+  CALIBRACAO_INICIAL_XP_RECOMPENSA,
+  FATORES_RODADA_XP_PERMITIDOS,
   calcularIndicadoresAutomaticosXp,
   calcularRecompensaXp,
   configuracaoXpRecompensaSchema,
@@ -596,6 +598,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/config", requirePapel("mest
     revisao: estado.revisao,
     configuracao: estado.configuracao,
     criterios: ["quantidade", "impactoTatico", "objetivos", "momentoCritico", "resultadoColetivo"],
+    calibracaoInicial: CALIBRACAO_INICIAL_XP_RECOMPENSA,
+    fatoresRodadaPermitidos: FATORES_RODADA_XP_PERMITIDOS,
     exigeConfiguracaoExplicita: true,
   });
 });
