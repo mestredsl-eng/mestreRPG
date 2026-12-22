@@ -23,7 +23,6 @@ const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
 ];
 
 const CRITERIOS_COMPLEMENTARES: { id: XpCriterioComplementar; label: string }[] = [
-  { id: "momentoCritico", label: "Momento crítico" },
   { id: "resultadoColetivo", label: "Resultado coletivo" },
 ];
 
@@ -35,7 +34,7 @@ const formularioVazio = (): FormConfig => ({
 });
 
 const valoresVazios = (): Record<XpCriterioComplementar, string> => ({
-  momentoCritico: "", resultadoColetivo: "",
+  resultadoColetivo: "",
 });
 
 function numero(value: string): number {
@@ -264,7 +263,6 @@ export default function XpRecompensas({ campaignId }: Props) {
           return {
             characterId: p.characterId,
             valores: {
-              momentoCritico: numero(form?.valores.momentoCritico ?? ""),
               resultadoColetivo: numero(form?.valores.resultadoColetivo ?? ""),
             },
             justificativa: form?.justificativa ?? "",
@@ -486,16 +484,16 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
             ))}
             <h3>Contribuição por personagem</h3>
-            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos agora usa automaticamente os avanços e conclusões registrados em ações D10 bem-sucedidas e justificados pelo Mestre, normalizados em relação ao maior total do encontro. Para Controle e Suporte, os alvos confirmados seguem como evidência contextual; ainda não representam magnitude ou duração do efeito. Momento crítico e resultado coletivo continuam exigindo avaliação justificada.</p>
+            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos usa automaticamente avanços e conclusões registrados em ações D10 bem-sucedidas. Momento crítico usa as marcações explícitas do Mestre em ações D10 ou ações livres justificadas; ambas as contagens são normalizadas em relação ao maior total do encontro e não inferem complexidade ou gravidade. Para Controle e Suporte, os alvos confirmados seguem como evidência contextual; ainda não representam magnitude ou duração do efeito. Resultado coletivo continua exigindo avaliação justificada.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
-                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s), {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável e {p.indicadoresAutomaticos.objetivos} avanço(s)/conclusão(ões) de objetivo confirmado(s).</p>
+                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s), {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável e {p.indicadoresAutomaticos.objetivos} avanço(s)/conclusão(ões) de objetivo confirmado(s) e {p.indicadoresAutomaticos.momentoCritico} momento(s) crítico(s) marcados pelo Mestre.</p>
                 <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.acoesLivres ?? 0} ação(ões) livre(s) confirmada(s) pelo Mestre, {p.metricasObservadas.testesAcao ?? 0} ação(ões) D10 vinculada(s), {p.metricasObservadas.testesAcaoBemSucedidos ?? 0} êxito(s), {p.metricasObservadas.poderesUsados ?? 0} Poder(es), {p.metricasObservadas.sangueGasto ?? 0} Sangue gasto, {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido e {p.metricasObservadas.curaAplicada ?? 0} recuperado; {p.metricasObservadas.alvosControleConfirmados ?? 0} alvo(s) de Controle confirmado(s) e {p.metricasObservadas.alvosSuporteConfirmados ?? 0} alvo(s) de Suporte confirmado(s).</p>
                 <p className="meta">Poderes identificados no encontro: {Object.entries(p.metricasObservadas.poderesPorKey).map(([key, quantidade]) => key + " × " + quantidade).join(" · ") || "nenhum uso de Poder comprovado"}.</p>
                 <p className="meta">Categorias D10 tentadas: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(p.metricasObservadas.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</p>
-                <p className="meta">Ações D10 da categoria Objetivo com decisão de sucesso: {p.metricasObservadas.acoesObjetivoD10ComSucesso}. Avanços confirmados pelo Mestre: {p.metricasObservadas.objetivosAvancados ?? 0}; objetivos concluídos: {p.metricasObservadas.objetivosConcluidos ?? 0}. Esses eventos alimentam o critério Objetivos de forma automática. A contagem não mede complexidade, importância nem magnitude do objetivo.</p>
+                <p className="meta">Ações D10 da categoria Objetivo com decisão de sucesso: {p.metricasObservadas.acoesObjetivoD10ComSucesso}. Avanços confirmados pelo Mestre: {p.metricasObservadas.objetivosAvancados ?? 0}; objetivos concluídos: {p.metricasObservadas.objetivosConcluidos ?? 0}. Esses eventos alimentam o critério Objetivos automaticamente. Momentos críticos marcados com justificativa: {p.metricasObservadas.momentosCriticosConfirmados ?? 0}. A contagem não presume complexidade do objetivo nem gravidade do momento.</p>
                 <p className="meta">Contribuição mínima observável: oportunidades consumidas — ação principal {p.metricasObservadas.evidenciaContribuicaoMinima.acaoPrincipal}, reação/defesa {p.metricasObservadas.evidenciaContribuicaoMinima.reacao}, movimento {p.metricasObservadas.evidenciaContribuicaoMinima.movimento}; recursos gastos — Sangue {p.metricasObservadas.evidenciaContribuicaoMinima.sangueConsumido}, munição {p.metricasObservadas.evidenciaContribuicaoMinima.municaoConsumida}, Poderes {p.metricasObservadas.evidenciaContribuicaoMinima.poderesUsados} ({Object.entries(p.metricasObservadas.municoesPorTipo).map(([tipo, quantidade]) => tipo + " " + quantidade).join(" · ") || "sem tipo registrado"}). Ações legítimas sem efeito permanecem comprovadas, sem criar coeficiente fictício.</p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   {CRITERIOS_COMPLEMENTARES.map((criterio) => (
@@ -548,7 +546,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               )}
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
               {proposta.avaliacao.origem === "automatica_parcial" ? (
-                <p className="meta">Avaliação parcialmente automática: quantidade e impacto tático vêm das evidências do combate; objetivos, momento crítico, resultado coletivo e dificuldade/risco permanecem complementos do Mestre. A proposta não altera saldo até aprovação.</p>
+                <p className="meta">Avaliação parcialmente automática: quantidade, impacto tático, objetivos e contagem de momentos críticos vêm de evidências do combate; resultado coletivo e dificuldade/risco continuam sob avaliação do Mestre. A proposta não altera saldo até aprovação.</p>
               ) : (
                 <p className="meta">Avaliação histórica registrada como complemento do Mestre. A proposta não altera saldo até aprovação.</p>
               )}
@@ -560,7 +558,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                     <div key={p.characterId}>
                       <strong>{p.characterId}</strong>
                       <p className="meta">Pontuação calculada: {original?.pontuacao.toFixed(3) ?? "ajustada pelo Mestre"}</p>
-                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} HP de impacto · {automaticos.objetivos === undefined ? "objetivos sem indicador automático (proposta histórica)" : automaticos.objetivos + " evento(s) de objetivo confirmado(s)"}.</p>}
+                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} HP de impacto · {automaticos.objetivos === undefined ? "objetivos sem indicador automático (proposta histórica)" : automaticos.objetivos + " evento(s) de objetivo confirmado(s)"} · {automaticos.momentoCritico === undefined ? "momentos críticos sem indicador automático (proposta histórica)" : automaticos.momentoCritico + " momento(s) crítico(s) confirmado(s)"}.</p>}
                       {original && <p className="meta">Critérios usados no rateio: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
                       {proposta.status === "pendente" && item.evidenciaVerificavel ? (
                         <label>XP para esta ficha
