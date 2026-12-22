@@ -200,6 +200,11 @@ describe("combate — várias fichas de uma membership", () => {
           calculo: { totalXp: 999999 },
         },
         resolucoes: [{ requestId: "ataque-forjado", danoHp: { antes: 0, depois: 0 } }],
+        acoes: [{
+          requestId: "movimento:forjado:1", hash: "hash-acao-forjada",
+          atorId: MEM_JOGADOR, characterId: CHAR_A, tipo: "movimento",
+          rodada: 1, em: new Date().toISOString(),
+        }],
         __xpPersonagens: { [MEM_JOGADOR]: CHAR_OUTRO },
         __xpRodadas: [{ rodada: 99, completa: true, hash: "snapshot-forjado" }],
         __xpMotivosIdentidade: ["identidade forjada"],
@@ -213,6 +218,7 @@ describe("combate — várias fichas de uma membership", () => {
     const dados = row.data as Record<string, unknown>;
     assert.equal(dados.xpRecompensa, undefined);
     assert.equal(dados.resolucoes, undefined);
+    assert.equal(dados.acoes, undefined, "ações só podem ser registradas pelas rotas de combate/TEST-1");
     assert.equal((dados.__xpPersonagens as Record<string, string>)[MEM_JOGADOR], CHAR_A,
       "a identidade deve vir do resolvedor do servidor, nunca do payload");
     assert.deepEqual((dados.__xpRodadas as { rodada: number }[]).map((snapshot) => snapshot.rodada), [1],
