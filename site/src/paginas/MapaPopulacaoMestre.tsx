@@ -71,6 +71,10 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     const minhaGeracao = geracao.current;
     if (acumular) setCarregandoMais(true);
     else {
+      // Uma nova geração invalida qualquer "carregar mais" anterior.
+      // Limpar também o estado incremental evita botão permanentemente desabilitado
+      // quando a resposta antiga é descartada pelo token de geração.
+      setCarregandoMais(false);
       setCarregando(true);
       setErro(null);
     }
