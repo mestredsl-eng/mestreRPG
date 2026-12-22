@@ -57,6 +57,7 @@ on:
       - opened
       - synchronize
       - reopened
+      - edited
       - ready_for_review
   push:
     branches:
@@ -77,7 +78,7 @@ permissions:
 # Mantém somente a execução mais recente por PR, sem serializar PRs diferentes.
 concurrency:
   group: ci-${{ github.event.pull_request.number || inputs.pr_number || github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   servidor:
