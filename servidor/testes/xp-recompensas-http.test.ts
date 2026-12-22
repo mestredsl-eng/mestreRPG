@@ -1709,4 +1709,56 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(db.select().from(schema.combatEncounterResolutions)
       .where(eq(schema.combatEncounterResolutions.encounterId, id)).all().length, 0);
   });
+
+  it("restaura linhas normalizadas após inserir o encontro pai", async () => {
+    const { inserirEstado } = await import("../src/lib/restaurar.js");
+    const id = "enc-xp-pacote-normalizado";
+    const agora = new Date("2026-12-20T12:00:00.000Z");
+    const payload = {
+      requestId: "atk-normalizado-restore-0001",
+      hash: "hash-atk-normalizado-restore-0001",
+      em: agora.toISOString(),
+      rodada: 1,
+      atacante: { atorId: "npc:atacante", nome: "Atacante", characterId: "char-atacante" },
+      alvo: { atorId: "npc:alvo", nome: "Alvo", characterId: "char-alvo" },
+      danoHp: { antes: 20, depois: 10, morte: false },
+    };
+    const pacoteNovo = {
+      campanha: {},
+      combatEncounters: [{
+        id,
+        campaignId: CAMPANHA_ID,
+        nome: "Encontro normalizado restaurado",
+        estado: "encerrado",
+        rodada: 1,
+        iniciativa: [],
+        ordem: [],
+        atual: 0,
+        participantes: [],
+        data: { resolucoes: [], acoes: [] },
+        createdBy: MESTRE_ID,
+        createdAt: agora,
+        updatedAt: agora,
+      }],
+      combatEncounterResolutions: [{
+        encounterId: id,
+        sequence: 0,
+        requestId: payload.requestId,
+        payloadHash: payload.hash,
+        payload,
+        createdAt: agora,
+      }],
+    } as unknown as Parameters<typeof inserirEstado>[1];
+
+    db.transaction((tx) => inserirEstado(tx, pacoteNovo, { origem: "interna" }));
+
+    const restaurado = db.select().from(schema.combatEncounterResolutions)
+      .where(eq(schema.combatEncounterResolutions.encounterId, id)).get();
+    assert.ok(restaurado, "resolução filha deve ser restaurada");
+    assert.equal(restaurado.sequence, 0);
+    assert.equal(restaurado.requestId, payload.requestId);
+    assert.equal(restaurado.payloadHash, payload.hash);
+    assert.deepEqual(restaurado.payload, payload);
+    assert.equal(restaurado.createdAt.getTime(), agora.getTime());
+  });
 });
