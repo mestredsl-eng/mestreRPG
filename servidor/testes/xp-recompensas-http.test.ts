@@ -472,7 +472,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         ordem: [],
         atual: 0,
         participantes: [],
-        data: { xpRecompensa: { id: "proposta-" + indice, status: "pendente" } },
+        data: {
+          xpRecompensa: { id: "proposta-" + indice, status: "pendente" },
+          ...(indice === 4 ? { __xpEvidenciaImportadaNaoVerificada: true } : {}),
+        },
         createdBy: MESTRE_ID,
         createdAt: instante,
         updatedAt: instante,
@@ -500,13 +503,16 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const primeiraResposta = await requisicao("GET", base + "?limite=2");
     assert.equal(primeiraResposta.status, 200, await primeiraResposta.clone().text());
     const primeira = await primeiraResposta.json() as {
-      propostas: { encontroId: string }[];
+      propostas: { encontroId: string; evidenciaVerificavel: boolean }[];
       paginacao: { limite: number; temMais: boolean; proximoCursor: string | null };
     };
     assert.equal(primeira.paginacao.limite, 2);
     assert.equal(primeira.paginacao.temMais, true);
     assert.ok(primeira.paginacao.proximoCursor);
     assert.deepEqual(primeira.propostas.map((p) => p.encontroId), ids.slice().reverse().slice(0, 2));
+    assert.equal(primeira.propostas[0].evidenciaVerificavel, false,
+      "proposta importada deve ser exibida como não verificável");
+    assert.equal(primeira.propostas[1].evidenciaVerificavel, true);
 
     const segundaResposta = await requisicao(
       "GET", base + "?limite=2&cursor=" + encodeURIComponent(primeira.paginacao.proximoCursor!),
@@ -909,6 +915,16 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     db.update(schema.combatEncounters).set({
       data: { ...dadosImportados, __xpEvidenciaImportadaNaoVerificada: true },
     }).where(eq(schema.combatEncounters.id, encontroMortePosterior)).run();
+    const listaEncontros = await requisicao("GET", base + "/encontros");
+    assert.equal(listaEncontros.status, 200, await listaEncontros.clone().text());
+    const encontrosListados = await listaEncontros.json() as {
+      encontros: { id: string; evidenciaVerificavel: boolean }[];
+    };
+    assert.equal(
+      encontrosListados.encontros.find((item) => item.id === encontroMortePosterior)?.evidenciaVerificavel,
+      false,
+      "a lista de encontros deve expor a proveniência da evidência",
+    );
     const leituraEvidenciaImportada = await requisicao(
       "GET",
       base + "/encontros/" + encontroMortePosterior + "/evidencias",

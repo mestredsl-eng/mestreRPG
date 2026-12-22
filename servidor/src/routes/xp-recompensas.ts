@@ -497,6 +497,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
       atualizadoEm: encontro.updatedAt,
       desafios,
       propostaStatus: proposta?.status ?? null,
+      evidenciaVerificavel: !evidenciaXpImportadaNaoVerificada(encontro.data),
     };
   });
   return res.json({ encontros: itens });
@@ -675,6 +676,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
         encontroNome: encontro.nome ?? "Encontro sem nome",
         encontroRodada: encontro.rodada,
         proposta,
+        evidenciaVerificavel: !evidenciaXpImportadaNaoVerificada(encontro.data),
       }] : [];
     }),
     paginacao: {

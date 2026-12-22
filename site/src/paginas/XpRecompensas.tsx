@@ -68,7 +68,7 @@ export default function XpRecompensas({ campaignId }: Props) {
   const [revisaoConfig, setRevisaoConfig] = useState(0);
   const [formConfig, setFormConfig] = useState<FormConfig>(formularioVazio);
   const [encontros, setEncontros] = useState<EncontroRecompensaXp[]>([]);
-  const [propostas, setPropostas] = useState<{ encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[]>([]);
+  const [propostas, setPropostas] = useState<{ encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp; evidenciaVerificavel: boolean }[]>([]);
   const [cursorPropostas, setCursorPropostas] = useState<string | null>(null);
   const [temMaisPropostas, setTemMaisPropostas] = useState(false);
   const [carregandoMaisPropostas, setCarregandoMaisPropostas] = useState(false);
@@ -130,7 +130,11 @@ export default function XpRecompensas({ campaignId }: Props) {
   };
 
   const encontrosDisponiveis = useMemo(
-    () => encontros.filter((e) => e.propostaStatus === null),
+    () => encontros.filter((e) => e.propostaStatus === null && e.evidenciaVerificavel),
+    [encontros],
+  );
+  const encontrosComEvidenciaNaoVerificavel = useMemo(
+    () => encontros.filter((e) => !e.evidenciaVerificavel).length,
     [encontros],
   );
 
@@ -381,6 +385,9 @@ export default function XpRecompensas({ campaignId }: Props) {
         <h2>Gerar proposta de encontro encerrado</h2>
         <p className="meta">A proposta só é habilitada após derrota definitiva do Boss/MVP/DEUS. Vampiros exigem destruição do caixão. A criação não concede XP.</p>
         {!configuracao && <p className="erro">Salve a configuração da campanha antes de gerar propostas.</p>}
+        {encontrosComEvidenciaNaoVerificavel > 0 && (
+          <p className="erro">{encontrosComEvidenciaNaoVerificavel} encontro(s) importado(s) de backup são mantidos no histórico, mas não podem gerar novas propostas de XP porque a origem das evidências não pode ser verificada.</p>
+        )}
         <label>Encontro
           <select value={encontroId} onChange={(e) => void selecionarEncontro(e.target.value)} disabled={!configuracao}>
             <option value="">Selecione um encontro encerrado</option>
@@ -502,6 +509,9 @@ export default function XpRecompensas({ campaignId }: Props) {
                 </div>
                 <strong>{proposta.status.toUpperCase()}</strong>
               </div>
+              {!item.evidenciaVerificavel && (
+                <p className="erro">Evidência de backup externo não verificável. O histórico permanece visível; ajuste e concessão de XP estão bloqueados. A proposta ainda pode ser rejeitada.</p>
+              )}
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
               {proposta.avaliacao.origem === "automatica_parcial" ? (
                 <p className="meta">Avaliação parcialmente automática: quantidade e impacto tático vêm das evidências do combate; objetivos, momento crítico, resultado coletivo e dificuldade/risco permanecem complementos do Mestre. A proposta não altera saldo até aprovação.</p>
@@ -518,7 +528,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                       <p className="meta">Pontuação calculada: {original?.pontuacao.toFixed(3) ?? "ajustada pelo Mestre"}</p>
                       {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} unidade(s) de HP em impacto.</p>}
                       {original && <p className="meta">Complementos: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
-                      {proposta.status === "pendente" ? (
+                      {proposta.status === "pendente" && item.evidenciaVerificavel ? (
                         <label>XP para esta ficha
                           <input type="number" min="1" step="1"
                             value={ajustes[item.encontroId]?.[p.characterId] ?? String(p.quantidade)}
@@ -531,16 +541,22 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
               {proposta.status === "pendente" && (
                 <>
-                  <label>Motivo do ajuste (obrigatório para salvar ajuste)
-                    <input value={motivosAjuste[item.encontroId] ?? ""} onChange={(e) => setMotivosAjuste((s) => ({ ...s, [item.encontroId]: e.target.value }))} />
-                  </label>
+                  {item.evidenciaVerificavel && (
+                    <label>Motivo do ajuste (obrigatório para salvar ajuste)
+                      <input value={motivosAjuste[item.encontroId] ?? ""} onChange={(e) => setMotivosAjuste((s) => ({ ...s, [item.encontroId]: e.target.value }))} />
+                    </label>
+                  )}
                   <label>Motivo da rejeição
                     <input value={motivosRejeicao[item.encontroId] ?? ""} onChange={(e) => setMotivosRejeicao((s) => ({ ...s, [item.encontroId]: e.target.value }))} />
                   </label>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    <button type="button" disabled={salvando} onClick={() => void salvarAjuste(item)}>Salvar ajuste</button>
+                    {item.evidenciaVerificavel && (
+                      <>
+                        <button type="button" disabled={salvando} onClick={() => void salvarAjuste(item)}>Salvar ajuste</button>
+                        <button type="button" disabled={salvando} onClick={() => void aprovar(item.encontroId, proposta)}>Aprovar e conceder XP</button>
+                      </>
+                    )}
                     <button type="button" className="secundario" disabled={salvando} onClick={() => void rejeitar(item.encontroId)}>Rejeitar</button>
-                    <button type="button" disabled={salvando} onClick={() => void aprovar(item.encontroId, proposta)}>Aprovar e conceder XP</button>
                   </div>
                 </>
               )}

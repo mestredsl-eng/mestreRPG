@@ -200,6 +200,7 @@ export interface EncontroRecompensaXp {
   atualizadoEm: string | number | Date;
   desafios: { characterId: string; nome: string; tier: TierRecompensaXp; derrotadoDefinitivamente: boolean }[];
   propostaStatus: "pendente" | "rejeitada" | "aprovada" | null;
+  evidenciaVerificavel: boolean;
 }
 export interface MetricasObservadasXp {
   ataquesRegistrados: number;
@@ -361,7 +362,7 @@ export const api = {
     const parametros = new URLSearchParams({ limite: "50" });
     if (cursor) parametros.set("cursor", cursor);
     return requisicao<{
-      propostas: { encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[];
+      propostas: { encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp; evidenciaVerificavel: boolean }[];
       paginacao: { limite: number; temMais: boolean; proximoCursor: string | null };
     }>("/campaigns/" + cid + "/xp-recompensas/propostas?" + parametros.toString());
   },
