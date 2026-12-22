@@ -896,6 +896,7 @@ export const api = {
     { method: "POST", body: JSON.stringify(dados) }),
   registrarAcaoLivreCombate: (cid: string, encontroId: string, dados: {
     requestId: string; characterId: string; categoria: string; descricao: string;
+    momentoCriticoConfirmado?: boolean;
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
     { method: "POST", body: JSON.stringify(dados) }),

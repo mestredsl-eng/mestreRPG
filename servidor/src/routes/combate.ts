@@ -128,6 +128,7 @@ const acaoLivreSchema = z.object({
     "interacao", "outro",
   ]),
   descricao: z.string().trim().min(3).max(500),
+  momentoCriticoConfirmado: z.boolean().optional(),
 }).strict();
 
 interface EconomiaRodada {
@@ -1190,6 +1191,7 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
   const requestHash = hashRequest(req.membership!.id, {
     encontroId: req.params.encontroId, characterId: d.characterId,
     categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+    momentoCriticoConfirmado: d.momentoCriticoConfirmado ?? false,
   });
   try {
     const out = db.transaction((tx) => {
@@ -1237,6 +1239,7 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
         requestId: actionRequestId, hash: requestHash, atorId: participante.atorId,
         characterId: d.characterId, tipo: "acao_livre", categoria: d.categoria,
         descricao: d.descricao, justificativaMestre: d.descricao, estado: "decidida",
+        ...(d.momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
         rodada: encontro.rodada, em: agora.toISOString(),
       };
       const payloadHash = createHash("sha256").update(JSON.stringify(acao)).digest("hex");
@@ -1251,7 +1254,8 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
         .where(eq(combatEncounters.id, encontro.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.acao_livre_mestre", {
         encontroId: encontro.id, atorId: participante.atorId, characterId: d.characterId,
-        categoria: d.categoria, rodada: encontro.rodada, requestId: actionRequestId,
+        categoria: d.categoria, momentoCriticoConfirmado: d.momentoCriticoConfirmado === true,
+        rodada: encontro.rodada, requestId: actionRequestId,
       });
       return { encontro: atualizado, replay: false };
     });

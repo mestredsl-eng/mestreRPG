@@ -2294,7 +2294,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao" }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao"; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       const outcomeDecisao = payload.outcome;
@@ -2337,6 +2337,15 @@ function socket_handlers(
       }
       const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
       const resultadoObjetivo = payload.resultadoObjetivo;
+      const momentoCriticoBruto: unknown = payload.momentoCriticoConfirmado;
+      if (momentoCriticoBruto !== undefined && typeof momentoCriticoBruto !== "boolean") {
+        cb?.({ ok: false, erro: "Marcação de momento crítico inválida" });
+        return;
+      }
+      if (momentoCriticoBruto === true && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique por que esta ação foi um momento crítico" });
+        return;
+      }
       if (resultadoObjetivo !== undefined && !["avanco", "conclusao"].includes(resultadoObjetivo)) {
         cb?.({ ok: false, erro: "Resultado de objetivo inválido" });
         return;
@@ -2443,6 +2452,7 @@ function socket_handlers(
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
+                ...(momentoCriticoBruto === true ? { momentoCriticoConfirmado: true } : {}),
               };
               return acaoFinalXp;
             });
@@ -2475,7 +2485,7 @@ function socket_handlers(
             tx.update(combatEncounters).set({
               data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
             }).where(eq(combatEncounters.id, encontroXp.id)).run();
-          } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined) {
+          } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
             throw new Error("evidencia_exige_acao_vinculada_ao_encontro");
           }
           return { changes: resultadoUpdate.changes };
