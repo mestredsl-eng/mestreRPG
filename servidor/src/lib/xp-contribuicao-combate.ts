@@ -521,10 +521,10 @@ export function resumirContribuicaoCombate(
         (resumoRodada.municoesPorTipo[tipoConsumido] ?? 0) + quantidadeConsumida;
     }
 
-    // Só há identidade/participação individual XP quando a resolução envolve
-    // um NPC. PvP continua no histórico e no resumo factual da rodada, mas não
-    // atribui ação, dano, absorção ou defesa a jogadores que poderiam combinar
-    // ataques entre si para fabricar contribuição.
+    // Atores jogadores continuam recebendo crédito por tentativas legítimas
+    // (ataque/defesa) e recursos realmente consumidos. Em PvP, porém, não se
+    // atribui dano causado, recebido ou absorvido, evitando fabricar impacto
+    // tático por ataques combinados entre aliados.
     for (const metrica of [metricaAtacante, metricaAlvo]) {
       if (!metrica) continue;
       if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
