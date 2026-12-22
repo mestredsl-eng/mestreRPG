@@ -186,6 +186,14 @@ function selecionarUmPorMembership(
   entradas: ContribuicaoXpPersonagem[],
   pesos: ConfiguracaoXpRecompensa["pesos"],
 ) {
+  for (const entrada of entradas) {
+    for (const criterio of CRITERIOS_XP_RECOMPENSA) {
+      const valor = entrada.valores[criterio];
+      if (!Number.isFinite(valor) || valor < 0) {
+        throw new ErroCalculoXpRecompensa("contribuicao_invalida", "Contribuição bruta deve ser finita e não negativa");
+      }
+    }
+  }
   const maximosAutomaticos = {
     quantidade: Math.max(0, ...entradas.map((entrada) => entrada.valores.quantidade)),
     impactoTatico: Math.max(0, ...entradas.map((entrada) => entrada.valores.impactoTatico)),
