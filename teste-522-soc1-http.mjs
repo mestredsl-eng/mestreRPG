@@ -166,6 +166,23 @@ try {
     sql1("select count(distinct origin_id) as n from faction_evidence where dossier_id=?", dossierId)?.n === 2,
     `status=${exp2e2.status} ${JSON.stringify(exp2e2.json)}`);
 
+  const evidenceConcorrenteBody = {
+    knowledgeId: knowledge1, dossierId, sourceType: "manual",
+    originId: "testemunha-independente-b", classification: "testemunhal",
+    observedAtWorldMs: 1203, method: "depoimento", context: "Repetição idempotente do mesmo relato",
+    summary: "Repetição do depoimento B.", requestId: "exp2-http-concorrente",
+  };
+  const concorrentes = await Promise.all([
+    R("POST", `/${f1}/evidencias`, { cookie: mestre, body: evidenceConcorrenteBody }),
+    R("POST", `/${f1}/evidencias`, { cookie: mestre, body: evidenceConcorrenteBody }),
+  ]);
+  const concorrenteStatuses = concorrentes.map((r) => r.status).sort((a,b)=>a-b);
+  t("requests concorrentes com a mesma chave criam uma única evidência", 
+    concorrenteStatuses[0] === 200 && concorrenteStatuses[1] === 201 &&
+    sql1("select count(*) as n from faction_evidence where campaign_id=? and request_id='exp2-http-concorrente'", campId)?.n === 1 &&
+    concorrentes[0].json?.id === concorrentes[1].json?.id,
+    JSON.stringify({statuses:concorrenteStatuses,replies:concorrentes.map((r)=>r.json)}));
+
   const dossierVisible = await R("GET", `/${f1}/dossies?characterId=${encodeURIComponent(personagem)}`, { cookie: jogador.cookie });
   t("observador autorizado vê o dossiê, mas não evidências ou eventos", dossierVisible.status === 200 &&
     dossierVisible.json?.dossies?.some((d) => d.id === dossierId && d.status === "sobrenatural_confirmado") &&
