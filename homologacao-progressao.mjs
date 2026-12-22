@@ -99,18 +99,45 @@ try {
     return { ctx, pg };
   }
 
-  async function abrirFicha(pg, nomePersonagem, { expandir = true } = {}) {
+  async function abrirCampanha(pg) {
     await pg.goto(BASE, { waitUntil: "networkidle" });
     await pg.getByRole("button", { name: "Campanhas" }).click();
     await pg.waitForTimeout(900);
     await pg.locator(".cartao-campanha", { hasText: "Campanha Progressão UI" }).first().click();
     await pg.waitForTimeout(1200);
+  }
+
+  async function abrirFicha(pg, nomePersonagem, { expandir = true } = {}) {
+    await abrirCampanha(pg);
     await pg.getByRole("tab", { name: "Personagens" }).click();
     await pg.waitForTimeout(1200);
     await pg.locator("tr.clicavel", { hasText: nomePersonagem }).first().click();
     const painel = pg.locator(".progressao-xp");
     await painel.waitFor({ state: "visible", timeout: 15000 });
     if (expandir) await painel.locator("summary").click();
+  }
+
+  sec("UI Mestre — integração da aba Recompensas XP");
+  {
+    const { ctx, pg } = await novaPagina(ids.cm);
+    await abrirCampanha(pg);
+    const abaXp = pg.getByRole("tab", { name: "Recompensas XP" });
+    t("aba Recompensas XP disponível para o Mestre", await abaXp.isVisible());
+    await abaXp.click();
+    const titulo = pg.getByRole("heading", { name: "Gerar proposta de encontro encerrado" });
+    await titulo.waitFor({ state: "visible", timeout: 15000 });
+    t("painel XP abre dentro da campanha", await titulo.isVisible());
+    t("seletor informa que não há encontros encerrados", (await pg.locator("#painel-xp").textContent())?.includes("Selecione um encontro encerrado"));
+    t("paginação só aparece quando há mais encontros", await pg.getByRole("button", { name: "Carregar mais encontros" }).count() === 0);
+    await ctx.close();
+  }
+
+  sec("ACL — Recompensas XP não aparece para jogador");
+  {
+    const { ctx, pg } = await novaPagina(ids.j1.cookie);
+    await abrirCampanha(pg);
+    t("jogador não recebe aba Recompensas XP", await pg.getByRole("tab", { name: "Recompensas XP" }).count() === 0);
+    await ctx.close();
   }
 
   sec("UI do jogador — saldo, compra e confirmação");
