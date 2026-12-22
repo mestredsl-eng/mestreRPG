@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { createServer, type Server } from "node:http";
+import { eq } from "drizzle-orm";
 import type { AddressInfo } from "node:net";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
 
@@ -254,8 +255,11 @@ describe("combate — várias fichas de uma membership", () => {
       "o cliente não pode marcar nem desmarcar a proveniência da evidência");
     assert.equal(dados.resolucoes, undefined);
     assert.equal(dados.acoes, undefined, "ações só podem ser registradas pelas rotas de combate/TEST-1");
-    assert.equal((dados.__xpPersonagens as Record<string, string>)[MEM_JOGADOR], CHAR_A,
-      "a identidade deve vir do resolvedor do servidor, nunca do payload");
+    const participantesSalvos = row.participantes as { atorId: string; refId: string }[];
+    const atorDaFicha = participantesSalvos.find((p) => p.refId === MEM_JOGADOR)?.atorId;
+    assert.ok(atorDaFicha, "o servidor deve persistir o ator opaco do personagem");
+    assert.equal((dados.__xpPersonagens as Record<string, string>)[atorDaFicha], CHAR_A,
+      "a identidade deve vir do ator congelado pelo servidor, nunca da chave presumida ou do payload");
     assert.deepEqual((dados.__xpRodadas as { rodada: number }[]).map((snapshot) => snapshot.rodada), [1],
       "os snapshots devem ser capturados pelo servidor e começar na rodada real 1");
     assert.equal(dados.__xpMotivosIdentidade, undefined);
