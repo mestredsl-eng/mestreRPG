@@ -84,6 +84,7 @@ test("SOC-1 exportação e restauração preservam facções, membros, conhecime
         actorMembershipId: "mem_m", createdAt: now },
     ]).run();
 
+    // EXP-2: o dossiê, a proveniência das evidências e os eventos viajam juntos no backup.
     // 1. Exporta campanha e valida que as facções estão no pacote exportado
     const { exportarCampanha } = await import("../src/lib/estado.js");
     const estado = await exportarCampanha(cid);
