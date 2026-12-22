@@ -18,6 +18,8 @@ export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
  * esquiva bem-sucedida é parte da defesa e não pode ser contada duas vezes.
  * Impacto tático observável soma HP realmente removido, dano absorvido e
  * HP efetivamente recuperado por uma ação de cura validada pelo Mestre.
+ * Objetivos conta eventos de avanço/conclusão registrados pelo Mestre após
+ * sucesso D10; não presume valor ou complexidade do objetivo.
  * Não atribui nota subjetiva, bônus por último golpe nem escala arbitrária.
  */
 export interface IndicadoresAutomaticosXp {
@@ -36,9 +38,9 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   danoAplicado: number;
   danoAbsorvido: number;
   curaAplicada: number;
-  /** Eventos distintos de avanço de objetivo confirmados pelo Mestre. */
+  /** Eventos de avanço de objetivo confirmados pelo Mestre. */
   objetivosAvancados?: number;
-  /** Eventos distintos de conclusão de objetivo confirmados pelo Mestre. */
+  /** Eventos de conclusão de objetivo confirmados pelo Mestre. */
   objetivosConcluidos?: number;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
