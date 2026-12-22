@@ -767,6 +767,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
     cenasC4Requests: _cenasC4Requests,
     __xpPersonagens: _xpPersonagens, __xpRodadas: _xpRodadas,
     __xpMotivosIdentidade: _xpMotivosIdentidade,
+    xpRecompensa: _xpRecompensa,
     ...data
   } = d.data ?? {};
   try {
