@@ -512,6 +512,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(primeiraPaginaEncontros.encontros.map((e) => e.id),
       ["enc-xp-sem-proposta-paginacao", ids[4]]);
     assert.equal(primeiraPaginaEncontros.encontros[1].evidenciaVerificavel, false);
+    // updatedAt muda quando uma proposta é criada/ajustada, mas não pode
+    // deslocar um encontro já paginado. A ordenação da lista usa createdAt.
+    db.update(schema.combatEncounters).set({ updatedAt: new Date(inicio + 60_000) })
+      .where(eq(schema.combatEncounters.id, ids[3])).run();
 
     const segundaPaginaEncontrosResp = await requisicao(
       "GET", baseEncontros + "?limite=2&cursor=" + encodeURIComponent(primeiraPaginaEncontros.paginacao.proximoCursor!),
@@ -549,6 +553,9 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       [ENCONTRO_MULTIFICHAS_ID, ENCONTRO_ID]);
     assert.equal(quartaPaginaEncontros.paginacao.temMais, false);
     assert.equal(quartaPaginaEncontros.paginacao.proximoCursor, null);
+    // Restaura o fixture antes da verificação independente de ordenação de propostas.
+    db.update(schema.combatEncounters).set({ updatedAt: new Date(inicio + 3_000) })
+      .where(eq(schema.combatEncounters.id, ids[3])).run();
     const jogadorEncontros = await requisicao("GET", baseEncontros + "?limite=2", undefined, TOKEN_JOGADOR);
     assert.equal(jogadorEncontros.status, 403, "jogadores não podem consultar a lista do Mestre");
     for (const query of ["?limite=0", "?limite=101", "?limite=1.5", "?limite=2&cursor=inválido"]) {
@@ -557,6 +564,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     }
 
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas/propostas";
+    const cursorEncontroNaListaPropostas = await requisicao(
+      "GET",
+      base + "?limite=2&cursor=" + encodeURIComponent(primeiraPaginaEncontros.paginacao.proximoCursor!),
+    );
+    assert.equal(cursorEncontroNaListaPropostas.status, 400,
+      "cursor de encontros não pode ser reutilizado na lista de propostas");
     const primeiraResposta = await requisicao("GET", base + "?limite=2");
     assert.equal(primeiraResposta.status, 200, await primeiraResposta.clone().text());
     const primeira = await primeiraResposta.json() as {
@@ -570,6 +583,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(primeira.propostas[0].evidenciaVerificavel, false,
       "proposta importada deve ser exibida como não verificável");
     assert.equal(primeira.propostas[1].evidenciaVerificavel, true);
+    const cursorPropostaNaListaEncontros = await requisicao(
+      "GET",
+      baseEncontros + "?limite=2&cursor=" + encodeURIComponent(primeira.paginacao.proximoCursor!),
+    );
+    assert.equal(cursorPropostaNaListaEncontros.status, 400,
+      "cursor de propostas não pode ser reutilizado na lista de encontros");
 
     const segundaResposta = await requisicao(
       "GET", base + "?limite=2&cursor=" + encodeURIComponent(primeira.paginacao.proximoCursor!),
