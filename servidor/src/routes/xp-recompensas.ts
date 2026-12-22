@@ -219,9 +219,9 @@ const numeroPositivo = z.number().finite().gt(0).max(1000);
 // resoluções do combate. O cliente só pode completar os critérios que
 // ainda dependem de leitura contextual do Mestre.
 const valoresComplementaresSchema = z.object({
-  objetivos: z.number().finite().min(0).max(1_000_000_000),
-  momentoCritico: z.number().finite().min(0).max(1_000_000_000),
-  resultadoColetivo: z.number().finite().min(0).max(1_000_000_000),
+  objetivos: z.number().finite().min(0).max(10),
+  momentoCritico: z.number().finite().min(0).max(10),
+  resultadoColetivo: z.number().finite().min(0).max(10),
 }).strict();
 
 const fatorRodadaSchema = z.object({
