@@ -843,7 +843,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     });
     if (!metricas.completa) {
       return {
-        erro: "A evidência de combate está incompleta; corrija retenção/identidade das resoluções antes de propor XP",
+        erro: "A evidência de combate está incompleta; corrija integridade/identidade das resoluções antes de propor XP",
         codigo: metricas.motivoIncompleto ?? "evidencia_incompleta",
         status: 409,
       } as const;
