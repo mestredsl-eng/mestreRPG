@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { entradaGeracaoSchema, saidaNarrativaSchema, validarSaidaNarrativa } from "../src/ia-mestra/contratos.js";
-import { lerConfigProvedor } from "../src/ia-mestra/provedor.js";
+import { ErroProvedorIA, gerarComModelo, lerConfigProvedor } from "../src/ia-mestra/provedor.js";
 
 const pedido = {
   mode: "enredo",
@@ -75,6 +75,46 @@ test("provedor fica desligado sem os dois opt-ins de servidor", () => {
     IA_MESTRA_MODEL: "modelo-teste",
   }), null);
 });
+test("provedor limita o tamanho do corpo recebido e não segue redirects", async () => {
+  const nomes = [
+    "IA_MESTRA_HABILITADA",
+    "IA_MESTRA_PERMITIR_ENVIO_EXTERNO",
+    "IA_MESTRA_API_KEY",
+    "IA_MESTRA_MODEL",
+  ] as const;
+  const anteriores = new Map(nomes.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  process.env.IA_MESTRA_HABILITADA = "true";
+  process.env.IA_MESTRA_PERMITIR_ENVIO_EXTERNO = "true";
+  process.env.IA_MESTRA_API_KEY = "token-falso-de-teste";
+  process.env.IA_MESTRA_MODEL = "modelo-teste";
+
+  let redirectMode: RequestRedirect | undefined;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    redirectMode = init?.redirect;
+    const oversized = " ".repeat(128 * 1024 + 1);
+    return new Response(oversized, {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  }) as typeof fetch;
+
+  try {
+    await assert.rejects(
+      () => gerarComModelo([{ role: "user", content: "Crie uma cena narrativa." }]),
+      (error: unknown) => error instanceof ErroProvedorIA && error.codigo === "resposta_invalida",
+    );
+    assert.equal(redirectMode, "error");
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of nomes) {
+      const value = anteriores.get(name);
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
 test("provedor rejeita HTTP externo", () => {
   assert.throws(() => lerConfigProvedor({
     IA_MESTRA_HABILITADA: "true",

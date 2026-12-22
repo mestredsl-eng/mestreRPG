@@ -1,4 +1,52 @@
 export interface MensagemModelo { role: "system" | "user"; content: string; }
+
+const MAX_RESPOSTA_PROVEDOR_BYTES = 128 * 1024;
+
+async function lerJsonLimitado(response: Response): Promise<unknown> {
+  const contentLength = response.headers.get("content-length");
+  if (contentLength !== null) {
+    const declarado = Number(contentLength);
+    if (Number.isFinite(declarado) && declarado > MAX_RESPOSTA_PROVEDOR_BYTES) {
+      await response.body?.cancel().catch(() => undefined);
+      throw new ErroProvedorIA("resposta_invalida", "A resposta do provedor excedeu o limite de 128 KiB.");
+    }
+  }
+
+  if (!response.body) {
+    throw new ErroProvedorIA("resposta_invalida", "O provedor retornou uma resposta vazia.");
+  }
+
+  const reader = response.body.getReader();
+  const partes: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > MAX_RESPOSTA_PROVEDOR_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        throw new ErroProvedorIA("resposta_invalida", "A resposta do provedor excedeu o limite de 128 KiB.");
+      }
+      partes.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const parte of partes) {
+    bytes.set(parte, offset);
+    offset += parte.byteLength;
+  }
+
+  try {
+    return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
+  } catch {
+    throw new ErroProvedorIA("resposta_invalida", "O provedor retornou JSON inválido.");
+  }
+}
 export interface ResultadoModelo {
   content: string;
   model: string;
@@ -46,6 +94,7 @@ export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<Resul
       method: "POST",
       headers: { "Authorization": "Bearer " + config.apiKey, "Content-Type": "application/json" },
       signal: controller.signal,
+      redirect: "error",
       body: JSON.stringify({
         model: config.model, messages: mensagens, temperature: 0.75,
         max_tokens: config.maxTokens, response_format: { type: "json_object" },
@@ -55,7 +104,7 @@ export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<Resul
       await response.body?.cancel().catch(() => undefined);
       throw new ErroProvedorIA("indisponivel", "O provedor de IA recusou a solicitação (HTTP " + response.status + ").");
     }
-    const payload: unknown = await response.json().catch(() => null);
+    const payload = await lerJsonLimitado(response);
     if (!payload || typeof payload !== "object") {
       throw new ErroProvedorIA("resposta_invalida", "O provedor retornou uma resposta inválida.");
     }

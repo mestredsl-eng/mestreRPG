@@ -149,7 +149,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
             <label>Fatos que este NPC sabe (um por linha; somente fatos já confirmados)
               <textarea value={npcKnowledgeFactsText} onChange={(event) => setNpcKnowledgeFactsText(event.target.value)} rows={4} maxLength={6000} placeholder="Ex.: viu a testemunha entrar na taverna.\nEx.: recebeu uma carta do príncipe." />
             </label>
-            <p className="meta">No modo NPC, históricos, segredos do Mestre, resumos e memórias narrativas privadas são excluídos do contexto. O personagem só pode usar os fatos declarados aqui.</p>
+            <p className="meta">No modo NPC, nomes e resumos da campanha/sessão, históricos, segredos do Mestre e memórias narrativas privadas são excluídos. O personagem só recebe sua identidade, proveniência resumida e os fatos declarados aqui.</p>
           </>}
           <label>Instruções para a IA
             <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={5} minLength={10} maxLength={4000} required placeholder="Descreva o objetivo narrativo, o contexto e o tipo de resultado esperado..." />

@@ -171,3 +171,10 @@ Rascunhos aprovados não são publicados automaticamente nem mudam o estado do j
 ### Isolamento epistêmico dos NPCs
 
 No modo `npc`, o montador de contexto remove histórico de chat, resumos de campanha/sessão, conjunto de regras personalizado e memórias narrativas privadas. O modelo recebe apenas o identificador/nome do NPC, metadados de proveniência do motor `npc_memoria` (sem IDs de fonte ou conteúdo presumido) e fatos explicitamente informados pelo Mestre como conhecidos pelo personagem. Isso impede que segredos reservados do Mestre sejam usados como se o NPC os tivesse presenciado. Nos demais modos, o contexto Mestre-only permanece disponível após consentimento explícito.
+
+
+## Endurecimento complementar após CI verde
+
+A revisão pós-CI adicionou mais três proteções: (1) o modo NPC não transmite nome/sistema da campanha, título/número/resumo da sessão nem identificadores internos do personagem/fontes; recebe identidade mínima, canais de proveniência e fatos explicitamente conhecidos; (2) a resposta HTTP do provedor é lida em streaming com limite rígido de 128 KiB e redirects desabilitados; (3) a chamada externa não mantém lease durante a espera, mas a persistência adquire lease curto da campanha, impedindo escrita durante restauração e permitindo que a restauração aguarde uma escrita já iniciada.
+
+Essas alterações exigem nova execução de CI no novo HEAD; a execução integral anterior aprovada corresponde ao SHA anterior e não deve ser usada como evidência da nova revisão.

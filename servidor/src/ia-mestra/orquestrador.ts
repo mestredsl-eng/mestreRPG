@@ -46,7 +46,6 @@ export async function gerarPropostaNarrativa(
     edition: input.edition,
     tone: input.tone,
     request: input.prompt,
-    npcId: input.characterId ?? null,
     npcKnowledgeFacts: input.mode === "npc" ? input.npcKnowledgeFacts : [],
     context: contexto,
   };

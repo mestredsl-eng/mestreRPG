@@ -7,6 +7,7 @@ import { iaNarrativeItems, memberships } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, requirePapelAuth } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
+import { adquirirOperacaoCampanha } from "../lib/io.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { entradaGeracaoSchema, saidaNarrativaSchema } from "../ia-mestra/contratos.js";
 import { gerarPropostaNarrativa } from "../ia-mestra/orquestrador.js";
@@ -108,39 +109,55 @@ iaMestraRouter.post("/gerar", requirePapelAuth("mestre"), limiteGeracao, async (
       externalDataConsentAt: now.toISOString(),
     };
 
-    const persisted = db.transaction((tx) => {
-      const membership = tx.select({
-        role: memberships.role,
-        status: memberships.status,
-      }).from(memberships).where(and(
-        eq(memberships.campaignId, campaignId),
-        eq(memberships.userId, userId),
-      )).get();
-      if (!membership || membership.status !== "ativo" || membership.role !== "mestre") return false;
-      tx.insert(iaNarrativeItems).values({
-        id, campaignId, sessionId: input.sessionId ?? null, ownerId: userId,
-        kind: "rascunho", category: input.mode, title: generated.output.title,
-        content: JSON.stringify(generated.output), universe: input.universe, edition: input.edition,
-        status: "pendente", sourceRefs: [], metadata, version: 1,
-        approvedBy: null, approvedAt: null, createdAt: now, updatedAt: now,
-      }).run();
-      return true;
-    });
-
-    if (!persisted) {
-      res.status(403).json({ erro: "permissao_revogada", mensagem: "A permissão de Mestre foi removida durante a geração." });
+    // Não manter o lease durante a chamada externa ao modelo. Após a geração,
+    // adquirir um lease curto antes de gravar: se uma restauração começou,
+    // rejeita a gravação; se começar depois, ela aguarda esta operação terminar.
+    const liberarOperacao = adquirirOperacaoCampanha(campaignId);
+    if (!liberarOperacao) {
+      res.status(409).json({
+        erro: "campanha_em_restauracao",
+        mensagem: "A campanha está sendo restaurada. A proposta foi gerada, mas não foi persistida; tente novamente.",
+      });
       return;
     }
 
-    await audit(req, "ia_mestra.gerar", {
-      itemId: id, mode: input.mode, universe: input.universe, edition: input.edition,
-      model: generated.model, promptVersion: generated.promptVersion,
-      promptTokens: generated.promptTokens, completionTokens: generated.completionTokens,
-      costEstimateUsd,
-    }, { campaignId });
+    try {
+      const persisted = db.transaction((tx) => {
+        const membership = tx.select({
+          role: memberships.role,
+          status: memberships.status,
+        }).from(memberships).where(and(
+          eq(memberships.campaignId, campaignId),
+          eq(memberships.userId, userId),
+        )).get();
+        if (!membership || membership.status !== "ativo" || membership.role !== "mestre") return false;
+        tx.insert(iaNarrativeItems).values({
+          id, campaignId, sessionId: input.sessionId ?? null, ownerId: userId,
+          kind: "rascunho", category: input.mode, title: generated.output.title,
+          content: JSON.stringify(generated.output), universe: input.universe, edition: input.edition,
+          status: "pendente", sourceRefs: [], metadata, version: 1,
+          approvedBy: null, approvedAt: null, createdAt: now, updatedAt: now,
+        }).run();
+        return true;
+      });
 
-    const [item] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, id)).limit(1);
-    res.status(201).json({ item });
+      if (!persisted) {
+        res.status(403).json({ erro: "permissao_revogada", mensagem: "A permissão de Mestre foi removida durante a geração." });
+        return;
+      }
+
+      await audit(req, "ia_mestra.gerar", {
+        itemId: id, mode: input.mode, universe: input.universe, edition: input.edition,
+        model: generated.model, promptVersion: generated.promptVersion,
+        promptTokens: generated.promptTokens, completionTokens: generated.completionTokens,
+        costEstimateUsd,
+      }, { campaignId });
+
+      const [item] = await db.select().from(iaNarrativeItems).where(eq(iaNarrativeItems.id, id)).limit(1);
+      res.status(201).json({ item });
+    } finally {
+      liberarOperacao();
+    }
   } catch (error) {
     registrarErro(res, error);
   } finally {

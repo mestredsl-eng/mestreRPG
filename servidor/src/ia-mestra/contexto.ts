@@ -160,20 +160,18 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
 
   return {
     campanha: {
-      nome: campaign.name,
-      sistema: limitar(campaign.system, 180),
+      nome: input.mode === "npc" ? "" : campaign.name,
+      sistema: input.mode === "npc" ? "" : limitar(campaign.system, 180),
       descricao: input.mode === "npc" ? "" : limitar(campaign.description, 1200),
       resumo: input.mode === "npc" ? "" : limitar(campaign.summary, 3000),
     },
-    sessao: session ? (input.mode === "npc" ? {
-      numero: session.number,
-    } : {
+    sessao: input.mode === "npc" ? null : (session ? {
       numero: session.number,
       nome: session.name,
       estado: session.status,
       resumo: limitar(session.summary, 1800),
-    }) : null,
-    npcFoco: character,
+    } : null),
+    npcFoco: character ? { name: character.name } : null,
     // Só metadados de proveniência; não encaminha IDs nem infere conteúdo-fonte.
     fontesConhecidasPeloNpc: npcKnowledgeSources.map((source) => ({
       canal: source.canal,

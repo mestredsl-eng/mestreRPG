@@ -89,3 +89,10 @@ A implementação oferece uma primeira fatia funcional e privada. Não equivale 
 ## Isolamento de conhecimento no modo NPC
 
 A criação/atuação de NPC usa contexto epistêmico separado: não carrega mensagens, resumos, memórias narrativas do Mestre nem definições personalizadas da campanha. A IA só recebe fatos declarados explicitamente pelo Mestre no campo de fatos conhecidos. A tabela `npc_memoria` é reaproveitada apenas para a proveniência (canal/confiança/data); seu identificador de fonte e conteúdo não recuperado nunca são tratados como conhecimento do NPC.
+
+
+## Endurecimento complementar após CI verde
+
+A revisão pós-CI adicionou mais três proteções: (1) o modo NPC não transmite nome/sistema da campanha, título/número/resumo da sessão nem identificadores internos do personagem/fontes; recebe identidade mínima, canais de proveniência e fatos explicitamente conhecidos; (2) a resposta HTTP do provedor é lida em streaming com limite rígido de 128 KiB e redirects desabilitados; (3) a chamada externa não mantém lease durante a espera, mas a persistência adquire lease curto da campanha, impedindo escrita durante restauração e permitindo que a restauração aguarde uma escrita já iniciada.
+
+Essas alterações exigem nova execução de CI no novo HEAD; a execução integral anterior aprovada corresponde ao SHA anterior e não deve ser usada como evidência da nova revisão.

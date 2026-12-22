@@ -274,6 +274,10 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   assert.equal(promptEnviado.includes("FATO PÚBLICO: a testemunha chegou."), false);
   assert.equal(promptEnviado.includes("SEGREDO DO MESTRE: o arquivo está sob a igreja."), false);
   assert.equal(promptEnviado.includes("CONVERSA PRIVADA: plano secreto do jogador."), false);
+  assert.equal(promptEnviado.includes("Campanha IA"), false);
+  assert.equal(promptEnviado.includes("Uma cidade isolada e um segredo antigo."), false);
+  assert.equal(promptEnviado.includes("A primeira noite"), false);
+  assert.equal(promptEnviado.includes("npc-ia-main"), false);
   assert.equal(promptEnviado.includes("source-123"), false);
   assert.ok(promptEnviado.includes("presenciou"));
   assert.ok(promptEnviado.includes("A arquivista viu a testemunha entrar na taverna."));
