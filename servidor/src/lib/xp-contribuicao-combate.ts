@@ -178,7 +178,9 @@ export function resumirContribuicaoCombate(
   }
 
   const resolucoesBrutas = Array.isArray(resolucoesEntrada) ? resolucoesEntrada : [];
-  const resolucoesLidas = resolucoesBrutas.length;
+  const resolucoesLidas = Array.isArray(resolucoesEntrada)
+    ? resolucoesEntrada.length
+    : resolucoesEntrada == null ? 0 : 1;
   const resolucoes = resolucoesBrutas.map(objeto).filter((x): x is Objeto => !!x);
   const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
@@ -208,7 +210,9 @@ export function resumirContribuicaoCombate(
   let resolucoesComRequestDivergente = 0;
   // Entradas que não são objetos não podem ser silenciosamente descartadas:
   // isso faria um recorte incompleto parecer uma evidência completa.
-  let resolucoesInvalidas = resolucoesLidas - resolucoes.length;
+  let resolucoesInvalidas = Array.isArray(resolucoesEntrada)
+    ? resolucoesLidas - resolucoes.length
+    : resolucoesEntrada == null ? 0 : 1;
   let acumuladosForaIntervalo = 0;
 
   for (const resolucao of resolucoes) {
