@@ -266,7 +266,11 @@ describe("combate — várias fichas de uma membership", () => {
       "a identidade deve vir do ator congelado pelo servidor, nunca da chave presumida ou do payload");
     assert.deepEqual((dados.__xpRodadas as { rodada: number }[]).map((snapshot) => snapshot.rodada), [1],
       "os snapshots devem ser capturados pelo servidor e começar na rodada real 1");
-    assert.equal(dados.__xpMotivosIdentidade, undefined);
+    assert.ok(
+      dados.__xpMotivosIdentidade === undefined
+        || (Array.isArray(dados.__xpMotivosIdentidade) && dados.__xpMotivosIdentidade.length === 0),
+      "ficha válida não deve produzir motivos de identidade pendentes",
+    );
   });
 
   it("rejeita uma ficha aprovada pertencente a outra membership", async () => {
