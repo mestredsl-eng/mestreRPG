@@ -439,12 +439,10 @@ export function resumirContribuicaoCombate(
       || !Number.isSafeInteger(resumoRodada.danoAplicado + danoEfetivo)
       || !Number.isSafeInteger(resumoRodada.danoAbsorvido + danoAbsorvidoEfetivo)
       || !Number.isSafeInteger(resumoRodada.municaoConsumida + (consumoMunicao?.quantidade as number ?? 0))
-      || (!ataqueEntreJogadores && (
-        !Number.isSafeInteger((metricas.get(atacanteId)?.municaoConsumida ?? 0) + (consumoMunicao?.quantidade as number ?? 0))
-        || (consumoMunicao !== null && !Number.isSafeInteger(
-          (metricas.get(atacanteId)?.municoesPorTipo[consumoMunicao.tipo as string] ?? 0)
-            + (consumoMunicao.quantidade as number),
-        ))
+      || !Number.isSafeInteger((metricas.get(atacanteId)?.municaoConsumida ?? 0) + (consumoMunicao?.quantidade as number ?? 0))
+      || (consumoMunicao !== null && !Number.isSafeInteger(
+        (metricas.get(atacanteId)?.municoesPorTipo[consumoMunicao.tipo as string] ?? 0)
+          + (consumoMunicao.quantidade as number),
       ))) {
       acumuladosForaIntervalo++;
       continue;
@@ -471,12 +469,8 @@ export function resumirContribuicaoCombate(
     resumoRodada.danoAbsorvido += danoAbsorvidoEfetivo;
     const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
     const nomeAlvo = texto(alvo?.nome) ?? alvoId;
-    const metricaAtacante = ataqueEntreJogadores
-      ? null
-      : adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
-    const metricaAlvo = ataqueEntreJogadores
-      ? null
-      : adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
+    const metricaAtacante = adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
+    const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
 
     if (metricaAtacante) {
       metricaAtacante.ataquesRegistrados++;
@@ -485,9 +479,10 @@ export function resumirContribuicaoCombate(
       if (resultado.sucesso === true && !esquivaSemDano) metricaAtacante.ataquesBemSucedidos++;
       metricaAtacante.etapasD10 += testes.length;
       metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
-      if ((danoFinal as number) > 0) {
+      if (!ataqueEntreJogadores && (danoFinal as number) > 0) {
         // O delta do HP prevalece sobre dano bruto/final; o alvo pode ter
-        // menos HP restante do que o dano rolado.
+        // menos HP restante do que o dano rolado. Dano PvP permanece factual
+        // na rodada, mas nunca vira contribuição ofensiva premiável.
         metricaAtacante.danoAplicado += danoEfetivo;
       }
       if (consumoMunicao) {
@@ -499,14 +494,16 @@ export function resumirContribuicaoCombate(
       }
     }
     if (metricaAlvo) {
-      if ((danoFinal as number) > 0) {
-        // Dano recebido só compõe defesa de XP quando o ataque não veio
-        // de outro personagem jogador; PvP é excluído acima.
+      if (!ataqueEntreJogadores && (danoFinal as number) > 0) {
+        // Dano recebido só compõe defesa de XP em combate contra NPC;
+        // dano PvP continua factual na rodada, sem ser premiável.
         metricaAlvo.danoRecebido += danoEfetivo;
       }
       // Só a parcela de dano bruto efetivamente cancelada conta como
       // contribuição defensiva; proteção excedente não gera XP extra.
-      if (danoAbsorvidoEfetivo > 0) metricaAlvo.danoAbsorvido += danoAbsorvidoEfetivo;
+      if (!ataqueEntreJogadores && danoAbsorvidoEfetivo > 0) {
+        metricaAlvo.danoAbsorvido += danoAbsorvidoEfetivo;
+      }
       if (testeDefesa) {
         metricaAlvo.defesasTentadas++;
         metricaAlvo.etapasD10Defesa++;
