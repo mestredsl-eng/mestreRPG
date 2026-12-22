@@ -87,6 +87,7 @@ function FormularioAcaoLivreEncontro({
   const [characterId, setCharacterId] = useState("");
   const [categoria, setCategoria] = useState("combate");
   const [descricao, setDescricao] = useState("");
+  const [momentoCriticoConfirmado, setMomentoCriticoConfirmado] = useState(false);
   const [salvando, setSalvando] = useState(false);
   const participantes = encontro.participantes ?? [];
   const elegiveis = personagens.filter((personagem) =>
@@ -119,9 +120,11 @@ function FormularioAcaoLivreEncontro({
         characterId,
         categoria,
         descricao: descricao.trim(),
+        momentoCriticoConfirmado,
       });
       aoAtualizado(resposta.encontro);
       setDescricao("");
+      setMomentoCriticoConfirmado(false);
     } catch (erro) {
       aoErro(erro instanceof Error ? erro.message : "Não foi possível registrar a ação livre.");
     } finally {
@@ -149,10 +152,15 @@ function FormularioAcaoLivreEncontro({
           {CATEGORIAS_ACAO.map((item) => <option key={item.valor} value={item.valor}>{item.rotulo}</option>)}
         </select>
       </label>
-      <label>Descrição / confirmação do Mestre
+      <label>Descrição / justificativa do Mestre
         <textarea value={descricao} maxLength={500} rows={2}
           onChange={(e) => setDescricao(e.target.value)}
           placeholder="Ex.: puxou um aliado para trás da cobertura e fechou a passagem." required />
+      </label>
+      <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+        <input type="checkbox" checked={momentoCriticoConfirmado}
+          onChange={(e) => setMomentoCriticoConfirmado(e.target.checked)} />
+        Momento crítico (a descrição será usada como justificativa)
       </label>
       <button type="submit" disabled={salvando || elegiveis.length === 0 || !characterId || descricao.trim().length < 3}>
         {salvando ? "Registrando…" : "Confirmar ação livre"}
