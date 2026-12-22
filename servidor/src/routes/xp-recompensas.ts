@@ -1,5 +1,5 @@
 import { Router, type Response } from "express";
-import { and, desc, eq, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
@@ -47,6 +47,35 @@ function resolucoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect):
     .orderBy(combatEncounterResolutions.sequence)
     .all();
   return combinarResolucoesEncontro(encontro.data, linhas);
+}
+
+/** Lê o histórico dos encontros da página em lotes, evitando uma consulta por
+ * NPC/desafio e respeitando o limite de parâmetros do SQLite. */
+function resolucoesDosEncontrosNoDb(
+  encontros: readonly (typeof combatEncounters.$inferSelect)[],
+): Map<string, unknown> {
+  const ids = encontros.map((encontro) => encontro.id);
+  const linhasPorEncontro = new Map<string, Array<{ payload: unknown }>>();
+  for (let inicio = 0; inicio < ids.length; inicio += 900) {
+    const lote = ids.slice(inicio, inicio + 900);
+    const linhas = db.select({
+      encounterId: combatEncounterResolutions.encounterId,
+      sequence: combatEncounterResolutions.sequence,
+      payload: combatEncounterResolutions.payload,
+    }).from(combatEncounterResolutions)
+      .where(inArray(combatEncounterResolutions.encounterId, lote))
+      .orderBy(asc(combatEncounterResolutions.encounterId), asc(combatEncounterResolutions.sequence))
+      .all();
+    for (const linha of linhas) {
+      const existentes = linhasPorEncontro.get(linha.encounterId) ?? [];
+      existentes.push({ payload: linha.payload });
+      linhasPorEncontro.set(linha.encounterId, existentes);
+    }
+  }
+  return new Map(encontros.map((encontro) => [
+    encontro.id,
+    combinarResolucoesEncontro(encontro.data, linhasPorEncontro.get(encontro.id) ?? []),
+  ]));
 }
 
 function resolucoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelect): unknown {
@@ -542,21 +571,36 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
   const temMais = linhas.length > limite;
   const encontros = linhas.slice(0, limite);
   const ultimo = encontros[encontros.length - 1];
+  const resolucoesPorEncontro = resolucoesDosEncontrosNoDb(encontros);
+  const idsNpcs = Array.from(new Set(encontros.flatMap((encontro) =>
+    participantesDoSnapshot(encontro.participantes)
+      .filter((participante) => participante.tipo === "npc")
+      .map((participante) => participante.refId),
+  )));
+  const npcs: (typeof characters.$inferSelect)[] = [];
+  for (let inicio = 0; inicio < idsNpcs.length; inicio += 900) {
+    const lote = idsNpcs.slice(inicio, inicio + 900);
+    npcs.push(...db.select().from(characters).where(and(
+      eq(characters.campaignId, campaignId),
+      eq(characters.isNpc, true),
+      inArray(characters.id, lote),
+    )).all());
+  }
+  const npcPorId = new Map(npcs.map((npc) => [npc.id, npc]));
   const itens = encontros.map((encontro) => {
     const snapshot = participantesDoSnapshot(encontro.participantes);
+    const resolucoes = resolucoesPorEncontro.get(encontro.id);
     const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
-      const npc = db.select().from(characters).where(and(
-        eq(characters.id, p.refId),
-        eq(characters.campaignId, campaignId),
-        eq(characters.isNpc, true),
-      )).limit(1).get();
+      const npc = npcPorId.get(p.refId);
       if (!npc) return [];
       const tier = tierNpc(npc.data);
       return tier ? [{
         characterId: npc.id,
         nome: npc.name,
         tier,
-        derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro),
+        derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(
+          npc.data, npc.id, encontro, resolucoes,
+        ),
       }] : [];
     });
     const proposta = propostaDoEncontro(encontro.data);
