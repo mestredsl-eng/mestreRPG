@@ -156,14 +156,46 @@ describe("combate — várias fichas de uma membership", () => {
     );
     assert.equal(encontro.data.__xpRodadas[0].rodada, 1);
 
+    // Simula a proveniência que o restaurador grava para um backup externo.
+    // Nenhuma mutação genérica do combate pode apagar esse marcador.
+    const criadoNoBanco = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontro.id)).get();
+    assert.ok(criadoNoBanco);
+    const dataOriginal = criadoNoBanco.data as Record<string, unknown>;
+    db.update(schema.combatEncounters).set({
+      data: { ...dataOriginal, __xpEvidenciaImportadaNaoVerificada: true },
+    }).where(eq(schema.combatEncounters.id, encontro.id)).run();
+
+    const tentativaRemoverMarcador = await requisicao(
+      "POST",
+      base + "/" + encontro.id + "/turno",
+      { acao: "avancar", data: { __xpEvidenciaImportadaNaoVerificada: false } },
+    );
+    assert.equal(tentativaRemoverMarcador.status, 400,
+      "o schema strict do turno deve rejeitar payload genérico de data");
+    const aposPayloadHostil = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontro.id)).get();
+    assert.equal(
+      (aposPayloadHostil?.data as Record<string, unknown>).__xpEvidenciaImportadaNaoVerificada,
+      true,
+    );
+
     const primeiroAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
     assert.equal(primeiroAvanco.status, 200, await primeiroAvanco.clone().text());
-    assert.equal((await primeiroAvanco.json() as { encontro: { rodada: number } }).encontro.rodada, 1);
+    const corpoPrimeiroAvanco = await primeiroAvanco.json() as {
+      encontro: { rodada: number; data: Record<string, unknown> };
+    };
+    assert.equal(corpoPrimeiroAvanco.encontro.rodada, 1);
+    assert.equal(corpoPrimeiroAvanco.encontro.data.__xpEvidenciaImportadaNaoVerificada, true,
+      "a mutação autorizada do Mestre precisa preservar a proveniência");
     const segundoAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
     assert.equal(segundoAvanco.status, 200, await segundoAvanco.clone().text());
     const rodadaSeguinte = await segundoAvanco.json() as {
-      encontro: { rodada: number; data: { __xpRodadas: { rodada: number; completa: boolean; motivosIncompletude: string[] }[] } };
+      encontro: { rodada: number; data: Record<string, unknown> & {
+        __xpRodadas: { rodada: number; completa: boolean; motivosIncompletude: string[] }[];
+      } };
     };
+    assert.equal(rodadaSeguinte.encontro.data.__xpEvidenciaImportadaNaoVerificada, true);
     assert.equal(rodadaSeguinte.encontro.rodada, 2);
     assert.deepEqual(rodadaSeguinte.encontro.data.__xpRodadas.map((snapshot) => snapshot.rodada), [1, 2]);
     assert.ok(!rodadaSeguinte.encontro.data.__xpRodadas[1].completa,
