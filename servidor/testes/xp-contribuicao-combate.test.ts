@@ -978,6 +978,19 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     ...overrides,
   });
 
+  const acaoLivreValida = (overrides: Record<string, unknown> = {}) => ({
+    requestId: "acao-livre:encontro-1:livre-1",
+    hash: "hash-acao-livre",
+    atorId: "membership-j1",
+    characterId: "char-j1",
+    tipo: "acao_livre",
+    categoria: "combate",
+    descricao: "Fechou a passagem para proteger os aliados.",
+    justificativaMestre: "Fechou a passagem para proteger os aliados.",
+    estado: "decidida", rodada: 1, em: "2026-12-14T12:03:00.000Z",
+    ...overrides,
+  });
+
   it("aceita resoluções e ações dentro do período e das rodadas do encontro", () => {
     const resumoAtaque = resumirContribuicaoCombate(
       participantes,
@@ -995,6 +1008,34 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumoAtaque.resolucoesContadas, 1);
     assert.equal(resumoMovimento.completa, true);
     assert.equal(resumoMovimento.acoesContadas, 1);
+  });
+
+  it("conta ação livre confirmada pelo Mestre como quantidade, sem inventar impacto", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [], [acaoLivreValida()], contextoEncontroXp);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesContadas, 1);
+    assert.equal(jogador?.acoesLivres, 1);
+    assert.equal(jogador?.acoesPorCategoria.combate, 1);
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(jogador?.danoAbsorvido, 0);
+    assert.equal(jogador?.curaAplicada, 0);
+    assert.equal(rodada?.acoesLivres, 1);
+    assert.equal(rodada?.acoesPorCategoria.combate, 1);
+  });
+
+  it("rejeita ação livre sem descrição, confirmação, categoria ou prefixo", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [], [
+      acaoLivreValida({ descricao: "" }),
+      acaoLivreValida({ justificativaMestre: undefined }),
+      acaoLivreValida({ categoria: "inexistente" }),
+      acaoLivreValida({ requestId: "teste:acao-livre-4" }),
+    ], contextoEncontroXp);
+    assert.equal(resumo.completa, false);
+    assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
+    assert.equal(resumo.acoesInvalidas, 4);
+    assert.equal(resumo.acoesContadas, 0);
   });
 
   const acaoTesteComAlvos = (overrides: Record<string, unknown> = {}) => ({

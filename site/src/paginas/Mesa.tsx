@@ -70,6 +70,97 @@ interface Props {
   campanha: CampanhaResumo | null;
 }
 
+
+function FormularioAcaoLivreEncontro({
+  campaignId,
+  encontro,
+  personagens,
+  aoAtualizado,
+  aoErro,
+}: {
+  campaignId: string;
+  encontro: EncontroCombateMesa;
+  personagens: PersonagemResumo[];
+  aoAtualizado: (encontro: EncontroCombateMesa) => void;
+  aoErro: (mensagem: string) => void;
+}) {
+  const [characterId, setCharacterId] = useState("");
+  const [categoria, setCategoria] = useState("combate");
+  const [descricao, setDescricao] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const participantes = encontro.participantes ?? [];
+  const elegiveis = personagens.filter((personagem) =>
+    personagem.status !== "arquivado" && participantes.some((participante) =>
+      personagem.isNpc
+        ? participante.tipo === "npc" && participante.refId === personagem.id
+          && participante.atorId === "npc:" + personagem.id
+        : !personagem.isNpc && !!personagem.membershipId
+          && participante.tipo === "jogador"
+          && participante.refId === personagem.membershipId
+          && participante.characterId === personagem.id,
+    ),
+  );
+
+  const registrar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (salvando) return;
+    if (!elegiveis.some((personagem) => personagem.id === characterId)) {
+      aoErro("Selecione uma ficha participante deste encontro.");
+      return;
+    }
+    if (descricao.trim().length < 3) {
+      aoErro("Descreva a ação tática livre (mínimo de 3 caracteres).");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const resposta = await api.registrarAcaoLivreCombate(campaignId, encontro.id, {
+        requestId: crypto.randomUUID(),
+        characterId,
+        categoria,
+        descricao: descricao.trim(),
+      });
+      aoAtualizado(resposta.encontro);
+      setDescricao("");
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível registrar a ação livre.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <form className="formulario lista-meta" onSubmit={(e) => void registrar(e)}
+      style={{ borderTop: "1px solid var(--borda, #8885)", marginTop: 8, paddingTop: 8 }}>
+      <strong>Registrar ação tática livre — rodada {encontro.rodada}</strong>
+      <p className="meta">Use quando uma ação legítima do personagem não exigir D10. O registro conta participação, mas não presume dano, cura nem efeito mecânico.</p>
+      <label>Ficha participante
+        <select value={characterId} onChange={(e) => setCharacterId(e.target.value)} required>
+          <option value="">Selecione a ficha</option>
+          {elegiveis.map((personagem) => (
+            <option key={personagem.id} value={personagem.id}>
+              {personagem.isNpc ? "NPC" : "Jogador"} · {personagem.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>Categoria
+        <select value={categoria} onChange={(e) => setCategoria(e.target.value)} required>
+          {CATEGORIAS_ACAO.map((item) => <option key={item.valor} value={item.valor}>{item.rotulo}</option>)}
+        </select>
+      </label>
+      <label>Descrição / confirmação do Mestre
+        <textarea value={descricao} maxLength={500} rows={2}
+          onChange={(e) => setDescricao(e.target.value)}
+          placeholder="Ex.: puxou um aliado para trás da cobertura e fechou a passagem." required />
+      </label>
+      <button type="submit" disabled={salvando || elegiveis.length === 0 || !characterId || descricao.trim().length < 3}>
+        {salvando ? "Registrando…" : "Confirmar ação livre"}
+      </button>
+    </form>
+  );
+}
+
 function PainelEncontrosCombate({
   campaignId,
   personagens,
@@ -222,6 +313,7 @@ function PainelEncontrosCombate({
                   : " · Sem turno definido"}
               </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
+              {encontro.estado === "ativo" && <FormularioAcaoLivreEncontro campaignId={campaignId} encontro={encontro} personagens={personagens} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
               <div className="linha linha-botoes">
                 <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
                   onClick={() => void atualizarTurno(encontro, "voltar")}>Voltar turno</button>

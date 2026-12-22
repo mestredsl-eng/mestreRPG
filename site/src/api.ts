@@ -214,6 +214,7 @@ export interface MetricasObservadasXp {
   esquivasBemSucedidas: number;
   testesAcao: number;
   testesAcaoBemSucedidos: number;
+  acoesLivres: number;
   acoesPorCategoria: Record<string, number>;
   sucessosPorCategoria: Record<string, number>;
   acoesObjetivoD10ComSucesso: number;
@@ -338,7 +339,7 @@ export interface EvidenciaEncontroXp {
   rodadasNecessarias: number[];
   evidenciaPorRodada: {
     rodada: number; ataques: number; defesas: number; testesAcao: number;
-    testesAcaoBemSucedidos: number; acoesPorCategoria: Record<string, number>;
+    testesAcaoBemSucedidos: number; acoesLivres: number; acoesPorCategoria: Record<string, number>;
     sucessosPorCategoria: Record<string, number>;
     movimentos: number; etapasD10: number;
     danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
@@ -889,6 +890,11 @@ export const api = {
     acao: "avancar" | "voltar" | "definir"; indice?: number;
   }) => requisicao<{ encontro: EncontroCombateMesa }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/turno`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  registrarAcaoLivreCombate: (cid: string, encontroId: string, dados: {
+    requestId: string; characterId: string; categoria: string; descricao: string;
+  }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
     { method: "POST", body: JSON.stringify(dados) }),
   encerrarEncontroCombate: (cid: string, encontroId: string, requestId: string) =>
     requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
