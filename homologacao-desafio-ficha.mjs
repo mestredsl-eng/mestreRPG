@@ -840,13 +840,13 @@ try {
   // Corrida: uma segunda página de NPC fica pendente enquanto o Mestre
   // troca para Jogador. A resposta antiga precisa ser descartada e a nova
   // lista de NPCs deve continuar permitindo carregar a página seguinte.
-  let liberarPaginaObsoleta: (() => void) | null = null;
-  let sinalizarPaginaObsoleta: (() => void) | null = null;
+  let liberarPaginaObsoleta = null;
+  let sinalizarPaginaObsoleta = null;
   let interceptarUmaPagina = true;
-  const paginaObsoletaInterceptada = new Promise<void>((resolve) => {
+  const paginaObsoletaInterceptada = new Promise((resolve) => {
     sinalizarPaginaObsoleta = resolve;
   });
-  const gatePaginaObsoleta = new Promise<void>((resolve) => {
+  const gatePaginaObsoleta = new Promise((resolve) => {
     liberarPaginaObsoleta = resolve;
   });
   const rotaPaginaNpc = new RegExp(String.raw`/campaigns/${ids.camp}/characters\?.*tipo=npc.*cursor=`);
