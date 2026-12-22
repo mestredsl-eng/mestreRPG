@@ -18,6 +18,7 @@ export const entradaGeracaoSchema = z.object({
   prompt: z.string().trim().min(10).max(4000),
   sessionId: z.string().trim().min(1).max(100).optional(),
   characterId: z.string().trim().min(1).max(100).optional(),
+  npcKnowledgeFacts: z.array(z.string().trim().min(1).max(500)).max(12).default([]),
   universe: z.enum(universosNarrativos).default("original"),
   edition: z.enum(edicoesNarrativas).default("original"),
   tone: z.string().trim().max(80).default("sombrio, imersivo e coerente"),
@@ -36,6 +37,9 @@ export const entradaGeracaoSchema = z.object({
   }
   if (value.universe === "werewolf_the_apocalypse" && !werewolf) {
     ctx.addIssue({ code: "custom", path: ["edition"], message: "Selecione uma edição de Lobisomem compatível." });
+  }
+  if (value.mode !== "npc" && value.npcKnowledgeFacts.length > 0) {
+    ctx.addIssue({ code: "custom", path: ["npcKnowledgeFacts"], message: "Fatos conhecidos são aceitos somente no modo NPC." });
   }
   if (value.mode === "npc" && !value.characterId) {
     ctx.addIssue({ code: "custom", path: ["characterId"], message: "Informe o NPC da campanha para preservar seu conhecimento individual." });

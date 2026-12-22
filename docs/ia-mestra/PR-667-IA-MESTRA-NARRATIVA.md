@@ -166,3 +166,8 @@ A implementação exige dois opt-ins para envio externo: configuração do opera
 Rascunhos aprovados não são publicados automaticamente nem mudam o estado do jogo. A memória narrativa é privada por Mestre e separada de `npc_memoria`, timeline e diário. Os registros IA são deliberadamente excluídos do pacote JSON de campanha nesta fase para não propagar segredos privados.
 
 **Ainda não equivale ao escopo final da IA Mestra:** condução autônoma em tempo real, publicação para jogadores, aplicação de consequências pelos serviços de domínio, recuperação documental/RAG de material licenciado, limite financeiro global, portabilidade de memória entre campanhas e homologação independente continuam dependentes de fases e validações próprias. A PR deve permanecer Draft até CI, homologação e revisão independente concluídas.
+
+
+### Isolamento epistêmico dos NPCs
+
+No modo `npc`, o montador de contexto remove histórico de chat, resumos de campanha/sessão, conjunto de regras personalizado e memórias narrativas privadas. O modelo recebe apenas o identificador/nome do NPC, metadados de proveniência do motor `npc_memoria` (sem IDs de fonte ou conteúdo presumido) e fatos explicitamente informados pelo Mestre como conhecidos pelo personagem. Isso impede que segredos reservados do Mestre sejam usados como se o NPC os tivesse presenciado. Nos demais modos, o contexto Mestre-only permanece disponível após consentimento explícito.

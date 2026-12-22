@@ -144,7 +144,7 @@ export interface IAMestraItem {
 }
 export interface IAMestraGeracao {
   mode: "campanha" | "enredo" | "cena" | "npc" | "rumor" | "pista" | "consequencia" | "resumo" | "desfecho";
-  prompt: string; sessionId?: string; characterId?: string;
+  prompt: string; sessionId?: string; characterId?: string; npcKnowledgeFacts?: string[];
   universe: "vampire_the_masquerade" | "werewolf_the_apocalypse" | "original";
   edition: "V3" | "Revised" | "V20" | "V5" | "W20" | "W5" | "original";
   tone?: string; consent: true;

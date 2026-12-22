@@ -84,3 +84,8 @@ Base: `/api/campaigns/:campaignId/ia-mestra`
 A CI agora inclui o teste `test:ia-mestra`, além do build/TypeScript e das verificações oficiais de migrations. O resultado do pipeline desta atualização precisa ser consultado antes de declarar a PR pronta.
 
 A implementação oferece uma primeira fatia funcional e privada. Não equivale à IA Mestra completa prevista nas fases avançadas; credenciais/modelo e homologação real do provedor ainda precisam existir no ambiente de execução. Revisão independente também permanece necessária antes de retirar o Draft ou fazer merge.
+
+
+## Isolamento de conhecimento no modo NPC
+
+A criação/atuação de NPC usa contexto epistêmico separado: não carrega mensagens, resumos, memórias narrativas do Mestre nem definições personalizadas da campanha. A IA só recebe fatos declarados explicitamente pelo Mestre no campo de fatos conhecidos. A tabela `npc_memoria` é reaproveitada apenas para a proveniência (canal/confiança/data); seu identificador de fonte e conteúdo não recuperado nunca são tratados como conhecimento do NPC.

@@ -23,6 +23,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   const [prompt, setPrompt] = useState("");
   const [sessionId, setSessionId] = useState("");
   const [characterId, setCharacterId] = useState("");
+  const [npcKnowledgeFactsText, setNpcKnowledgeFactsText] = useState("");
   const [universe, setUniverse] = useState<IAMestraGeracao["universe"]>("original");
   const [edition, setEdition] = useState<IAMestraGeracao["edition"]>("original");
   const [tone, setTone] = useState("sombrio, imersivo e coerente");
@@ -63,6 +64,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
         mode, prompt: prompt.trim(), universe, edition, tone: tone.trim(), consent: true,
         ...(sessionId.trim() ? { sessionId: sessionId.trim() } : {}),
         ...(characterId.trim() ? { characterId: characterId.trim() } : {}),
+        ...(mode === "npc" ? { npcKnowledgeFacts: npcKnowledgeFactsText.split(/\r?\n/).map((fact) => fact.trim()).filter(Boolean).slice(0, 12) } : {}),
       };
       const response = await api.iaMestraGerar(campaignId, payload);
       setPrompt(""); setConsent(false);
@@ -142,7 +144,13 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
           </label>
           <label>Tom narrativo<input value={tone} onChange={(event) => setTone(event.target.value)} maxLength={80} /></label>
           <label>ID da sessão (opcional; deve pertencer a esta campanha)<input value={sessionId} onChange={(event) => setSessionId(event.target.value)} maxLength={100} /></label>
-          {mode === "npc" && <label>ID do NPC desta campanha<input value={characterId} onChange={(event) => setCharacterId(event.target.value)} maxLength={100} required /></label>}
+          {mode === "npc" && <>
+            <label>ID do NPC desta campanha<input value={characterId} onChange={(event) => setCharacterId(event.target.value)} maxLength={100} required /></label>
+            <label>Fatos que este NPC sabe (um por linha; somente fatos já confirmados)
+              <textarea value={npcKnowledgeFactsText} onChange={(event) => setNpcKnowledgeFactsText(event.target.value)} rows={4} maxLength={6000} placeholder="Ex.: viu a testemunha entrar na taverna.\nEx.: recebeu uma carta do príncipe." />
+            </label>
+            <p className="meta">No modo NPC, históricos, segredos do Mestre, resumos e memórias narrativas privadas são excluídos do contexto. O personagem só pode usar os fatos declarados aqui.</p>
+          </>}
           <label>Instruções para a IA
             <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} rows={5} minLength={10} maxLength={4000} required placeholder="Descreva o objetivo narrativo, o contexto e o tipo de resultado esperado..." />
           </label>
@@ -150,7 +158,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
             <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
             Autorizo o envio deste pedido e do contexto permitido da campanha ao provedor de IA configurado no servidor.
           </label>
-          <p className="meta">O contexto inclui dados da campanha, regras ativas, mensagens públicas/do Mestre e memórias narrativas aprovadas. Mensagens privadas entre jogadores e logs de auditoria são excluídos. Não inclua dados pessoais desnecessários.</p>
+          <p className="meta">{mode === "npc" ? "No modo NPC, o contexto é limitado à identidade do personagem e aos fatos que você declarar explicitamente. Históricos e segredos do Mestre são excluídos." : "Nos demais modos, o contexto inclui dados da campanha, regras ativas, mensagens públicas/do Mestre e memórias narrativas aprovadas. Mensagens privadas entre jogadores e logs de auditoria são excluídos."} Não inclua dados pessoais desnecessários.</p>
           <div className="linha">
             <button type="submit" disabled={loading || prompt.trim().length < 10 || !consent}>{loading ? "Gerando proposta..." : "Gerar proposta privada"}</button>
             <span className="meta">4.000 caracteres · 6 gerações/hora por padrão · até duas simultâneas.</span>

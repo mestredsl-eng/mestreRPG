@@ -89,9 +89,10 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
     )).orderBy(desc(npcMemoria.adquiridoEm)).limit(30);
   }
 
-  // Mensagens privadas entre jogadores são excluídas antes de compor o prompt.
-  const visibilidadesPermitidas = ["publica", "sistema", "mestre"];
-  const mensagens = await db.select({
+  // A geração geral é Mestre-only e pode usar contexto reservado após consentimento.
+  // No modo NPC, contexto do Mestre não é conhecimento do personagem: não carregamos
+  // histórico de chat, resumos, memórias narrativas privadas nem regras personalizadas.
+  const mensagens = input.mode === "npc" ? [] : await db.select({
     kind: chatMessages.kind,
     content: chatMessages.content,
     visibility: chatMessages.visibility,
@@ -100,20 +101,20 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
     ? and(
       eq(chatMessages.campaignId, campaignId),
       eq(chatMessages.sessionId, input.sessionId),
-      inArray(chatMessages.visibility, visibilidadesPermitidas),
+      inArray(chatMessages.visibility, ["publica", "sistema", "mestre"]),
     )
     : and(
       eq(chatMessages.campaignId, campaignId),
-      inArray(chatMessages.visibility, visibilidadesPermitidas),
+      inArray(chatMessages.visibility, ["publica", "sistema", "mestre"]),
     )
   ).orderBy(desc(chatMessages.createdAt)).limit(20);
 
-  const [activeRules] = await db.select({
+  const activeRules = input.mode === "npc" ? null : (await db.select({
     id: ruleSets.id, name: ruleSets.name, version: ruleSets.version,
   }).from(ruleSets).where(and(
     eq(ruleSets.campaignId, campaignId),
     eq(ruleSets.isActive, true),
-  )).limit(1);
+  )).limit(1))[0] ?? null;
 
   const definitions = activeRules
     ? await db.select({
@@ -125,7 +126,7 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
     }).from(ruleDefinitions).where(eq(ruleDefinitions.ruleSetId, activeRules.id)).limit(40)
     : [];
 
-  const memories = await db.select({
+  const memories = input.mode === "npc" ? [] : await db.select({
     title: iaNarrativeItems.title,
     content: iaNarrativeItems.content,
     universe: iaNarrativeItems.universe,
@@ -161,23 +162,25 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
     campanha: {
       nome: campaign.name,
       sistema: limitar(campaign.system, 180),
-      descricao: limitar(campaign.description, 1200),
-      resumo: limitar(campaign.summary, 3000),
+      descricao: input.mode === "npc" ? "" : limitar(campaign.description, 1200),
+      resumo: input.mode === "npc" ? "" : limitar(campaign.summary, 3000),
     },
-    sessao: session ? {
+    sessao: session ? (input.mode === "npc" ? {
+      numero: session.number,
+    } : {
       numero: session.number,
       nome: session.name,
       estado: session.status,
       resumo: limitar(session.summary, 1800),
-    } : null,
+    }) : null,
     npcFoco: character,
+    // Só metadados de proveniência; não encaminha IDs nem infere conteúdo-fonte.
     fontesConhecidasPeloNpc: npcKnowledgeSources.map((source) => ({
-      tipo: source.fonteTipo,
-      referencia: source.fonteId,
       canal: source.canal,
       confianca: source.confianca,
       adquiridoEm: source.adquiridoEm.toISOString(),
     })),
+    fatosExplicitamenteConhecidosPeloNpc: input.mode === "npc" ? input.npcKnowledgeFacts : [],
     conjuntoRegras: activeRules ? {
       nome: activeRules.name, versao: activeRules.version, definicoes: regrasCompactas,
     } : null,
@@ -188,6 +191,8 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
       mensagensPrivadasDeJogadoresExcluidas: true,
       planejamentoReservadoNuncaVaiParaJogadores: true,
       auditLogsExcluida: true,
+      contextoReservadoDoMestreExcluidoNoModoNpc: input.mode === "npc",
+      fatosNpcLimitadosAoQueFoiDeclaradoExplicitamente: true,
       fontesDeConhecimentoNpcNaoEquivalemAoConteudoIntegral: true,
     },
   };

@@ -43,11 +43,21 @@ test("contrato bloqueia mistura de universo e edição", () => {
     ...pedido, universe: "werewolf_the_apocalypse", edition: "V20",
   }).success, false);
 });
-test("modo NPC exige personagem informado", () => {
-  assert.equal(entradaGeracaoSchema.safeParse({
-    ...pedido, mode: "npc",
-    prompt: "Desenvolva a reação do personagem sem revelar o que ele desconhece.",
-  }).success, false);
+test("modo NPC exige personagem e aceita fatos de conhecimento declarados explicitamente", () => {
+  const valid = entradaGeracaoSchema.safeParse({
+    ...pedido,
+    mode: "npc",
+    characterId: "npc-campanha",
+    npcKnowledgeFacts: ["A arquivista viu a testemunha entrar na taverna."],
+  });
+  assert.equal(valid.success, true);
+
+  const invalid = entradaGeracaoSchema.safeParse({
+    ...pedido,
+    mode: "enredo",
+    npcKnowledgeFacts: ["Fato que não pertence a uma requisição NPC."],
+  });
+  assert.equal(invalid.success, false);
 });
 test("saída estruturada válida é aceita", () => {
   assert.deepEqual(validarSaidaNarrativa(saida), saida);

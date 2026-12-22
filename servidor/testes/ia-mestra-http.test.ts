@@ -259,6 +259,7 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
     edition: "original",
     sessionId: SESSION,
     characterId: NPC,
+    npcKnowledgeFacts: ["A arquivista viu a testemunha entrar na taverna."],
     consent: true,
   });
   assert.equal(response.status, 201, "a geração deve responder 201");
@@ -270,11 +271,13 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   assert.equal(payload.item.metadata.completionTokens, 456);
   assert.equal(typeof payload.item.metadata.externalDataConsentAt, "string");
 
-  assert.ok(promptEnviado.includes("FATO PÚBLICO: a testemunha chegou."));
-  assert.ok(promptEnviado.includes("SEGREDO DO MESTRE: o arquivo está sob a igreja."));
+  assert.equal(promptEnviado.includes("FATO PÚBLICO: a testemunha chegou."), false);
+  assert.equal(promptEnviado.includes("SEGREDO DO MESTRE: o arquivo está sob a igreja."), false);
   assert.equal(promptEnviado.includes("CONVERSA PRIVADA: plano secreto do jogador."), false);
-  assert.ok(promptEnviado.includes("source-123"));
+  assert.equal(promptEnviado.includes("source-123"), false);
   assert.ok(promptEnviado.includes("presenciou"));
+  assert.ok(promptEnviado.includes("A arquivista viu a testemunha entrar na taverna."));
+  assert.ok(promptEnviado.includes("contextoReservadoDoMestreExcluidoNoModoNpc"));
 
   const playerList = await request("GET", base, undefined, TOKEN_PLAYER);
   assert.equal(playerList.status, 403);
