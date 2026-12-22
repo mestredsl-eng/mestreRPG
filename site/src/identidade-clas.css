@@ -1,0 +1,150 @@
+/*
+ * MestreRPG — assinaturas visuais dos clãs
+ * Tokens autorais orientados pelos arquétipos e pela direção editorial dos
+ * Clanbooks clássicos. Aplicação futura/por componente via
+ * data-clan-theme="<slug>" no contêiner do avatar ou da ficha.
+ * Não reproduz capas, ilustrações, logotipos, brasões ou layouts licenciados.
+ *
+ * A identidade-base Castelo de Sangue permanece comum a todos os clãs.
+ * Estes tokens alteram apenas acentos, atmosfera e ornamentos visuais.
+ */
+[data-clan-theme] {
+  --clan-accent: var(--mrpg-blood, #a3132b);
+  --clan-accent-soft: rgba(163, 19, 43, .18);
+  --clan-metal: var(--mrpg-gold, #b08a50);
+  --clan-paper: var(--mrpg-ivory, #e5d6bd);
+  --clan-atmosphere: #151116;
+  --clan-texture: none;
+  --clan-ornament: none;
+}
+
+[data-clan-theme="brujah"] {
+  --clan-accent: #a63832;
+  --clan-accent-soft: rgba(166, 56, 50, .2);
+  --clan-metal: #9b7770;
+  --clan-atmosphere: #211216;
+  --clan-texture: linear-gradient(135deg, transparent 46%, rgba(166,56,50,.08) 47%, transparent 49%);
+}
+[data-clan-theme="gangrel"] {
+  --clan-accent: #75804b;
+  --clan-accent-soft: rgba(117, 128, 75, .2);
+  --clan-metal: #9b865e;
+  --clan-atmosphere: #151a13;
+}
+[data-clan-theme="malkavian"] {
+  --clan-accent: #9180ad;
+  --clan-accent-soft: rgba(145, 128, 173, .2);
+  --clan-metal: #c5b9a3;
+  --clan-atmosphere: #17131d;
+  --clan-texture: repeating-linear-gradient(117deg, transparent 0 31px, rgba(197,185,163,.035) 32px, transparent 33px 61px);
+}
+[data-clan-theme="nosferatu"] {
+  --clan-accent: #778b72;
+  --clan-accent-soft: rgba(119, 139, 114, .2);
+  --clan-metal: #77766c;
+  --clan-atmosphere: #101612;
+}
+[data-clan-theme="toreador"] {
+  --clan-accent: #a34b62;
+  --clan-accent-soft: rgba(163, 75, 98, .2);
+  --clan-metal: #c2a16f;
+  --clan-atmosphere: #21131a;
+}
+[data-clan-theme="tremere"] {
+  --clan-accent: #8f2638;
+  --clan-accent-soft: rgba(143, 38, 56, .2);
+  --clan-metal: #a66f49;
+  --clan-atmosphere: #1d1118;
+}
+[data-clan-theme="ventrue"] {
+  --clan-accent: #526d91;
+  --clan-accent-soft: rgba(82, 109, 145, .2);
+  --clan-metal: #b89a62;
+  --clan-atmosphere: #111722;
+}
+[data-clan-theme="assamite"],
+[data-clan-theme="banu-haqim"] {
+  --clan-accent: #92734b;
+  --clan-accent-soft: rgba(146, 115, 75, .2);
+  --clan-metal: #c0a16e;
+  --clan-atmosphere: #1a1712;
+}
+[data-clan-theme="followers-of-set"],
+[data-clan-theme="ministerio"],
+[data-clan-theme="ministry"] {
+  --clan-accent: #64845b;
+  --clan-accent-soft: rgba(100, 132, 91, .2);
+  --clan-metal: #b28c4e;
+  --clan-atmosphere: #141a14;
+}
+[data-clan-theme="tzimisce"] {
+  --clan-accent: #8c334d;
+  --clan-accent-soft: rgba(140, 51, 77, .2);
+  --clan-metal: #b8a28e;
+  --clan-atmosphere: #1b1118;
+}
+[data-clan-theme="lasombra"] {
+  --clan-accent: #65718a;
+  --clan-accent-soft: rgba(101, 113, 138, .2);
+  --clan-metal: #8c929e;
+  --clan-atmosphere: #0d1018;
+}
+[data-clan-theme="giovanni"],
+[data-clan-theme="hecata"] {
+  --clan-accent: #74647d;
+  --clan-accent-soft: rgba(116, 100, 125, .2);
+  --clan-metal: #a99578;
+  --clan-atmosphere: #17131a;
+}
+[data-clan-theme="ravnos"] {
+  --clan-accent: #b07843;
+  --clan-accent-soft: rgba(176, 120, 67, .2);
+  --clan-metal: #c2a16f;
+  --clan-atmosphere: #1b1512;
+}
+[data-clan-theme="salubri"] {
+  --clan-accent: #8da9a5;
+  --clan-accent-soft: rgba(141, 169, 165, .2);
+  --clan-metal: #c9c1a9;
+  --clan-atmosphere: #13191a;
+}
+[data-clan-theme="caitiff"] {
+  --clan-accent: #8a7777;
+  --clan-accent-soft: rgba(138, 119, 119, .16);
+  --clan-metal: #9a8e81;
+  --clan-atmosphere: #171416;
+}
+[data-clan-theme="thin-blood"],
+[data-clan-theme="sangue-fraco"] {
+  --clan-accent: #7e8790;
+  --clan-accent-soft: rgba(126, 135, 144, .18);
+  --clan-metal: #a9a5a0;
+  --clan-atmosphere: #14171a;
+}
+
+/* Superfícies temáticas opcionais. Não mudam layout nem interação. */
+[data-clan-theme] .identidade-clan {
+  color: var(--clan-paper);
+  border-color: color-mix(in srgb, var(--clan-accent) 42%, transparent);
+  background-color: var(--clan-atmosphere);
+  background-image: var(--clan-texture);
+}
+[data-clan-theme] .identidade-clan__acento {
+  color: var(--clan-accent);
+}
+[data-clan-theme] .identidade-clan__ornamento {
+  color: var(--clan-metal);
+}
+[data-clan-theme] .identidade-clan__moldura {
+  border-color: color-mix(in srgb, var(--clan-metal) 48%, transparent);
+  box-shadow: 0 0 0 1px var(--clan-accent-soft), 0 12px 30px rgba(0,0,0,.28);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-clan-theme] *,
+  [data-clan-theme] *::before,
+  [data-clan-theme] *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
