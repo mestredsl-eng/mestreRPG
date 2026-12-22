@@ -6,6 +6,11 @@ import {
   configuracaoXpRecompensaSchema,
   calcularIndicadoresAutomaticosXp,
 } from "../src/lib/xp-recompensas.js";
+import {
+  CHAVE_EVIDENCIA_XP_IMPORTADA_NAO_VERIFICADA,
+  evidenciaXpImportadaNaoVerificada,
+  marcarEncontrosImportadosSemEvidenciaXpVerificavel,
+} from "../src/lib/xp-recompensas-evidencia.js";
 
 const configuracao = {
   versao: 1,
@@ -37,6 +42,49 @@ const contribuicao = (
     momentoCritico: 0,
     resultadoColetivo: 0,
   },
+});
+
+describe("N-XP-1 — proveniência da evidência de encontros importados", () => {
+  it("preserva o histórico de backup externo, mas marca a evidência como não verificável", () => {
+    const original = {
+      id: "encontro-importado",
+      data: {
+        resolucoes: [{ requestId: "ataque-1" }],
+        acoes: [{ requestId: "teste-1" }],
+        xpRecompensa: { status: "pendente" },
+      },
+    };
+    const [restaurado] = marcarEncontrosImportadosSemEvidenciaXpVerificavel([original], "externa");
+    assert.ok(restaurado);
+    assert.equal(evidenciaXpImportadaNaoVerificada(restaurado.data), true);
+    assert.deepEqual((restaurado.data as Record<string, unknown>).resolucoes, original.data.resolucoes);
+    assert.deepEqual((restaurado.data as Record<string, unknown>).acoes, original.data.acoes);
+    assert.deepEqual((restaurado.data as Record<string, unknown>).xpRecompensa, original.data.xpRecompensa);
+    assert.equal((original.data as Record<string, unknown>)[CHAVE_EVIDENCIA_XP_IMPORTADA_NAO_VERIFICADA], undefined,
+      "a transformação não pode modificar o pacote original");
+  });
+
+  it("não altera a proveniência de snapshots internos de recuperação", () => {
+    const original = {
+      id: "encontro-interno",
+      data: { resolucoes: [], __xpPersonagens: { jogador: "ficha" } },
+    };
+    const [restaurado] = marcarEncontrosImportadosSemEvidenciaXpVerificavel([original], "interna");
+    assert.ok(restaurado);
+    assert.equal(evidenciaXpImportadaNaoVerificada(restaurado.data), false);
+    assert.deepEqual(restaurado.data, original.data);
+  });
+
+  it("marca dados nulos como não verificáveis sem inventar eventos", () => {
+    const [restaurado] = marcarEncontrosImportadosSemEvidenciaXpVerificavel(
+      [{ id: "encontro-sem-data", data: null }],
+      "externa",
+    );
+    assert.ok(restaurado);
+    assert.deepEqual(restaurado.data, {
+      [CHAVE_EVIDENCIA_XP_IMPORTADA_NAO_VERIFICADA]: true,
+    });
+  });
 });
 
 describe("N-XP-1 — configuração e cálculo de recompensas", () => {
