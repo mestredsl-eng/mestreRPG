@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   acoesRodadaXpVazias,
+  combinarAcoesXpNormalizadas,
   criarSnapshotAvaliacaoXpRodada,
   resumirAcoesPersonagemXp,
   validarSnapshotAvaliacaoXpRodada,
@@ -124,6 +125,53 @@ describe("N-XP-1 — snapshots factuais e históricos por rodada", () => {
       origem: "inicio_encontro",
       participantes,
     }), /snapshot_xp_cabecalho_invalido/);
+  });
+
+  it("inclui decisões append-only no snapshot da rodada e bloqueia hash adulterado", () => {
+    const { createHash } = require("node:crypto") as typeof import("node:crypto");
+    const acao = {
+      requestId: "teste-xp-append-only-0001",
+      hash: "hash-do-vinculo-original",
+      tipo: "teste",
+      estado: "decidida",
+      testId: "teste-d10-append-only",
+      categoria: "controle",
+      atorId: "membership-1",
+      characterId: "char-1",
+      rodada: 1,
+      em: "2026-12-20T10:05:00.000Z",
+      outcomeMestre: "erro",
+      sangueGasto: 1,
+    };
+    const payloadHash = createHash("sha256").update(JSON.stringify(acao)).digest("hex");
+    const combinado = combinarAcoesXpNormalizadas([], [{
+      requestId: acao.requestId,
+      payloadHash,
+      payload: acao,
+    }]);
+    assert.equal(combinado.invalidas, false);
+    const resumo = resumirAcoesPersonagemXp({
+      characterId: "char-1",
+      atorId: "membership-1",
+      rodada: 1,
+      resolucoes: [],
+      acoes: combinado.acoes,
+    });
+    assert.equal(resumo.testesD10, 1);
+    assert.equal(resumo.testesD10Sucesso, 0);
+    assert.equal(resumo.acoesPorCategoria.controle, 1);
+    assert.equal(resumo.sangueGasto, 1);
+
+    const adulterado = combinarAcoesXpNormalizadas([], [{
+      requestId: acao.requestId,
+      payloadHash: "0".repeat(64),
+      payload: acao,
+    }]);
+    assert.equal(adulterado.invalidas, true);
+    assert.deepEqual(adulterado.acoes, [null]);
+
+    const legadoCorrompido = combinarAcoesXpNormalizadas({ acao: "inválida" }, []);
+    assert.equal(legadoCorrompido.invalidas, true);
   });
 
   it("registra tentativas D10 legítimas sem efeito, categoria, gasto e oportunidade da rodada", () => {

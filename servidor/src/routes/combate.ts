@@ -10,7 +10,7 @@ import { z } from "zod";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, combatEncounters, combatEncounterResolutions, equipmentEntries, inventoryEntries, sheetVersions,
+  auditLogs, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, equipmentEntries, inventoryEntries, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -34,7 +34,7 @@ import { hpAtualEfetivo, hpMaximo, lerVitalidade, resumoVitalidade } from "../li
 import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
-import { criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
+import { combinarAcoesXpNormalizadas, criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
 } from "../lib/assinatura-cena-combate.js";
@@ -273,7 +273,17 @@ function capturarAvaliacaoXpRodadaNaTx(
     : [];
   const historicoResolucao = resolucoesPersistidasNaTx(tx, encontroId, dadosEncontro);
   const resolucoes = Array.isArray(historicoResolucao) ? historicoResolucao : [];
-  const acoes = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+  const acoesNormalizadas = tx.select({
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encontroId))
+    .orderBy(asc(combatEncounterActions.sequence))
+    .all();
+  const historicoAcoes = combinarAcoesXpNormalizadas(dadosEncontro.acoes, acoesNormalizadas);
+  if (historicoAcoes.invalidas) motivos.push("acoes_normalizadas_invalidas");
+  const acoes = historicoAcoes.acoes;
 
   const identidadesCongeladas = objetoXp(dadosEncontro.__xpPersonagens) ?? {};
   for (const participante of participantes) {

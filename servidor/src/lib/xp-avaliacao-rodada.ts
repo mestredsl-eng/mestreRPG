@@ -269,6 +269,37 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
   };
 }
 
+/**
+ * Une as ações legadas do JSON com as decisões finais da tabela append-only.
+ * Qualquer hash/requestId inválido permanece como item inválido e marca a
+ * captura incompleta; não é descartado silenciosamente antes da avaliação.
+ */
+export function combinarAcoesXpNormalizadas(
+  legadas: unknown,
+  linhas: readonly { requestId: string | null; payloadHash: string | null; payload: unknown }[],
+): { acoes: unknown; invalidas: boolean } {
+  const legadoInvalido = legadas !== undefined && legadas !== null && !Array.isArray(legadas);
+  let invalidas = legadoInvalido;
+  const normalizadas = linhas.map((linha) => {
+    const payload = objeto(linha.payload);
+    const consistente = !!payload
+      && typeof linha.requestId === "string" && linha.requestId.length > 0
+      && typeof linha.payloadHash === "string" && linha.payloadHash.length > 0
+      && payload.requestId === linha.requestId
+      && createHash("sha256").update(JSON.stringify(payload)).digest("hex") === linha.payloadHash;
+    if (!consistente) {
+      invalidas = true;
+      return null;
+    }
+    return linha.payload;
+  });
+  if (legadoInvalido) return { acoes: legadas, invalidas };
+  return {
+    acoes: [...(Array.isArray(legadas) ? legadas : []), ...normalizadas],
+    invalidas,
+  };
+}
+
 /** Cria um conjunto de contagens vazio, evitando objetos compartilhados entre perfis. */
 export function acoesRodadaXpVazias(): AcaoRodadaXp {
   return {
