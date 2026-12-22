@@ -83,7 +83,7 @@ const resolucao = {
     imunidade: false,
     dano: { quantidade: 1, lados: 20, resultados: [30], bruto: 30, protecao: 0, final: 30 },
   },
-  danoHp: { antes: 30, depois: 0, morte: true },
+  danoHp: { antes: 30, depois: 0, morte: true, morteEm: "2026-12-20T10:30:00.000Z" },
   arma: { tipo: "arma_fogo", entryId: "arma-teste" },
   municaoConsumida: { itemId: "ammo-xp-http", tipo: "calibre-xp-http", quantidade: 1 },
 };
@@ -235,7 +235,7 @@ function resolucaoMultificha(input: {
       imunidade: false,
       dano: { quantidade: 1, lados: 20, resultados: [danoFinal], bruto: danoFinal, protecao: 0, final: danoFinal },
     },
-    danoHp: { antes: hpAntes, depois: hpDepois, morte },
+    danoHp: { antes: hpAntes, depois: hpDepois, morte, morteEm: morte ? input.em : null },
     arma: { tipo: "arma_fogo", entryId: "arma-teste" },
   };
 }
@@ -679,6 +679,76 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       (await propostaDeMorteAnterior.json() as { codigo: string }).codigo,
       "desafio_nao_derrotado",
       "um NPC já morto antes do encontro não pode ser usado para criar XP",
+    );
+
+    // Uma morte posterior não pode ser atribuída retroativamente a um
+    // ataque letal antigo apenas porque ambas cabem no updatedAt ampliado.
+    const npcMortoDepois = "npc-xp-morte-posterior";
+    const encontroMortePosterior = "enc-xp-morte-posterior";
+    db.insert(schema.characters).values({
+      id: npcMortoDepois,
+      campaignId: CAMPANHA_ID,
+      membershipId: MEM_MESTRE,
+      name: "Boss morto novamente depois do encontro",
+      status: "aprovada",
+      isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:40:00.000Z", causa: "Nova morte após o combate", revertidaEm: null }],
+      },
+      createdAt: new Date("2026-12-19T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:40:00.000Z"),
+    }).run();
+    db.insert(schema.combatEncounters).values({
+      id: encontroMortePosterior,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro com morte posterior divergente",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + npcMortoDepois, nome: "Boss com morte posterior", tipo: "npc", refId: npcMortoDepois },
+      ],
+      data: {
+        resolucoes: [{
+          ...resolucao,
+          requestId: "atk-xp-morte-posterior",
+          hash: "hash-atk-xp-morte-posterior",
+          alvo: { atorId: "npc:" + npcMortoDepois, nome: "Boss com morte posterior", characterId: npcMortoDepois },
+        }],
+        acoes: [{
+          ...movimento,
+          requestId: "movimento:" + encontroMortePosterior + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-morte-posterior",
+        }, {
+          ...testeObjetivo,
+          requestId: "teste:" + encontroMortePosterior + ":objetivo",
+          hash: "hash-teste-morte-posterior",
+        }],
+        __xpPersonagens: {
+          [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+          ["npc:" + npcMortoDepois]: npcMortoDepois,
+        },
+        __xpRodadas: [snapshotXpDoEncontro(npcMortoDepois)],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+    }).run();
+    const propostaDeMortePosterior = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-morte-posterior",
+      encontroId: encontroMortePosterior,
+      desafioCharacterId: npcMortoDepois,
+    });
+    assert.equal(propostaDeMortePosterior.status, 409, await propostaDeMortePosterior.clone().text());
+    assert.equal(
+      (await propostaDeMortePosterior.json() as { codigo: string }).codigo,
+      "desafio_nao_derrotado",
+      "a epoch de morte precisa corresponder ao ataque letal registrado",
     );
 
     const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
