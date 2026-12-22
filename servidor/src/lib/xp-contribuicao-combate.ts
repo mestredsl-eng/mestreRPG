@@ -316,6 +316,12 @@ export function resumirContribuicaoCombate(
       continue;
     }
 
+    // Dano entre dois personagens jogadores não pode fabricar contribuição
+    // ofensiva para quem ataca nem contribuição defensiva para quem recebe.
+    // A resolução continua no histórico factual/por rodada, mas fica fora
+    // das métricas individuais que alimentam o rateio de XP.
+    const ataqueEntreJogadores = atacanteMeta.tipo === "jogador" && alvoMeta.tipo === "jogador";
+
     // A evidência só é completa se os campos usados na explicação existem
     // e são coerentes com o shape emitido pela rota de combate. Não converta
     // rodada/data inválida em zero nem conte etapas D10 malformadas como falhas.
@@ -433,7 +439,7 @@ export function resumirContribuicaoCombate(
       acumuladosForaIntervalo++;
       continue;
     }
-    if (danoEfetivo > 0 || danoAbsorvidoEfetivo > 0) {
+    if (!ataqueEntreJogadores && (danoEfetivo > 0 || danoAbsorvidoEfetivo > 0)) {
       const danoAplicadoAtual = metricas.get(atacanteId)?.danoAplicado ?? 0;
       const danoRecebidoAtual = metricas.get(alvoId)?.danoRecebido ?? 0;
       const danoAbsorvidoAtual = metricas.get(alvoId)?.danoAbsorvido ?? 0;
@@ -453,50 +459,65 @@ export function resumirContribuicaoCombate(
     resumoRodada.danoAbsorvido += danoAbsorvidoEfetivo;
     const nomeAtacante = texto(atacante?.nome) ?? atacanteId;
     const nomeAlvo = texto(alvo?.nome) ?? alvoId;
-    const metricaAtacante = adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
-    const metricaAlvo = adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
+    const metricaAtacante = ataqueEntreJogadores
+      ? null
+      : adicionarMapa(metricas, atacanteId, atacanteMeta, nomeAtacante);
+    const metricaAlvo = ataqueEntreJogadores
+      ? null
+      : adicionarMapa(metricas, alvoId, alvoMeta, nomeAlvo);
 
-    metricaAtacante.ataquesRegistrados++;
+    if (metricaAtacante) {
+      metricaAtacante.ataquesRegistrados++;
+      // sucesso=true também é usado pelo resolvedor quando a cadeia do
+      // atacante passou, mas a defesa esquivou. Isso não é golpe bem-sucedido.
+      if (resultado.sucesso === true && !esquivaSemDano) metricaAtacante.ataquesBemSucedidos++;
+      metricaAtacante.etapasD10 += testes.length;
+      metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
+      if ((danoFinal as number) > 0) {
+        // O delta do HP prevalece sobre dano bruto/final; o alvo pode ter
+        // menos HP restante do que o dano rolado.
+        metricaAtacante.danoAplicado += danoEfetivo;
+      }
+      if (consumoMunicao) {
+        const quantidadeConsumida = consumoMunicao.quantidade as number;
+        const tipoConsumido = consumoMunicao.tipo as string;
+        metricaAtacante.municaoConsumida += quantidadeConsumida;
+        metricaAtacante.municoesPorTipo[tipoConsumido] =
+          (metricaAtacante.municoesPorTipo[tipoConsumido] ?? 0) + quantidadeConsumida;
+      }
+    }
+    if (metricaAlvo) {
+      if ((danoFinal as number) > 0) {
+        // Dano recebido só compõe defesa de XP quando o ataque não veio
+        // de outro personagem jogador; PvP é excluído acima.
+        metricaAlvo.danoRecebido += danoEfetivo;
+      }
+      // Só a parcela de dano bruto efetivamente cancelada conta como
+      // contribuição defensiva; proteção excedente não gera XP extra.
+      if (danoAbsorvidoEfetivo > 0) metricaAlvo.danoAbsorvido += danoAbsorvidoEfetivo;
+      if (testeDefesa) {
+        metricaAlvo.defesasTentadas++;
+        metricaAlvo.etapasD10Defesa++;
+        if (testeDefesa.passou === true) metricaAlvo.etapasD10DefesaPassaram++;
+        if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
+      }
+    }
     if (consumoMunicao) {
+      // O snapshot por rodada continua sendo factual, mesmo que a
+      // resolução tenha sido PvP e não gere contribuição individual XP.
       const quantidadeConsumida = consumoMunicao.quantidade as number;
       const tipoConsumido = consumoMunicao.tipo as string;
-      metricaAtacante.municaoConsumida += quantidadeConsumida;
-      metricaAtacante.municoesPorTipo[tipoConsumido] =
-        (metricaAtacante.municoesPorTipo[tipoConsumido] ?? 0) + quantidadeConsumida;
       resumoRodada.municaoConsumida += quantidadeConsumida;
       resumoRodada.municoesPorTipo[tipoConsumido] =
         (resumoRodada.municoesPorTipo[tipoConsumido] ?? 0) + quantidadeConsumida;
     }
-    // sucesso=true também é usado pelo resolvedor quando a cadeia do
-    // atacante passou, mas a defesa esquivou. Isso não é golpe bem-sucedido.
-    if (resultado.sucesso === true && !esquivaSemDano) metricaAtacante.ataquesBemSucedidos++;
-    metricaAtacante.etapasD10 += testes.length;
-    metricaAtacante.etapasD10Passaram += testes.filter(t => t.passou === true).length;
 
-    if ((danoFinal as number) > 0) {
-      // O delta do HP prevalece sobre dano bruto/final; o alvo pode ter
-      // menos HP restante do que o dano rolado.
-      metricaAtacante.danoAplicado += danoEfetivo;
-      metricaAlvo.danoRecebido += danoEfetivo;
-    }
-    // Só a parcela de dano bruto realmente cancelada pela proteção conta
-    // como contribuição defensiva; proteção excedente não gera XP extra.
-    if (danoAbsorvidoEfetivo > 0) {
-      metricaAlvo.danoAbsorvido += danoAbsorvidoEfetivo;
-    }
-
-    if (testeDefesa) {
-      metricaAlvo.defesasTentadas++;
-      metricaAlvo.etapasD10Defesa++;
-      if (testeDefesa.passou === true) metricaAlvo.etapasD10DefesaPassaram++;
-      if (defesa?.esquivou === true) metricaAlvo.esquivasBemSucedidas++;
-    }
-
-    // A resolução envolve atacante E alvo, mesmo quando a defesa não foi
-    // tentada (por regra, indisponibilidade ou outro caminho legítimo).
-    // Não condicione a presença temporal do alvo à existência de teste defensivo:
-    // o dano recebido já é evidência de participação naquela rodada.
+    // Só há identidade/participação individual XP quando a resolução envolve
+    // um NPC. PvP continua no histórico e no resumo factual da rodada, mas não
+    // atribui ação, dano, absorção ou defesa a jogadores que poderiam combinar
+    // ataques entre si para fabricar contribuição.
     for (const metrica of [metricaAtacante, metricaAlvo]) {
+      if (!metrica) continue;
       if (!metrica.rodadas.includes(rodadaValida)) metrica.rodadas.push(rodadaValida);
       if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
       if (!metrica.ultimaAcaoEm || em > metrica.ultimaAcaoEm) metrica.ultimaAcaoEm = em;
