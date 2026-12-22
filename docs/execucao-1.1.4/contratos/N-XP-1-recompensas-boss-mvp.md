@@ -31,7 +31,7 @@ Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. 
 - Testes de participação, múltiplos personagens/contas, farm, encontro repetido e isolamento de campanha.
 - Builds e regressões de XP/combate verdes; FILHO/INTER/TG aprovam.
 
-Dependência: N-TIER-1 define as categorias; pode adiantar a auditoria dos serviços de XP.
+Dependência concluída: N-TIER-1 (#566) já define e expõe as categorias canônicas; o motor de XP reutiliza essa taxonomia e não mantém classificação paralela. A restrição de atribuição genérica do tier DEUS e o fluxo especial de Cain permanecem descritos em “Dependências”.
 
 ## Evidência observável de combate já disponível
 - `servidor/src/lib/xp-contribuicao-combate.ts`: função pura `resumirContribuicaoCombate` lê os snapshots de participantes e as resoluções persistidas; agrupa por characterId e calcula contagens auditáveis de ataques, etapas D10, dano efetivamente aplicado a HP, dano recebido, dano absorvido por proteção/armadura, defesas/esquivas, movimentos por rodada, rodadas e janela temporal. O dano absorvido é validado por `bruto - proteção = final` (limitado ao bruto); imunidade de espécie não é convertida em proteção.
@@ -67,7 +67,7 @@ A proposta pode descrever, por personagem:
 Regras de proteção:
 - Duplicatas/replay são deduplicados por resolução/requestId; não contar retry.
 - Personagens de uma mesma membership são agrupados para aplicar a regra já implementada de uma única ficha premiada. Memberships independentes não são fundidas por nome ou username; detectar a mesma pessoa por trás de contas diferentes permanece pendente até existir identidade confiável.
-- NPC, jogador, Mestre que controla NPC e personagem arquivado/morto devem ser distinguidos pelo snapshot e status efetivo ao aprovar.
+- O snapshot distingue explicitamente `tipo = npc` e `tipo = jogador`: o NPC Boss/MVP/DEUS precisa ser exatamente o desafio `npc:<characterId>` do encontro e apresentar morte definitiva registrada durante esse encontro; o Mestre que controla NPC não é recebedor. Para cada recebedor jogador, a ficha precisa continuar não-NPC, vinculada à membership do snapshot e com `status = aprovada` no momento da concessão; ficha bloqueada/arquivada ou em outro estado não recebe XP. Status arquivado, por si só, não substitui a evidência de morte definitiva do desafio.
 - Encontro encerrado, tier e campanha devem ser revalidados no momento da aprovação; o tier não pode ser alterado retroativamente para aumentar proposta.
 - Nenhuma pontuação pode usar apenas presença, iniciativa ou último golpe como critério exclusivo.
 
