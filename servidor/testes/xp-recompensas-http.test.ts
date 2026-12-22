@@ -1133,15 +1133,27 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
       "proposta e ajuste não podem creditar XP antes da aprovação");
 
-    const requestAprovacao = "aprovacao-xp-http-0001";
-    const aprovada = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
+    const requestAprovacao = "aprovacao-xp-http-concorrente-0001";
+    // Duas requisições simultâneas com o mesmo requestId devem produzir
+    // exatamente uma concessão e uma resposta de replay, nunca dois lotes.
+    const [aprovada, aprovacaoConcorrente] = await Promise.all([
+      requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao }),
+      requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao }),
+    ]);
     assert.equal(aprovada.status, 200, await aprovada.clone().text());
-    const resultadoAprovacao = await aprovada.json() as {
+    assert.equal(aprovacaoConcorrente.status, 200, await aprovacaoConcorrente.clone().text());
+    const resultadosConcorrentes = await Promise.all([
+      aprovada.json(),
+      aprovacaoConcorrente.json(),
+    ]) as {
       ok: boolean; replay: boolean; totalXp: number;
       parcelas: { characterId: string; quantidade: number; saldoResultante: number }[];
-    };
+    }[];
+    assert.equal(resultadosConcorrentes.filter((resultado) => resultado.replay).length, 1,
+      "uma requisição concorrente deve receber replay");
+    const resultadoAprovacao = resultadosConcorrentes.find((resultado) => !resultado.replay);
+    assert.ok(resultadoAprovacao, "exatamente uma requisição precisa efetivar a concessão");
     assert.equal(resultadoAprovacao.ok, true);
-    assert.equal(resultadoAprovacao.replay, false);
     assert.equal(resultadoAprovacao.totalXp, 130);
     assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, 130);
 

@@ -27,6 +27,7 @@ Não criar XP/moeda paralelos, nem conceder só por presença ou último golpe. 
 - Propostas para Boss, MVP e DEUS com trilha de cálculo.
 - Sem alteração de XP antes da confirmação; rejeitar/editar não altera saldo.
 - Aprovação repetida/replay não duplica lançamento.
+- Duas aprovações HTTP simultâneas com o mesmo `requestId` retornam uma concessão efetiva e uma resposta de replay; saldo, histórico e `xp_lotes` permanecem com uma única entrada.
 - Testes de participação, múltiplos personagens/contas, farm, encontro repetido e isolamento de campanha.
 - Builds e regressões de XP/combate verdes; FILHO/INTER/TG aprovam.
 
