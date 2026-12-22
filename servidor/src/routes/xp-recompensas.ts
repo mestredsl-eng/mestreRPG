@@ -1,5 +1,5 @@
 import { Router, type Response } from "express";
-import { and, desc, eq, lt, or } from "drizzle-orm";
+import { and, desc, eq, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
@@ -564,6 +564,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
   const filtros = [
     eq(combatEncounters.campaignId, campaignId),
     eq(combatEncounters.estado, "encerrado"),
+    sql`json_type(${combatEncounters.data}, '$.xpRecompensa') = 'object'`,
   ];
   if (cursor) {
     const dataCursor = new Date(cursor.updatedAt);

@@ -448,7 +448,7 @@ after(async () => {
 
 describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", () => {
   it("pagina todo o histórico com cursor estável e rejeita parâmetros inválidos", async () => {
-    const inicio = Date.UTC(2026, 11, 21, 22, 0, 0);
+    const inicio = Date.now() + 60_000;
     const ids = Array.from({ length: 5 }, (_, i) => "enc-xp-paginacao-" + String(i).padStart(2, "0"));
     db.insert(schema.combatEncounters).values(ids.map((id, indice) => {
       const instante = new Date(inicio + indice * 1000);
@@ -468,6 +468,23 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         updatedAt: instante,
       };
     })).run();
+    // Um encontro mais recente sem proposta não pode consumir a primeira página.
+    const semPropostaEm = new Date(inicio + 10_000);
+    db.insert(schema.combatEncounters).values({
+      id: "enc-xp-sem-proposta-paginacao",
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro sem proposta",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [],
+      data: {},
+      createdBy: MESTRE_ID,
+      createdAt: semPropostaEm,
+      updatedAt: semPropostaEm,
+    }).run();
 
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas/propostas";
     const primeiraResposta = await requisicao("GET", base + "?limite=2");
