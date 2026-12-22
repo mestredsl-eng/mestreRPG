@@ -242,7 +242,9 @@ test("respostas inválidas do provedor retornam 502 e nunca viram rascunho", asy
 
 test("gera rascunho privado, isola contexto, permite editar/aprovar e salva memória sem alterar o mundo", async () => {
   let promptEnviado = "";
+  let providerCalledAt = "";
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    providerCalledAt = new Date().toISOString();
     const payload = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] };
     promptEnviado = payload.messages.find((message) => message.role === "user")?.content ?? "";
     return new Response(JSON.stringify({
@@ -270,6 +272,7 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   assert.equal(payload.item.metadata.promptTokens, 123);
   assert.equal(payload.item.metadata.completionTokens, 456);
   assert.equal(typeof payload.item.metadata.externalDataConsentAt, "string");
+  assert.ok(Date.parse(String(payload.item.metadata.externalDataConsentAt)) <= Date.parse(providerCalledAt), "o consentimento deve ser registrado antes do envio ao provedor");
 
   assert.equal(promptEnviado.includes("FATO PÚBLICO: a testemunha chegou."), false);
   assert.equal(promptEnviado.includes("SEGREDO DO MESTRE: o arquivo está sob a igreja."), false);
