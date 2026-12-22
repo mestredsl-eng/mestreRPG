@@ -46,22 +46,30 @@ test("cópias e derivados da mesma origem contam como uma única fonte", () => {
   assert.equal(resultado.fontesIndependentes, 1);
 });
 
-test("permite exceção com uma evidência direta inequívoca e justificativa explícita", () => {
+test("a exceção inequívoca exige adjudicação identificada e justificativa explícita", () => {
   const resultado = avaliarConfirmacaoSobrenaturalEXP2([
     evidencia("e1", "evento-inequivoco", "direta", {
-      inequivoca: true,
-      justificativaInequivoca: "Registro validado de manifestação impossível de confundir.",
+      adjudicacaoInequivoca: {
+        membershipId: "membership-mestre",
+        justificativa: "Registro validado de manifestação impossível de confundir.",
+      },
     }),
   ]);
   assert.equal(resultado.estado, "confirmado");
   assert.equal(resultado.fundamento, "evidencia_direta_inequivoca");
 });
 
-test("não permite exceção sem justificativa explícita", () => {
-  const resultado = avaliarConfirmacaoSobrenaturalEXP2([
-    evidencia("e1", "evento-alegado", "direta", { inequivoca: true }),
-  ]);
-  assert.equal(resultado.estado, "pendente");
+test("não permite exceção sem adjudicador ou justificativa explícita", () => {
+  for (const adjudicacaoInequivoca of [
+    null,
+    { membershipId: "", justificativa: "Justificativa presente." },
+    { membershipId: "membership-mestre", justificativa: "   " },
+  ]) {
+    const resultado = avaliarConfirmacaoSobrenaturalEXP2([
+      evidencia("e1", "evento-alegado", "direta", { adjudicacaoInequivoca }),
+    ]);
+    assert.equal(resultado.estado, "pendente");
+  }
 });
 
 test("evidências contestadas ou com cadeia comprometida não contam", () => {
@@ -93,12 +101,33 @@ test("uma origem repetida não ganha independência por ter vários registros di
   assert.equal(resultado.fontesIndependentes, 1);
 });
 
-test("o mesmo ID de evidência não pode ser contado em duas origens", () => {
+test("ID duplicado é descartado por inteiro, independentemente da ordem", () => {
+  const pares = [
+    [
+      evidencia("id-repetido", "origem-a", "direta"),
+      evidencia("id-repetido", "origem-b", "indireta"),
+      evidencia("e3", "origem-c", "indireta"),
+    ],
+    [
+      evidencia("id-repetido", "origem-b", "indireta"),
+      evidencia("id-repetido", "origem-a", "direta"),
+      evidencia("e3", "origem-c", "indireta"),
+    ],
+  ];
+  for (const entradas of pares) {
+    const resultado = avaliarConfirmacaoSobrenaturalEXP2(entradas);
+    assert.equal(resultado.estado, "pendente");
+    assert.equal(resultado.fontesIndependentes, 1);
+    assert.equal(resultado.evidenciasValidas, 1);
+  }
+});
+
+test("IDs e origens com espaços externos usam a forma canônica", () => {
   const resultado = avaliarConfirmacaoSobrenaturalEXP2([
-    evidencia("id-repetido", "origem-a", "direta"),
-    evidencia("id-repetido", "origem-b", "indireta"),
+    evidencia(" e1 ", " origem-a ", "direta"),
+    evidencia("e1", "origem-b", "indireta"),
   ]);
   assert.equal(resultado.estado, "pendente");
-  assert.equal(resultado.fontesIndependentes, 1);
-  assert.equal(resultado.evidenciasValidas, 1);
+  assert.equal(resultado.fontesIndependentes, 0);
+  assert.equal(resultado.evidenciasValidas, 0);
 });
