@@ -211,6 +211,14 @@ try {
   const dadosEncontroA = JSON.parse(q1("select data from combat_encounters where id=?", encA.id)?.data ?? "{}");
   t("A-2b ataque novo não regrava array crescente no JSON legado",
     !Array.isArray(dadosEncontroA.resolucoes) || dadosEncontroA.resolucoes.length === 0);
+  const listaEncontrosA = await R("GET", "/encontros", { cookie: M });
+  const encontroListadoA = listaEncontrosA.json?.encontros?.find((item) => item.id === encA.id);
+  const historicoListadoA = encontroListadoA?.data?.resolucoes;
+  t("A-2c listagem do Mestre hidrata resoluções normalizadas",
+    listaEncontrosA.status === 200
+    && Array.isArray(historicoListadoA)
+    && historicoListadoA.some((item) => item.requestId === "atk-fogo-1"),
+    JSON.stringify(historicoListadoA?.map((item) => item.requestId)));
   t("A-6 ação consumida -> 2º ataque 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } } })).status === 409);
   t("A-7 requestId replay -> 200 replay", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
