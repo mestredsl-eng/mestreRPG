@@ -591,6 +591,60 @@ function resolucoesDosEncontrosNoDb(encontros: readonly CombatEncounterRow[]): M
   }));
 }
 
+type AcoesEncontroHidratadas = { acoes: unknown; invalidas: boolean };
+
+function acoesPersistidasNoDb(encontro: CombatEncounterRow): AcoesEncontroHidratadas {
+  const dados = (encontro.data ?? {}) as Record<string, unknown>;
+  const linhas = db.select({
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encontro.id))
+    .orderBy(asc(combatEncounterActions.sequence))
+    .all();
+  return combinarAcoesXpNormalizadas(dados.acoes, linhas);
+}
+
+/** Hidratação em lotes para não criar N+1 ao listar encontros do Mestre. */
+function acoesDosEncontrosNoDb(encontros: readonly CombatEncounterRow[]): Map<string, AcoesEncontroHidratadas> {
+  const ids = encontros.map((encontro) => encontro.id);
+  const porEncontro = new Map<string, Array<{
+    requestId: string | null;
+    payloadHash: string | null;
+    payload: unknown;
+  }>>();
+  for (let inicio = 0; inicio < ids.length; inicio += 900) {
+    const lote = ids.slice(inicio, inicio + 900);
+    const linhas = db.select({
+      encounterId: combatEncounterActions.encounterId,
+      sequence: combatEncounterActions.sequence,
+      requestId: combatEncounterActions.requestId,
+      payloadHash: combatEncounterActions.payloadHash,
+      payload: combatEncounterActions.payload,
+    }).from(combatEncounterActions)
+      .where(inArray(combatEncounterActions.encounterId, lote))
+      .orderBy(asc(combatEncounterActions.encounterId), asc(combatEncounterActions.sequence))
+      .all();
+    for (const linha of linhas) {
+      const lista = porEncontro.get(linha.encounterId) ?? [];
+      lista.push({
+        requestId: linha.requestId,
+        payloadHash: linha.payloadHash,
+        payload: linha.payload,
+      });
+      porEncontro.set(linha.encounterId, lista);
+    }
+  }
+  return new Map(encontros.map((encontro) => {
+    const dados = (encontro.data ?? {}) as Record<string, unknown>;
+    return [encontro.id, combinarAcoesXpNormalizadas(
+      dados.acoes,
+      porEncontro.get(encontro.id) ?? [],
+    )];
+  }));
+}
+
 /**
  * Replay procura só o requestId pedido. A tabela filha possui índice UNIQUE
  * (encontro, requestId), evitando carregar/materializar o combate inteiro a
@@ -821,7 +875,12 @@ function cicloIniciativaId(encontro: CombatEncounterRow): string {
 
 /** Projeção de leitura: `data` é espaço do mestre (declarações de
  *  cobertura/LoS e notas internas) — jogador nunca recebe. */
-function encontroPublico(e: CombatEncounterRow, ehMestre: boolean, resolucoesOverride?: unknown) {
+function encontroPublico(
+  e: CombatEncounterRow,
+  ehMestre: boolean,
+  resolucoesOverride?: unknown,
+  acoesOverride?: AcoesEncontroHidratadas,
+) {
   if (ehMestre) {
     const data: Record<string, unknown> = {
       ...(e.data as Record<string, unknown>),
@@ -831,6 +890,12 @@ function encontroPublico(e: CombatEncounterRow, ehMestre: boolean, resolucoesOve
       ? resolucoesPersistidasNoDb(e)
       : resolucoesOverride;
     if (Array.isArray(resolucoes)) data.resolucoes = resolucoes;
+    const acoesPersistidas = acoesOverride === undefined
+      ? acoesPersistidasNoDb(e)
+      : acoesOverride;
+    if (Array.isArray(acoesPersistidas.acoes)) data.acoes = acoesPersistidas.acoes;
+    if (acoesPersistidas.invalidas) data.__xpAcoesNormalizadasInvalidas = true;
+    else delete data.__xpAcoesNormalizadasInvalidas;
     return { ...e, data };
   }
   const { data: _omit, ...resto } = e;
@@ -862,8 +927,11 @@ combateRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) => {
     .where(eq(combatEncounters.campaignId, cid(req))).all()
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   const resolucoes = ehMestre ? resolucoesDosEncontrosNoDb(rows) : null;
+  const acoes = ehMestre ? acoesDosEncontrosNoDb(rows) : null;
   res.json({
-    encontros: rows.map((e) => encontroPublico(e, ehMestre, resolucoes?.get(e.id))),
+    encontros: rows.map((e) => encontroPublico(
+      e, ehMestre, resolucoes?.get(e.id), acoes?.get(e.id),
+    )),
   });
 });
 
