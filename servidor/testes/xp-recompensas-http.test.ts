@@ -772,14 +772,21 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       ],
       data: {
         resolucoes: [],
+        // A única contribuição do jogador neste encontro é uma ação livre
+        // confirmada pelo Mestre: ela precisa bastar para elegibilidade,
+        // quantidade e rateio, sem depender de ataque ou D10.
         acoes: [{
-          ...movimento,
-          requestId: "movimento:" + ENCONTRO_VAMPIRO_VALIDO + ":" + MEM_JOGADOR + ":1",
-          hash: "hash-movimento-vampiro-valido",
-        }, {
-          ...testeObjetivo,
-          requestId: "teste:" + ENCONTRO_VAMPIRO_VALIDO + ":objetivo",
-          hash: "hash-teste-vampiro-valido",
+          requestId: "acao-livre:" + ENCONTRO_VAMPIRO_VALIDO + ":protegendo-aliado",
+          hash: "hash-acao-livre-vampiro-valido",
+          atorId: MEM_JOGADOR,
+          characterId: PERSONAGEM_JOGADOR,
+          tipo: "acao_livre",
+          categoria: "suporte",
+          descricao: "Ajudou um aliado a alcançar cobertura.",
+          justificativaMestre: "Ajudou um aliado a alcançar cobertura.",
+          estado: "decidida",
+          rodada: 1,
+          em: "2026-12-20T10:30:00.000Z",
         }],
         __xpPersonagens: {
           [MEM_JOGADOR]: PERSONAGEM_JOGADOR,

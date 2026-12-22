@@ -502,7 +502,8 @@ function participantesComEvidencia(
       || metrica.esquivasBemSucedidas > 0
       || metrica.danoAbsorvido > 0
       || metrica.movimentos > 0
-      || metrica.testesAcao > 0;
+      || metrica.testesAcao > 0
+      || metrica.acoesLivres > 0;
     if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
