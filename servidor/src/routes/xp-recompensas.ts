@@ -1165,8 +1165,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     for (const parcela of parcelas) {
       const personagem = tx.select().from(characters).where(eq(characters.id, parcela.characterId)).limit(1).get();
       if (!personagem || personagem.campaignId !== campaignId || personagem.isNpc
-        || personagem.membershipId !== parcela.membershipId || personagem.status === "arquivado") {
-        return { tipo: "falha", status: 409, erro: "Ficha deixou de pertencer à campanha/membership da proposta ou está arquivada" } as const;
+        || personagem.membershipId !== parcela.membershipId || personagem.status !== "aprovada") {
+        return {
+          tipo: "falha",
+          status: 409,
+          erro: "Ficha deixou de pertencer à campanha/membership da proposta ou não está mais aprovada",
+        } as const;
       }
       const dados = objeto(personagem.data) ?? {};
       if (!pontosSelados(dados)) {
