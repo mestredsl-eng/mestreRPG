@@ -60,7 +60,7 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 2, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
       objetivosAvancados: 1, objetivosConcluidos: 2,
-    }), { quantidade: 2, impactoTatico: 0, objetivos: 3 });
+    }), { quantidade: 2, impactoTatico: 0, objetivos: 3, momentoCritico: 0 });
   });
 
   it("mantém compatibilidade com métricas históricas sem contador de ações livres", () => {
@@ -125,7 +125,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.deepEqual(FATORES_RODADA_XP_PERMITIDOS, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
   });
 
-  it("normaliza quantidade e impacto brutos para comparar os cinco critérios na mesma escala 0–10", () => {
+  it("normaliza os quatro indicadores automáticos e compara os cinco critérios na escala 0–10", () => {
     const resultado = calcularRecompensaXp({
       tier: "boss",
       configuracao,
