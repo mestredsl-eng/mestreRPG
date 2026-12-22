@@ -555,6 +555,154 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(respostaConfig.ok, true);
     assert.equal(respostaConfig.revisao, 1);
 
+    // Vampiro: a morte só é definitiva após a destruição do caixão pessoal.
+    // O timestamp da destruição e a epoch canônica de morte precisam ser
+    // o mesmo evento e ambos ocorrer dentro da janela do encontro.
+    const NPC_VAMPIRO_VALIDO = "npc-xp-vampiro-valido";
+    const ENCONTRO_VAMPIRO_VALIDO = "enc-xp-vampiro-valido";
+    const EM_DESTRUICAO_CAIXAO = "2026-12-20T10:30:00.000Z";
+    const dadosVampiroValido = {
+      __npcTier: "boss",
+      __vampiro: {
+        geracao: 1,
+        progenitorCharacterId: null,
+        caixaoInventoryEntryId: "caixao-vampiro-valido",
+        caixaoDestruidoEm: EM_DESTRUICAO_CAIXAO,
+        caixaoDestruidoPor: MESTRE_ID,
+        torporIniciadoEm: null,
+        torporDentroCaixao: false,
+        torporInicioMundoMs: null,
+      },
+      __morte: [{
+        em: EM_DESTRUICAO_CAIXAO,
+        causa: "Destruição do caixão pessoal",
+        revertidaEm: null,
+      }],
+    };
+    db.insert(schema.characters).values({
+      id: NPC_VAMPIRO_VALIDO,
+      campaignId: CAMPANHA_ID,
+      membershipId: MEM_MESTRE,
+      name: "Vampiro Boss com caixão destruído",
+      status: "aprovada",
+      isNpc: true,
+      data: dadosVampiroValido,
+      createdAt: new Date("2026-12-19T10:00:00.000Z"),
+      updatedAt: new Date(EM_DESTRUICAO_CAIXAO),
+    }).run();
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_VAMPIRO_VALIDO,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro de destruição do caixão",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + NPC_VAMPIRO_VALIDO, nome: "Vampiro Boss", tipo: "npc", refId: NPC_VAMPIRO_VALIDO },
+      ],
+      data: {
+        resolucoes: [],
+        acoes: [{
+          ...movimento,
+          requestId: "movimento:" + ENCONTRO_VAMPIRO_VALIDO + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-vampiro-valido",
+        }, {
+          ...testeObjetivo,
+          requestId: "teste:" + ENCONTRO_VAMPIRO_VALIDO + ":objetivo",
+          hash: "hash-teste-vampiro-valido",
+        }],
+        __xpPersonagens: {
+          [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+          ["npc:" + NPC_VAMPIRO_VALIDO]: NPC_VAMPIRO_VALIDO,
+        },
+        __xpRodadas: [snapshotXpDoEncontro(NPC_VAMPIRO_VALIDO)],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+    }).run();
+    const propostaVampiroValido = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-vampiro-valido",
+      encontroId: ENCONTRO_VAMPIRO_VALIDO,
+      desafioCharacterId: NPC_VAMPIRO_VALIDO,
+    });
+    assert.equal(propostaVampiroValido.status, 201, await propostaVampiroValido.clone().text());
+
+    const NPC_VAMPIRO_DIVERGENTE = "npc-xp-vampiro-divergente";
+    const ENCONTRO_VAMPIRO_DIVERGENTE = "enc-xp-vampiro-divergente";
+    db.insert(schema.characters).values({
+      id: NPC_VAMPIRO_DIVERGENTE,
+      campaignId: CAMPANHA_ID,
+      membershipId: MEM_MESTRE,
+      name: "Vampiro com epoch divergente",
+      status: "aprovada",
+      isNpc: true,
+      data: {
+        ...dadosVampiroValido,
+        __vampiro: {
+          ...dadosVampiroValido.__vampiro,
+          caixaoInventoryEntryId: "caixao-vampiro-divergente",
+        },
+        __morte: [{
+          em: "2026-12-20T10:31:00.000Z",
+          causa: "Epoch divergente",
+          revertidaEm: null,
+        }],
+      },
+      createdAt: new Date("2026-12-19T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:31:00.000Z"),
+    }).run();
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_VAMPIRO_DIVERGENTE,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro com epoch vampírica divergente",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + NPC_VAMPIRO_DIVERGENTE, nome: "Vampiro divergente", tipo: "npc", refId: NPC_VAMPIRO_DIVERGENTE },
+      ],
+      data: {
+        resolucoes: [],
+        acoes: [{
+          ...movimento,
+          requestId: "movimento:" + ENCONTRO_VAMPIRO_DIVERGENTE + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-vampiro-divergente",
+        }, {
+          ...testeObjetivo,
+          requestId: "teste:" + ENCONTRO_VAMPIRO_DIVERGENTE + ":objetivo",
+          hash: "hash-teste-vampiro-divergente",
+        }],
+        __xpPersonagens: {
+          [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+          ["npc:" + NPC_VAMPIRO_DIVERGENTE]: NPC_VAMPIRO_DIVERGENTE,
+        },
+        __xpRodadas: [snapshotXpDoEncontro(NPC_VAMPIRO_DIVERGENTE)],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+    }).run();
+    const propostaVampiroDivergente = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-vampiro-divergente",
+      encontroId: ENCONTRO_VAMPIRO_DIVERGENTE,
+      desafioCharacterId: NPC_VAMPIRO_DIVERGENTE,
+    });
+    assert.equal(propostaVampiroDivergente.status, 409, await propostaVampiroDivergente.clone().text());
+    assert.equal(
+      (await propostaVampiroDivergente.json() as { codigo: string }).codigo,
+      "desafio_nao_derrotado",
+      "a epoch da morte vampírica deve corresponder ao instante da destruição do caixão",
+    );
+
     const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
     assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
     const evidencia = await evidenciaResp.json() as {
