@@ -175,8 +175,8 @@ function pontuar(
 ): number {
   return CRITERIOS_XP_RECOMPENSA.reduce((total, criterio) => {
     const valor = valores[criterio];
-    if (!Number.isFinite(valor) || valor < 0) {
-      throw new ErroCalculoXpRecompensa("contribuicao_invalida", "Contribuição deve ser finita e não negativa");
+    if (!Number.isFinite(valor) || valor < 0 || valor > 10) {
+      throw new ErroCalculoXpRecompensa("contribuicao_invalida", "Cada critério normalizado deve ser uma nota finita entre 0 e 10");
     }
     return total + valor * pesos[criterio];
   }, 0);
@@ -186,13 +186,30 @@ function selecionarUmPorMembership(
   entradas: ContribuicaoXpPersonagem[],
   pesos: ConfiguracaoXpRecompensa["pesos"],
 ) {
+  const maximosAutomaticos = {
+    quantidade: Math.max(0, ...entradas.map((entrada) => entrada.valores.quantidade)),
+    impactoTatico: Math.max(0, ...entradas.map((entrada) => entrada.valores.impactoTatico)),
+  };
+  // Indicadores automáticos são contagens/deltas brutos. Normalizamos cada
+  // dimensão para 0–10 em relação ao maior valor do encontro; os critérios
+  // complementares já são notas do Mestre na mesma escala 0–10.
+  const entradasNormalizadas = entradas.map((entrada) => ({
+    ...entrada,
+    valores: {
+      ...entrada.valores,
+      quantidade: maximosAutomaticos.quantidade > 0
+        ? entrada.valores.quantidade / maximosAutomaticos.quantidade * 10 : 0,
+      impactoTatico: maximosAutomaticos.impactoTatico > 0
+        ? entrada.valores.impactoTatico / maximosAutomaticos.impactoTatico * 10 : 0,
+    },
+  }));
   const porMembership = new Map<string, Array<{
     entrada: ContribuicaoXpPersonagem;
     pontuacao: number;
     primeiraParticipacaoMs: number;
   }>>();
 
-  for (const entrada of entradas) {
+  for (const entrada of entradasNormalizadas) {
     if (!entrada.membershipId.trim() || !entrada.characterId.trim()) {
       throw new ErroCalculoXpRecompensa("identidade_ausente", "Membership e personagem são obrigatórios");
     }
