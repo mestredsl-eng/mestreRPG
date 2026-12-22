@@ -68,7 +68,7 @@ const payloadProposta = {
 const resolucao = {
   requestId: "atk-xp-http-0001",
   hash: "hash-atk-xp-http-0001",
-  em: "2026-12-20T10:20:00.000Z",
+  em: "2026-12-20T10:30:00.000Z",
   rodada: 1,
   atacante: {
     atorId: MEM_JOGADOR, nome: "Jogador", characterId: PERSONAGEM_JOGADOR,
@@ -81,9 +81,9 @@ const resolucao = {
     testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
     defesa: { teste: null, esquivou: false, motivo: null },
     imunidade: false,
-    dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+    dano: { quantidade: 1, lados: 20, resultados: [30], bruto: 30, protecao: 0, final: 30 },
   },
-  danoHp: { antes: 30, depois: 20, morte: false },
+  danoHp: { antes: 30, depois: 0, morte: true },
   arma: { tipo: "arma_fogo", entryId: "arma-teste" },
   municaoConsumida: { itemId: "ammo-xp-http", tipo: "calibre-xp-http", quantidade: 1 },
 };
@@ -204,7 +204,15 @@ function resolucaoMultificha(input: {
   requestId: string;
   hash: string;
   em: string;
+  danoFinal?: number;
+  hpAntes?: number;
+  hpDepois?: number;
+  morte?: boolean;
 }): Record<string, unknown> {
+  const danoFinal = input.danoFinal ?? 10;
+  const hpAntes = input.hpAntes ?? 30;
+  const hpDepois = input.hpDepois ?? (hpAntes - danoFinal);
+  const morte = input.morte ?? false;
   return {
     requestId: input.requestId,
     hash: input.hash,
@@ -225,9 +233,9 @@ function resolucaoMultificha(input: {
       testes: [{ etapa: "armas_de_fogo", passou: true, pool: 3 }],
       defesa: { teste: null, esquivou: false, motivo: null },
       imunidade: false,
-      dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 0, final: 10 },
+      dano: { quantidade: 1, lados: 20, resultados: [danoFinal], bruto: danoFinal, protecao: 0, final: danoFinal },
     },
-    danoHp: { antes: 30, depois: 20, morte: false },
+    danoHp: { antes: hpAntes, depois: hpDepois, morte },
     arma: { tipo: "arma_fogo", entryId: "arma-teste" },
   };
 }
@@ -351,7 +359,7 @@ before(async () => {
       name: "Boss do cenário multifichas", status: "aprovada", isNpc: true,
       data: {
         __npcTier: "boss",
-        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no cenário multifichas", revertidaEm: null }],
+        __morte: [{ em: "2026-12-20T10:21:00.000Z", causa: "Derrotado no cenário multifichas", revertidaEm: null }],
       },
       createdAt: new Date(agora.getTime() + 2), updatedAt: new Date(agora.getTime() + 2),
     },
@@ -378,11 +386,11 @@ before(async () => {
       __xpRodadas: [snapshotXpDoEncontro()],
     },
     createdBy: MESTRE_ID,
-    createdAt: agora,
-    updatedAt: agora,
+    createdAt: new Date("2026-12-20T10:00:00.000Z"),
+    updatedAt: new Date("2026-12-20T10:45:00.000Z"),
   }).run();
 
-  const encontroMultifichasAgora = new Date(agora.getTime() + 2);
+  const encontroMultifichasAgora = new Date("2026-12-20T10:00:00.000Z");
   db.insert(schema.combatEncounters).values({
     id: ENCONTRO_MULTIFICHAS_ID,
     campaignId: CAMPANHA_ID,
@@ -405,6 +413,7 @@ before(async () => {
           requestId: "atk-xp-multificha-a-0001",
           hash: "hash-atk-xp-multificha-a-0001",
           em: "2026-12-20T10:20:00.000Z",
+          danoFinal: 15, hpAntes: 30, hpDepois: 15, morte: false,
         }),
         resolucaoMultificha({
           atorId: ATOR_JOGADOR_B,
@@ -412,6 +421,7 @@ before(async () => {
           requestId: "atk-xp-multificha-b-0001",
           hash: "hash-atk-xp-multificha-b-0001",
           em: "2026-12-20T10:21:00.000Z",
+          danoFinal: 15, hpAntes: 15, hpDepois: 0, morte: true,
         }),
       ],
       acoes: [],
@@ -424,7 +434,7 @@ before(async () => {
     },
     createdBy: MESTRE_ID,
     createdAt: encontroMultifichasAgora,
-    updatedAt: encontroMultifichasAgora,
+    updatedAt: new Date("2026-12-20T10:45:00.000Z"),
   }).run();
 
   const express = (await import("express")).default;
@@ -578,7 +588,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const participanteXp = evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR);
     assert.deepEqual(participanteXp?.indicadoresAutomaticos, {
       quantidade: 3,
-      impactoTatico: 10,
+      impactoTatico: 30,
     });
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
@@ -590,7 +600,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       sangueConsumido: 1, municaoConsumida: 1, poderesUsados: 1,
     });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
-      rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 10,
+      rodada: 1, ataques: 1, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 }, movimentos: 1, danoAplicado: 30,
       danoAbsorvido: 0, curaAplicada: 0, personagensAtuantes: 2,
       defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, poderesUsados: 1, sangueGasto: 1,
       municaoConsumida: 1, municoesPorTipo: { "calibre-xp-http": 1 },
@@ -607,7 +617,71 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const tentativaAdulterada = await requisicao("POST", base + "/propostas", payloadAdulterado);
     assert.equal(tentativaAdulterada.status, 400, "cliente não pode escolher indicadores calculados do combate");
 
-    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
+    // Morte anterior ao combate não pode habilitar uma recompensa nova.
+    const npcMortoAntes = "npc-xp-morte-anterior";
+    const encontroMorteAnterior = "enc-xp-morte-anterior";
+    db.insert(schema.characters).values({
+      id: npcMortoAntes,
+      campaignId: CAMPANHA_ID,
+      membershipId: MEM_MESTRE,
+      name: "Boss morto antes do encontro",
+      status: "aprovada",
+      isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T09:30:00.000Z", causa: "Morte anterior", revertidaEm: null }],
+      },
+      createdAt: new Date("2026-12-19T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T09:30:00.000Z"),
+    }).run();
+    db.insert(schema.combatEncounters).values({
+      id: encontroMorteAnterior,
+      campaignId: CAMPANHA_ID,
+      nome: "Encontro iniciado depois da morte",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [],
+      atual: 0,
+      participantes: [
+        { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
+        { atorId: "npc:" + npcMortoAntes, nome: "Boss morto antes", tipo: "npc", refId: npcMortoAntes },
+      ],
+      data: {
+        resolucoes: [],
+        acoes: [{
+          ...movimento,
+          requestId: "movimento:" + encontroMorteAnterior + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-morte-anterior",
+        }, {
+          ...testeObjetivo,
+          requestId: "teste:" + encontroMorteAnterior + ":objetivo",
+          hash: "hash-teste-morte-anterior",
+        }],
+        __xpPersonagens: {
+          [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
+          ["npc:" + npcMortoAntes]: npcMortoAntes,
+        },
+        __xpRodadas: [snapshotXpDoEncontro(npcMortoAntes)],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+    }).run();
+    const propostaDeMorteAnterior = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-morte-anterior",
+      encontroId: encontroMorteAnterior,
+      desafioCharacterId: npcMortoAntes,
+    });
+    assert.equal(propostaDeMorteAnterior.status, 409, await propostaDeMorteAnterior.clone().text());
+    assert.equal(
+      (await propostaDeMorteAnterior.json() as { codigo: string }).codigo,
+      "desafio_nao_derrotado",
+      "um NPC já morto antes do encontro não pode ser usado para criar XP",
+    );
+
+    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);    const respostaProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(respostaProposta.status, 201, await respostaProposta.clone().text());
     const criada = await respostaProposta.json() as {
       replay: boolean;
@@ -627,7 +701,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
     assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
       quantidade: 3,
-      impactoTatico: 10,
+      impactoTatico: 30,
     });
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
     assert.equal(criada.proposta.calculo.totalXp, 100);
@@ -814,8 +888,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         __xpRodadas: [snapshotXpDoEncontro(NPC_BOSS_REJEICAO_ID)],
       },
       createdBy: MESTRE_ID,
-      createdAt: new Date(),
-      updatedAt: new Date(),
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
     }).run();
     const propostaRejeicao = await requisicao("POST", base + "/propostas", {
       ...payloadProposta,
@@ -874,8 +948,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(
       evidencia.participantes.map((p) => p.indicadoresAutomaticos),
       [
-        { quantidade: 1, impactoTatico: 10 },
-        { quantidade: 1, impactoTatico: 10 },
+        { quantidade: 1, impactoTatico: 15 },
+        { quantidade: 1, impactoTatico: 15 },
       ],
     );
 
