@@ -100,6 +100,29 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.deepEqual(FATORES_RODADA_XP_PERMITIDOS, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
   });
 
+  it("normaliza quantidade e impacto brutos para comparar os cinco critérios na mesma escala 0–10", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        {
+          membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
+          valores: { quantidade: 10, impactoTatico: 50, objetivos: 5, momentoCritico: 0, resultadoColetivo: 0 },
+        },
+        {
+          membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
+          valores: { quantidade: 5, impactoTatico: 25, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+        },
+      ],
+    });
+    assert.equal(resultado.parcelas[0].pontuacao, 5);
+    assert.equal(resultado.parcelas[1].pontuacao, 2);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [71, 29]);
+    assert.equal(resultado.parcelas[0].valores.quantidade, 10);
+    assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
+  });
+
   it("rejeita fatores fora da escala calibrada e aceita os extremos", () => {
     for (const fator of [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
       assert.doesNotThrow(() => calcularRecompensaXp({
