@@ -1062,6 +1062,39 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     ...overrides,
   });
 
+  it("aceita momento crítico falso como ação normal e só pontua marcação verdadeira justificada", () => {
+    const comum = acaoTesteComAlvos({
+      requestId: "teste:encontro-1:critico-falso",
+      hash: "hash-critico-falso",
+      momentoCriticoConfirmado: false,
+    });
+    const critico = acaoTesteComAlvos({
+      requestId: "teste:encontro-1:critico-verdadeiro",
+      hash: "hash-critico-verdadeiro",
+      momentoCriticoConfirmado: true,
+      justificativaMestre: "A interrupção impediu a fuga do Boss.",
+    });
+    const semJustificativa = acaoTesteComAlvos({
+      requestId: "teste:encontro-1:critico-sem-justificativa",
+      hash: "hash-critico-sem-justificativa",
+      momentoCriticoConfirmado: true,
+      justificativaMestre: "",
+    });
+    const resumo = resumirContribuicaoCombate(participantes, [], [comum, critico], contextoEncontroXp);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesContadas, 2);
+    assert.equal(jogador?.testesAcao, 2);
+    assert.equal(jogador?.momentosCriticosConfirmados, 1);
+    assert.equal(rodada?.momentosCriticosConfirmados, 1);
+
+    const invalido = resumirContribuicaoCombate(participantes, [], [semJustificativa], contextoEncontroXp);
+    assert.equal(invalido.completa, false);
+    assert.equal(invalido.motivoIncompleto, "acoes_invalidas");
+    assert.equal(invalido.acoesInvalidas, 1);
+  });
+
   it("preserva alvos confirmados de Controle e Suporte como evidência separada do HP", () => {
     const resumo = resumirContribuicaoCombate(
       participantes,
