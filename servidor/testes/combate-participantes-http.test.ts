@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { createServer, type Server } from "node:http";
 import { eq } from "drizzle-orm";
@@ -271,6 +272,72 @@ describe("combate — várias fichas de uma membership", () => {
         || (Array.isArray(dados.__xpMotivosIdentidade) && dados.__xpMotivosIdentidade.length === 0),
       "ficha válida não deve produzir motivos de identidade pendentes",
     );
+  });
+
+
+  it("registra ação livre só pelo Mestre, para ficha congelada, com histórico append-only e replay idempotente", async () => {
+    const criar = await requisicao("POST", base, {
+      requestId: "combate-acao-livre-criar-0001",
+      nome: "Ação livre confirmada",
+      participantes: [{ tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A }],
+    });
+    assert.equal(criar.status, 201, await criar.clone().text());
+    const { encontro } = await criar.json() as { encontro: { id: string } };
+    const pathAcao = base + "/" + encontro.id + "/acoes-livres";
+    const dados = {
+      requestId: "acao-livre-http-0001",
+      characterId: CHAR_A,
+      categoria: "suporte",
+      descricao: "Ajudou o aliado a alcançar uma posição protegida.",
+    };
+
+    const jogadorNaoPode = await requisicao("POST", pathAcao, dados, TOKEN_JOGADOR);
+    assert.equal(jogadorNaoPode.status, 403, await jogadorNaoPode.clone().text());
+
+    const fichaForaDoEncontro = await requisicao("POST", pathAcao, {
+      ...dados, requestId: "acao-livre-http-fora-0001", characterId: CHAR_B,
+    });
+    assert.equal(fichaForaDoEncontro.status, 422, await fichaForaDoEncontro.clone().text());
+
+    const resposta = await requisicao("POST", pathAcao, dados);
+    assert.equal(resposta.status, 200, await resposta.clone().text());
+    const corpo = await resposta.json() as {
+      replay: boolean;
+      encontro: { data: { acoes: Record<string, unknown>[] } };
+    };
+    assert.equal(corpo.replay, false);
+    const actionId = "acao-livre:" + dados.requestId;
+    const acao = corpo.encontro.data.acoes.find((item) => item.requestId === actionId);
+    assert.ok(acao, "a resposta do Mestre hidrata a ação do histórico append-only");
+    assert.equal(acao?.characterId, CHAR_A);
+    assert.equal(acao?.tipo, "acao_livre");
+    assert.equal(acao?.categoria, "suporte");
+    assert.equal(acao?.estado, "decidida");
+
+    const persistida = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all();
+    assert.equal(persistida.length, 1);
+    assert.equal(persistida[0]?.requestId, actionId);
+    assert.equal(persistida[0]?.payloadHash,
+      createHash("sha256").update(JSON.stringify(persistida[0]?.payload)).digest("hex"));
+    const row = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontro.id)).get();
+    assert.ok(row);
+    assert.equal((row.data as Record<string, unknown>).acoes, undefined,
+      "a ação nova não deve reescrever o JSON legado mutável");
+
+    const replay = await requisicao("POST", pathAcao, dados);
+    assert.equal(replay.status, 200, await replay.clone().text());
+    assert.equal((await replay.json() as { replay: boolean }).replay, true);
+    assert.equal(db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all().length, 1);
+
+    const divergente = await requisicao("POST", pathAcao, {
+      ...dados, descricao: "Descrição diferente com o mesmo requestId.",
+    });
+    assert.equal(divergente.status, 409, await divergente.clone().text());
+    assert.equal(db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all().length, 1);
   });
 
   it("rejeita uma ficha aprovada pertencente a outra membership", async () => {
