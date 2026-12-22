@@ -359,7 +359,7 @@ export default function XpRecompensas({ campaignId }: Props) {
         <p className="meta">A configuração é própria desta campanha e versionada. Quando ainda não existe configuração, o formulário recebe uma calibração inicial sugerida; nada é gravado até o Mestre revisar e clicar em “Salvar configuração”.</p>
         <form onSubmit={salvarConfiguracao}>
           <h3>Pesos dos critérios</h3>
-          <p className="meta">Calibração inicial sugerida: quantidade 20%, impacto tático 35%, objetivos 20%, momento crítico 10% e resultado coletivo 15%. Bases: Boss 100, MVP 150 e DEUS 250 XP. Dificuldade e risco começam neutros (1,0). Revise os valores antes de salvar; todos podem ser alterados por campanha.</p>
+          <p className="meta">Calibração inicial sugerida: quantidade 20%, impacto tático 35%, objetivos 20%, momento crítico 10% e resultado coletivo 15%. As cinco dimensões são comparadas na escala 0–10; quantidade e impacto automáticos são normalizados em relação ao maior valor observado no encontro. Bases: Boss 100, MVP 150 e DEUS 250 XP. Dificuldade e risco começam neutros (1,0). Revise os valores antes de salvar; todos podem ser alterados por campanha.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             {CRITERIOS.map((criterio) => (
               <label key={criterio.id}>
@@ -502,7 +502,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
                   {CRITERIOS_COMPLEMENTARES.map((criterio) => (
                     <label key={criterio.id}>{criterio.label}
-                      <input type="number" min="0" step="any" required
+                      <input type="number" min="0" max="10" step="0.5" required
                         value={contribuicoes[p.characterId]?.valores[criterio.id] ?? ""}
                         onChange={(e) => alterarContribuicao(p.characterId, criterio.id, e.target.value)} />
                     </label>
