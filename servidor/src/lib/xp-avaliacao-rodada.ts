@@ -325,9 +325,11 @@ export function resumirAcoesPersonagemXp(
         resumo.sucessosPorCategoria[a.categoria] = (resumo.sucessosPorCategoria[a.categoria] ?? 0) + 1;
       }
     }
+    if (typeof a.poderKey === "string" && a.poderKey.length > 0 && a.poderKey.length <= 120) {
+      resumo.poderesUsados++;
+    }
     if (typeof a.sangueGasto === "number" && Number.isSafeInteger(a.sangueGasto) && a.sangueGasto >= 0) {
       resumo.sangueGasto += a.sangueGasto;
-      if (a.sangueGasto > 0) resumo.poderesUsados++;
     }
     if (typeof a.curaAplicada === "number" && Number.isSafeInteger(a.curaAplicada) && a.curaAplicada > 0) {
       resumo.curaAplicada += a.curaAplicada;
