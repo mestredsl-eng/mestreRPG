@@ -25,6 +25,8 @@ export interface MetricaContribuicao {
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
+  /** Quantidade de usos por chave canônica de Poder validada pelo servidor. */
+  poderesPorKey: Record<string, number>;
   sangueGasto: number;
   municaoConsumida: number;
   municoesPorTipo: Record<string, number>;
@@ -53,6 +55,8 @@ export interface MetricaContribuicaoRodada {
   testesAcao: number;
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
+  poderesUsados: number;
+  poderesPorKey: Record<string, number>;
   movimentos: number;
   etapasD10: number;
   danoAplicado: number;
@@ -131,6 +135,7 @@ function adicionarMapa(
     testesAcaoBemSucedidos: 0,
     acoesPorCategoria: {},
     poderesUsados: 0,
+    poderesPorKey: {},
     sangueGasto: 0,
     municaoConsumida: 0,
     municoesPorTipo: {},
@@ -224,8 +229,9 @@ export function resumirContribuicaoCombate(
     if (!atual) {
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesPorCategoria: {}, movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
-        curaAplicada: 0, poderesUsados: 0, sangueGasto: 0,
+        acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
+        curaAplicada: 0, sangueGasto: 0,
         municaoConsumida: 0, municoesPorTipo: {}, personagensAtuantes: 0,
       };
       porRodada.set(rodada, atual);
@@ -541,6 +547,14 @@ export function resumirContribuicaoCombate(
           || !Number.isSafeInteger(acao.sangueGasto)
           || acao.sangueGasto < 0
         ))
+        || (acao?.poderKey !== undefined && (
+          typeof acao.poderKey !== "string"
+          || acao.poderKey.length < 1
+          || acao.poderKey.length > 120
+        ))
+        // Sangue debitado por TEST-1 só ocorre em uso de Poder. Se o evento
+        // não preservou a identidade canônica do Poder, a evidência é parcial.
+        || ((acao?.sangueGasto as number | undefined ?? 0) > 0 && !texto(acao?.poderKey))
         || (acao?.curaAplicada !== undefined && (
           typeof acao.curaAplicada !== "number"
           || !Number.isSafeInteger(acao.curaAplicada)
@@ -580,20 +594,25 @@ export function resumirContribuicaoCombate(
     } else {
       const sangueGasto = acao?.sangueGasto as number ?? 0;
       const curaAplicada = acao?.curaAplicada as number ?? 0;
+      const poderKey = texto(acao?.poderKey);
+      const quantidadePoderes = poderKey ? 1 : 0;
       const categoria = acao?.categoria as string;
       const faixaFinal = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
       const acaoBemSucedida = faixaFinal === "acerto" || faixaFinal === "acerto_critico";
       const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
       const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
+      const contagemPoder = poderKey ? metrica.poderesPorKey[poderKey] ?? 0 : 0;
+      const contagemPoderRodada = poderKey ? resumoRodada.poderesPorKey[poderKey] ?? 0 : 0;
       if (!Number.isSafeInteger(contagemCategoria + 1)
         || !Number.isSafeInteger(contagemCategoriaRodada + 1)
         || !Number.isSafeInteger(metrica.testesAcao + 1)
         || !Number.isSafeInteger(metrica.sangueGasto + sangueGasto)
-        || !Number.isSafeInteger(metrica.poderesUsados + (sangueGasto > 0 ? 1 : 0))
+        || !Number.isSafeInteger(metrica.poderesUsados + quantidadePoderes)
+        || (poderKey !== null && (!Number.isSafeInteger(contagemPoder + 1) || !Number.isSafeInteger(contagemPoderRodada + 1)))
         || !Number.isSafeInteger(metrica.curaAplicada + curaAplicada)
         || !Number.isSafeInteger(resumoRodada.testesAcao + 1)
         || !Number.isSafeInteger(resumoRodada.testesAcaoBemSucedidos + (acaoBemSucedida ? 1 : 0))
-        || !Number.isSafeInteger(resumoRodada.poderesUsados + (sangueGasto > 0 ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.poderesUsados + quantidadePoderes)
         || !Number.isSafeInteger(resumoRodada.sangueGasto + sangueGasto)
         || !Number.isSafeInteger(resumoRodada.curaAplicada + curaAplicada)) {
         acoesInvalidas++;
@@ -603,14 +622,16 @@ export function resumirContribuicaoCombate(
       metrica.acoesPorCategoria[categoria] = contagemCategoria + 1;
       resumoRodada.acoesPorCategoria[categoria] = contagemCategoriaRodada + 1;
       if (acaoBemSucedida) metrica.testesAcaoBemSucedidos++;
-      if (sangueGasto > 0) {
+      if (poderKey) {
         metrica.poderesUsados++;
-        metrica.sangueGasto += sangueGasto;
+        metrica.poderesPorKey[poderKey] = contagemPoder + 1;
+        resumoRodada.poderesUsados++;
+        resumoRodada.poderesPorKey[poderKey] = contagemPoderRodada + 1;
       }
+      metrica.sangueGasto += sangueGasto;
       if (curaAplicada > 0) metrica.curaAplicada += curaAplicada;
       resumoRodada.testesAcao++;
       if (acaoBemSucedida) resumoRodada.testesAcaoBemSucedidos++;
-      if (sangueGasto > 0) resumoRodada.poderesUsados++;
       resumoRodada.sangueGasto += sangueGasto;
       resumoRodada.curaAplicada += curaAplicada;
     }
