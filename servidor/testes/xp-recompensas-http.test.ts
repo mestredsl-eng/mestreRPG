@@ -895,7 +895,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       evidencia: { acoesContadas: number };
       evidenciaPorRodada: {
         rodada: number; ataques: number; defesas: number; testesAcao: number;
-        testesAcaoBemSucedidos: number; acoesPorCategoria: Record<string, number>;
+        testesAcaoBemSucedidos: number; momentosCriticosConfirmados: number; acoesPorCategoria: Record<string, number>;
         sucessosPorCategoria: Record<string, number>;
         movimentos: number; etapasD10: number; danoAplicado: number;
         danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
