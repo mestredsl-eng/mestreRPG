@@ -638,7 +638,7 @@ try {
     // rolado/decidido pelo Mestre e passa a compor a evidência XP do encontro.
     definirSangue(c, "off");
     const saldoAntes = saldoSangue(charSelControle);
-    const criado = await req(BASE, "POST", `/api/campaigns/${c.campId}/encontros`, {
+    const criado = await req(BASE, "POST", `/campaigns/${c.campId}/encontros`, {
       cookie: c.cookieMestre,
       body: {
         nome: "XP — Poder sem Sangue",
@@ -702,7 +702,7 @@ try {
               && acaoPersistida?.sangueGasto === 0 && acaoPersistida?.estado === "decidida",
               JSON.stringify(acaoPersistida).slice(0, 220));
             const evidenciaXp = await req(BASE, "GET",
-              `/api/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
+              `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
               { cookie: c.cookieMestre });
             const participanteXp = evidenciaXp.json?.participantes?.find((item) => item.characterId === charSelControle);
             t("endpoint XP contabiliza Poder sem inventar Sangue", evidenciaXp.status === 200
