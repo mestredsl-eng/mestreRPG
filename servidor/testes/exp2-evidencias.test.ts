@@ -92,3 +92,13 @@ test("uma origem repetida não ganha independência por ter vários registros di
   assert.equal(resultado.estado, "pendente");
   assert.equal(resultado.fontesIndependentes, 1);
 });
+
+test("o mesmo ID de evidência não pode ser contado em duas origens", () => {
+  const resultado = avaliarConfirmacaoSobrenaturalEXP2([
+    evidencia("id-repetido", "origem-a", "direta"),
+    evidencia("id-repetido", "origem-b", "indireta"),
+  ]);
+  assert.equal(resultado.estado, "pendente");
+  assert.equal(resultado.fontesIndependentes, 1);
+  assert.equal(resultado.evidenciasValidas, 1);
+});

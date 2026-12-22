@@ -35,6 +35,7 @@ export function avaliarConfirmacaoSobrenaturalEXP2(
   evidencias: readonly EvidenciaConfirmacaoEXP2[],
 ): ResultadoConfirmacaoEXP2 {
   const porOrigem = new Map<string, EvidenciaConfirmacaoEXP2[]>();
+  const idsProcessados = new Set<string>();
   let evidenciasValidas = 0;
 
   for (const evidencia of evidencias) {
@@ -44,11 +45,13 @@ export function avaliarConfirmacaoSobrenaturalEXP2(
       evidencia.id.trim().length === 0 ||
       typeof evidencia.origemId !== "string" ||
       evidencia.origemId.trim().length === 0 ||
-      (evidencia.natureza !== "direta" && evidencia.natureza !== "indireta")
+      (evidencia.natureza !== "direta" && evidencia.natureza !== "indireta") ||
+      idsProcessados.has(evidencia.id)
     ) {
       continue;
     }
 
+    idsProcessados.add(evidencia.id);
     const origem = evidencia.origemId.trim();
     const grupo = porOrigem.get(origem) ?? [];
     grupo.push(evidencia);
