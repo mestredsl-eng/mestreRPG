@@ -843,8 +843,11 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         characterId: candidato.metrica.characterId,
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
-          ...indicadores,
           ...entrada.valores,
+          // Evidência derivada no servidor é sempre autoritativa e vem por último:
+          // mesmo se o schema complementar evoluir, o cliente não substitui
+          // quantidade/impacto calculados das resoluções do combate.
+          ...indicadores,
           // Sucesso em uma ação D10 de categoria Objetivo prova a ação e
           // seu resultado, não prova avanço/conclusão do objetivo do encontro.
           // O critério numérico Objetivos permanece avaliação justificada do Mestre
