@@ -23,6 +23,8 @@ export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
 export interface IndicadoresAutomaticosXp {
   quantidade: number;
   impactoTatico: number;
+  /** Avanços e conclusões de objetivo que o Mestre confirmou em ações D10 válidas. */
+  objetivos: number;
 }
 
 export function calcularIndicadoresAutomaticosXp(metrica: {
@@ -34,20 +36,26 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   danoAplicado: number;
   danoAbsorvido: number;
   curaAplicada: number;
+  /** Eventos distintos de avanço de objetivo confirmados pelo Mestre. */
+  objetivosAvancados?: number;
+  /** Eventos distintos de conclusão de objetivo confirmados pelo Mestre. */
+  objetivosConcluidos?: number;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
-  if ([...contagens, ...impactos].some((valor) =>
+  const objetivos = [metrica.objetivosAvancados ?? 0, metrica.objetivosConcluidos ?? 0];
+  if ([...contagens, ...impactos, ...objetivos].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
   )) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A evidência automática precisa conter contagens e deltas inteiros não negativos");
   }
   const quantidade = contagens.reduce((soma, valor) => soma + valor, 0);
   const impactoTatico = impactos.reduce((soma, valor) => soma + valor, 0);
-  if (!Number.isSafeInteger(quantidade) || !Number.isSafeInteger(impactoTatico)) {
+  const objetivosConfirmados = objetivos.reduce((soma, valor) => soma + valor, 0);
+  if (![quantidade, impactoTatico, objetivosConfirmados].every(Number.isSafeInteger)) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_fora_intervalo", "A soma dos indicadores automáticos excede o intervalo inteiro seguro");
   }
-  return { quantidade, impactoTatico };
+  return { quantidade, impactoTatico, objetivos: objetivosConfirmados };
 }
 
 const numeroNaoNegativo = z.number().finite().min(0);
@@ -199,10 +207,11 @@ function selecionarUmPorMembership(
   const maximosAutomaticos = {
     quantidade: Math.max(0, ...entradas.map((entrada) => entrada.valores.quantidade)),
     impactoTatico: Math.max(0, ...entradas.map((entrada) => entrada.valores.impactoTatico)),
+    objetivos: Math.max(0, ...entradas.map((entrada) => entrada.valores.objetivos)),
   };
   // Indicadores automáticos são contagens/deltas brutos. Normalizamos cada
-  // dimensão para 0–10 em relação ao maior valor do encontro; os critérios
-  // complementares já são notas do Mestre na mesma escala 0–10.
+  // dimensão para 0–10 em relação ao maior valor do encontro; momentos
+  // críticos e resultado coletivo continuam sendo notas justificadas do Mestre.
   const entradasNormalizadas = entradas.map((entrada) => ({
     ...entrada,
     valores: {
@@ -211,6 +220,8 @@ function selecionarUmPorMembership(
         ? entrada.valores.quantidade / maximosAutomaticos.quantidade * 10 : 0,
       impactoTatico: maximosAutomaticos.impactoTatico > 0
         ? entrada.valores.impactoTatico / maximosAutomaticos.impactoTatico * 10 : 0,
+      objetivos: maximosAutomaticos.objetivos > 0
+        ? entrada.valores.objetivos / maximosAutomaticos.objetivos * 10 : 0,
     },
   }));
   const porMembership = new Map<string, Array<{
