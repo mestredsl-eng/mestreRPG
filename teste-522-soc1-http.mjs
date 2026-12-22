@@ -88,6 +88,20 @@ try {
   const grant1 = await R("POST", `/${f1}/acessos`, { cookie: mestre, body: grantBody });
   t("grant de existência Alpha é criado", grant1.status === 201, JSON.stringify(grant1.json));
 
+  console.log("\n== EXP-2: dossiê compartimentado por conhecimento ==");
+  const dossierBody = { targetCharacterId: personagem, knowledgeId: knowledge1, requestId: "exp2-http-dossier" };
+  const dossierCreated = await R("POST", `/${f1}/dossies`, { cookie: mestre, body: dossierBody });
+  const dossierReplay = await R("POST", `/${f1}/dossies`, { cookie: mestre, body: dossierBody });
+  const dossierId = dossierCreated.json?.id;
+  t("Mestre cria dossiê ligado a alvo canônico", dossierCreated.status === 201 && !!dossierId,
+    JSON.stringify(dossierCreated.json));
+  t("criar dossiê com requestId idêntico é replay idempotente", dossierReplay.status === 200 &&
+    dossierReplay.json?.id === dossierId && dossierReplay.json?.replay === true,
+    JSON.stringify(dossierReplay.json));
+  const hiddenDossiers = await R("GET", `/${f1}/dossies?characterId=${encodeURIComponent(personagem)}`, { cookie: jogador.cookie });
+  t("dossiê não aparece sem concessão do conhecimento", hiddenDossiers.status === 200 &&
+    hiddenDossiers.json?.dossies?.length === 0, JSON.stringify(hiddenDossiers.json));
+
   const list = await R("GET", `/?characterId=${encodeURIComponent(personagem)}`, { cookie: jogador.cookie });
   t("jogador lista somente facção cuja existência recebeu", list.status === 200 &&
     list.json?.faccoes?.length === 1 && list.json.faccoes[0].id === f1,
@@ -116,6 +130,105 @@ try {
   t("evidência Alpha criada (201)", e1.status === 201, JSON.stringify(e1.json));
   t("requestId de evidência não é replay cross-faction (409)", e2Replay.status === 409,
     `status=${e2Replay.status} ${JSON.stringify(e2Replay.json)}`);
+
+  console.log("\n== EXP-2: proveniência, confirmação e quebra de cadeia ==");
+  const exp2e1r = await R("POST", `/${f1}/evidencias`, { cookie: mestre, body: {
+    knowledgeId: knowledge1, dossierId, sourceType: "manual", originId: "observacao-primaria-a",
+    classification: "direta", nature: "direta", observedAtWorldMs: 1200,
+    method: "observação direta", context: "Saguão, durante a sessão",
+    summary: "Manifestação observada diretamente.", confidence: "certeza", requestId: "exp2-http-e1",
+  }});
+  const exp2e1 = exp2e1r.json?.id;
+  t("evidência direta salva com origem e metadados", exp2e1r.status === 201 && !!exp2e1 &&
+    sql1("select origin_id from faction_evidence where id=?", exp2e1)?.origin_id === "observacao-primaria-a",
+    `status=${exp2e1r.status} ${JSON.stringify(exp2e1r.json)}`);
+
+  const derivada = await R("POST", `/${f1}/evidencias`, { cookie: mestre, body: {
+    knowledgeId: knowledge1, dossierId, sourceType: "manual", classification: "derivada",
+    parentEvidenceId: exp2e1, observedAtWorldMs: 1201, method: "análise do registro",
+    context: "Recorte da mesma observação original", summary: "Análise derivada da observação A.",
+    requestId: "exp2-http-derived",
+  }});
+  t("evidência derivada herda a origem original", derivada.status === 201 &&
+    sql1("select origin_id from faction_evidence where id=?", derivada.json?.id)?.origin_id === "observacao-primaria-a" &&
+    sql1("select parent_evidence_id from faction_evidence where id=?", derivada.json?.id)?.parent_evidence_id === exp2e1,
+    `status=${derivada.status} ${JSON.stringify(derivada.json)}`);
+
+  const exp2e2 = await R("POST", `/${f1}/evidencias`, { cookie: mestre, body: {
+    knowledgeId: knowledge1, dossierId, sourceType: "manual", originId: "testemunha-independente-b",
+    classification: "testemunhal", nature: "indireta", observedAtWorldMs: 1202,
+    method: "depoimento", context: "Relato separado, sem acesso à observação A",
+    summary: "Testemunho independente.", confidence: "provavel", requestId: "exp2-http-e2",
+  }});
+  t("duas origens, uma direta, confirmam o dossiê", exp2e2.status === 201 &&
+    exp2e2.json?.statusDossie === "sobrenatural_confirmado" &&
+    sql1("select status from faction_dossiers where id=?", dossierId)?.status === "sobrenatural_confirmado" &&
+    sql1("select count(distinct origin_id) as n from faction_evidence where dossier_id=?", dossierId)?.n === 2,
+    `status=${exp2e2.status} ${JSON.stringify(exp2e2.json)}`);
+
+  // A concorrência é testada no endpoint legado, sem adicionar outra origem
+  // ao dossiê e alterar o conjunto usado pelos testes de revogação/adjudicação.
+  const evidenceConcorrenteBody = {
+    knowledgeId: knowledge1, sourceType: "manual",
+    summary: "Registro legado repetido em chamadas concorrentes.",
+    confidence: "duvidosa", requestId: "exp2-http-concorrente",
+  };
+  const concorrentes = await Promise.all([
+    R("POST", `/${f1}/evidencias`, { cookie: mestre, body: evidenceConcorrenteBody }),
+    R("POST", `/${f1}/evidencias`, { cookie: mestre, body: evidenceConcorrenteBody }),
+  ]);
+  const concorrenteStatuses = concorrentes.map((r) => r.status).sort((a,b)=>a-b);
+  t("requests concorrentes com a mesma chave criam uma única evidência", 
+    concorrenteStatuses[0] === 200 && concorrenteStatuses[1] === 201 &&
+    sql1("select count(*) as n from faction_evidence where campaign_id=? and request_id='exp2-http-concorrente'", campId)?.n === 1 &&
+    concorrentes[0].json?.id === concorrentes[1].json?.id,
+    JSON.stringify({statuses:concorrenteStatuses,replies:concorrentes.map((r)=>r.json)}));
+
+  const dossierVisible = await R("GET", `/${f1}/dossies?characterId=${encodeURIComponent(personagem)}`, { cookie: jogador.cookie });
+  t("observador autorizado vê o dossiê, mas não evidências ou eventos", dossierVisible.status === 200 &&
+    dossierVisible.json?.dossies?.some((d) => d.id === dossierId && d.status === "sobrenatural_confirmado") &&
+    !( "evidencias" in (dossierVisible.json?.dossies?.find((d) => d.id === dossierId) ?? {})) &&
+    !( "eventos" in (dossierVisible.json?.dossies?.find((d) => d.id === dossierId) ?? {})),
+    JSON.stringify(dossierVisible.json).slice(0, 500));
+
+  const contestBody = {
+    integrityStatus: "contestada",
+    reason: "A observação original foi contestada; a derivada perde a mesma cadeia.",
+    requestId: "exp2-http-contest-e1",
+  };
+  const contestada = await R("PATCH", `/${f1}/evidencias/${exp2e1}/integridade`, { cookie: mestre, body: contestBody });
+  const contestadaReplay = await R("PATCH", `/${f1}/evidencias/${exp2e1}/integridade`, { cookie: mestre, body: contestBody });
+  t("contestar origem retira confirmação e preserva o dossiê", contestada.status === 200 &&
+    contestada.json?.statusDossie === "suspeito" &&
+    sql1("select status from faction_dossiers where id=?", dossierId)?.status === "suspeito" &&
+    sql1("select integrity_status from faction_evidence where id=?", exp2e1)?.integrity_status === "contestada",
+    `status=${contestada.status} ${JSON.stringify(contestada.json)}`);
+  t("replay da contestação não duplica evento", contestadaReplay.status === 200 &&
+    contestadaReplay.json?.replay === true &&
+    sql1("select count(*) as n from faction_dossier_events where campaign_id=? and request_id='exp2-http-contest-e1'", campId)?.n === 1,
+    `status=${contestadaReplay.status} ${JSON.stringify(contestadaReplay.json)}`);
+
+  const contestWitness = await R("PATCH", `/${f1}/evidencias/${exp2e2.json?.id}/integridade`, { cookie: mestre, body: {
+    integrityStatus: "contestada", reason: "O testemunho independente também foi invalidado.",
+    requestId: "exp2-http-contest-e2",
+  }});
+  t("sem qualquer evidência válida, o dossiê volta a pista", contestWitness.status === 200 &&
+    contestWitness.json?.statusDossie === "pista" &&
+    sql1("select status from faction_dossiers where id=?", dossierId)?.status === "pista",
+    `status=${contestWitness.status} ${JSON.stringify(contestWitness.json)}`);
+
+  const adjudicada = await R("POST", `/${f1}/evidencias`, { cookie: mestre, body: {
+    knowledgeId: knowledge1, dossierId, sourceType: "manual", originId: "prova-primaria-adjudicada",
+    classification: "testemunhal", nature: "direta", observedAtWorldMs: 1204,
+    method: "depoimento ocular registrado", context: "O observador presenciou o evento no local",
+    adjudicationReason: "O Mestre verificou a origem primária e adjudicou a evidência como inequívoca.",
+    summary: "Depoimento ocular inequívoco.", confidence: "certeza", requestId: "exp2-http-adjudicada",
+  }});
+  t("uma evidência testemunhal direta adjudicada pelo Mestre confirma sozinha", adjudicada.status === 201 &&
+    adjudicada.json?.statusDossie === "sobrenatural_confirmado" &&
+    sql1("select confirmation_basis from faction_dossiers where id=?", dossierId)?.confirmation_basis === "evidencia_direta_inequivoca" &&
+    sql1("select m.role from memberships m join faction_dossiers d on d.confirmed_by_membership_id=m.id where d.id=?", dossierId)?.role === "mestre",
+    `status=${adjudicada.status} ${JSON.stringify(adjudicada.json)}`);
 
   view = await R("GET", `/${f1}/visao`, { cookie: mestre });
   t("Mestre mantém visão administrativa com evidências", view.status === 200 &&

@@ -22,6 +22,7 @@ import {
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
   combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
+  factionDossiers, factionDossierEvents,
   experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
 } from "../db/schema.js";
@@ -1913,8 +1914,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, factions, dados.factions);
   inserir(tx, factionMembers, dados.factionMembers);
   inserir(tx, factionKnowledge, dados.factionKnowledge);
+  inserir(tx, factionDossiers, dados.factionDossiers ?? []);
   inserir(tx, factionAccessGrants, dados.factionAccessGrants);
   inserir(tx, factionEvidence, dados.factionEvidence);
+  inserir(tx, factionDossierEvents, dados.factionDossierEvents ?? []);
   // F6b (#411): employments/company_managers referenciam companies +
   // characters/memberships — depois dos pais, antes das filhas de loja.
   inserir(tx, employments, dados.employments);
@@ -2200,8 +2203,12 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(combatEncounters, eq(combatEncounters.campaignId, campaignId));
     // Facções SOC-1: wipe em ordem de FK antes de characters e memberships.
     if (dados.factions !== undefined) {
-      limpar(factionAccessGrants, eq(factionAccessGrants.campaignId, campaignId));
+      // EXP-2: remover primeiro os eventos e evidências dependentes; depois
+      // os dossiês; por fim a estrutura SOC-1 que serve de pai.
+      limpar(factionDossierEvents, eq(factionDossierEvents.campaignId, campaignId));
       limpar(factionEvidence, eq(factionEvidence.campaignId, campaignId));
+      limpar(factionDossiers, eq(factionDossiers.campaignId, campaignId));
+      limpar(factionAccessGrants, eq(factionAccessGrants.campaignId, campaignId));
       limpar(factionKnowledge, eq(factionKnowledge.campaignId, campaignId));
       limpar(factionMembers, eq(factionMembers.campaignId, campaignId));
       limpar(factions, eq(factions.campaignId, campaignId));

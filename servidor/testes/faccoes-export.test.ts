@@ -64,10 +64,27 @@ test("SOC-1 exportação e restauração preservam facções, membros, conhecime
       { id: "fag_2", campaignId: cid, factionId: "fac_secret", factionMemberId: "fm_1", targetType: "conhecimento", targetId: "fk_1", status: "ativa", grantedByMembershipId: "mem_m", grantedAt: now, createdAt: now },
     ]).run();
 
-    db.insert(schema.factionEvidence).values([
-      { id: "fe_1", campaignId: cid, factionId: "fac_secret", knowledgeId: "fk_1", sourceType: "manual", summary: "Carta interceptada", confidence: "certeza", recordedByMembershipId: "mem_m", recordedAt: now },
+    db.insert(schema.factionDossiers).values([
+      { id: "fd_1", campaignId: cid, factionId: "fac_secret", targetCharacterId: "char_1",
+        knowledgeId: "fk_1", status: "suspeito", createdAt: now, updatedAt: now },
     ]).run();
 
+    db.insert(schema.factionEvidence).values([
+      { id: "fe_1", campaignId: cid, factionId: "fac_secret", knowledgeId: "fk_1", sourceType: "manual", summary: "Carta interceptada", confidence: "certeza", recordedByMembershipId: "mem_m", recordedAt: now },
+      { id: "fe_exp2", campaignId: cid, factionId: "fac_secret", knowledgeId: "fk_1", dossierId: "fd_1",
+        sourceType: "manual", originId: "origem-a", classification: "direta", nature: "direta",
+        observedAtWorldMs: 1200, method: "observação", context: "Arquivo da estação",
+        integrityStatus: "integra", summary: "Registro direto", confidence: "certeza",
+        recordedByMembershipId: "mem_m", recordedAt: now },
+    ]).run();
+
+    db.insert(schema.factionDossierEvents).values([
+      { id: "fde_1", campaignId: cid, factionId: "fac_secret", dossierId: "fd_1",
+        evidenceId: "fe_exp2", eventType: "evidencia_registrada", reason: "Registro original",
+        actorMembershipId: "mem_m", createdAt: now },
+    ]).run();
+
+    // EXP-2: o dossiê, a proveniência das evidências e os eventos viajam juntos no backup.
     // 1. Exporta campanha e valida que as facções estão no pacote exportado
     const { exportarCampanha } = await import("../src/lib/estado.js");
     const estado = await exportarCampanha(cid);
@@ -86,8 +103,12 @@ test("SOC-1 exportação e restauração preservam facções, membros, conhecime
 
     assert.ok(estado.factionAccessGrants && estado.factionAccessGrants.length === 2, "factionAccessGrants deve conter 2 registros");
 
-    assert.ok(estado.factionEvidence && estado.factionEvidence.length === 1, "factionEvidence deve conter 1 registro");
-    assert.equal(estado.factionEvidence[0].id, "fe_1");
+    assert.ok(estado.factionEvidence && estado.factionEvidence.length === 2, "factionEvidence deve conter 2 registros");
+    assert.ok(estado.factionEvidence.some((e) => e.id === "fe_1"));
+    assert.ok(estado.factionDossiers && estado.factionDossiers.length === 1, "factionDossiers deve conter 1 registro");
+    assert.equal(estado.factionDossiers[0].id, "fd_1");
+    assert.ok(estado.factionDossierEvents && estado.factionDossierEvents.length === 1, "factionDossierEvents deve conter 1 registro");
+    assert.equal(estado.factionDossierEvents[0].evidenceId, "fe_exp2");
 
     // 2. Restaura o estado na mesma campanha (wipe e recriação)
     const { restaurarEstado } = await import("../src/lib/restaurar.js");
@@ -111,8 +132,17 @@ test("SOC-1 exportação e restauração preservam facções, membros, conhecime
     assert.equal(grantsRestaurados.length, 2);
 
     const evidRestauradas = db.select().from(schema.factionEvidence).where(eq(schema.factionEvidence.campaignId, cid)).all();
-    assert.equal(evidRestauradas.length, 1);
-    assert.equal(evidRestauradas[0].summary, "Carta interceptada");
+    assert.equal(evidRestauradas.length, 2);
+    assert.ok(evidRestauradas.some((e) => e.summary === "Carta interceptada"));
+    const dossiesRestaurados = db.select().from(schema.factionDossiers).where(eq(schema.factionDossiers.campaignId, cid)).all();
+    assert.equal(dossiesRestaurados.length, 1);
+    assert.equal(dossiesRestaurados[0].targetCharacterId, "char_1");
+    const eventosRestaurados = db.select().from(schema.factionDossierEvents).where(eq(schema.factionDossierEvents.campaignId, cid)).all();
+    assert.equal(eventosRestaurados.length, 1);
+    assert.equal(eventosRestaurados[0].evidenceId, "fe_exp2");
+    const evidenciaExp2Restaurada = evidRestauradas.find((e) => e.id === "fe_exp2");
+    assert.equal(evidenciaExp2Restaurada?.originId, "origem-a");
+    assert.equal(evidenciaExp2Restaurada?.dossierId, "fd_1");
 
   } finally {
     try {
