@@ -578,6 +578,7 @@ export function resumirContribuicaoCombate(
     const outcomeAcao = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
     const resultadoObjetivo = texto(acao?.resultadoObjetivo);
     const momentoCriticoValido = acao?.momentoCriticoConfirmado === undefined
+      || acao.momentoCriticoConfirmado === false
       || (acao.momentoCriticoConfirmado === true
         && !!texto(acao?.justificativaMestre)
         && (tipo === "teste" || tipo === "acao_livre"));
