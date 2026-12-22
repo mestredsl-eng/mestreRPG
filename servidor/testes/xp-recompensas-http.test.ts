@@ -1299,6 +1299,38 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     db.update(schema.characters).set({ status: "aprovada" })
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).run();
 
+    // A configuração também é congelada pela proposta. Alteração de revisão
+    // invalida a aprovação, mesmo quando tier, ficha e evidências continuam iguais.
+    const campanhaAntesConfigAprovacao = db.select().from(schema.campaigns)
+      .where(eq(schema.campaigns.id, CAMPANHA_ID)).get();
+    assert.ok(campanhaAntesConfigAprovacao);
+    const settingsAntesConfigAprovacao = campanhaAntesConfigAprovacao.settings as Record<string, unknown>;
+    const xpConfigAntesAprovacao = settingsAntesConfigAprovacao.xpRecompensas as Record<string, unknown>;
+    db.update(schema.campaigns).set({
+      settings: {
+        ...settingsAntesConfigAprovacao,
+        xpRecompensas: {
+          ...xpConfigAntesAprovacao,
+          revisao: Number(xpConfigAntesAprovacao.revisao) + 1,
+        },
+      },
+    }).where(eq(schema.campaigns.id, CAMPANHA_ID)).run();
+    const aprovacaoConfigAlterada = await requisicao(
+      "POST",
+      base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-config-alterada" },
+    );
+    assert.equal(aprovacaoConfigAlterada.status, 409);
+    assert.match(
+      (await aprovacaoConfigAlterada.json() as { erro: string }).erro,
+      /configuração da campanha mudou após a proposta/i,
+    );
+    const jogadorSemXpAposConfigAlterada = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((jogadorSemXpAposConfigAlterada?.data as Record<string, unknown>).__xp, undefined);
+    db.update(schema.campaigns).set({ settings: settingsAntesConfigAprovacao })
+      .where(eq(schema.campaigns.id, CAMPANHA_ID)).run();
+
     const antesAprovacao = db.select().from(schema.characters)
       .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     assert.equal((antesAprovacao?.data as Record<string, unknown>).__xp, undefined,
