@@ -113,25 +113,32 @@ function hashPayload(valor: unknown): string {
 }
 
 const cursorXpSchema = z.object({
-  updatedAt: z.number().int().nonnegative().safe(),
+  campo: z.enum(["createdAt", "updatedAt"]),
+  timestamp: z.number().int().nonnegative().safe(),
   id: z.string().trim().min(1).max(100),
 }).strict();
 
-function decodificarCursorXp(valor: string) {
+type CampoCursorXp = "createdAt" | "updatedAt";
+
+function decodificarCursorXp(valor: string, campoEsperado: CampoCursorXp) {
   if (!/^[A-Za-z0-9_-]+$/.test(valor) || valor.length > 512) return null;
   try {
     const json = Buffer.from(valor, "base64url").toString("utf8");
     if (Buffer.from(json, "utf8").toString("base64url") !== valor) return null;
     const parsed = cursorXpSchema.safeParse(JSON.parse(json));
-    return parsed.success ? parsed.data : null;
+    return parsed.success && parsed.data.campo === campoEsperado ? parsed.data : null;
   } catch {
     return null;
   }
 }
 
-function codificarCursorXp(encontro: typeof combatEncounters.$inferSelect): string {
+function codificarCursorXp(
+  encontro: typeof combatEncounters.$inferSelect,
+  campo: CampoCursorXp,
+): string {
   return Buffer.from(JSON.stringify({
-    updatedAt: encontro.updatedAt.getTime(),
+    campo,
+    timestamp: encontro[campo].getTime(),
     id: encontro.id,
   }), "utf8").toString("base64url");
 }
@@ -476,7 +483,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
     || (cursorRaw !== undefined && typeof cursorRaw !== "string")) {
     return erro(res, 400, "Paginação de encontros inválida", "paginacao_invalida");
   }
-  const cursor = typeof cursorRaw === "string" ? decodificarCursorXp(cursorRaw) : null;
+  const cursor = typeof cursorRaw === "string" ? decodificarCursorXp(cursorRaw, "createdAt") : null;
   if (cursorRaw !== undefined && !cursor) {
     return erro(res, 400, "Cursor de encontros inválido", "cursor_invalido");
   }
@@ -485,18 +492,18 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
     eq(combatEncounters.estado, "encerrado"),
   ];
   if (cursor) {
-    const dataCursor = new Date(cursor.updatedAt);
+    const dataCursor = new Date(cursor.timestamp);
     filtros.push(or(
-      lt(combatEncounters.updatedAt, dataCursor),
+      lt(combatEncounters.createdAt, dataCursor),
       and(
-        eq(combatEncounters.updatedAt, dataCursor),
+        eq(combatEncounters.createdAt, dataCursor),
         lt(combatEncounters.id, cursor.id),
       ),
     )!);
   }
   const linhas = db.select().from(combatEncounters)
     .where(and(...filtros))
-    .orderBy(desc(combatEncounters.updatedAt), desc(combatEncounters.id))
+    .orderBy(desc(combatEncounters.createdAt), desc(combatEncounters.id))
     .limit(limite + 1)
     .all();
   const temMais = linhas.length > limite;
@@ -535,7 +542,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
     paginacao: {
       limite,
       temMais,
-      proximoCursor: temMais && ultimo ? codificarCursorXp(ultimo) : null,
+      proximoCursor: temMais && ultimo ? codificarCursorXp(ultimo, "createdAt") : null,
     },
   });
 });
@@ -676,7 +683,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
   }
 
   const cursor = typeof cursorRaw === "string"
-    ? decodificarCursorXp(cursorRaw)
+    ? decodificarCursorXp(cursorRaw, "updatedAt")
     : null;
   if (cursorRaw !== undefined && !cursor) {
     return erro(res, 400, "Cursor XP inválido", "cursor_invalido");
@@ -688,7 +695,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
     sql`json_type(${combatEncounters.data}, '$.xpRecompensa') = 'object'`,
   ];
   if (cursor) {
-    const dataCursor = new Date(cursor.updatedAt);
+    const dataCursor = new Date(cursor.timestamp);
     filtros.push(or(
       lt(combatEncounters.updatedAt, dataCursor),
       and(
@@ -719,7 +726,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
     paginacao: {
       limite,
       temMais,
-      proximoCursor: temMais && ultimo ? codificarCursorXp(ultimo) : null,
+      proximoCursor: temMais && ultimo ? codificarCursorXp(ultimo, "updatedAt") : null,
     },
   });
 });
