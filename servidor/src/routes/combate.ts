@@ -762,7 +762,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
   const d = b.data;
   const hash = d.requestId ? hashRequest(req.membership!.id, { ...d }) : null;
   const {
-    economia: _economia, resolucoes: _resolucoes,
+    economia: _economia, resolucoes: _resolucoes, acoes: _acoes,
     cenasC4: _cenasC4, cenasC4Ativas: _cenasC4Ativas,
     cenasC4Requests: _cenasC4Requests,
     __xpPersonagens: _xpPersonagens, __xpRodadas: _xpRodadas,
