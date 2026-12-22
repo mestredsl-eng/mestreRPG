@@ -1143,12 +1143,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         status: string;
         avaliacao: {
           origem: string;
-          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number }>;
+          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number }>;
           acoesObjetivoComSucesso: Record<string, number>;
           janelaEvidencia: { inicio: string; fim: string; rodadas: number };
           hashEvidenciaCombate: string;
         };
-        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number; objetivos: number } }[] };
+        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number } }[] };
       };
     };
     assert.equal(criada.replay, false);
