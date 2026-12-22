@@ -189,7 +189,7 @@ Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade
 - `servidor/testes/xp-contribuicao-combate.test.ts` cobre janela válida, ataque anterior/posterior, rodada além do encerramento, movimento pré-combate e ação após o fim/fora das rodadas.
 ### Congelamento da evidência que alimenta a proposta (#567)
 
-- Além dos hashes dos snapshots por rodada, a proposta persiste um SHA-256 do conjunto exato de resoluções, ações, participantes, mapa de identidade congelado, instante de início e rodada final que produziram as métricas automáticas.
+- Além dos hashes dos snapshots por rodada, a proposta persiste a janela original completa (início, fim e rodadas) e um SHA-256 do conjunto exato de resoluções, ações, participantes e mapa de identidade congelado que produziram as métricas automáticas.
 - Na aprovação, o servidor recalcula o hash usando o encontro atual. Qualquer inserção, remoção ou alteração de ataque, defesa, movimento, teste, participante ou vínculo de ficha após a proposta bloqueia a concessão, ainda que os snapshots dos personagens continuem íntegros.
-- A coluna `updatedAt` não integra esse hash porque a gravação da própria proposta altera essa coluna. A janela temporal é validada quando a evidência é lida e novamente quando a proposta é criada; o conjunto dos eventos e a rodada final permanecem congelados para a aprovação.
+- A coluna `updatedAt` atual não integra o hash porque a gravação da própria proposta altera essa coluna; o valor de `updatedAt` anterior à proposta é persistido como fim da janela e integra o hash. Na aprovação, o servidor verifica que início/rodadas ainda correspondem ao encontro, recalcula o hash e reexecuta a validação das evidências dentro da janela original.
 - `servidor/testes/xp-recompensas-http.test.ts` altera o hash de uma resolução após a proposta, confirma HTTP 409 e ausência de XP, restaura o fixture temporário e comprova que o fluxo normal segue aprovável.
