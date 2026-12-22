@@ -70,7 +70,7 @@ export interface MetricaContribuicaoRodada {
 
 export interface ResultadoContribuicaoCombate {
   completa: boolean;
-  motivoIncompleto: "resolucoes_no_limite_retencao" | "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
+  motivoIncompleto: "request_id_payload_divergente" | "resolucoes_sem_hash" | "resolucoes_sem_request_id" | "resolucoes_invalidas" | "acoes_invalidas" | "acumulado_fora_intervalo" | "nenhuma_resolucao" | null;
   resolucoesSemRequestId: number;
   resolucoesSemHash: number;
   resolucoesComRequestDivergente: number;
@@ -671,22 +671,21 @@ export function resumirContribuicaoCombate(
     acoesContadas++;
   }
 
-  const motivoIncompleto = resolucoesLidas >= 500
-    ? "resolucoes_no_limite_retencao" as const
-    : resolucoesInvalidas > 0
-      ? "resolucoes_invalidas" as const
-      : acumuladosForaIntervalo > 0
-        ? "acumulado_fora_intervalo" as const
-        : resolucoesComRequestDivergente > 0
-          ? "request_id_payload_divergente" as const
+  const motivoIncompleto = resolucoesInvalidas > 0
+    ? "resolucoes_invalidas" as const
+    : acumuladosForaIntervalo > 0
+      ? "acumulado_fora_intervalo" as const
+      : resolucoesComRequestDivergente > 0
+        ? "request_id_payload_divergente" as const
         : resolucoesSemHash > 0
           ? "resolucoes_sem_hash" as const
           : resolucoesSemRequestId > 0
             ? "resolucoes_sem_request_id" as const
             : acoesInvalidas > 0
-        ? "acoes_invalidas" as const
-        : resolucoesContadas === 0 && acoesContadas === 0
-          ? "nenhuma_resolucao" as const : null;
+              ? "acoes_invalidas" as const
+              : resolucoesContadas === 0 && acoesContadas === 0
+                ? "nenhuma_resolucao" as const
+                : null;
   const metricasPorRodada = [...porRodada.values()].map((rodada) => ({
     ...rodada,
     personagensAtuantes: atuantesPorRodada.get(rodada.rodada)?.size ?? 0,
