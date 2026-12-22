@@ -406,7 +406,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       () => calcularRecompensaXp({
         tier: "boss",
         configuracao: { ...configuracao, bases: { boss: 1, mvp: 2, deus: 3 }, arredondamentoTotal: "floor" },
-        fatoresRodada: [{ rodada: 1, dificuldade: 0.1, risco: 1 }],
+        fatoresRodada: [{ rodada: 1, dificuldade: 0.5, risco: 1 }],
         contribuicoes: [contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z")],
       }),
       (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "total_arredondado_invalido",
