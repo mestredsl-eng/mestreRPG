@@ -223,6 +223,14 @@ export function resumirContribuicaoCombate(
   const contadas = new Map<string, string | null>();
   const metricas = new Map<string, MetricaContribuicao>();
   const porRodada = new Map<number, MetricaContribuicaoRodada>();
+  // Participação factual é independente de elegibilidade para rateio:
+  // um evento PvP aparece no retrato da rodada, mas não credita XP.
+  const atuantesPorRodada = new Map<number, Set<string>>();
+  const registrarAtuante = (rodada: number, characterId: string) => {
+    const ids = atuantesPorRodada.get(rodada) ?? new Set<string>();
+    ids.add(characterId);
+    atuantesPorRodada.set(rodada, ids);
+  };
   const metricasDaRodada = (rodada: number): MetricaContribuicaoRodada => {
     let atual = porRodada.get(rodada);
     if (!atual) {
@@ -453,6 +461,8 @@ export function resumirContribuicaoCombate(
       }
     }
 
+    registrarAtuante(rodadaValida, atacanteId);
+    registrarAtuante(rodadaValida, alvoId);
     resolucoesContadas++;
     resumoRodada.ataques++;
     resumoRodada.defesas += testeDefesa ? 1 : 0;
@@ -605,6 +615,7 @@ export function resumirContribuicaoCombate(
     const metrica = adicionarMapa(metricas, characterId, participante, characterId);
     const rodadaValida = rodada as number;
     const resumoRodada = metricasDaRodada(rodadaValida);
+    registrarAtuante(rodadaValida, characterId);
     if (tipo === "movimento") {
       if (!Number.isSafeInteger(metrica.movimentos + 1)
         || !Number.isSafeInteger(resumoRodada.movimentos + 1)) {
@@ -681,7 +692,7 @@ export function resumirContribuicaoCombate(
           ? "nenhuma_resolucao" as const : null;
   const metricasPorRodada = [...porRodada.values()].map((rodada) => ({
     ...rodada,
-    personagensAtuantes: [...metricas.values()].filter((metrica) => metrica.rodadas.includes(rodada.rodada)).length,
+    personagensAtuantes: atuantesPorRodada.get(rodada.rodada)?.size ?? 0,
   })).sort((a, b) => a.rodada - b.rodada);
   return {
     completa: motivoIncompleto === null,
