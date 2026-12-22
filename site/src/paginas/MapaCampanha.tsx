@@ -10,6 +10,7 @@ import {
   type ResidenciaPersonagem,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
+import MapaPopulacaoMestre from "./MapaPopulacaoMestre";
 import AvatarRetrato from "../AvatarRetrato";
 import ModalRetrato from "../ModalRetrato";
 import "./MapaCampanha.css";
@@ -924,6 +925,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
           </div>
         </>
       )}
+      {souMestre && <MapaPopulacaoMestre campaignId={campaignId} />}
       {personagemRetrato && (
         <ModalRetrato
           characterId={personagemRetrato.id}
