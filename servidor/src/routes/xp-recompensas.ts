@@ -1,5 +1,5 @@
 import { Router, type Response } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, lt, or } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
@@ -106,6 +106,30 @@ const decidirSchema = z.object({
 
 function hashPayload(valor: unknown): string {
   return createHash("sha256").update(JSON.stringify(valor)).digest("hex");
+}
+
+const cursorPropostasXpSchema = z.object({
+  updatedAt: z.number().int().nonnegative().safe(),
+  id: z.string().trim().min(1).max(100),
+}).strict();
+
+function decodificarCursorPropostasXp(valor: string) {
+  if (!/^[A-Za-z0-9_-]+$/.test(valor) || valor.length > 512) return null;
+  try {
+    const json = Buffer.from(valor, "base64url").toString("utf8");
+    if (Buffer.from(json, "utf8").toString("base64url") !== valor) return null;
+    const parsed = cursorPropostasXpSchema.safeParse(JSON.parse(json));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+}
+
+function codificarCursorPropostasXp(encontro: typeof combatEncounters.$inferSelect): string {
+  return Buffer.from(JSON.stringify({
+    updatedAt: encontro.updatedAt.getTime(),
+    id: encontro.id,
+  }), "utf8").toString("base64url");
 }
 
 function erro(res: Response, status: number, mensagem: string, codigo?: string) {
@@ -520,10 +544,45 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
 
 xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("mestre"), (req, res) => {
   const campaignId = req.params.campaignId;
-  const encontros = db.select().from(combatEncounters).where(and(
+  const limiteRaw = req.query.limite;
+  const cursorRaw = req.query.cursor;
+  const limite = limiteRaw === undefined ? 50 : Number(limiteRaw);
+
+  if ((limiteRaw !== undefined && (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)))
+    || !Number.isSafeInteger(limite) || limite < 1 || limite > 100
+    || (cursorRaw !== undefined && typeof cursorRaw !== "string")) {
+    return erro(res, 400, "Paginação de propostas inválida", "paginacao_invalida");
+  }
+
+  const cursor = typeof cursorRaw === "string"
+    ? decodificarCursorPropostasXp(cursorRaw)
+    : null;
+  if (cursorRaw !== undefined && !cursor) {
+    return erro(res, 400, "Cursor de propostas inválido", "cursor_invalido");
+  }
+
+  const filtros = [
     eq(combatEncounters.campaignId, campaignId),
     eq(combatEncounters.estado, "encerrado"),
-  )).orderBy(desc(combatEncounters.updatedAt)).limit(100).all();
+  ];
+  if (cursor) {
+    const dataCursor = new Date(cursor.updatedAt);
+    filtros.push(or(
+      lt(combatEncounters.updatedAt, dataCursor),
+      and(
+        eq(combatEncounters.updatedAt, dataCursor),
+        lt(combatEncounters.id, cursor.id),
+      ),
+    )!);
+  }
+  const linhas = db.select().from(combatEncounters)
+    .where(and(...filtros))
+    .orderBy(desc(combatEncounters.updatedAt), desc(combatEncounters.id))
+    .limit(limite + 1)
+    .all();
+  const temMais = linhas.length > limite;
+  const encontros = linhas.slice(0, limite);
+  const ultimo = encontros[encontros.length - 1];
   return res.json({
     propostas: encontros.flatMap((encontro) => {
       const proposta = propostaDoEncontro(encontro.data);
@@ -534,6 +593,11 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
         proposta,
       }] : [];
     }),
+    paginacao: {
+      limite,
+      temMais,
+      proximoCursor: temMais && ultimo ? codificarCursorPropostasXp(ultimo) : null,
+    },
   });
 });
 

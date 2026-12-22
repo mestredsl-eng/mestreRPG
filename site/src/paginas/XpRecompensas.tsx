@@ -69,6 +69,9 @@ export default function XpRecompensas({ campaignId }: Props) {
   const [formConfig, setFormConfig] = useState<FormConfig>(formularioVazio);
   const [encontros, setEncontros] = useState<EncontroRecompensaXp[]>([]);
   const [propostas, setPropostas] = useState<{ encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[]>([]);
+  const [cursorPropostas, setCursorPropostas] = useState<string | null>(null);
+  const [temMaisPropostas, setTemMaisPropostas] = useState(false);
+  const [carregandoMaisPropostas, setCarregandoMaisPropostas] = useState(false);
   const [encontroId, setEncontroId] = useState("");
   const [evidencia, setEvidencia] = useState<EvidenciaEncontroXp | null>(null);
   const [desafioId, setDesafioId] = useState("");
@@ -96,6 +99,8 @@ export default function XpRecompensas({ campaignId }: Props) {
       setFormConfig(configParaFormulario(cfg.configuracao));
       setEncontros(encontrosResp.encontros);
       setPropostas(propostasResp.propostas);
+      setCursorPropostas(propostasResp.paginacao.proximoCursor);
+      setTemMaisPropostas(propostasResp.paginacao.temMais);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar as recompensas XP");
     } finally {
@@ -104,6 +109,25 @@ export default function XpRecompensas({ campaignId }: Props) {
   }, [campaignId]);
 
   useEffect(() => { void recarregar(); }, [recarregar]);
+
+  const carregarMaisPropostas = async () => {
+    if (!cursorPropostas || carregandoMaisPropostas) return;
+    setCarregandoMaisPropostas(true);
+    setErro(null);
+    try {
+      const resposta = await api.listarPropostasRecompensaXp(campaignId, cursorPropostas);
+      setPropostas((atuais) => {
+        const ids = new Set(atuais.map((item) => item.encontroId));
+        return [...atuais, ...resposta.propostas.filter((item) => !ids.has(item.encontroId))];
+      });
+      setCursorPropostas(resposta.paginacao.proximoCursor);
+      setTemMaisPropostas(resposta.paginacao.temMais);
+    } catch (e) {
+      setErro(e instanceof Error ? e.message : "Não foi possível carregar mais propostas");
+    } finally {
+      setCarregandoMaisPropostas(false);
+    }
+  };
 
   const encontrosDisponiveis = useMemo(
     () => encontros.filter((e) => e.propostaStatus === null),
@@ -525,6 +549,12 @@ export default function XpRecompensas({ campaignId }: Props) {
             </article>
           );
         })}
+        {temMaisPropostas && (
+          <button type="button" disabled={carregandoMaisPropostas || salvando}
+            onClick={() => void carregarMaisPropostas()}>
+            {carregandoMaisPropostas ? "Carregando…" : "Carregar mais propostas"}
+          </button>
+        )}
       </section>
       {erro && <section className="cartao"><p className="erro">{erro}</p></section>}
       {mensagem && <section className="cartao"><p className="online">{mensagem}</p></section>}

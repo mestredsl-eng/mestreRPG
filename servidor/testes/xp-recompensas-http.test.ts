@@ -447,6 +447,71 @@ after(async () => {
 });
 
 describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", () => {
+  it("pagina todo o histórico com cursor estável e rejeita parâmetros inválidos", async () => {
+    const inicio = Date.UTC(2026, 11, 21, 22, 0, 0);
+    const ids = Array.from({ length: 5 }, (_, i) => "enc-xp-paginacao-" + String(i).padStart(2, "0"));
+    db.insert(schema.combatEncounters).values(ids.map((id, indice) => {
+      const instante = new Date(inicio + indice * 1000);
+      return {
+        id,
+        campaignId: CAMPANHA_ID,
+        nome: "Encontro paginado " + indice,
+        estado: "encerrado",
+        rodada: 1,
+        iniciativa: [],
+        ordem: [],
+        atual: 0,
+        participantes: [],
+        data: { xpRecompensa: { id: "proposta-" + indice, status: "pendente" } },
+        createdBy: MESTRE_ID,
+        createdAt: instante,
+        updatedAt: instante,
+      };
+    })).run();
+
+    const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas/propostas";
+    const primeiraResposta = await requisicao("GET", base + "?limite=2");
+    assert.equal(primeiraResposta.status, 200, await primeiraResposta.clone().text());
+    const primeira = await primeiraResposta.json() as {
+      propostas: { encontroId: string }[];
+      paginacao: { limite: number; temMais: boolean; proximoCursor: string | null };
+    };
+    assert.equal(primeira.paginacao.limite, 2);
+    assert.equal(primeira.paginacao.temMais, true);
+    assert.ok(primeira.paginacao.proximoCursor);
+    assert.deepEqual(primeira.propostas.map((p) => p.encontroId), ids.slice().reverse().slice(0, 2));
+
+    const segundaResposta = await requisicao(
+      "GET", base + "?limite=2&cursor=" + encodeURIComponent(primeira.paginacao.proximoCursor!),
+    );
+    assert.equal(segundaResposta.status, 200, await segundaResposta.clone().text());
+    const segunda = await segundaResposta.json() as {
+      propostas: { encontroId: string }[];
+      paginacao: { temMais: boolean; proximoCursor: string | null };
+    };
+    assert.equal(segunda.paginacao.temMais, true);
+    assert.deepEqual(segunda.propostas.map((p) => p.encontroId), ids.slice().reverse().slice(2, 4));
+
+    const terceiraResposta = await requisicao(
+      "GET", base + "?limite=2&cursor=" + encodeURIComponent(segunda.paginacao.proximoCursor!),
+    );
+    assert.equal(terceiraResposta.status, 200, await terceiraResposta.clone().text());
+    const terceira = await terceiraResposta.json() as {
+      propostas: { encontroId: string }[];
+      paginacao: { temMais: boolean; proximoCursor: string | null };
+    };
+    assert.equal(terceira.paginacao.temMais, false);
+    assert.equal(terceira.paginacao.proximoCursor, null);
+    assert.deepEqual(terceira.propostas.map((p) => p.encontroId), [ids[0]]);
+
+    for (const query of ["?limite=0", "?limite=101", "?limite=1.5", "?limite=2&cursor=inválido"]) {
+      const resposta = await requisicao("GET", base + query);
+      assert.equal(resposta.status, 400, query);
+    }
+    const jogador = await requisicao("GET", base + "?limite=2", undefined, TOKEN_JOGADOR);
+    assert.equal(jogador.status, 403, "jogadores não podem consultar propostas do Mestre");
+  });
+
   it("configura, propõe, ajusta, aprova e repete sem duplicar XP", async () => {
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
 

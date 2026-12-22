@@ -357,9 +357,14 @@ export const api = {
     requisicao<{ encontros: EncontroRecompensaXp[] }>("/campaigns/" + cid + "/xp-recompensas/encontros"),
   obterEvidenciaEncontroXp: (cid: string, encontroId: string) =>
     requisicao<EvidenciaEncontroXp>("/campaigns/" + cid + "/xp-recompensas/encontros/" + encodeURIComponent(encontroId) + "/evidencias"),
-  listarPropostasRecompensaXp: (cid: string) =>
-    requisicao<{ propostas: { encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[] }>(
-      "/campaigns/" + cid + "/xp-recompensas/propostas"),
+  listarPropostasRecompensaXp: (cid: string, cursor?: string) => {
+    const parametros = new URLSearchParams({ limite: "50" });
+    if (cursor) parametros.set("cursor", cursor);
+    return requisicao<{
+      propostas: { encontroId: string; encontroNome: string; encontroRodada: number; proposta: PropostaRecompensaXp }[];
+      paginacao: { limite: number; temMais: boolean; proximoCursor: string | null };
+    }>("/campaigns/" + cid + "/xp-recompensas/propostas?" + parametros.toString());
+  },
   criarPropostaRecompensaXp: (cid: string, dados: {
     requestId: string; encontroId: string; desafioCharacterId: string;
     fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
