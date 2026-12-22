@@ -351,7 +351,7 @@ export const api = {
 
 
   obterConfiguracaoRecompensaXp: (cid: string) =>
-    requisicao<{ revisao: number; configuracao: ConfiguracaoRecompensaXp | null; criterios: XpCriterioRecompensa[]; exigeConfiguracaoExplicita: boolean }>(
+    requisicao<{ revisao: number; configuracao: ConfiguracaoRecompensaXp | null; calibracaoInicial: ConfiguracaoRecompensaXp; fatoresRodadaPermitidos: number[]; criterios: XpCriterioRecompensa[]; exigeConfiguracaoExplicita: boolean }>(
       "/campaigns/" + cid + "/xp-recompensas/config"),
   salvarConfiguracaoRecompensaXp: (cid: string, configuracao: ConfiguracaoRecompensaXp) =>
     requisicao<{ ok: boolean; revisao: number; configuracao: ConfiguracaoRecompensaXp }>(
