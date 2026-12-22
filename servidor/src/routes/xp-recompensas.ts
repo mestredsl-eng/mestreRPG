@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, memberships, users, xpLotes } from "../db/schema.js";
+import { auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { pontosSelados } from "../lib/pontos.js";
@@ -56,6 +56,69 @@ function combinarResolucoesEncontro(dataValue: unknown, linhas: Array<{ payload:
   const legado = data.resolucoes;
   if (legado !== undefined && legado !== null && !Array.isArray(legado)) return legado;
   return [...(Array.isArray(legado) ? legado : []), ...linhas.map((linha) => linha.payload)];
+}
+
+function payloadAcaoConsistente(linha: {
+  requestId: string | null;
+  payloadHash: string | null;
+  payload: unknown;
+}): unknown {
+  const payload = objeto(linha.payload);
+  if (!payload
+    || typeof linha.requestId !== "string" || !linha.requestId
+    || typeof linha.payloadHash !== "string" || !linha.payloadHash
+    || payload.requestId !== linha.requestId
+    || hashPayload(payload) !== linha.payloadHash) {
+    // Mantém a posição inválida para bloquear a evidência; não descarta
+    // silenciosamente ações com payload/hash adulterado.
+    return null;
+  }
+  return linha.payload;
+}
+
+function combinarAcoesEncontro(dataValue: unknown, linhas: Array<{ payload: unknown }>): unknown {
+  const data = objeto(dataValue) ?? {};
+  const legado = data.acoes;
+  if (legado !== undefined && legado !== null && !Array.isArray(legado)) return legado;
+  return [...(Array.isArray(legado) ? legado : []), ...linhas.map((linha) => linha.payload)];
+}
+
+function acoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect) {
+  const linhas = db.select({
+    sequence: combatEncounterActions.sequence,
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+    createdAt: combatEncounterActions.createdAt,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encontro.id))
+    .orderBy(combatEncounterActions.sequence)
+    .all();
+  return {
+    combinadas: combinarAcoesEncontro(encontro.data, linhas.map((linha) => ({
+      payload: payloadAcaoConsistente(linha),
+    }))),
+    normalizadas: linhas,
+  };
+}
+
+function acoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelect) {
+  const linhas = tx.select({
+    sequence: combatEncounterActions.sequence,
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+    createdAt: combatEncounterActions.createdAt,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encontro.id))
+    .orderBy(combatEncounterActions.sequence)
+    .all();
+  return {
+    combinadas: combinarAcoesEncontro(encontro.data, linhas.map((linha) => ({
+      payload: payloadAcaoConsistente(linha),
+    }))),
+    normalizadas: linhas,
+  };
 }
 
 function resolucoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect): unknown {
@@ -316,6 +379,7 @@ function hashEvidenciaCombateEncontro(
   encontro: typeof combatEncounters.$inferSelect,
   data: Record<string, unknown>,
   janela: { inicio: string; fim: string; rodadas: number },
+  acoesNormalizadas: unknown[] = [],
 ): string {
   // A proposta depende exatamente destas entradas: janela original,
   // roster/identidade congelada, resoluções e ações vinculadas ao combate.
@@ -331,6 +395,7 @@ function hashEvidenciaCombateEncontro(
     identidades: data.__xpPersonagens ?? null,
     resolucoes: data.resolucoes ?? null,
     acoes: data.acoes ?? null,
+    acoesNormalizadas,
   });
 }
 
@@ -671,7 +736,9 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
   const resolucoes = resolucoesEncontroNoDb(encontro);
-  const resumo = resumirContribuicaoCombate(snapshot, resolucoes, data.acoes, {
+  const acoesPersistidas = acoesEncontroNoDb(encontro);
+  const acoes = acoesPersistidas.combinadas;
+  const resumo = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
     inicio: encontro.createdAt,
     fim: encontro.updatedAt,
     rodadas: encontro.rodada,
@@ -695,11 +762,11 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
       acoesPorCategoria: item.metrica.acoesPorCategoria,
-      sucessosPorCategoria: sucessosPorCategoriaXp(data.acoes, {
+      sucessosPorCategoria: sucessosPorCategoriaXp(acoes, {
         characterId: item.metrica.characterId,
         atorIds: item.metrica.atorIds,
       }),
-      acoesObjetivoD10ComSucesso: sucessosPorCategoriaXp(data.acoes, {
+      acoesObjetivoD10ComSucesso: sucessosPorCategoriaXp(acoes, {
         characterId: item.metrica.characterId,
         atorIds: item.metrica.atorIds,
       }).objetivo ?? 0,
@@ -757,6 +824,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       acoesContadas: resumo.acoesContadas,
       acoesDuplicadas: resumo.acoesDuplicadas,
       acoesInvalidas: resumo.acoesInvalidas,
+      acoesNormalizadasLidas: acoesPersistidas.normalizadas.length,
     },
     participantes,
     desafios,
@@ -772,7 +840,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       };
       return {
         ...metricasRodada,
-        sucessosPorCategoria: somarSucessosPorCategoriaXp(data.acoes, resumo.participantes, rodada),
+        sucessosPorCategoria: somarSucessosPorCategoriaXp(acoes, resumo.participantes, rodada),
       };
     }),
   });
@@ -908,7 +976,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       } as const;
     }
 
-    const metricas = resumirContribuicaoCombate(snapshot, resolucoes, dataEncontro.acoes, {
+    const acoesPersistidas = acoesEncontroNaTx(tx, encontro);
+    const acoes = acoesPersistidas.combinadas;
+    const metricas = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
       inicio: encontro.createdAt,
       fim: encontro.updatedAt,
       rodadas: encontro.rodada,
@@ -948,7 +1018,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       }
       const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
       indicadoresAutomaticos[entrada.characterId] = indicadores;
-      const sucessosCategoria = sucessosPorCategoriaXp(dataEncontro.acoes, {
+      const sucessosCategoria = sucessosPorCategoriaXp(acoes, {
         characterId: candidato.metrica.characterId,
         atorIds: candidato.metrica.atorIds,
       });
@@ -993,7 +1063,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       rodadas: encontro.rodada,
     };
     const hashEvidenciaCombate = hashEvidenciaCombateEncontro(
-      encontro, { ...dataEncontro, resolucoes }, janelaEvidencia,
+      encontro, { ...dataEncontro, resolucoes }, janelaEvidencia, acoesPersistidas.normalizadas,
     );
     const proposta: PropostaXpPersistida = {
       id: crypto.randomUUID(),
@@ -1267,14 +1337,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       && fimJanela.getTime() <= criadaEm.getTime()
       && Number.isSafeInteger(janelaEvidencia.rodadas)
       && janelaEvidencia.rodadas === encontro.rodada;
+    const acoesPersistidas = acoesEncontroNaTx(tx, encontro);
+    const acoes = acoesPersistidas.combinadas;
     const hashEvidenciaCombateAtual = janelaValida
-      ? hashEvidenciaCombateEncontro(encontro, { ...data, resolucoes }, janelaEvidencia!)
+      ? hashEvidenciaCombateEncontro(encontro, { ...data, resolucoes }, janelaEvidencia!, acoesPersistidas.normalizadas)
       : null;
     const evidenciaCombateAtual = janelaValida
       ? resumirContribuicaoCombate(
           participantesDoSnapshot(encontro.participantes),
           resolucoes,
-          data.acoes,
+          acoes,
           { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
         )
       : null;
