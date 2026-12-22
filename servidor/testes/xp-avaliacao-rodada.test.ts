@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import {
   acoesRodadaXpVazias,
@@ -128,7 +129,6 @@ describe("N-XP-1 — snapshots factuais e históricos por rodada", () => {
   });
 
   it("inclui decisões append-only no snapshot da rodada e bloqueia hash adulterado", () => {
-    const { createHash } = require("node:crypto") as typeof import("node:crypto");
     const acao = {
       requestId: "teste-xp-append-only-0001",
       hash: "hash-do-vinculo-original",
