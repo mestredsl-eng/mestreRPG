@@ -62,7 +62,6 @@ export interface MetricaContribuicaoRodada {
   danoAplicado: number;
   danoAbsorvido: number;
   curaAplicada: number;
-  poderesUsados: number;
   sangueGasto: number;
   municaoConsumida: number;
   municoesPorTipo: Record<string, number>;
