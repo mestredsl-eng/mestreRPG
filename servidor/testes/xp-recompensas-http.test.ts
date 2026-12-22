@@ -1610,4 +1610,46 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       motivo: "desempate_primeira_participacao",
     }]);
   });
+
+  it("restaura pacote legado sem a tabela normalizada e mantém o JSON histórico", async () => {
+    const { inserirEstado } = await import("../src/lib/restaurar.js");
+    const id = "enc-xp-pacote-legado-sem-tabela";
+    const resolucaoLegada = {
+      requestId: "atk-legado-0001",
+      hash: "hash-atk-legado-0001",
+      em: "2026-12-20T10:30:00.000Z",
+      rodada: 1,
+      atacante: { atorId: MEM_JOGADOR, nome: "Jogador", characterId: PERSONAGEM_JOGADOR },
+      alvo: { atorId: "npc:" + NPC_BOSS, nome: "Boss Teste", characterId: NPC_BOSS },
+      danoHp: { antes: 30, depois: 0, morte: true },
+    };
+    // Formato anterior à migration 0110: não declara combatEncounterResolutions.
+    const pacoteAntigo = {
+      campanha: {},
+      combatEncounters: [{
+        id,
+        campaignId: CAMPANHA_ID,
+        nome: "Encontro legado restaurado",
+        estado: "encerrado",
+        rodada: 1,
+        iniciativa: [],
+        ordem: [],
+        atual: 0,
+        participantes: [],
+        data: { resolucoes: [resolucaoLegada], acoes: [] },
+        createdBy: MESTRE_ID,
+        createdAt: new Date("2026-12-20T10:00:00.000Z"),
+        updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+      }],
+    } as unknown as Parameters<typeof inserirEstado>[1];
+
+    db.transaction((tx) => inserirEstado(tx, pacoteAntigo, { origem: "interna" }));
+
+    const restaurado = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, id)).get();
+    assert.ok(restaurado, "encontro legado deve ser restaurado");
+    assert.deepEqual((restaurado.data as Record<string, unknown>).resolucoes, [resolucaoLegada]);
+    assert.equal(db.select().from(schema.combatEncounterResolutions)
+      .where(eq(schema.combatEncounterResolutions.encounterId, id)).all().length, 0);
+  });
 });
