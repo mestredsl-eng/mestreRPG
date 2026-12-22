@@ -50,6 +50,7 @@ interface PropostaXpPersistida {
     indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
     acoesObjetivoComSucesso?: Record<string, number>;
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
+    hashEvidenciaCombate: string;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -217,6 +218,24 @@ function avaliarSnapshotsXpEncontro(
     }
   }
   return { ok: true, motivo: null, snapshots, encontrados: brutos.length, invalidos };
+}
+
+function hashEvidenciaCombateEncontro(
+  encontro: typeof combatEncounters.$inferSelect,
+  data: Record<string, unknown>,
+): string {
+  // A proposta depende exatamente destas entradas: roster/identidade congelada,
+  // resolução de ataques e ações TEST-1/movimento, além do número de rodadas.
+  // updatedAt não entra: a própria gravação da proposta atualiza essa coluna.
+  return hashPayload({
+    versao: 1,
+    inicio: encontro.createdAt.toISOString(),
+    rodadaFinal: encontro.rodada,
+    participantes: encontro.participantes ?? null,
+    identidades: data.__xpPersonagens ?? null,
+    resolucoes: data.resolucoes ?? null,
+    acoes: data.acoes ?? null,
+  });
 }
 
 function tierNpc(data: unknown): TierXp | null {
@@ -789,6 +808,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       return { erro: e instanceof Error ? e.message : "Não foi possível calcular a recompensa", codigo, status: 409 } as const;
     }
 
+    const hashEvidenciaCombate = hashEvidenciaCombateEncontro(encontro, dataEncontro);
     const proposta: PropostaXpPersistida = {
       id: crypto.randomUUID(),
       requestId: dados.requestId,
@@ -804,6 +824,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         justificativas,
         indicadoresAutomaticos,
         acoesObjetivoComSucesso,
+        hashEvidenciaCombate,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
           hash: snapshot.hash,
@@ -824,6 +845,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       personagens: calculo.parcelas.map((p) => ({ characterId: p.characterId, quantidade: p.quantidade })),
       configuracaoRevisao: estadoConfig.revisao,
       origemAvaliacao: proposta.avaliacao.origem,
+      hashEvidenciaCombate,
       indicadoresAutomaticos,
       acoesObjetivoComSucesso,
     }, agora);
@@ -1004,6 +1026,11 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || !Array.isArray(proposta.avaliacao?.snapshotsRodada)
       || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
       return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
+    }
+    const hashEvidenciaCombateAtual = hashEvidenciaCombateEncontro(encontro, data);
+    if (typeof proposta.avaliacao?.hashEvidenciaCombate !== "string"
+      || proposta.avaliacao.hashEvidenciaCombate !== hashEvidenciaCombateAtual) {
+      return { tipo: "falha", status: 409, erro: "As resoluções, ações ou identidades usadas para calcular a contribuição mudaram após a proposta; aprovação bloqueada" } as const;
     }
     const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId);
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
