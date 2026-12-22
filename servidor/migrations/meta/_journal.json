@@ -764,6 +764,13 @@
       "when": 1797946126780,
       "tag": "0110_combat_encounter_resolutions",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1797960000000,
+      "tag": "0111_combat_encounter_actions",
+      "breakpoints": true
     }
   ]
 }

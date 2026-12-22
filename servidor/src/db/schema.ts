@@ -3188,6 +3188,25 @@ export const combatEncounterResolutions = sqliteTable("combat_encounter_resoluti
   uniqueIndex("combat_encounter_resolutions_encounter_request_uq").on(t.encounterId, t.requestId),
 ]);
 
+// Decisões D10 vinculadas a encontros são append-only, separadas do JSON mutável
+// da mesa. Uma decisão finaliza a ação e grava o payload/hash na mesma tx do
+// CAS de tests; eventos antigos continuam em data.acoes.
+export const combatEncounterActions = sqliteTable("combat_encounter_actions", {
+  encounterId: text("encounter_id").notNull().references(() => combatEncounters.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  payload: text("payload", { mode: "json" }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({
+    columns: [t.encounterId, t.sequence],
+    name: "combat_encounter_actions_encounter_id_sequence_pk",
+  }),
+  index("combat_encounter_actions_encounter_sequence_idx").on(t.encounterId, t.sequence),
+  uniqueIndex("combat_encounter_actions_encounter_request_uq").on(t.encounterId, t.requestId),
+]);
+
 // ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------
 // Ocorrência canônica por morte confirmada — criada NA MESMA TX do epoch
 // __morte (avaliarMorte). Dedup por UNIQUE(campaignId, victim, morteEm):
