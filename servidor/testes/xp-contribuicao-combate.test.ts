@@ -147,6 +147,29 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(boss?.etapasD10DefesaPassaram, 0);
   });
 
+  it("não transforma dano ou absorção entre jogadores em contribuição de XP", () => {
+    const participantesPvp = [
+      ...participantes,
+      { atorId: "membership-j2", nome: "Jogador 2", tipo: "jogador", refId: "membership-j2" },
+    ];
+    const resumo = resumirContribuicaoCombate(participantesPvp, [
+      ataque({
+        requestId: "atk-pvp-1",
+        atacante: { atorId: "membership-j1", nome: "Jogador 1", characterId: "char-j1" },
+        alvo: { atorId: "membership-j2", nome: "Jogador 2", characterId: "char-j2" },
+        danoHp: { antes: 30, depois: 20, morte: false },
+      }),
+    ]);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.resolucoesContadas, 1, "o evento continua no histórico factual");
+    assert.deepEqual(resumo.participantes, [],
+      "ataque e dano absorvido entre personagens jogadores não entram no rateio individual");
+    assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
+      rodada: r.rodada, ataques: r.ataques, danoAplicado: r.danoAplicado,
+    })), [{ rodada: 1, ataques: 1, danoAplicado: 10 }],
+      "o resumo factual da rodada preserva o evento sem premiar os participantes");
+  });
+
   it("não atribui bônus por último golpe/morte nem usa dano bruto não aplicado", () => {
     const resumo = resumirContribuicaoCombate(participantes, [
       ataque({
