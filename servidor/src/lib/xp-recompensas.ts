@@ -18,15 +18,18 @@ export type CriterioXpRecompensa = typeof CRITERIOS_XP_RECOMPENSA[number];
  * esquiva bem-sucedida é parte da defesa e não pode ser contada duas vezes.
  * Impacto tático observável soma HP realmente removido, dano absorvido e
  * HP efetivamente recuperado por uma ação de cura validada pelo Mestre.
- * Objetivos conta eventos de avanço/conclusão registrados pelo Mestre após
- * sucesso D10; não presume valor ou complexidade do objetivo.
- * Não atribui nota subjetiva, bônus por último golpe nem escala arbitrária.
+ * Objetivos conta avanços/conclusões registrados pelo Mestre após sucesso D10.
+ * Momento crítico conta marcações explícitas e justificadas do Mestre em ações
+ * D10/ações livres válidas; não presume gravidade além da marcação.
+ * Não atribui bônus por último golpe nem escala arbitrária.
  */
 export interface IndicadoresAutomaticosXp {
   quantidade: number;
   impactoTatico: number;
-  /** Avanços e conclusões de objetivo que o Mestre confirmou em ações D10 válidas. */
+  /** Avanços e conclusões de objetivo confirmados pelo Mestre em D10 válidos. */
   objetivos: number;
+  /** Ações marcadas explicitamente como momento crítico pelo Mestre. */
+  momentoCritico: number;
 }
 
 export function calcularIndicadoresAutomaticosXp(metrica: {
@@ -42,11 +45,14 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   objetivosAvancados?: number;
   /** Eventos de conclusão de objetivo confirmados pelo Mestre. */
   objetivosConcluidos?: number;
+  /** Ações com marcação explícita de momento crítico e justificativa do Mestre. */
+  momentosCriticosConfirmados?: number;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
   const objetivos = [metrica.objetivosAvancados ?? 0, metrica.objetivosConcluidos ?? 0];
-  if ([...contagens, ...impactos, ...objetivos].some((valor) =>
+  const momentosCriticos = [metrica.momentosCriticosConfirmados ?? 0];
+  if ([...contagens, ...impactos, ...objetivos, ...momentosCriticos].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
   )) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A evidência automática precisa conter contagens e deltas inteiros não negativos");
@@ -54,10 +60,11 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   const quantidade = contagens.reduce((soma, valor) => soma + valor, 0);
   const impactoTatico = impactos.reduce((soma, valor) => soma + valor, 0);
   const objetivosConfirmados = objetivos.reduce((soma, valor) => soma + valor, 0);
-  if (![quantidade, impactoTatico, objetivosConfirmados].every(Number.isSafeInteger)) {
+  const momentosCriticosConfirmados = momentosCriticos.reduce((soma, valor) => soma + valor, 0);
+  if (![quantidade, impactoTatico, objetivosConfirmados, momentosCriticosConfirmados].every(Number.isSafeInteger)) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_fora_intervalo", "A soma dos indicadores automáticos excede o intervalo inteiro seguro");
   }
-  return { quantidade, impactoTatico, objetivos: objetivosConfirmados };
+  return { quantidade, impactoTatico, objetivos: objetivosConfirmados, momentoCritico: momentosCriticosConfirmados };
 }
 
 const numeroNaoNegativo = z.number().finite().min(0);
@@ -210,10 +217,11 @@ function selecionarUmPorMembership(
     quantidade: Math.max(0, ...entradas.map((entrada) => entrada.valores.quantidade)),
     impactoTatico: Math.max(0, ...entradas.map((entrada) => entrada.valores.impactoTatico)),
     objetivos: Math.max(0, ...entradas.map((entrada) => entrada.valores.objetivos)),
+    momentoCritico: Math.max(0, ...entradas.map((entrada) => entrada.valores.momentoCritico)),
   };
   // Indicadores automáticos são contagens/deltas brutos. Normalizamos cada
-  // dimensão para 0–10 em relação ao maior valor do encontro; momentos
-  // críticos e resultado coletivo continuam sendo notas justificadas do Mestre.
+  // dimensão para 0–10 em relação ao maior valor do encontro; resultado
+  // coletivo permanece como nota contextual justificada pelo Mestre.
   const entradasNormalizadas = entradas.map((entrada) => ({
     ...entrada,
     valores: {
@@ -224,6 +232,8 @@ function selecionarUmPorMembership(
         ? entrada.valores.impactoTatico / maximosAutomaticos.impactoTatico * 10 : 0,
       objetivos: maximosAutomaticos.objetivos > 0
         ? entrada.valores.objetivos / maximosAutomaticos.objetivos * 10 : 0,
+      momentoCritico: maximosAutomaticos.momentoCritico > 0
+        ? entrada.valores.momentoCritico / maximosAutomaticos.momentoCritico * 10 : 0,
     },
   }));
   const porMembership = new Map<string, Array<{
