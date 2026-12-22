@@ -155,10 +155,44 @@ function adicionarMapa(
 
 /** Extrai somente dano realmente gravado no HP, não dano bruto.
  *  Morte/último golpe não gera qualquer peso ou bônus nesta métrica. */
+export interface ContextoEncontroXp {
+  inicio: Date;
+  fim: Date;
+  rodadas: number;
+}
+
+/**
+ * Quando o contexto é informado, nenhuma evidência fora da duração/rodadas
+ * registradas do encontro pode influenciar XP. A ausência de contexto mantém
+ * compatibilidade dos consumidores legados do sumarizador.
+ */
+function instanteNaJanelaDoEncontro(
+  instante: string,
+  rodada: number,
+  contexto?: ContextoEncontroXp,
+): boolean {
+  if (!contexto) return true;
+  const inicio = contexto.inicio instanceof Date ? contexto.inicio.getTime() : Number.NaN;
+  const fim = contexto.fim instanceof Date ? contexto.fim.getTime() : Number.NaN;
+  const atual = new Date(instante).getTime();
+  return Number.isFinite(inicio)
+    && Number.isFinite(fim)
+    && fim >= inicio
+    && Number.isSafeInteger(contexto.rodadas)
+    && contexto.rodadas >= 1
+    && Number.isSafeInteger(rodada)
+    && rodada >= 1
+    && rodada <= contexto.rodadas
+    && Number.isFinite(atual)
+    && atual >= inicio
+    && atual <= fim;
+}
+
 export function resumirContribuicaoCombate(
   participantesEntrada: unknown,
   resolucoesEntrada: unknown,
   acoesEntrada: unknown = [],
+  contexto?: ContextoEncontroXp,
 ): ResultadoContribuicaoCombate {
   const participantes = Array.isArray(participantesEntrada)
     ? participantesEntrada.map(objeto).filter((x): x is Objeto => !!x)
@@ -358,7 +392,8 @@ export function resumirContribuicaoCombate(
     const rodada = resolucao.rodada;
     const em = instanteIsoCanonico(resolucao.em);
     if (!testesValidos || !defesaValida || !danoValido || !danoHpValido || !consumoMunicaoValido
-      || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em) {
+      || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
+      || !instanteNaJanelaDoEncontro(em ?? "", rodada as number, contexto)) {
       resolucoesInvalidas++;
       continue;
     }
@@ -493,6 +528,7 @@ export function resumirContribuicaoCombate(
       || !identidadeValida
       || (tipo !== "movimento" && tipo !== "teste")
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
+      || !instanteNaJanelaDoEncontro(em ?? "", rodada as number, contexto)
       || (tipo === "movimento" && !requestId.startsWith("movimento:"))
       || (tipo === "teste" && (
         !requestId.startsWith("teste:") || !texto(acao?.testId)
