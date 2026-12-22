@@ -14,6 +14,7 @@ import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
+  combinarAcoesXpNormalizadas,
   validarSnapshotAvaliacaoXpRodada,
   type SnapshotAvaliacaoXpRodada,
 } from "../lib/xp-avaliacao-rodada.js";
@@ -60,31 +61,6 @@ function combinarResolucoesEncontro(dataValue: unknown, linhas: Array<{ payload:
   return [...(Array.isArray(legado) ? legado : []), ...linhas.map((linha) => linha.payload)];
 }
 
-function payloadAcaoConsistente(linha: {
-  requestId: string | null;
-  payloadHash: string | null;
-  payload: unknown;
-}): unknown {
-  const payload = objeto(linha.payload);
-  if (!payload
-    || typeof linha.requestId !== "string" || !linha.requestId
-    || typeof linha.payloadHash !== "string" || !linha.payloadHash
-    || payload.requestId !== linha.requestId
-    || hashPayload(payload) !== linha.payloadHash) {
-    // Mantém a posição inválida para bloquear a evidência; não descarta
-    // silenciosamente ações com payload/hash adulterado.
-    return null;
-  }
-  return linha.payload;
-}
-
-function combinarAcoesEncontro(dataValue: unknown, linhas: Array<{ payload: unknown }>): unknown {
-  const data = objeto(dataValue) ?? {};
-  const legado = data.acoes;
-  if (legado !== undefined && legado !== null && !Array.isArray(legado)) return legado;
-  return [...(Array.isArray(legado) ? legado : []), ...linhas.map((linha) => linha.payload)];
-}
-
 function acoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect) {
   const linhas = db.select({
     sequence: combatEncounterActions.sequence,
@@ -96,12 +72,16 @@ function acoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect) {
     .where(eq(combatEncounterActions.encounterId, encontro.id))
     .orderBy(combatEncounterActions.sequence)
     .all();
-  return {
-    combinadas: combinarAcoesEncontro(encontro.data, linhas.map((linha) => ({
-      payload: payloadAcaoConsistente(linha),
-    }))),
-    normalizadas: linhas,
-  };
+  const dados = objeto(encontro.data);
+  const combinadas = combinarAcoesXpNormalizadas(
+    dados?.acoes,
+    linhas.map((linha) => ({
+      requestId: linha.requestId,
+      payloadHash: linha.payloadHash,
+      payload: linha.payload,
+    })),
+  );
+  return { combinadas: combinadas.acoes, normalizadas: linhas };
 }
 
 function acoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelect) {
@@ -115,12 +95,16 @@ function acoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelec
     .where(eq(combatEncounterActions.encounterId, encontro.id))
     .orderBy(combatEncounterActions.sequence)
     .all();
-  return {
-    combinadas: combinarAcoesEncontro(encontro.data, linhas.map((linha) => ({
-      payload: payloadAcaoConsistente(linha),
-    }))),
-    normalizadas: linhas,
-  };
+  const dados = objeto(encontro.data);
+  const combinadas = combinarAcoesXpNormalizadas(
+    dados?.acoes,
+    linhas.map((linha) => ({
+      requestId: linha.requestId,
+      payloadHash: linha.payloadHash,
+      payload: linha.payload,
+    })),
+  );
+  return { combinadas: combinadas.acoes, normalizadas: linhas };
 }
 
 function resolucoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect): unknown {

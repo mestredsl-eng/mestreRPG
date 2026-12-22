@@ -1,8 +1,8 @@
 CREATE TABLE `combat_encounter_actions` (
   `encounter_id` text NOT NULL,
   `sequence` integer NOT NULL,
-  `request_id` text,
-  `payload_hash` text,
+  `request_id` text NOT NULL,
+  `payload_hash` text NOT NULL,
   `payload` text NOT NULL,
   `created_at` integer NOT NULL,
   CONSTRAINT `combat_encounter_actions_encounter_id_sequence_pk`
