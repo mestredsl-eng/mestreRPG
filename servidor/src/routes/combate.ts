@@ -518,7 +518,7 @@ interface ResolucaoGravada {
     atacanteAtorId: string;
     alvoAtorId: string;
   };
-  danoHp: { antes: number | null; depois: number | null; morte: boolean } | null;
+  danoHp: { antes: number | null; depois: number | null; morte: boolean; morteEm?: string | null } | null;
 }
 
 function resolucoesDoEncontro(e: CombatEncounterRow): ResolucaoGravada[] {
@@ -1336,7 +1336,13 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
           autorNome: req.usuario!.displayName || req.usuario!.username,
         });
         if (!r.ok) fail(422, `dano_falhou:${r.erro ?? "desconhecido"}`);
-        danoHp = { antes: hpAntes, depois: typeof (r.hp as { atual?: number })?.atual === "number" ? (r.hp as { atual: number }).atual : null, morte: !!r.morteNova };
+        danoHp = {
+          antes: hpAntes,
+          depois: typeof (r.hp as { atual?: number })?.atual === "number" ? (r.hp as { atual: number }).atual : null,
+          morte: !!r.morteNova,
+          // Vínculo imutável entre a morte canônica e a resolução que a causou.
+          morteEm: r.morteNova?.em ?? null,
+        };
       }
 
       // Munição debitada atomicamente na mesma tx — C-AMMO "cada
