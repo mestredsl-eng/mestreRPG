@@ -3,7 +3,7 @@
 Target release: v1.1.4  
 Refs #522, #286
 
-> **Escopo atual da PR (#567): fluxo N-XP-1 com evidência de combate parcialmente automatizada.** Além da configuração de XP por campanha, cálculo/rateio, proposta, ajuste/rejeição/aprovação e concessão idempotente pelo ledger canônico, a PR liga ações D10 TEST-1 ao encontro com ator/ficha/rodada/requestId/hash, registra resultado final do Mestre e consumo real de Poder/Sangue, e captura HP efetivamente recuperado quando o Mestre aprova uma ação de Cura/Suporte e aplica recuperação a participante. A evidência também apresenta fatos por rodada. Quantidade, impacto de HP, avanço/conclusão de objetivos e momentos críticos marcados com justificativa são calculados automaticamente; resultado coletivo e escala numérica de dificuldade/risco continuam sob avaliação do Mestre. Controle/suporte sem efeito mecânico canônico têm tentativa/resultado registrados, mas nenhuma magnitude fictícia é atribuída.
+> **Escopo atual da PR (#567): cálculo integral dos sete critérios observáveis e fatores de rodada automatizados.** Configuração por campanha, proposta, ajuste/rejeição/aprovação e concessão idempotente pelo ledger canônico continuam Mestre-only. O servidor deriva quantidade, HP, objetivos, momentos críticos, alvos de Controle/Suporte, resultado coletivo, dificuldade e risco a partir de ações append-only, snapshots íntegros e derrota definitiva do desafio. O navegador envia somente justificativa contextual. Efeitos sem modelo canônico continuam sem intensidade ou duração presumidas.
 
 ## Objetivo
 Calcular uma recompensa sugerida pelo sistema para desafios Boss/MVP/DEUS, mas só conceder XP após confirmação explícita do Mestre, usando a progressão e o ledger atuais.
@@ -73,8 +73,8 @@ Regras de proteção:
 - Nenhuma pontuação pode usar apenas presença, iniciativa ou último golpe como critério exclusivo.
 
 ### Lacunas e ruling
-- Não existe uma tabela global oficial de XP por tier nem escala adjudicada para medir complexidade/magnitude de dano, efeitos ou objetivos. A implementação usa configuração versionada por campanha e normaliza fatos observáveis (ações, HP e eventos de avanço/conclusão) relativamente ao maior valor do encontro; não cria coeficientes de complexidade nem pisos/tetos arbitrários.
-- A implementação atual exige configuração versionada válida por campanha e fatores de rodada explicitamente informados pelo Mestre; sem esses parâmetros a proposta é bloqueada. A contribuição mínima sem escala adjudicada também bloqueia com `contribuicao_minima_pendente_parametros`. Aprovação do Mestre não transforma evidência incompleta nem cálculo inválido em lançamento automático.
+- Não existe tabela global oficial de XP por tier nem escala universal de magnitude/complexidade dos efeitos. Bases e sete pesos são configuráveis/versionados por campanha. O motor normaliza fatos observáveis por dimensão; resultado coletivo é factual após a derrota definitiva. Não cria coeficientes de complexidade para objetivos nem intensidade/duração de Controle/Suporte.
+- A implementação exige configuração versionada válida por campanha. Dificuldade/risco deixam de ser digitados: são derivados por rodada dos snapshots e congelados na proposta. O rateio garante 1 XP a cada participante selecionado com ação legítima; se o total inteiro for menor que o número de participantes elegíveis, a proposta bloqueia com `total_insuficiente_contribuicao_minima`, sem criar XP.
 - A proposta deve congelar o snapshot da evidência e a versão do cálculo, com requestId idempotente, para que retry/reabertura do encontro não altere a base histórica.
 
 ### Dependências
@@ -83,8 +83,8 @@ Regras de proteção:
 
 ## Implementação funcional adicionada nesta PR
 
-- Configuração Mestre-only em `campaigns.settings.xpRecompensas`, versionada por revisão. Exige os cinco pesos não negativos e soma positiva, bases inteiras positivas com Boss < MVP < DEUS, multiplicadores positivos de dificuldade/risco e regra de arredondamento explicitamente selecionada. Não existe preset nem valor padrão.
-- Motor puro `servidor/src/lib/xp-recompensas.ts`: normaliza os pesos; usa médias dos fatores informados por rodada; escolhe somente uma ficha por membership, pela maior pontuação e, no empate, primeira participação; distribui XP inteiro pelo método dos maiores restos com desempate cronológico e ID imutável.
+- Configuração Mestre-only em `campaigns.settings.xpRecompensas`, versionada por revisão. Exige sete pesos não negativos e soma positiva, bases inteiras positivas com Boss < MVP < DEUS, multiplicadores globais positivos de dificuldade/risco e regra de arredondamento. A calibração inicial editável só vale depois de o Mestre salvar; campanhas antigas recebem peso zero nos campos novos de Controle/Suporte sem mutação automática.
+- Motor puro `servidor/src/lib/xp-recompensas.ts`: normaliza sete pesos; usa médias aritméticas dos fatores automáticos por rodada; escolhe uma ficha por membership pela maior pontuação e, no empate, primeira participação; garante o piso de 1 XP por pessoa e distribui o excedente pelo método dos maiores restos sem criar XP.
 - Rotas Mestre-only em `servidor/src/routes/xp-recompensas.ts`: configurar, listar encontros fechados, consultar evidência, criar proposta pendente, ajustar distribuição com motivo, rejeitar e aprovar.
 - A proposta congela desafio/tier, versão da configuração, fatores e justificativas; fica em `combat_encounters.data.xpRecompensa`. Mudança de configuração invalida a aprovação da proposta antiga.
 - A aprovação revalida campanha, encerramento, tier e derrota definitiva, elegibilidade das fichas, selo de pontos e associação histórica personagem/membership. A concessão usa `aplicarXp()`, `xp_lotes`, auditoria e transação única; requestId determinístico do encontro impede duplicação/replay.
@@ -97,17 +97,17 @@ Regras de proteção:
 - O uso de Poder em TEST-1 é identificado separadamente do débito de Sangue: a rolagem relê a ficha e o ruleset e grava a chave canônica do Poder no evento do encontro. Assim, um Poder utilizado sem cobrança de Sangue também aparece na evidência; custos e identidades não são inferidos um do outro.
 - Cura/recuperação é conectada ao endpoint canônico de HP: somente após decisão final de sucesso do Mestre em Cura/Suporte, e aplicada a alvo participante do mesmo encontro, o sistema registra o delta inteiro de HP realmente recuperado (respeitando máximo e histórico). A mesma ação não pode ser aplicada duas vezes.
 - A projeção das métricas apresenta por rodada ataques, defesas, testes D10/êxitos, movimentos, dano, absorção, cura aplicada, Poderes/Sangue e personagens atuantes. Metadados de hash/requestId do vínculo permanecem no servidor; a Mesa recebe apenas encontro e resultado público da cura.
-- Os campos `quantidade`, `impactoTatico`, `objetivos`, `momentoCritico`, `controle` e `suporte` são derivados exclusivamente das evidências canônicas do servidor e sempre sobrescrevem qualquer dado do cliente. Objetivos conta avanços e conclusões confirmados pelo Mestre em testes D10 bem-sucedidos; momento crítico conta ações D10 ou ações livres marcadas explicitamente pelo Mestre com justificativa. As duas contagens são normalizadas pela maior contagem do encontro. O schema estrito rejeita tentativa do cliente de enviar esses indicadores; somente `resultadoColetivo` fica sob avaliação justificada do Mestre.
+- Os sete valores (`quantidade`, `impactoTatico`, `objetivos`, `momentoCritico`, `controle`, `suporte`, `resultadoColetivo`) são server-owned. Os seis primeiros vêm de eventos e métricas canônicas; resultado coletivo vale 10 após derrota definitiva do desafio. Objetivos soma avanços/conclusões D10 bem-sucedidos; momento crítico conta marcações justificadas; Controle/Suporte contam alvos confirmados em ações bem-sucedidas. O schema estrito rejeita valores de critério enviados pelo navegador.
 - Testes unitários cobrem configuração obrigatória, ordem dos tiers, ausência de defaults, seleção por membership, desempate cronológico, arredondamento e maiores restos; testes de evidência cobrem ações D10, decisão divergente do Mestre, uso de Poder/Sangue e cura; homologação HTTP/SQLite cobre indicadores automáticos e evidência por rodada.
 
 ### Limites reais que ainda impedem automação integral
 
 - A evidência automática validada cobre ataques tentados, defesas/esquivas, movimentos efetivamente gastos e testes D10 TEST-1 vinculados explicitamente ao encontro. A quantidade é calculada no servidor por ataque + defesa + movimento + ação D10 válida; esquiva faz parte da defesa e não duplica a contagem.
 - O impacto de HP observável é calculado como dano realmente aplicado + absorção efetiva por proteção + HP realmente recuperado em ação de Cura/Suporte aprovada pelo Mestre. O cliente não envia esses valores. Cura sem decisão final de sucesso, sem alvo participante ou repetida é recusada; o HP real, o evento de encontro e a metadata do teste são gravados na mesma transação.
-- Controle, suporte e interação podem ser registrados como tentativas D10 autorizadas com resultado final, rodada e recursos utilizados. A contagem dos alvos confirmados em Controle e Suporte agora entra automaticamente como dois critérios separados, normalizados contra o maior total do encontro. A magnitude/duração de buff, debuff, controle e suporte continua sem modelo canônico de efeito/atribuição; não atribuir intensidade nem duração fictícias. Para objetivos, a contagem automática agora reconhece cada evento válido de avanço ou conclusão confirmado pelo Mestre em D10 bem-sucedido; essa contagem não mede complexidade, importância ou magnitude do objetivo. Momento crítico é calculado pela contagem de marcações explícitas e justificadas do Mestre; essa contagem não atribui gravidade adicional a cada evento. Resultado coletivo continua exigindo avaliação justificada do Mestre.
-- Dificuldade e risco continuam com fatores numéricos por rodada informados pelo Mestre. A API e a tela mostram os fatos observados por rodada (participantes atuantes, ataques, defesas, testes, êxitos, movimentos, dano, absorção, cura e recursos). A fórmula, normalização, escalas e coeficientes numéricos não foram adjudicados; não se convertem esses fatos em multiplicadores inventados.
+- Controle/Suporte contam automaticamente alvos confirmados em ações bem-sucedidas e justificadas; cada dimensão é normalizada relativamente ao maior total do encontro. A magnitude, intensidade e duração ainda não têm evento canônico de aplicação/expiração por alvo; nenhuma duração ou força fictícia é inferida. Objetivos e momentos críticos são contagens de eventos justificados; resultado coletivo decorre da derrota definitiva.
+- Dificuldade e risco são calculados no servidor por rodada a partir dos snapshots: quantidade de combatentes, tier/progressão/geração, HP atual/máximo, esquiva/proteção, pools/armas/poderes, imunidades/fraquezas e reserva de Sangue. Razões NPC/jogador são combinadas por média geométrica e quantizadas na escala discreta 0,50–2,00; os fatores ficam congelados na proposta. A recompensa usa a média aritmética de dificuldade e a média aritmética de risco, aplicadas separadamente à base do tier.
 - A proposta identifica a origem como `automatica_parcial` e congela indicadores objetivos, avaliação contextual do Mestre, fatores por rodada e revisão da configuração. O saldo permanece inalterado até aprovação explícita.
-- Portanto, quantidade, impacto de HP e contagem de avanços/conclusões de objetivos agora são calculados pelo servidor; **a magnitude dos efeitos de controle/suporte, a avaliação automática de resultado coletivo e a derivação automática de dificuldade/risco ainda não estão concluídas**.
+- Portanto, os sete critérios, dificuldade e risco por rodada são calculados pelo servidor; **intensidade/duração mecânica de Controle/Suporte continua pendente por falta de eventos canônicos de aplicação e expiração de efeitos**.
 - A seleção por membership respeita o snapshot e não soma fichas diferentes; a regra de seleção posterior permanece maior contribuição e, em empate exato, primeira participação cronológica.
 
 ## Decisões do Dono — quiz de XP (2026-12-19)
@@ -137,7 +137,7 @@ Regras de proteção:
 - Só contam ações realizadas durante o combate; preparação pré-combate não entra na contribuição.
 - Contam ações ofensivas e não ofensivas, incluindo movimentação, esquiva, defesa, interação e ações táticas.
 - Toda tentativa legítima conta mesmo sem efeito, com contribuição mínima maior que zero. Uma tentativa legítima é permitida pelas regras, consome uma ação/oportunidade real, usa o recurso exigido quando aplicável e tem alvo/objetivo válido. Tentativas repetidas também contam quando cada execução é permitida.
-- A contribuição mínima de uma tentativa sem efeito varia conforme o tipo de ação, a oportunidade consumida e os recursos exigidos; não há valor numérico adjudicado.
+- Cada participante selecionado com ao menos uma ação/oportunidade legítima recebe o piso de 1 XP, mesmo quando a pontuação ponderada resulta em zero. O restante do total é distribuído proporcionalmente aos sete critérios; se o total for menor que o número de participantes elegíveis, a proposta bloqueia sem exceder a recompensa nem criar XP.
 - Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam.
 
 ### Resoluções técnicas complementares — sem nova decisão de regra
@@ -151,11 +151,11 @@ Regras de proteção:
 
 
 ### Parâmetros ainda não adjudicados
-- Para tentativas legítimas sem efeito, a **contribuição mínima será calculada automaticamente pelo sistema**, usando o tipo de ação, a oportunidade efetivamente consumida e os recursos realmente gastos quando exigidos. O resultado deve ser sempre maior que zero para uma tentativa legítima sem efeito; ações gratuitas sem impacto tático real continuam sem pontuação. Usar apenas dados canônicos da resolução, sem inventar custos ou oportunidades. A escala numérica/normalização e os coeficientes ainda não têm valores adjudicados; até serem definidos, não apresentar pontuação numérica como final.
-- Os cinco critérios usados para avaliar o impacto real — quantidade mensurável, efeito tático, avanço/conclusão dos objetivos, momento crítico e resultado coletivo — terão **pesos configuráveis pelo Mestre em cada campanha**. A configuração deve identificar os cinco critérios, validar pesos numéricos não negativos, exigir soma positiva e normalizar os pesos configurados para comparação proporcional. Não aplicar pesos iguais ou defaults silenciosos quando faltar configuração.
+- Para tentativas legítimas sem efeito, o motor garante 1 XP por participante elegível. O piso é aplicado depois de selecionar uma ficha por membership e antes de distribuir o restante pelo método dos maiores restos. Ações gratuitas sem impacto tático confirmado continuam sem pontuação; não há criação de XP. Se o total for insuficiente para cobrir todos os pisos, a proposta retorna `total_insuficiente_contribuicao_minima`.
+- Os sete critérios — quantidade, impacto de HP, objetivos, momento crítico, Controle, Suporte e resultado coletivo — têm **pesos configuráveis pelo Mestre em cada campanha**. Os pesos são não negativos, a soma precisa ser positiva e a comparação é proporcional. Configurações antigas recebem peso zero em Controle/Suporte até o Mestre salvar nova revisão.
 - A recompensa-base da categoria será ajustada por **dois multiplicadores independentes**: um de dificuldade e outro de risco. Ambos são configuráveis pelo Mestre em cada campanha e aplicados separadamente à base do tier. Os valores/faixas numéricos e a regra de arredondamento intermediário/final ainda não estão definidos; não usar defaults silenciosos.
 - A tabela de recompensa-base é **configurável pelo Mestre em cada campanha**, sem valor global obrigatório. Cada campanha deve manter sua própria configuração, validada e versionada; a configuração deve respeitar a ordem **Boss < MVP < DEUS**. A ausência de configuração válida deve bloquear a proposta automática, sem inventar ou usar silenciosamente um valor padrão.
-- Permanecem em aberto a fórmula numérica, os valores absolutos das bases e as diferenças/multiplicadores numéricos entre categorias (incluindo quanto MVP supera Boss e quanto DEUS supera MVP), os pesos/coeficientes para dificuldade, risco e impacto, a escala da contribuição mínima e critérios de jogo para comparar impacto sem dupla contagem.
+- Permanecem configuráveis por campanha os valores absolutos das bases e os multiplicadores globais por tier, dificuldade e risco. Continua pendente o modelo canônico que registre intensidade, duração, alvo, origem e expiração de cada efeito temporário de Controle/Suporte; sem esse evento, o XP usa somente a contagem de alvos confirmados, sem presumir magnitude.
 - Não inventar parâmetros. Preservar a aprovação explícita do Mestre e o lançamento transacional/idempotente pelo serviço canônico e ledger.
 
 ## Atualização de implementação — snapshots factuais por rodada (#567)
@@ -169,7 +169,7 @@ Regras de proteção:
 
 ### Limite técnico que permanece bloqueado
 
-Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade e risco por rodada. Ainda não há decisão formal de escala, normalização, função de combinação ou coeficientes numéricos que converta esses fatos em multiplicadores. Assim, a tela mantém os fatores numéricos como complemento explícito do Mestre e não os rotula como automáticos. Para objetivos, eventos tipados de avanço/conclusão já alimentam uma contagem automática relativa aos participantes; a magnitude/complexidade desses objetivos não é inferida. Para Controle e Suporte, os alvos confirmados ainda não medem duração, intensidade ou resultado mecânico do efeito. Não usar heurística ou coeficiente improvisado.
+Os fatores automáticos usam snapshots imutáveis. Para dificuldade, o servidor calcula razões NPC/jogador para quantidade, progressão/tier, sobrevivência/defesa (HP máximo, esquiva e proteção), ofensiva (pools, armas equipadas e poderes) e capacidades especiais; combina as razões por média geométrica e escolhe o valor permitido mais próximo entre 0,50 e 2,00. Para risco, compara pressão ofensiva NPC com sobrevivência atual dos jogadores, quantidade, desgaste de HP e pressão de Sangue, também por média geométrica e quantização. Snapshots sem grupos ou HP verificável falham fechados. Controle/Suporte ainda só têm contagem de alvos confirmados, pois falta evento canônico de efeito ativo/expiração.
 
 ### Seleção explícita de várias fichas do mesmo jogador — #567
 
@@ -182,7 +182,7 @@ Os snapshots agora fornecem os dados brutos exigidos para recalcular dificuldade
 
 ### Proteção de contribuição mínima e anti-farm por desafio definitivo
 
-- A configuração segue o ruling original: cada um dos cinco pesos é não negativo e a soma precisa ser positiva; nenhum peso individual é forçado a ser maior que zero.
+- A configuração segue o ruling original: cada um dos sete pesos é não negativo e a soma precisa ser positiva; nenhum peso individual é forçado a ser maior que zero.
 - O cálculo normaliza os pesos, mas não descarta silenciosamente uma ficha com evidência legítima: se sua pontuação resultar em zero, bloqueia a proposta com `contribuicao_minima_pendente_parametros`.
 - Depois do método dos maiores restos, se alguma parcela inteira ficar em zero apesar de contribuição positiva, o motor também bloqueia com `contribuicao_minima_pendente_parametros`. O sistema não inventa um piso de XP nem altera o total para acomodar participantes; é preciso adjudicar a escala mínima antes de distribuir.
 - Na aprovação, o NPC derrotado recebe o marcador `__xpRecompensaDefinitiva` na mesma transação do lote e dos saldos dos jogadores. Proposta e aprovação verificam o marcador, bloqueando recompensa de novo encontro para o mesmo Boss/MVP/DEUS na mesma campanha. O selo, a concessão de XP e o lote são atômicos.
@@ -218,16 +218,18 @@ O Dono autorizou definir uma calibração inicial editável por campanha. Esta c
 
 | Critério | Peso | Participação |
 |---|---:|---:|
-| Quantidade de ações/tentativas legítimas | 0,20 | 20% |
-| Impacto tático observável | 0,35 | 35% |
-| Objetivos | 0,20 | 20% |
-| Momento crítico | 0,10 | 10% |
-| Resultado coletivo | 0,15 | 15% |
+| Quantidade de ações/tentativas legítimas | 0,16 | 16% |
+| Impacto tático observável | 0,28 | 28% |
+| Objetivos | 0,16 | 16% |
+| Momento crítico | 0,08 | 8% |
+| Controle — alvos confirmados | 0,10 | 10% |
+| Suporte — alvos beneficiados confirmados | 0,10 | 10% |
+| Resultado coletivo | 0,12 | 12% |
 | **Total** | **1,00** | **100%** |
 
-O impacto tático recebe a maior participação porque é o sinal mecânico observável mais forte; quantidade reconhece participação legítima sem transformar repetição em dano; objetivos e resultado coletivo preservam contribuição além do combate direto; momento crítico tem peso menor para não premiar apenas um instante isolado. Objetivos e momentos críticos passam a ser contados automaticamente por eventos confirmados pelo Mestre; a contagem não presume complexidade do objetivo nem gravidade do momento. Resultado coletivo continua sendo avaliado e justificado pelo Mestre.
+O impacto tático recebe a maior participação porque é o sinal mecânico de HP observável mais forte; quantidade reconhece participação legítima sem transformar repetição em dano; objetivos, momento crítico, Controle e Suporte reconhecem fatos registrados sem presumir complexidade, gravidade, intensidade ou duração; resultado coletivo registra a vitória definitiva.
 
-Todos os sete critérios entram na pontuação em uma escala comparável de 0 a 10. Quantidade, impacto tático, objetivos, momentos críticos, alvos de Controle e alvos de Suporte são indicadores brutos: o motor normaliza cada dimensão proporcionalmente ao maior valor observado entre os participantes do encontro (maior valor = 10; os demais recebem proporção equivalente; ausência = 0). Objetivos conta cada evento validado de avanço ou conclusão; momento crítico conta cada ação marcada e justificada; Controle e Suporte contam cada alvo confirmado em ação bem-sucedida como uma unidade. Resultado coletivo permanece nota contextual de 0 a 10 informada e justificada pelo Mestre. Os pesos são então aplicados às notas normalizadas, evitando somar diretamente contagens de ações e pontos de HP em unidades incompatíveis.
+Todos os sete critérios entram em escala comparável de 0 a 10. Quantidade, impacto tático, objetivos, momento crítico, Controle e Suporte são indicadores brutos normalizados proporcionalmente ao maior valor daquela dimensão entre os participantes (maior valor = 10; ausência = 0). Objetivos soma eventos confirmados de avanço/conclusão; momento crítico soma ações marcadas e justificadas; Controle/Suporte somam alvos confirmados em ações bem-sucedidas. Resultado coletivo vale 10 quando o desafio é definitivamente derrotado. Os pesos configurados são aplicados depois da normalização.
 
 ### Bases iniciais por tier
 
@@ -239,13 +241,13 @@ A ordem é estritamente crescente. Os valores são pontos de partida configuráv
 
 ### Dificuldade e risco por rodada
 
-A escala inicial permitida é discreta: **0,50; 0,75; 1,00; 1,25; 1,50; 1,75; 2,00**. O valor 1,00 é neutro; 0,50/0,75 reduzem o fator; 1,25 a 2,00 aumentam progressivamente. O Mestre escolhe um valor por dimensão e rodada com base nos retratos e eventos observados. A API rejeita valores fora da escala, inclusive números intermediários, para que o mesmo critério seja aplicado em todas as campanhas. Os multiplicadores globais de dificuldade e risco da configuração começam em 1,00.
+A escala inicial permitida permanece discreta: **0,50; 0,75; 1,00; 1,25; 1,50; 1,75; 2,00**. O servidor deriva automaticamente um fator de dificuldade e um de risco por rodada a partir dos snapshots íntegros; o Mestre não os digita. 1,00 é neutro; 0,50/0,75 reduzem e 1,25–2,00 aumentam progressivamente. Multiplicadores globais independentes continuam configuráveis na campanha e começam em 1,00.
 
 ### Fórmula inicial
 
 `XP total = base do tier × média(dificuldade por rodada) × média(risco por rodada) × multiplicador global de dificuldade × multiplicador global de risco`
 
-O total é arredondado para o inteiro mais próximo. O rateio entre personagens continua proporcional à pontuação normalizada dos cinco critérios, usando maiores restos e desempate cronológico. Se uma contribuição legítima receber pontuação zero ou uma parcela inteira zero, a proposta permanece bloqueada; não se cria piso artificial nem se remove participante silenciosamente.
+O total é arredondado segundo a regra configurada. O rateio entre personagens usa os sete critérios normalizados, método dos maiores restos e desempate cronológico. O motor reserva primeiro 1 XP para cada personagem selecionado com ação legítima e distribui o restante pelos pesos. Se o total for menor que a quantidade de participantes elegíveis, a proposta bloqueia sem criar XP.
 
 ### Salvaguardas
 
@@ -253,7 +255,7 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 - O Mestre pode alterar pesos, bases e multiplicadores antes de salvar.
 - O servidor valida a escala de dificuldade/risco, não apenas o navegador.
 - A configuração salva é versionada e auditada; a proposta congela a revisão e os fatores usados.
-- A calibração não automatiza magnitude/duração dos efeitos nem a complexidade dos objetivos; a contagem de alvos confirmados em Controle/Suporte, avanços/conclusões de objetivos e momentos críticos marcados vem dos eventos canônicos e é calculada pelo servidor.
+- A calibração não automatiza intensidade/duração dos efeitos; conta automaticamente alvos confirmados de Controle/Suporte, avanços/conclusões de objetivos, momentos críticos e vitória coletiva. Dificuldade e risco são calculados por rodada a partir dos snapshots imutáveis.
 - Os números deverão ser observados em campanhas reais e poderão ser revistos por nova revisão; não alterar retroativamente propostas já criadas.
 
 ## Evidência confirmada de alvos de Controle e Suporte — PR #567
@@ -261,8 +263,8 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 - Na decisão Mestre-only de um teste D10 vinculado ao encontro, o Mestre pode selecionar até 20 personagens afetados/beneficiados por uma ação da categoria Controle ou Suporte.
 - O servidor exige justificativa, resultado bem-sucedido, personagens da mesma campanha e presença de cada alvo no snapshot de participantes do encontro. A lista é incluída no evento append-only `combat_encounter_actions`; o hash do payload protege a declaração.
 - A lista é validada novamente pelo sumarizador de XP. Lista duplicada, alvo fora de campanha, categoria incompatível, resultado sem sucesso ou alvo fora do encontro não compõem evidência válida.
-- A tela de evidências apresenta contagens separadas de alvos confirmados para Controle e Suporte, por personagem que executou a ação e por rodada. Isso é uma declaração factual auditável do Mestre; **não mede intensidade, duração, magnitude nem alteração mecânica do efeito**.
-- Essas contagens não são convertidas automaticamente em HP, impacto tático ou XP. Os pesos atuais permanecem inalterados. Até existir um motor canônico de efeitos/condições que registre magnitude e vigência, a avaliação numérica correspondente continua sob justificativa do Mestre.
+- A tela de evidências apresenta contagens separadas de alvos confirmados para Controle e Suporte, que alimentam automaticamente os dois critérios com pesos próprios configuráveis.
+- As contagens de alvos confirmados entram automaticamente nos critérios ponderados de Controle e Suporte segundo os pesos salvos na campanha. Elas não são convertidas em HP nem presumem magnitude, duração ou intensidade. A implementação depende de evento canônico futuro para medir aplicação/expiração de efeito.
 
 ## Ações táticas livres confirmadas pelo Mestre — PR #567
 
