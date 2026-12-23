@@ -97,13 +97,18 @@ async function gerarResultado(io: SocketIOServer, job: JobTurnoMestreIA, workerI
     job.campaignId, job.sessionId, job.sourceMessageId, configDeContexto(config),
   );
   const contextFingerprint = fingerprintContexto(contexto);
-  const reservado = reservarChamadaProvedorTurnoMestreIA({
+  const reserva = reservarChamadaProvedorTurnoMestreIA({
     jobId: job.id,
     workerId,
     limite: limiteTurnosAutonomiaPorHora(),
   });
-  if (!reservado) {
-    falharTurnoMestreIA({ jobId: job.id, workerId, codigo: "limite_turnos_hora" });
+  if (!reserva.reservada) {
+    adiarTurnoMestreIA({
+      jobId: job.id,
+      workerId,
+      codigo: "limite_turnos_hora",
+      atrasoMs: reserva.retryAfterMs,
+    });
     if (config.externalConsentBy) {
       io.to("usuario:" + config.externalConsentBy).emit("ia-mestra:limite", {
         campaignId: job.campaignId,
