@@ -478,7 +478,8 @@ interface RolagemMesa {
   /** "dano" quando o lançamento livre foi no modo dano. */
   modo?: string | null;
   ts: number;
-  vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean } | null;
+  vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados?: number; excecaoMestre?: boolean } | null;
+  modificadorEfeitosDados?: number;
   dadosOriginais?: number;
   d10?: {
     positivos?: number; negativos?: number; minimo: number; lancados: number;
@@ -1107,7 +1108,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setRolagens((r) => [...r, { id: `aviso-${t.id}`, dados: [], lados: [t.dados?.lados ?? 20], total: null, motivo: (t as { rotulo?: string }).rotulo ?? "Teste solicitado", autor: t.requestedBy, ts: Date.now() }]);
       }
     };
-    const aoRolagem = (r: { id: string; sessionId?: string; testId?: string; characterId?: string | null; characterName?: string | null; dados?: number[]; grupos?: { lados: number; resultados: number[] }[]; total: number; lados?: number; count?: number; rolador?: string; papel?: string | null; solicitante?: string | null; campo?: Record<string, string> | null; motivo?: string | null; visibility?: string; privado?: unknown; userId?: string; alvo?: number | null; createdAt?: string; vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean } | null; dadosOriginais?: number; d10?: { positivos?: number; negativos?: number; minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: { valor: number; face: number; classe: ClasseD10; sucesso: boolean }[] } | null; modo?: string | null }) => {
+    const aoRolagem = (r: { id: string; sessionId?: string; testId?: string; characterId?: string | null; characterName?: string | null; dados?: number[]; grupos?: { lados: number; resultados: number[] }[]; total: number; lados?: number; count?: number; rolador?: string; papel?: string | null; solicitante?: string | null; campo?: Record<string, string> | null; motivo?: string | null; visibility?: string; privado?: unknown; userId?: string; alvo?: number | null; createdAt?: string; vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados?: number; excecaoMestre?: boolean } | null; modificadorEfeitosDados?: number; dadosOriginais?: number; d10?: { positivos?: number; negativos?: number; minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: { valor: number; face: number; classe: ClasseD10; sucesso: boolean }[] } | null; modo?: string | null }) => {
       // Isolamento por sessão (auditoria #149): o usuário pode ter duas
       // sessões abertas — eventos privados chegam por usuario:<id> e um
       // listener de OUTRA sessão não pode exibir rolagem que não é dela.
@@ -1138,7 +1139,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         total: r.total, motivo: r.motivo ?? null, autor: r.rolador, ts: Date.now(),
         papel: r.papel ?? null, solicitante: r.solicitante ?? null,
         personagem: r.characterName ?? null, campo: r.campo ?? null, livre: !r.testId, modo: r.modo ?? null,
-        vitalidade: r.vitalidade ?? null, dadosOriginais: r.dadosOriginais, d10: r.d10 ?? null,
+        vitalidade: r.vitalidade ?? null, modificadorEfeitosDados: r.modificadorEfeitosDados ?? 0,
+        dadosOriginais: r.dadosOriginais, d10: r.d10 ?? null,
       }]);
     };
     const aoDecisao = (d: { testId: string; sessionId?: string; characterId?: string | null; outcome: string; nota?: string | null; characterName?: string; visibility?: string; privado?: unknown }) => {
@@ -1962,6 +1964,12 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       {r.vitalidade.penalidadeDados > 0 && ` (−${r.vitalidade.penalidadeDados} dado${r.vitalidade.penalidadeDados > 1 ? "s" : ""})`}
                       {` — ${r.vitalidade.dadosOriginais}d → ${r.vitalidade.dadosFinais}d`}
                       {r.vitalidade.excecaoMestre && " · exceção do mestre"}
+                    </p>
+                  )}
+                  {r.modificadorEfeitosDados !== undefined && r.modificadorEfeitosDados !== 0 && (
+                    <p className="meta">
+                      Modificador de efeitos persistentes: {r.modificadorEfeitosDados > 0 ? "+" : "−"}
+                      {Math.abs(r.modificadorEfeitosDados)} dado(s)
                     </p>
                   )}
                   {r.d10 && (
