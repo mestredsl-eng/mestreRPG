@@ -1,0 +1,177 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  catalogarEfeitosXp,
+  definicaoEfeitoXpSchema,
+  eventoEfeitoXpSchema,
+  eventosExpiracaoEfeitosXp,
+  projetarEfeitosXp,
+  resumirContribuicaoEfeitosXp,
+  type EventoEfeitoXp,
+} from "../src/lib/xp-efeitos.js";
+
+const baseEvento = (overrides: Partial<EventoEfeitoXp> = {}): EventoEfeitoXp => ({
+  tipo: "efeito_evento",
+  evento: "aplicado",
+  requestId: "efeito:request-0001",
+  effectId: "11111111-1111-4111-8111-111111111111",
+  effectKey: "atordoar.impacto",
+  poderKey: "atordoar",
+  poderNome: "Atordoar",
+  categoria: "controle",
+  magnitude: 2,
+  unidade: "dados_d10",
+  duracaoRodadas: 2,
+  politicaAcumulo: "renovar",
+  maxStacks: 1,
+  sourceActorId: "jogador:m1:char1",
+  sourceCharacterId: "char1",
+  targetActorId: "npc:char2",
+  targetCharacterId: "char2",
+  actionRequestId: "teste:encontro-1:teste-1",
+  solicitacaoHash: "a".repeat(64),
+  rodada: 1,
+  expiresAtRoundExclusive: 3,
+  em: "2026-12-22T12:00:00.000Z",
+  motivo: "O Mestre confirmou a aplicação do efeito após sucesso D10.",
+  ...overrides,
+});
+
+describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
+  it("valida efeitos tipados na definição do Poder", () => {
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      key: "impacto",
+      categoria: "controle",
+      magnitude: 2,
+      unidade: "dados_d10",
+      duracaoRodadas: 2,
+      politicaAcumulo: "renovar",
+      maxStacks: 1,
+    }).success, true);
+
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      key: "impacto",
+      categoria: "controle",
+      magnitude: 0,
+      unidade: "dados_d10",
+      duracaoRodadas: 2,
+      politicaAcumulo: "renovar",
+    }).success, false);
+  });
+
+  it("monta catálogo a partir do ruleset e rejeita unidades incompatíveis na mesma categoria", () => {
+    const catalogo = catalogarEfeitosXp([{
+      kind: "poder",
+      key: "atordoar",
+      name: "Atordoar",
+      definition: {
+        efeitos: [{
+          key: "impacto", categoria: "controle", magnitude: 2, unidade: "dados_d10",
+          duracaoRodadas: 2, politicaAcumulo: "renovar",
+        }],
+      },
+    }]);
+    assert.equal(catalogo.length, 1);
+    assert.equal(catalogo[0]?.efeitoKey, "atordoar.impacto");
+    assert.equal(catalogo[0]?.poderKey, "atordoar");
+    assert.equal(catalogo[0]?.maxStacks, 1);
+
+    assert.throws(() => catalogarEfeitosXp([
+      {
+        kind: "poder", key: "atordoar", name: "Atordoar",
+        definition: { efeitos: [{
+          key: "impacto", categoria: "controle", magnitude: 2, unidade: "dados_d10",
+          duracaoRodadas: 2, politicaAcumulo: "renovar",
+        }] },
+      },
+      {
+        kind: "poder", key: "paralisar", name: "Paralisar",
+        definition: { efeitos: [{
+          key: "lentidao", categoria: "controle", magnitude: 1, unidade: "nivel_condicao",
+          duracaoRodadas: 2, politicaAcumulo: "renovar",
+        }] },
+      },
+    ]), /catalogo_efeitos_unidade_incompativel/);
+  });
+
+  it("expira deterministicamente no início da rodada definida pelo ruleset", () => {
+    const aplicado = baseEvento();
+    const estado = projetarEfeitosXp([aplicado], 2);
+    assert.equal(estado.invalidos.length, 0);
+    assert.equal(estado.ativos.length, 1);
+
+    const expiracao = eventosExpiracaoEfeitosXp(estado.ativos, 3, "2026-12-22T12:03:00.000Z");
+    assert.equal(expiracao.length, 1);
+    assert.equal(expiracao[0]?.evento, "expirado");
+    assert.equal(expiracao[0]?.rodada, 3);
+    assert.equal(expiracao[0]?.requestId, "efeito-expira:11111111-1111-4111-8111-111111111111:3");
+    assert.equal(eventoEfeitoXpSchema.safeParse(expiracao[0]).success, true);
+    assert.equal(projetarEfeitosXp([aplicado, expiracao[0]], 3).ativos.length, 0);
+  });
+
+  it("renova o mesmo efeito sem reiniciar sua rodada inicial nem duplicar sua duração no XP", () => {
+    const aplicado = baseEvento();
+    const renovado = baseEvento({
+      evento: "renovado",
+      requestId: "efeito:request-0002",
+      solicitacaoHash: "b".repeat(64),
+      rodada: 2,
+      duracaoRodadas: 4,
+      expiresAtRoundExclusive: 5,
+      em: "2026-12-22T12:02:00.000Z",
+      motivo: "O Mestre renovou a duração do efeito após nova ação bem-sucedida.",
+    });
+    const estado = projetarEfeitosXp([aplicado, renovado], 4);
+    assert.equal(estado.invalidos.length, 0);
+    assert.equal(estado.ativos.length, 1);
+    assert.equal(estado.ativos[0]?.inicioRodada, 1);
+    assert.equal(estado.ativos[0]?.expiresAtRoundExclusive, 5);
+
+    const resumo = resumirContribuicaoEfeitosXp([aplicado, renovado], 4);
+    assert.deepEqual(resumo.get("char2"), { controle: 8, suporte: 0 });
+  });
+
+  it("conta somente rodadas ativas até remoção; resistência não gera contribuição", () => {
+    const aplicado = baseEvento();
+    const removido = baseEvento({
+      evento: "removido",
+      requestId: "efeito:request-0002",
+      solicitacaoHash: "b".repeat(64),
+      rodada: 2,
+      em: "2026-12-22T12:02:00.000Z",
+      motivo: "O Mestre removeu o efeito antes do fim natural.",
+    });
+    const resumoRemovido = resumirContribuicaoEfeitosXp([aplicado, removido], 4);
+    assert.deepEqual(resumoRemovido.get("char2"), { controle: 4, suporte: 0 });
+
+    const resistido = baseEvento({
+      evento: "resistido",
+      requestId: "efeito:request-resistido",
+      effectId: "22222222-2222-4222-8222-222222222222",
+      solicitacaoHash: "c".repeat(64),
+      rodada: 1,
+      expiresAtRoundExclusive: 3,
+      motivo: "O alvo resistiu ao efeito.",
+    });
+    assert.equal(projetarEfeitosXp([resistido], 1).ativos.length, 0);
+    assert.equal(resumirContribuicaoEfeitosXp([resistido], 4).size, 0);
+  });
+
+  it("rejeita replay com requestId duplicado e expiração antecipada", () => {
+    const aplicado = baseEvento();
+    const replay = baseEvento({
+      ...aplicado,
+      motivo: "Tentativa de replay divergente.",
+    });
+    assert.ok(projetarEfeitosXp([aplicado, replay], 2).invalidos.includes("evento_efeito_request_duplicado"));
+
+    const expiracaoAntecipada = baseEvento({
+      evento: "expirado",
+      requestId: "efeito:request-0003",
+      solicitacaoHash: "d".repeat(64),
+      rodada: 2,
+      motivo: "Expiração antecipada.",
+    });
+    assert.equal(eventoEfeitoXpSchema.safeParse(expiracaoAntecipada).success, false);
+  });
+});
