@@ -15,8 +15,8 @@
 - Não criar chat paralelo; usar `registrarChat` e `mesa:mensagem`.
 - Modo autônomo desligado por padrão e ativado explicitamente por Mestre para uma sessão.
 - O envio externo depende de `IA_MESTRA_HABILITADA=true`, `IA_MESTRA_PERMITIR_ENVIO_EXTERNO=true`, credencial/modelo e consentimento explícito da sessão.
-- Mensagens privadas/secretas, do Mestre, espectadores e mensagens da própria IA não geram jobs.
-- O LLM não grava estado mecânico nem executa solicitações de teste; testes ficam declarativos/privados nesta fase.
+- Texto/ação pública de jogador ativo gera job; resultado público de rolagem de jogador ou Mestre também gera job. Mensagens privadas/secretas, texto comum do Mestre, espectadores e mensagens da própria IA não geram jobs.
+- O LLM não grava estado mecânico nem rola dados. Pode solicitar testes D10 públicos em capacidades numéricas allowlisted da ficha; o servidor cria desafio pendente e a resolução permanece no fluxo oficial da Mesa.
 - O provedor é chamado fora do lease de restauração; gravações e publicação usam lease curto.
 - PR #635 permanece inalterada; a migration seguinte da PR #636 é `0112`.
 - A PR permanece Draft; não fazer merge.
@@ -64,11 +64,11 @@
 
 **Interfaces:**
 - `GET /api/campaigns/:campaignId/ia-mestra/autonomia/:sessionId`
-- `POST /api/campaigns/:campaignId/ia-mestra/autonomia/:sessionId` com ações `ativar | pausar | retomar | encerrar`.
+- `POST /api/campaigns/:campaignId/ia-mestra/autonomia/:sessionId` com ações `ativar | pausar | retomar | encerrar | revogar_contexto_reservado`.
 - A inserção de `chat_messages` e do job elegível deve ocorrer na mesma transação.
 
 - [ ] Escrever testes HTTP para Mestre autorizado, jogador/anônimo bloqueado, opt-ins ausentes, universo/edição incompatíveis, transições inválidas e pause/resume/end.
-- [ ] Escrever teste Socket/SQLite provando que só texto/ação pública de jogador ativo cria job; privado, mestre, espectador, sistema e mensagem sem sessão não criam.
+- [ ] Escrever teste Socket/SQLite provando que texto/ação pública de jogador e rolagem pública de jogador/Mestre criam job; rolagem privada, texto comum do Mestre, espectador e mensagem sem sessão não criam.
 - [ ] Rodar as suítes para observar as falhas esperadas.
 - [ ] Implementar configuração com consentimento externo persistido; encerrar cancela jobs pendentes.
 - [ ] Integrar a criação do job na transação de `registrarChat`, antes do ACK/emissão, sem re-enfileirar duplicatas.
@@ -84,9 +84,9 @@
 - Modify: `servidor/testes/ia-mestra-http.test.ts` (somente helpers/fixture se necessário)
 
 **Interfaces:**
-- `iniciarConsumidorTurnosMestreIA(io): () => void` inicia polling sequencial e retorna parada graciosa.
-- Consome o contrato já existente em `runtime.ts` e `contexto-publico.ts).
-- Publica exclusivamente `mensagensPublicas` e `perguntaAosJogadores` por `registrarChat`; `notaPrivadaMestre`, solicitações de teste e resumo ficam persistidos como resultado privado do job nesta fase.
+- `iniciarConsumidorTurnosMestreIA(io): () => Promise<void>` inicia polling sequencial e retorna parada graciosa aguardando o job em execução.
+- Consome o contrato já existente em `runtime.ts` e `contexto-publico.ts`.
+- Publica exclusivamente `mensagensPublicas` e `perguntaAosJogadores` por `registrarChat`; guarda `notaPrivadaMestre` em `resultJson`; passa solicitações D10 públicas pela ponte allowlisted da Mesa; mantém o resumo de continuidade como memória derivada e pública.
 
 - [ ] Escrever testes de retomada com resultado persistido, IDs determinísticos para mensagens, revalidação de sessão/membership/origem, falha do provedor com backoff, e bloqueio da publicação durante restauração.
 - [ ] Rodar testes e confirmar falhas esperadas.
@@ -99,8 +99,25 @@
 
 - Ruling: usar tabelas próprias de configuração e jobs em vez de reutilizar `ia_narrative_items` — a fila possui transições, lease e unicidade próprios, e não deve contaminar a lista de rascunhos/memórias.
 - Ruling: a mensagem de origem e o job serão inseridos na mesma transação de chat — assim o ACK não confirma uma mensagem autônoma sem evento durável.
-- Ruling: resultados mecânicos permanecem fora desta fase — solicitações estruturadas são armazenadas para etapa posterior da ponte allowlisted.
+- Ruling atualizado: a ponte aceita apenas capacidades numéricas visíveis ao dono, cria D10 público pendente e deixa a rolagem ao motor oficial. Resultados públicos reentram como eventos narrativos; testes privados/secretos e ataques de combate aguardam consentimento/integração próprios.
 
 ## Execution note
 
 O ambiente disponível nesta execução não oferece checkout local nem worktree nativo; a implementação fica confinada à branch já isolada da PR #636 por commits fast-forward com `expected_sha`. A CI do GitHub será a verificação executável; não declarar testes locais executados.
+
+
+## Estado de execução — 23/12/2026
+
+A implementação desta fila foi expandida além do plano original. Situação no código da branch:
+
+- **Concluído:** migration 0112, snapshot/journal, configuração por sessão, fila durável, claim serial, lease renovável, backoff, persistência da saída antes da publicação e IDs determinísticos.
+- **Concluído:** intake transacional do chat e consumidor inicializado no startup, drenado no shutdown.
+- **Concluído:** contexto público isolado por campanha/sessão/edição, aliases internos, validação de membership e exposição pública de NPC.
+- **Concluído:** contexto reservado do Mestre com opt-in separado, limitado às próprias notas do Mestre consentidor, endpoint de leitura Mestre-only, auditoria e revogação.
+- **Concluído:** resumo público do turno anterior como continuidade derivada, sem promover o resumo a estado canônico.
+- **Concluído:** ponte D10 pública; deriva o pool do campo atual da ficha visível ao dono, cria teste pendente e não rola dados.
+- **Concluído:** resultado D10 público de jogador ou Mestre retorna à fila; rolagens privadas não são enviadas ao provedor.
+- **Concluído em testes automatizados adicionados:** consumidor real com SQLite temporário e provedor mockado, continuidade, revogação, idempotência/retomada de lease e teste D10 pendente sem auto-rolagem.
+- **Pendente:** teste de reinício real do processo após persistência/publicação parcial; ponte para iniciativa, ataques, dano e eventos de combate; opt-in próprio para resultados mecânicos privados/secretos; smoke test real do provedor; CI verde no HEAD final; revisão independente formal.
+
+A CI deve ser avaliada no SHA atual da PR. Execuções canceladas por novos pushes e resultados de SHAs anteriores não comprovam o HEAD final. Não fazer merge sem autorização explícita do usuário.
