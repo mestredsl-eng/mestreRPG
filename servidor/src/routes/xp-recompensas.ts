@@ -1547,6 +1547,39 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       const candidatosAtuais = participantesComEvidencia(
         participantesDoSnapshot(encontro.participantes), metricasAtuais,
       );
+      const snapshotIdentidadeAtual = mapearIdentidadesAntiFarm(tx, campaignId, candidatosAtuais);
+      if (!snapshotIdentidadeAtual
+        || Object.keys(snapshotIdentidadeAtual.gruposPorFicha).length !== candidatosAtuais.length
+        || Object.keys(snapshotIdentidadeAtual.titularesPorFicha).length !== candidatosAtuais.length) {
+        return {
+          tipo: "falha", status: 409, codigo: "identidade_antifarm_indisponivel",
+          erro: "Não foi possível revalidar as contas das memberships; aprovação bloqueada.",
+        } as const;
+      }
+      const identidadesAntiFarmPorFichaAtivas = snapshotIdentidadeAtual.gruposPorFicha;
+      const titularesAtuais = snapshotIdentidadeAtual.titularesPorFicha;
+      const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
+      const titularesPersistidos = objeto(proposta.avaliacao.titularesMembershipPorFicha);
+      const ordenarMapa = (mapa: Record<string, unknown>) =>
+        Object.fromEntries(Object.entries(mapa).sort(([a], [b]) => a.localeCompare(b)));
+      const idsIdentidadeEsperados = candidatosAtuais.map((c) => c.metrica.characterId).sort();
+      const mapaPersistidoValido = (mapa: Record<string, unknown> | null) =>
+        !!mapa
+        && Object.keys(mapa).sort().join("\\u0000") === idsIdentidadeEsperados.join("\\u0000")
+        && Object.values(mapa).every((valor) => typeof valor === "string" && valor.length > 0);
+      if (!mapaPersistidoValido(identidadesPersistidas)
+        || !mapaPersistidoValido(titularesPersistidos)
+        || typeof proposta.avaliacao.hashIdentidadesAntiFarm !== "string"
+        || typeof proposta.avaliacao.hashTitularesMembership !== "string"
+        || hashPayload(ordenarMapa(identidadesPersistidas!)) !== proposta.avaliacao.hashIdentidadesAntiFarm
+        || hashPayload(ordenarMapa(titularesPersistidos!)) !== proposta.avaliacao.hashTitularesMembership
+        || hashPayload(ordenarMapa(identidadesAntiFarmPorFichaAtivas)) !== proposta.avaliacao.hashIdentidadesAntiFarm
+        || hashPayload(ordenarMapa(titularesAtuais)) !== proposta.avaliacao.hashTitularesMembership) {
+        return {
+          tipo: "falha", status: 409, codigo: "identidade_antifarm_divergente",
+          erro: "O vínculo entre contas, a titularidade das memberships ou seu retrato congelado mudou desde a proposta; gere nova proposta.",
+        } as const;
+      }
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
       for (const candidato of candidatosAtuais) {
@@ -1561,6 +1594,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
           characterId: candidato.metrica.characterId,
+          grupoAntiFarmId: identidadesAntiFarmPorFichaAtivas[candidato.metrica.characterId],
           primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
           valores: { ...indicadores, resultadoColetivo: 10 },
         });
@@ -1610,6 +1644,15 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || new Set(parcelas.map((p) => p.characterId)).size !== parcelas.length
       || new Set(parcelas.map((p) => p.membershipId)).size !== parcelas.length) {
       return { tipo: "falha", status: 409, erro: "Rateio ajustado inválido ou com mais de uma ficha por jogador" } as const;
+    }
+
+    const gruposRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivas[parcela.characterId]);
+    if (gruposRateados.some((grupo) => typeof grupo !== "string" || !grupo)
+      || new Set(gruposRateados).size !== gruposRateados.length) {
+      return {
+        tipo: "falha", status: 409, codigo: "rateio_antifarm_duplicado",
+        erro: "O rateio tenta premiar mais de uma ficha de contas vinculadas; a aprovação foi bloqueada.",
+      } as const;
     }
 
     const planos: Array<{ characterId: string; membershipId: string; quantidade: number; dados: Record<string, unknown> }> = [];
