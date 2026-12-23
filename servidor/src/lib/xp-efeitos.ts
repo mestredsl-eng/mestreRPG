@@ -114,6 +114,106 @@ export interface EstadoEfeitosXp {
   invalidos: string[];
 }
 
+export const snapshotEfeitosXpSchema = z.object({
+  versao: z.literal(1),
+  rodada: z.number().int().min(1).max(1000),
+  capturadaEm: z.string().datetime({ offset: true }),
+  /** Última sequence de evento de efeito incluída no hash; -1 quando vazio. */
+  ultimaSequencia: z.number().int().min(-1),
+  eventHash: z.string().regex(/^[a-f0-9]{64}$/),
+  ativos: z.array(z.unknown()),
+}).strict();
+
+export type SnapshotEfeitosXp = z.infer<typeof snapshotEfeitosXpSchema>;
+export interface LinhaEventoEfeitoXp {
+  sequence: number;
+  payload: unknown;
+}
+
+/**
+ * Reproduz e valida cada snapshot contra o prefixo append-only correspondente.
+ * Rodadas históricas ausentes são reconstruídas como vazias ou pelo prefixo de
+ * eventos conhecido; o snapshot da rodada atual pode ser atualizado após cada
+ * transição. Snapshots existentes nunca são aceitos se divergirem da trilha.
+ */
+export function capturarSnapshotsEfeitosXp(
+  linhas: readonly LinhaEventoEfeitoXp[],
+  totalRodadas: number,
+  snapshotsExistentes: readonly unknown[],
+  capturadaEm: string,
+  atualizarRodadaAtual = true,
+): SnapshotEfeitosXp[] {
+  if (!Number.isSafeInteger(totalRodadas) || totalRodadas < 1 || totalRodadas > 1000) {
+    throw new Error("efeitos_rodadas_invalidas");
+  }
+  const instante = new Date(capturadaEm);
+  if (!Number.isFinite(instante.getTime()) || instante.toISOString() !== capturadaEm) {
+    throw new Error("efeitos_instante_invalido");
+  }
+
+  const ordenadas = [...linhas].sort((a, b) => a.sequence - b.sequence);
+  const eventos: { sequence: number; evento: EventoEfeitoXp }[] = [];
+  const sequences = new Set<number>();
+  let ultimaRodadaEvento = 0;
+  let ultimoRequestId: string | null = null;
+  for (const linha of ordenadas) {
+    if (!Number.isSafeInteger(linha.sequence) || linha.sequence < 0 || sequences.has(linha.sequence)) {
+      throw new Error("efeitos_sequence_invalida");
+    }
+    sequences.add(linha.sequence);
+    const parsed = eventoEfeitoXpSchema.safeParse(linha.payload);
+    if (!parsed.success) throw new Error("evento_efeito_invalido");
+    const evento = parsed.data;
+    if (ultimoRequestId === evento.requestId) throw new Error("evento_efeito_request_duplicado");
+    if (evento.rodada < ultimaRodadaEvento) throw new Error("evento_efeito_ordem_temporal_invalida");
+    ultimaRodadaEvento = evento.rodada;
+    ultimoRequestId = evento.requestId;
+    eventos.push({ sequence: linha.sequence, evento });
+  }
+
+  const existentes = new Map<number, SnapshotEfeitosXp>();
+  for (const bruto of snapshotsExistentes) {
+    const parsed = snapshotEfeitosXpSchema.safeParse(bruto);
+    if (!parsed.success || parsed.data.rodada > totalRodadas || existentes.has(parsed.data.rodada)) {
+      throw new Error("snapshot_efeito_invalido");
+    }
+    const snapshot = parsed.data;
+    const prefixo = eventos.filter((item) => item.evento.rodada <= snapshot.rodada);
+    const eventosPrefixo = prefixo.map((item) => item.evento);
+    const ultimaSequencia = prefixo.reduce((maximo, item) => Math.max(maximo, item.sequence), -1);
+    const estado = projetarEfeitosXp(eventosPrefixo, snapshot.rodada);
+    if (estado.invalidos.length
+      || snapshot.ultimaSequencia !== ultimaSequencia
+      || snapshot.eventHash !== hashEventoEfeitoXp(eventosPrefixo)
+      || JSON.stringify(snapshot.ativos) !== JSON.stringify(estado.ativos)) {
+      throw new Error("snapshot_efeito_divergente");
+    }
+    existentes.set(snapshot.rodada, snapshot);
+  }
+
+  const resultado: SnapshotEfeitosXp[] = [];
+  for (let rodada = 1; rodada <= totalRodadas; rodada++) {
+    const existente = existentes.get(rodada);
+    if (existente && !(atualizarRodadaAtual && rodada === totalRodadas)) {
+      resultado.push(existente);
+      continue;
+    }
+    const prefixo = eventos.filter((item) => item.evento.rodada <= rodada);
+    const eventosPrefixo = prefixo.map((item) => item.evento);
+    const estado = projetarEfeitosXp(eventosPrefixo, rodada);
+    if (estado.invalidos.length) throw new Error(estado.invalidos[0]);
+    resultado.push({
+      versao: 1,
+      rodada,
+      capturadaEm,
+      ultimaSequencia: prefixo.reduce((maximo, item) => Math.max(maximo, item.sequence), -1),
+      eventHash: hashEventoEfeitoXp(eventosPrefixo),
+      ativos: estado.ativos,
+    });
+  }
+  return resultado;
+}
+
 function objeto(valor: unknown): Record<string, unknown> | null {
   return valor && typeof valor === "object" && !Array.isArray(valor)
     ? valor as Record<string, unknown> : null;
