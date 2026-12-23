@@ -153,6 +153,7 @@ export interface PropostaRecompensaXp {
   desafio: { characterId: string; nome: string; tier: TierRecompensaXp };
   avaliacao: {
      origem: "complemento_mestre" | "automatica_parcial";
+     versaoFormulaRodada?: number;
      fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
      justificativas: Record<string, string>;
      indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos?: number; momentoCritico?: number; controle?: number; suporte?: number; resultadoColetivo?: number }>;
