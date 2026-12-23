@@ -778,6 +778,13 @@
       "when": 1797918966091,
       "tag": "0112_ia_mestre_fila_turnos",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1797918966092,
+      "tag": "0113_combate_vinculo_sessao",
+      "breakpoints": true
     }
   ]
 }
