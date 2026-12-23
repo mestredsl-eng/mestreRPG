@@ -1368,7 +1368,95 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     }
     const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId, resolucoes);
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
-      return { tipo: "falha", status: 409, erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
+      return { tipo: "falha", status: 409, codigo: "desafio_xp_divergente", erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
+    }
+
+    // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
+    // íntegros. Ajustes manuais de parcelas não alteram a base; fatores,
+    // indicadores e cálculo persistidos adulterados não podem chegar ao ledger.
+    if (proposta.avaliacao.origem === "automatica_parcial") {
+      const configuracaoAtual = configuracaoXpRecompensaSchema.safeParse(estadoConfig.configuracao);
+      if (!configuracaoAtual.success
+        || proposta.avaliacao.versaoFormulaRodada !== VERSAO_FORMULA_FATORES_XP) {
+        return {
+          tipo: "falha", status: 409, codigo: "formula_xp_indisponivel",
+          erro: "A configuração ou a versão da fórmula da proposta não pode ser revalidada; gere nova proposta.",
+        } as const;
+      }
+
+      let fatoresRecalculados: FatorRodadaXp[];
+      try {
+        fatoresRecalculados = calcularFatoresAutomaticosXpRodada(snapshotAtual.snapshots);
+      } catch (e) {
+        return {
+          tipo: "falha", status: 409,
+          codigo: e instanceof Error ? e.message : "fatores_xp_indisponiveis",
+          erro: "Não foi possível revalidar os fatores de dificuldade e risco antes da concessão.",
+        } as const;
+      }
+      if (!Array.isArray(proposta.avaliacao.fatoresRodada)
+        || hashPayload(fatoresRecalculados) !== hashPayload(proposta.avaliacao.fatoresRodada)) {
+        return {
+          tipo: "falha", status: 409, codigo: "fatores_rodada_divergentes",
+          erro: "Os fatores congelados da proposta divergem dos fatores derivados novamente dos snapshots.",
+        } as const;
+      }
+
+      const metricasAtuais = evidenciaCombateAtual.participantes;
+      const candidatosAtuais = participantesComEvidencia(
+        participantesDoSnapshot(encontro.participantes), metricasAtuais,
+      );
+      const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
+      const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
+      for (const candidato of candidatosAtuais) {
+        if (!candidato.metrica.primeiraAcaoEm) {
+          return {
+            tipo: "falha", status: 409, codigo: "participacao_historica_ausente",
+            erro: "A primeira participação de uma ficha não pode ser revalidada.",
+          } as const;
+        }
+        const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+        indicadoresAtuais[candidato.metrica.characterId] = indicadores;
+        contribuicoesAtuais.push({
+          membershipId: candidato.membershipId,
+          characterId: candidato.metrica.characterId,
+          primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
+          valores: { ...indicadores, resultadoColetivo: 10 },
+        });
+      }
+      const indicadoresPersistidos = proposta.avaliacao.indicadoresAutomaticos ?? {};
+      const ordenarIndicadores = (valores: Record<string, IndicadoresAutomaticosXp>) =>
+        Object.fromEntries(Object.keys(valores).sort().map((id) => [id, valores[id]]));
+      if (hashPayload(ordenarIndicadores(indicadoresAtuais))
+        !== hashPayload(ordenarIndicadores(indicadoresPersistidos))) {
+        return {
+          tipo: "falha", status: 409, codigo: "indicadores_xp_divergentes",
+          erro: "Os indicadores automáticos persistidos divergem dos eventos e métricas atuais.",
+        } as const;
+      }
+
+      let calculoRevalidado: ResultadoCalculoXpRecompensa;
+      try {
+        calculoRevalidado = calcularRecompensaXp({
+          tier: desafio.tier,
+          configuracao: configuracaoAtual.data,
+          fatoresRodada: fatoresRecalculados,
+          contribuicoes: contribuicoesAtuais,
+        });
+      } catch (e) {
+        return {
+          tipo: "falha", status: 409,
+          codigo: e && typeof e === "object" && "codigo" in e
+            ? String((e as { codigo: unknown }).codigo) : "calculo_xp_indisponivel",
+          erro: e instanceof Error ? e.message : "Não foi possível revalidar a recompensa original.",
+        } as const;
+      }
+      if (hashPayload(calculoRevalidado) !== hashPayload(proposta.calculo)) {
+        return {
+          tipo: "falha", status: 409, codigo: "calculo_xp_divergente",
+          erro: "O cálculo original da proposta diverge da fórmula versionada e dos eventos atuais; concessão bloqueada.",
+        } as const;
+      }
     }
 
     const parcelas = proposta.parcelasAjustadas ?? proposta.calculo.parcelas.map((p) => ({
