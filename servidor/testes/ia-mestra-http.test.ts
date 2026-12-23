@@ -1274,6 +1274,38 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
       "o contexto reservado autorizado deve continuar disponível no segundo turno");
     assert.equal(segundaRequisicao.includes("SEGREDO_PRIVADO_OUTRO_MESTRE"), false);
 
+    // Uma rolagem pública ou resumo de combate também pode gerar uma nova
+    // solicitação D10; a origem rolagem precisa continuar elegível na
+    // revalidação transacional do desafio, sem abrir resultados privados.
+    const terceiraOrigemId = "00000000-0000-4000-8000-000000000099";
+    await registrarChat(io, {
+      campaignId: CAMPAIGN,
+      sessionId,
+      authorId: MASTER,
+      kind: "rolagem",
+      content: "RESULTADO_PUBLICO_COMBATE: o motor confirmou um sucesso.",
+      visibility: "publica",
+      clientId: terceiraOrigemId,
+    });
+    const terceiroPrazo = Date.now() + 15_000;
+    let terceiroJob: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    while (Date.now() < terceiroPrazo) {
+      terceiroJob = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, terceiraOrigemId)).get();
+      if (terceiroJob?.status === "concluido" || terceiroJob?.status === "falhou" || terceiroJob?.status === "cancelado") break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    assert.equal(terceiroJob?.status, "concluido",
+      "uma rolagem pública do Mestre deve poder gerar narração e novo desafio D10");
+    assert.equal(chamadasModelo, 3);
+    const testesAposRolagem = await db.select().from(schema.tests)
+      .where(eq(schema.tests.sessionId, sessionId));
+    assert.equal(testesAposRolagem.length, 3,
+      "a solicitação D10 derivada de rolagem pública deve passar pela validação oficial");
+    const terceiraMensagemModelo = JSON.stringify(corposModelo[2]);
+    assert.ok(terceiraMensagemModelo.includes("RESULTADO_PUBLICO_COMBATE"));
+    assert.equal(terceiraMensagemModelo.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR"), false);
+
     const notasResponse = await request("GET", base + "/autonomia/" + sessionId + "/notas");
     assert.equal(notasResponse.status, 200);
     const notasResponseJson = await notasResponse.json() as { notasPrivadas: { nota: string }[] };
