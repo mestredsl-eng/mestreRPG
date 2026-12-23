@@ -118,6 +118,16 @@ A implementação desta fila foi expandida além do plano original. Situação n
 - **Concluído:** ponte D10 pública; deriva o pool do campo atual da ficha visível ao dono, cria teste pendente e não rola dados.
 - **Concluído:** resultado D10 público de jogador ou Mestre retorna à fila; rolagens privadas não são enviadas ao provedor.
 - **Concluído em testes automatizados adicionados:** consumidor real com SQLite temporário e provedor mockado, continuidade, revogação, idempotência/retomada de lease e teste D10 pendente sem auto-rolagem.
-- **Pendente:** teste de reinício real do processo após persistência/publicação parcial; ponte para iniciativa, ataques, dano e eventos de combate; opt-in próprio para resultados mecânicos privados/secretos; smoke test real do provedor; CI verde no HEAD final; revisão independente formal.
+- **Concluído parcialmente:** ataques de encontros com `sessionId` opcional validado criam resumo público mínimo e o enfileiram quando a autonomia da sessão está ativa. A migration 0113 adiciona o vínculo opcional, preservando encontros antigos independentes. O resolvedor canônico de combate continua autoridade; a IA não recalcula ataque/dano.
+- **Pendente:** reingestão de iniciativa/avanço de turno/outros eventos de combate; teste de reinício real do processo após persistência/publicação parcial; opt-in próprio para resultados mecânicos privados/secretos; smoke test real do provedor; CI verde no HEAD final; revisão independente formal.
 
 A CI deve ser avaliada no SHA atual da PR. Execuções canceladas por novos pushes e resultados de SHAs anteriores não comprovam o HEAD final. Não fazer merge sem autorização explícita do usuário.
+
+
+### Cota de chamadas externas
+
+A cota por campanha é configurável por `IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA` (padrão 30, limitado de 1 a 120). Cada nova chamada ao modelo recebe reserva atômica no SQLite nos campos `provider_call_count` e `last_provider_call_at`; reentregas que reutilizam `resultJson` não fazem nova reserva. Quando a janela móvel está cheia, o job permanece pendente com `availableAt` na liberação prevista, em vez de ser descartado. A API/UI exibem chamadas consumidas e jobs pendentes.
+
+### Integração opcional com combate
+
+A migration 0113 acrescenta `combat_encounters.session_id` nullable. Sem sessionId, o encontro continua independente da Mesa. Com sessionId válido, ataques resolvidos alimentam a fila como eventos públicos sanitizados. Não são enviados pools, dificuldade, declaração de cena reservada ou detalhes internos da resolução. Iniciativa e avanço de turno ainda não são eventos narrativos automáticos.
