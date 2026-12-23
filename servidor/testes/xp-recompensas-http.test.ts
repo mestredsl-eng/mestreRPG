@@ -55,12 +55,8 @@ const payloadProposta = {
   requestId: "proposta-xp-http-0001",
   encontroId: ENCONTRO_ID,
   desafioCharacterId: NPC_BOSS,
-  fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
   contribuicoes: [{
     characterId: PERSONAGEM_JOGADOR,
-    valores: {
-      resultadoColetivo: 1,
-    },
     justificativa: "Participou ativamente do combate e contribuiu para a derrota do Boss.",
   }],
 };
@@ -1147,12 +1143,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         status: string;
         avaliacao: {
           origem: string;
-          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number }>;
+          fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
+          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number }>;
           acoesObjetivoComSucesso: Record<string, number>;
           janelaEvidencia: { inicio: string; fim: string; rodadas: number };
           hashEvidenciaCombate: string;
         };
-        calculo: { totalXp: number; parcelas: { characterId: string; quantidade: number; valores: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number } }[] };
+        calculo: { mediaDificuldade: number; mediaRisco: number; totalXp: number; parcelas: { characterId: string; quantidade: number; contribuicaoMinimaGarantida: boolean; valores: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number } }[] };
       };
     };
     assert.equal(criada.replay, false);
@@ -1162,6 +1159,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.proposta.avaliacao.janelaEvidencia.rodadas, 1);
     assert.equal(criada.proposta.avaliacao.janelaEvidencia.inicio, "2026-12-20T10:00:00.000Z");
     assert.equal(criada.proposta.avaliacao.janelaEvidencia.fim, "2026-12-20T10:45:00.000Z");
+    assert.equal(criada.proposta.avaliacao.fatoresRodada.length, 1);
+    assert.equal(criada.proposta.avaliacao.fatoresRodada[0].rodada, 1);
+    assert.ok([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(criada.proposta.avaliacao.fatoresRodada[0].dificuldade));
+    assert.ok([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(criada.proposta.avaliacao.fatoresRodada[0].risco));
     assert.deepEqual(criada.proposta.avaliacao.indicadoresAutomaticos[PERSONAGEM_JOGADOR], {
       quantidade: 3,
       impactoTatico: 30,
@@ -1169,13 +1170,18 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       momentoCritico: 1,
       controle: 0,
       suporte: 0,
+      resultadoColetivo: 10,
     });
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
-    assert.equal(criada.proposta.calculo.totalXp, 100);
+    const fatorAutomatico = criada.proposta.avaliacao.fatoresRodada[0];
+    assert.equal(criada.proposta.calculo.mediaDificuldade, fatorAutomatico.dificuldade);
+    assert.equal(criada.proposta.calculo.mediaRisco, fatorAutomatico.risco);
+    assert.equal(criada.proposta.calculo.totalXp, Math.round(100 * fatorAutomatico.dificuldade * fatorAutomatico.risco));
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => [
-      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico, p.valores.objetivos, p.valores.momentoCritico,
-    ]), [[PERSONAGEM_JOGADOR, 100, 10, 10, 10, 10]],
-    "valores da parcela são normalizados para escala 0–10; os fatos brutos 3/30/1/1 ficam em indicadoresAutomaticos");
+      p.characterId, p.quantidade, p.valores.quantidade, p.valores.impactoTatico,
+      p.valores.objetivos, p.valores.momentoCritico, p.valores.resultadoColetivo,
+    ]), [[PERSONAGEM_JOGADOR, criada.proposta.calculo.totalXp, 10, 10, 10, 10, 10]],
+    "fatores e critérios contextuais são derivados a partir dos snapshots e eventos no servidor");
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
@@ -1661,16 +1667,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       requestId: "proposta-xp-duas-fichas-0001",
       encontroId: ENCONTRO_MULTIFICHAS_ID,
       desafioCharacterId: NPC_BOSS_MULTIFICHAS_ID,
-      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
       contribuicoes: [
         {
           characterId: PERSONAGEM_JOGADOR,
-          valores: { resultadoColetivo: 0 },
           justificativa: "Contribuição da ficha A registrada em seu próprio ator.",
         },
         {
           characterId: PERSONAGEM_JOGADOR_B,
-          valores: { resultadoColetivo: 0 },
           justificativa: "Contribuição da ficha B registrada em seu próprio ator.",
         },
       ],
