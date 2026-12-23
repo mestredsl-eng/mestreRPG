@@ -108,10 +108,10 @@ iaMestraRouter.get("/autonomia/:sessionId", requirePapelAuth("mestre"), async (r
     1, Math.trunc(Number(process.env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA) || 30),
   ));
   const [tentativasRecentes, jobsPendentes] = await Promise.all([
-    db.select({ attemptCount: iaMestreTurnJobs.attemptCount })
+    db.select({ providerCallCount: iaMestreTurnJobs.providerCallCount })
       .from(iaMestreTurnJobs).where(and(
         eq(iaMestreTurnJobs.campaignId, req.params.campaignId),
-        gte(iaMestreTurnJobs.updatedAt, inicioJanela),
+        gte(iaMestreTurnJobs.lastProviderCallAt, inicioJanela),
       )).all(),
     db.select({ id: iaMestreTurnJobs.id }).from(iaMestreTurnJobs).where(and(
       eq(iaMestreTurnJobs.campaignId, req.params.campaignId),
@@ -119,7 +119,7 @@ iaMestraRouter.get("/autonomia/:sessionId", requirePapelAuth("mestre"), async (r
     )).all(),
   ]);
   const uso = {
-    turnosConsumidosUltimaHora: tentativasRecentes.reduce((total, job) => total + job.attemptCount, 0),
+    turnosConsumidosUltimaHora: tentativasRecentes.reduce((total, job) => total + job.providerCallCount, 0),
     jobsPendentes: jobsPendentes.length,
     limiteTurnosHora,
   };
