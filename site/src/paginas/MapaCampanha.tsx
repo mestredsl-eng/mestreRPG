@@ -126,8 +126,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const carregarPersonagens = useCallback(async (
     cursor?: string, acumular = false, geracaoExplicita?: number,
   ) => {
-    // Toda recarga raiz invalida respostas antigas (ex.: Socket.IO durante
-    // uma página anterior); paginação continua pertencendo à geração atual.
+    // Uma recarga raiz (por exemplo, após restaurar a campanha) invalida
+    // respostas antigas; eventos comuns de Socket.IO usam o merge abaixo.
     const minhaGeracao = geracaoExplicita
       ?? (acumular ? geracaoPersonagens.current : ++geracaoPersonagens.current);
     if (!acumular) {
@@ -221,7 +221,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     try {
       const [pagina, paginaNpcs] = await Promise.all([
         api.listarPersonagens(campaignId, false, {
-          ...(souMestre ? { tipo: "jogador" as const } : { tipo: "jogador" as const }),
+          tipo: "jogador",
           limite: 50,
         }),
         souMestre
