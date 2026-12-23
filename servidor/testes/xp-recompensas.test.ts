@@ -21,6 +21,8 @@ const configuracao = {
     impactoTatico: 1,
     objetivos: 1,
     momentoCritico: 1,
+    controle: 0,
+    suporte: 0,
     resultadoColetivo: 1,
   },
   bases: { boss: 100, mvp: 150, deus: 250 },
@@ -42,17 +44,20 @@ const contribuicao = (
     impactoTatico: 0,
     objetivos: 0,
     momentoCritico: 0,
+    controle: 0,
+    suporte: 0,
     resultadoColetivo: 0,
   },
 });
 
 describe("N-XP-1 — indicadores automáticos de contribuição", () => {
-  it("inclui ações livres, objetivos e momentos críticos confirmados nos indicadores próprios", () => {
+  it("inclui ações livres, objetivos, momentos críticos, Controle e Suporte em indicadores próprios", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 2, testesAcao: 3, acoesLivres: 4,
       movimentos: 5, danoAplicado: 6, danoAbsorvido: 7, curaAplicada: 8,
       objetivosAvancados: 2, objetivosConcluidos: 1, momentosCriticosConfirmados: 2,
-    }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2 });
+      alvosControleConfirmados: 3, alvosSuporteConfirmados: 4,
+    }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2, controle: 3, suporte: 4 });
   });
 
   it("usa apenas avanços/conclusões explicitamente confirmados para o critério Objetivos", () => {
@@ -119,13 +124,13 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(CALIBRACAO_INICIAL_XP_RECOMPENSA).success, true);
     assert.deepEqual(CALIBRACAO_INICIAL_XP_RECOMPENSA.pesos, {
       quantidade: 0.20, impactoTatico: 0.35, objetivos: 0.20,
-      momentoCritico: 0.10, resultadoColetivo: 0.15,
+      momentoCritico: 0.08, controle: 0.10, suporte: 0.10, resultadoColetivo: 0.12,
     });
     assert.deepEqual(CALIBRACAO_INICIAL_XP_RECOMPENSA.bases, { boss: 100, mvp: 150, deus: 250 });
     assert.deepEqual(FATORES_RODADA_XP_PERMITIDOS, [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]);
   });
 
-  it("normaliza os quatro indicadores automáticos e compara os cinco critérios na escala 0–10", () => {
+  it("normaliza os seis indicadores automáticos e compara os sete critérios na escala 0–10", () => {
     const resultado = calcularRecompensaXp({
       tier: "boss",
       configuracao,
@@ -133,11 +138,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       contribuicoes: [
         {
           membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
-          valores: { quantidade: 10, impactoTatico: 50, objetivos: 5, momentoCritico: 2, resultadoColetivo: 0 },
+          valores: { quantidade: 10, impactoTatico: 50, objetivos: 5, momentoCritico: 2, controle: 3, suporte: 2, resultadoColetivo: 0 },
         },
         {
           membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-          valores: { quantidade: 5, impactoTatico: 25, objetivos: 0, momentoCritico: 1, resultadoColetivo: 0 },
+          valores: { quantidade: 5, impactoTatico: 25, objetivos: 0, momentoCritico: 1, controle: 1, suporte: 0, resultadoColetivo: 0 },
         },
       ],
     });
@@ -151,6 +156,10 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(resultado.parcelas[1].valores.objetivos, 0);
     assert.equal(resultado.parcelas[0].valores.momentoCritico, 10);
     assert.equal(resultado.parcelas[1].valores.momentoCritico, 5);
+    assert.equal(resultado.parcelas[0].valores.controle, 10);
+    assert.ok(Math.abs(resultado.parcelas[1].valores.controle - (10 / 3)) < 1e-9);
+    assert.equal(resultado.parcelas[0].valores.suporte, 10);
+    assert.equal(resultado.parcelas[1].valores.suporte, 0);
   });
 
   it("rejeita fatores fora da escala calibrada e aceita os extremos", () => {
@@ -236,11 +245,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(configuracao).success, true);
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
-      pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+      pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
     }).success, true, "um critério individual pode ser zero quando a soma é positiva");
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
-      pesos: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+      pesos: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
     }).success, false, "a soma de todos os pesos não pode ser zero");
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
@@ -248,8 +257,45 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }).success, false);
     assert.equal(configuracaoXpRecompensaSchema.safeParse({
       ...configuracao,
-      pesos: { quantidade: Number.MAX_VALUE, impactoTatico: Number.MAX_VALUE, objetivos: Number.MAX_VALUE, momentoCritico: 1, resultadoColetivo: 1 },
+      pesos: { quantidade: Number.MAX_VALUE, impactoTatico: Number.MAX_VALUE, objetivos: Number.MAX_VALUE, momentoCritico: 1, controle: 1, suporte: 1, resultadoColetivo: 1 },
     }).success, false, "a soma dos pesos não pode transbordar para Infinity");
+  });
+
+  it("usa peso configurável de Controle para ratear por alvos confirmados", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao: {
+        ...configuracao,
+        pesos: {
+          quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+          controle: 1, suporte: 0, resultadoColetivo: 0,
+        },
+      },
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        {
+          membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
+          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
+        },
+        {
+          membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
+          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
+        },
+      ],
+    });
+    assert.equal(resultado.parcelas[0].valores.controle, 10);
+    assert.ok(Math.abs(resultado.parcelas[1].valores.controle - (10 / 3)) < 1e-9);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [75, 25]);
+  });
+
+  it("aceita configuração legada sem pesos de Controle/Suporte como zero", () => {
+    const historica = {
+      ...configuracao,
+      pesos: { quantidade: 1, impactoTatico: 1, objetivos: 1, momentoCritico: 1, resultadoColetivo: 1 },
+    };
+    const lida = configuracaoXpRecompensaSchema.parse(historica);
+    assert.equal(lida.pesos.controle, 0);
+    assert.equal(lida.pesos.suporte, 0);
   });
 
   it("bloqueia rateio quando participante com ação legítima ficaria com pontuação zero", () => {
@@ -272,6 +318,8 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
               impactoTatico: 2,
               objetivos: 0,
               momentoCritico: 0,
+              controle: 0,
+              suporte: 0,
               resultadoColetivo: 0,
             },
           },
