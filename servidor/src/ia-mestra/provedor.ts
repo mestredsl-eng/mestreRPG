@@ -145,8 +145,8 @@ export async function gerarComModelo(
     if (finishReason === "content_filter") {
       throw new ErroProvedorIA("resposta_invalida", "A resposta foi bloqueada pelo filtro de conteúdo do provedor.");
     }
-    if (finishReason !== undefined && finishReason !== "stop") {
-      throw new ErroProvedorIA("resposta_invalida", "O provedor encerrou a geração sem uma resposta textual concluída.");
+    if (finishReason !== "stop") {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor não confirmou o encerramento normal da geração.");
     }
     const message = (choice as { message?: { content?: unknown; refusal?: unknown } }).message;
     if (typeof message?.refusal === "string" && message.refusal.trim()) {

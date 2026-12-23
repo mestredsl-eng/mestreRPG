@@ -156,6 +156,9 @@ test("provedor rejeita truncamento, filtro de conteúdo e recusa explícita", as
       { choices: [{ finish_reason: "length", message: { content: JSON.stringify(saida) } }] },
       { choices: [{ finish_reason: "content_filter", message: { content: null } }] },
       { choices: [{ finish_reason: "stop", message: { content: null, refusal: "Não posso atender." } }] },
+      // Resposta completa sem finish_reason não prova que o modelo terminou.
+      { choices: [{ message: { content: JSON.stringify(saida) } }] },
+      { choices: [{ finish_reason: null, message: { content: JSON.stringify(saida) } }] },
     ];
     for (const payload of respostas) {
       globalThis.fetch = (async () => new Response(JSON.stringify(payload), {
