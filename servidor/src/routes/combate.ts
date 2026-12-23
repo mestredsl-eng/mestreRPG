@@ -1249,10 +1249,13 @@ combateRouter.post("/:encontroId/efeitos/:effectId/remover", requirePapel("mestr
         const payload = replay.payload && typeof replay.payload === "object" && !Array.isArray(replay.payload)
           ? replay.payload as Record<string, unknown> : null;
         const esperado = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : "";
+        const { hash: hashLogico, ...baseEvento } = payload ?? {};
+        const hashLogicoEsperado = payload
+          ? createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex") : "";
         if (!payload || payload.requestId !== requestId
           || payload.sequence !== replay.sequence
           || payload.effectId !== effectId || payload.motivo !== d.motivo
-          || replay.payloadHash !== esperado) {
+          || hashLogico !== hashLogicoEsperado || replay.payloadHash !== esperado) {
           fail(409, "request_id_efeito_divergente");
         }
         return { encontro, replay: true };
@@ -1264,8 +1267,10 @@ combateRouter.post("/:encontroId/efeitos/:effectId/remover", requirePapel("mestr
           ? linha.payload as Record<string, unknown> : null;
         if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
         const hashPayload = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+        const { hash: hashLogico, ...baseEvento } = payload;
+        const hashLogicoEsperado = createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex");
         if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
-          || hashPayload !== linha.payloadHash) {
+          || hashLogico !== hashLogicoEsperado || hashPayload !== linha.payloadHash) {
           fail(409, "ledger_de_efeitos_corrompido");
         }
         eventos.push(payload as unknown as EventoEfeitoCombate);
