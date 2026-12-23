@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
 import { and, eq, gt, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
@@ -494,6 +494,242 @@ async function registrarChat(
     return msg;
   } finally {
     liberar?.(); // no-op quando o lease é do contexto ALS (wrapper libera)
+  }
+}
+
+function uuidDeterministicoMesa(valor: string): string {
+  const bytes = createHash("sha256").update(valor).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
+
+/**
+ * Ponte allowlisted entre a decisão narrativa e o motor de testes existente.
+ * Só cria um desafio pendente: pool derivado da ficha, D10 fixo, sem alvo,
+ * bônus ou resultado enviados pelo modelo. Poderes e campos especiais ficam
+ * fora desta allowlist até passarem por seus validadores mecânicos próprios.
+ */
+export async function solicitarTesteMestreIA(
+  io: SocketIOServer,
+  input: {
+    campaignId: string;
+    sessionId: string;
+    jobId: string;
+    workerId: string;
+    sourceMessageId: string;
+    masterUserId: string;
+    characterId: string;
+    fieldId: string;
+    acao: string;
+    motivo: string;
+    visibilidade: "publica" | "privada";
+    indice: number;
+  },
+): Promise<{ testId: string; duplicado: boolean }> {
+  const liberar = adquirirOperacaoCampanha(input.campaignId);
+  if (!liberar) throw new ErroTurnoMestreIAObsoleto("campanha_em_restauracao");
+
+  const requestId = uuidDeterministicoMesa("ia-mestra-test:" + input.jobId + ":" + input.indice);
+  const chatClientId = uuidDeterministicoMesa("ia-mestra-test-chat:" + input.jobId + ":" + input.indice);
+  const agora = new Date();
+
+  try {
+    const persistido = db.transaction((tx) => {
+      const job = tx.select().from(iaMestreTurnJobs).where(and(
+        eq(iaMestreTurnJobs.id, input.jobId),
+        eq(iaMestreTurnJobs.campaignId, input.campaignId),
+        eq(iaMestreTurnJobs.sessionId, input.sessionId),
+        eq(iaMestreTurnJobs.status, "processando"),
+        eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+        gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+        eq(iaMestreTurnJobs.sourceMessageId, input.sourceMessageId),
+      )).get();
+      if (!job) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
+
+      const config = tx.select().from(iaMestreSessionConfigs).where(and(
+        eq(iaMestreSessionConfigs.sessionId, input.sessionId),
+        eq(iaMestreSessionConfigs.campaignId, input.campaignId),
+        eq(iaMestreSessionConfigs.status, "ativa"),
+      )).get();
+      if (!config) throw new ErroTurnoMestreIAObsoleto("autonomia_pausada");
+
+      const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+        eq(sessions.id, input.sessionId),
+        eq(sessions.campaignId, input.campaignId),
+      )).get();
+      if (!sessao || sessao.status !== "ativa") throw new ErroTurnoMestreIAObsoleto("sessao_pausada");
+
+      const mestre = tx.select({ role: memberships.role, status: memberships.status })
+        .from(memberships).where(and(
+          eq(memberships.campaignId, input.campaignId),
+          eq(memberships.userId, input.masterUserId),
+        )).get();
+      if (!mestre || mestre.status !== "ativo" || mestre.role !== "mestre" ||
+          config.externalConsentBy !== input.masterUserId) {
+        throw new ErroTurnoMestreIAObsoleto("consentimento_mestre_revogado");
+      }
+
+      const origem = tx.select({
+        authorId: chatMessages.authorId,
+        visibility: chatMessages.visibility,
+        kind: chatMessages.kind,
+      }).from(chatMessages).where(and(
+        eq(chatMessages.id, job.sourceMessageId),
+        eq(chatMessages.campaignId, input.campaignId),
+        eq(chatMessages.sessionId, input.sessionId),
+      )).get();
+      if (!origem || origem.visibility !== "publica" || !origem.authorId ||
+          (origem.kind !== "texto" && origem.kind !== "acao")) {
+        throw new ErroTurnoMestreIAObsoleto("origem_revogada");
+      }
+
+      const personagem = tx.select().from(characters).where(and(
+        eq(characters.id, input.characterId),
+        eq(characters.campaignId, input.campaignId),
+        eq(characters.isNpc, false),
+        inArray(characters.status, ["aprovada", "reaberta"]),
+      )).get();
+      if (!personagem) throw new ErroTurnoMestreIAObsoleto("personagem_revogado");
+
+      const dono = tx.select({
+        id: memberships.id,
+        userId: memberships.userId,
+        role: memberships.role,
+        status: memberships.status,
+      }).from(memberships).where(and(
+        eq(memberships.id, personagem.membershipId),
+        eq(memberships.campaignId, input.campaignId),
+      )).get();
+      if (!dono || dono.status !== "ativo" || dono.role !== "jogador") {
+        throw new ErroTurnoMestreIAObsoleto("membership_personagem_revogada");
+      }
+
+      if (!personagem.templateVersionId) throw new ErroTurnoMestreIAObsoleto("ficha_sem_estrutura");
+      const versao = tx.select({ structure: sheetVersions.structure }).from(sheetVersions)
+        .where(eq(sheetVersions.id, personagem.templateVersionId)).get();
+      const estrutura = versao ? estruturaFichaSchema.safeParse(versao.structure) : null;
+      if (!estrutura?.success) throw new ErroTurnoMestreIAObsoleto("estrutura_ficha_invalida");
+
+      const campo = mapaCampos(estrutura.data).get(input.fieldId);
+      if (!campo || !campoElegivelParaTeste(campo) ||
+          campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder") {
+        throw new ErroTurnoMestreIAObsoleto("capacidade_fora_allowlist");
+      }
+      const dadosFicha = personagem.data && typeof personagem.data === "object" && !Array.isArray(personagem.data)
+        ? personagem.data as Record<string, unknown>
+        : {};
+      const valorCampo = dadosFicha[campo.id];
+      if (typeof valorCampo !== "number" || !Number.isFinite(valorCampo) || valorCampo < 0) {
+        throw new ErroTurnoMestreIAObsoleto("capacidade_sem_valor_atual");
+      }
+      const dadosCount = Math.min(30, Math.max(0, Math.round(valorCampo)));
+      const secao = estrutura.data.secoes.find((item) => item.campos.some((def) => def.id === campo.id))?.titulo ?? null;
+      const skillRef = {
+        campoId: campo.id,
+        rotulo: campo.label,
+        tipo: campo.tipo,
+        semantico: campo.semantico,
+        ...(campo.categoria ? { categoria: campo.categoria } : {}),
+        ...(secao ? { secao } : {}),
+      };
+
+      const existente = tx.select().from(tests).where(and(
+        eq(tests.campaignId, input.campaignId),
+        eq(tests.requestId, requestId),
+      )).get();
+      if (existente) {
+        if (existente.sessionId !== input.sessionId || existente.characterId !== personagem.id ||
+            existente.requestedBy !== input.masterUserId) {
+          throw new ErroTurnoMestreIAObsoleto("request_id_em_conflito");
+        }
+        return { testId: existente.id, character: personagem, dono, skillRef, dadosCount, duplicado: true };
+      }
+
+      tx.insert(tests).values({
+        id: requestId,
+        campaignId: input.campaignId,
+        sessionId: input.sessionId,
+        characterId: personagem.id,
+        requestedBy: input.masterUserId,
+        skillRef,
+        modifiers: { bonus: 0, malus: 0, valorCampo, positivos: dadosCount },
+        diceCount: dadosCount,
+        diceSides: 10,
+        target: null,
+        status: "pendente",
+        visibility: input.visibilidade,
+        requestId,
+        acao: input.acao.trim().slice(0, 200),
+        acaoCategoria: null,
+        oponenteRef: null,
+        createdAt: agora,
+        updatedAt: agora,
+      }).onConflictDoNothing().run();
+
+      const criado = tx.select().from(tests).where(and(
+        eq(tests.campaignId, input.campaignId),
+        eq(tests.requestId, requestId),
+      )).get();
+      if (!criado) throw new ErroTurnoMestreIAObsoleto("falha_persistencia_teste");
+      return { testId: criado.id, character: personagem, dono, skillRef, dadosCount, duplicado: false };
+    });
+
+    const nomeAutor = await nomeUsuario(input.masterUserId);
+    const payloadBase = {
+      id: persistido.testId,
+      sessionId: input.sessionId,
+      characterId: persistido.character.id,
+      characterName: persistido.character.name,
+      requestedByName: nomeAutor,
+      rotulo: persistido.character.name ? (persistido.skillRef as { rotulo: string }).rotulo : null,
+      skillRef: persistido.skillRef,
+      status: "pendente",
+      createdAt: agora,
+      acao: input.acao.trim().slice(0, 200),
+      acaoCategoria: null,
+      oponenteRef: null,
+      visibility: input.visibilidade,
+      requestId,
+    };
+    const pool = { positivos: persistido.dadosCount, negativos: 0, dadosLados: 10 };
+    const dados = { lados: 10, count: persistido.dadosCount };
+    const mestres = await mestresDaCampanha(input.campaignId);
+
+    if (input.visibilidade === "privada") {
+      const payloadDono = { ...payloadBase, dados, pool, privado: true };
+      await emitirPrivadoCampanha(input.campaignId, [persistido.dono.userId], "mesa:teste", payloadDono);
+      await emitirPrivadoCampanha(input.campaignId, mestres, "mesa:teste", {
+        ...payloadDono, alvo: null,
+      }, ["mestre"]);
+    } else {
+      io.to(`sessao:${input.sessionId}`).emit("mesa:teste", { ...payloadBase, dados, pool });
+      io.to(`usuario:${persistido.dono.userId}`).emit("mesa:teste", {
+        ...payloadBase, dados, pool, privado: false,
+      });
+      await emitirPrivadoCampanha(input.campaignId, mestres, "mesa:teste", {
+        ...payloadBase, alvo: null, dados, pool, privado: false,
+      }, ["mestre"]);
+    }
+    await emitirPrivadoCampanha(input.campaignId, mestres, "mesa:teste:detalhe", {
+      id: persistido.testId, alvo: null, dados, pool, visibility: "privada",
+    }, ["mestre"]);
+
+    const chat = await registrarChat(io, {
+      campaignId: input.campaignId,
+      sessionId: input.sessionId,
+      authorId: input.masterUserId,
+      kind: "teste",
+      content: `Mestre IA solicitou teste para ${persistido.character.name}: "${input.acao.trim().slice(0, 200)}" (${(persistido.skillRef as { rotulo: string }).rotulo}) — ${input.motivo.trim().slice(0, 300)}`,
+      visibility: input.visibilidade,
+      recipients: input.visibilidade === "privada" ? [persistido.dono.userId] : undefined,
+      clientId: chatClientId,
+    });
+    if (!chat) throw new ErroTurnoMestreIAObsoleto("publicacao_teste_bloqueada");
+    return { testId: persistido.testId, duplicado: persistido.duplicado };
+  } finally {
+    liberar();
   }
 }
 
