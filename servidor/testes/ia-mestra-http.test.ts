@@ -721,6 +721,21 @@ test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e h
     assert.equal(serializado.includes(segredo), false, "o contexto público não pode conter: " + segredo);
   }
 
+  db.update(schema.characters).set({
+    overrides: { "campo-investigacao": { visibilidade: "mestre" } },
+  }).where((await import("drizzle-orm")).eq(schema.characters.id, "pc-ia-player")).run();
+  const contextoComCampoOculto = await montarContextoPublicoTurnoMestreIA(
+    CAMPAIGN, SESSION, "msg-ia-action",
+    { universo: "vampire_the_masquerade", edicao: "V20" },
+  );
+  assert.equal(
+    contextoComCampoOculto.entrada.contextoPublico.personagensJogadores[0]?.capacidadesTestaveis.length,
+    0,
+    "campos visíveis apenas ao Mestre não podem virar capacidades públicas para a IA",
+  );
+  db.update(schema.characters).set({ overrides: {} })
+    .where((await import("drizzle-orm")).eq(schema.characters.id, "pc-ia-player")).run();
+
   const contextoComOptIn = await montarContextoPublicoTurnoMestreIA(
     CAMPAIGN, SESSION, "msg-ia-action",
     {
