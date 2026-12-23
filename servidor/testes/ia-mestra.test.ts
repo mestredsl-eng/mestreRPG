@@ -287,3 +287,26 @@ test("recuperação lê snapshots legados e formato 2 sem misturar edições", (
   assert.equal(resultado.livrosCompativeis.length, 0);
   assert.equal(resultado.itens.length, 0);
 });
+
+
+test("metadados incompletos usam título para identificar universo e edição sem adivinhar livro genérico", () => {
+  const resultado = recuperarConhecimentoAcervo([
+    {
+      titulo: "Vampiro: A Máscara — V20 Livro Básico",
+      sistema: "Mundo das Trevas",
+      edicao: null,
+      versaoAplicada: 3,
+      snapshot: [{ kind: "disciplina", key: "presenca", name: "Presença", definition: {} }],
+    },
+    {
+      titulo: "Livro Básico",
+      sistema: "Mundo das Trevas",
+      edicao: null,
+      versaoAplicada: 1,
+      snapshot: [{ kind: "regra", key: "generica", name: "Regra genérica", definition: {} }],
+    },
+  ], "vampire_the_masquerade", "V20", "Presença");
+
+  assert.equal(resultado.livrosCompativeis.length, 1);
+  assert.equal(resultado.livrosCompativeis[0]?.titulo, "Vampiro: A Máscara — V20 Livro Básico");
+});

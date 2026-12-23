@@ -84,8 +84,8 @@ export function lerItensSnapshotAcervo(snapshot: unknown): ItemSnapshot[] {
   }));
 }
 
-function universoCompativel(sistema: string | null, universo: string): boolean {
-  const value = normalizar(sistema ?? "");
+function universoCompativel(sistema: string | null, titulo: string, universo: string): boolean {
+  const value = normalizar(`${sistema ?? ""} ${titulo}`);
   if (universo === "vampire_the_masquerade") {
     return /vampir|vampire|masquerade|mascara/.test(value);
   }
@@ -95,8 +95,10 @@ function universoCompativel(sistema: string | null, universo: string): boolean {
   return false;
 }
 
-function edicaoCompativel(edicaoLivro: string | null, edicaoSolicitada: string): boolean {
-  const value = normalizar(edicaoLivro ?? "");
+function edicaoCompativel(edicaoLivro: string | null, tituloLivro: string, edicaoSolicitada: string): boolean {
+  // Campo de edição é autoritativo. Só usa o título como fallback quando
+  // o catálogo antigo não cadastrou a edição separadamente.
+  const value = normalizar(edicaoLivro?.trim() ? edicaoLivro : tituloLivro);
   if (!value) return false;
 
   const aliases: Record<string, string[]> = {
@@ -108,11 +110,7 @@ function edicaoCompativel(edicaoLivro: string | null, edicaoSolicitada: string):
     W5: ["w5", "5a edicao", "quinta edicao", "5th edition"],
   };
   const candidates = aliases[edicaoSolicitada] ?? [normalizar(edicaoSolicitada)];
-  return candidates.some((candidate) => {
-    const escaped = candidate.replace(/[.*+?^{}()|[\]\\]/g, "\\$&");
-    return new RegExp(`(^|\\s)${escaped}(\\s|$)`).test(value)
-      || value === candidate;
-  });
+  return candidates.some((candidate) => value === candidate || ` ${value} `.includes(` ${candidate} `));
 }
 
 function tokensDaConsulta(consulta: string): string[] {
@@ -153,8 +151,8 @@ export function recuperarConhecimentoAcervo(
   const limiteItens = Math.max(1, Math.min(80, options.limiteItens ?? 24));
   const limiteCaracteres = Math.max(1000, Math.min(9000, options.limiteCaracteres ?? 5200));
   const compativeis = livros.filter((book) =>
-    universoCompativel(book.sistema, universo)
-    && edicaoCompativel(book.edicao, edicao)
+    universoCompativel(book.sistema, book.titulo, universo)
+    && edicaoCompativel(book.edicao, book.titulo, edicao)
   );
   const tokens = tokensDaConsulta(consulta);
   const candidatos = compativeis.flatMap((book) => {
@@ -169,7 +167,7 @@ export function recuperarConhecimentoAcervo(
   const ordenados = (relevantes.length > 0 ? relevantes : candidatos)
     .sort((a, b) =>
       b.relevancia - a.relevancia
-      || a.item.ordem - b.item.ordem
+      || (a.item.ordem ?? 0) - (b.item.ordem ?? 0)
       || a.item.name.localeCompare(b.item.name, "pt-BR")
     );
 
