@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  capturarSnapshotsEfeitosXp,
   catalogarEfeitosXp,
   definicaoEfeitoXpSchema,
   eventoEfeitoXpSchema,
@@ -155,6 +156,69 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     });
     assert.equal(projetarEfeitosXp([resistido], 1).ativos.length, 0);
     assert.equal(resumirContribuicaoEfeitosXp([resistido], 4).size, 0);
+  });
+
+  it("reconstrói rodadas antigas e valida snapshots pelo hash da sequência append-only", () => {
+    const aplicado = baseEvento();
+    const renovado = baseEvento({
+      evento: "renovado",
+      requestId: "efeito:request-snapshot-02",
+      solicitacaoHash: "b".repeat(64),
+      rodada: 2,
+      expiresAtRoundExclusive: 5,
+      duracaoRodadas: 4,
+      em: "2026-12-22T12:02:00.000Z",
+      motivo: "Renovação confirmada no segundo turno.",
+    });
+    const snapshotInicial = capturarSnapshotsEfeitosXp(
+      [{ sequence: 3, payload: aplicado }],
+      1,
+      [],
+      "2026-12-22T12:01:00.000Z",
+    );
+    assert.equal(snapshotInicial.length, 1);
+    assert.equal(snapshotInicial[0]?.ultimaSequencia, 3);
+    assert.equal(snapshotInicial[0]?.ativos.length, 1);
+
+    const snapshots = capturarSnapshotsEfeitosXp([
+      { sequence: 3, payload: aplicado },
+      { sequence: 7, payload: renovado },
+    ], 3, snapshotInicial, "2026-12-22T12:04:00.000Z");
+    assert.deepEqual(snapshots.map((item) => item.rodada), [1, 2, 3]);
+    assert.equal(snapshots[0]?.ultimaSequencia, 3,
+      "o snapshot histórico conserva apenas o prefixo conhecido até aquela rodada");
+    assert.equal(snapshots[1]?.ultimaSequencia, 7);
+    assert.equal(snapshots[1]?.ativos.length, 1);
+    assert.equal(snapshots[2]?.ativos.length, 1);
+    assert.equal(snapshots[2]?.ativos[0] && (snapshots[2]!.ativos[0] as Record<string, unknown>).effectId,
+      aplicado.effectId);
+
+    const corrompido = snapshots.map((item) => ({ ...item }));
+    corrompido[0] = { ...corrompido[0]!, eventHash: "f".repeat(64) };
+    assert.throws(() => capturarSnapshotsEfeitosXp([
+      { sequence: 3, payload: aplicado },
+      { sequence: 7, payload: renovado },
+    ], 3, corrompido, "2026-12-22T12:05:00.000Z"), /snapshot_efeito_divergente/);
+  });
+
+  it("preenche snapshots ausentes de encontros legados sem inventar efeitos anteriores", () => {
+    const aplicado = baseEvento({
+      rodada: 3,
+      expiresAtRoundExclusive: 5,
+      requestId: "efeito:request-legado-03",
+    });
+    const snapshots = capturarSnapshotsEfeitosXp(
+      [{ sequence: 12, payload: aplicado }],
+      3,
+      [],
+      "2026-12-22T12:03:00.000Z",
+    );
+    assert.deepEqual(snapshots.map((item) => item.rodada), [1, 2, 3]);
+    assert.deepEqual(snapshots[0]?.ativos, []);
+    assert.deepEqual(snapshots[1]?.ativos, []);
+    assert.equal(snapshots[2]?.ativos.length, 1);
+    assert.equal(snapshots[0]?.ultimaSequencia, -1);
+    assert.equal(snapshots[2]?.ultimaSequencia, 12);
   });
 
   it("rejeita replay com requestId duplicado e expiração antecipada", () => {
