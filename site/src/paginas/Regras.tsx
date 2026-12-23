@@ -1181,6 +1181,13 @@ function ModalElemento({
     niveis: (def.niveis ?? []).map((n) => ({ descricao: n.descricao ?? "", custo: n.custo?.toString() ?? "" })),
     disponivel: def.disponivel !== false,
     exigeTeste: def.exigeTeste === true,
+    efeitoHabilitado: !!def.efeitoCombate,
+    efeitoCategoria: def.efeitoCombate?.categoria ?? "controle",
+    efeitoUnidade: def.efeitoCombate?.unidade ?? "dados",
+    efeitoMagnitudes: def.efeitoCombate?.magnitudesPermitidas?.join(", ") ?? "1",
+    efeitoDuracaoMaxima: String(def.efeitoCombate?.duracaoMaximaRodadas ?? 1),
+    efeitoPolitica: def.efeitoCombate?.politicaEmpilhamento ?? "rejeitar",
+    efeitoModificadorD10: def.efeitoCombate?.modificadorD10 ?? "",
   });
   const [erroForm, setErroForm] = useState<string | null>(null);
 
@@ -1263,6 +1270,38 @@ function ModalElemento({
     const maximo = num(form.maximo, "Máximo");
     const prerequisitos = listaRefs(form.prerequisitos);
     const limitacoes = listaLimitacoes(form.limitacoes);
+    let efeitoCombate: ElementoRegraInput["definition"]["efeitoCombate"];
+    if (form.kind === "poder" && form.efeitoHabilitado) {
+      const magnitudes = form.efeitoMagnitudes.split(",")
+        .map((valor) => valor.trim())
+        .filter(Boolean)
+        .map((valor) => Number(valor.replace(",", ".")));
+      const duracaoMaximaRodadas = Number(form.efeitoDuracaoMaxima);
+      if (!form.efeitoUnidade.trim() || form.efeitoUnidade.trim().length > 40) {
+        erros.push("Efeito: informe uma unidade com até 40 caracteres.");
+      }
+      if (magnitudes.length < 1 || magnitudes.length > 20
+        || magnitudes.some((valor) => !Number.isFinite(valor) || valor < -1000 || valor > 1000)
+        || new Set(magnitudes).size !== magnitudes.length) {
+        erros.push("Efeito: informe de 1 a 20 magnitudes únicas entre -1000 e 1000.");
+      }
+      if (!Number.isSafeInteger(duracaoMaximaRodadas) || duracaoMaximaRodadas < 1 || duracaoMaximaRodadas > 100) {
+        erros.push("Efeito: a duração máxima deve ser um inteiro entre 1 e 100 rodadas.");
+      }
+      if (form.efeitoModificadorD10 && form.efeitoUnidade.trim() !== "dados") {
+        erros.push("Efeito: modificadores de D10 usam a unidade 'dados'.");
+      }
+      efeitoCombate = {
+        categoria: form.efeitoCategoria as "buff" | "debuff" | "controle" | "suporte",
+        unidade: form.efeitoUnidade.trim(),
+        magnitudesPermitidas: magnitudes,
+        duracaoMaximaRodadas,
+        politicaEmpilhamento: form.efeitoPolitica as "acumular" | "substituir" | "renovar" | "rejeitar",
+        ...(form.efeitoModificadorD10 ? {
+          modificadorD10: form.efeitoModificadorD10 as "bonus_dados" | "penalidade_dados",
+        } : {}),
+      };
+    }
     if (erros.length) { setErroForm(erros.join(" · ")); return; }
     await onSalvar({
       kind: form.kind,
@@ -1284,6 +1323,7 @@ function ModalElemento({
         obrigatorios: listaKeys(form.obrigatorios),
         niveis: niveis.length ? niveis : undefined,
         exigeTeste: form.kind === "poder" ? form.exigeTeste : undefined,
+        efeitoCombate: form.kind === "poder" ? efeitoCombate : undefined,
         disponivel: form.disponivel,
       },
     });
@@ -1353,11 +1393,68 @@ function ModalElemento({
             )}
           </div>
           {form.kind === "poder" && (
-            <label className="checkbox">
-              <input type="checkbox" checked={form.exigeTeste} onChange={(e) => setForm({ ...form, exigeTeste: e.target.checked })} />
-              Exige teste D10
-              <small className="meta">Marque apenas quando o uso deste Poder precisar de rolagem. Desmarcado (padrão), ele pode ser ativado narrativamente na ficha.</small>
-            </label>
+            <>
+              <label className="checkbox">
+                <input type="checkbox" checked={form.exigeTeste} onChange={(e) => setForm({ ...form, exigeTeste: e.target.checked })} />
+                Exige teste D10
+                <small className="meta">Marque apenas quando o uso deste Poder precisar de rolagem. Desmarcado (padrão), ele pode ser ativado narrativamente na ficha.</small>
+              </label>
+              <label className="checkbox">
+                <input type="checkbox" checked={form.efeitoHabilitado}
+                  onChange={(e) => setForm({ ...form, efeitoHabilitado: e.target.checked })} />
+                Este Poder aplica um efeito persistente
+                <small className="meta">O Mestre poderá escolher magnitude/duração no D10; a aplicação fica auditada por alvo e rodada.</small>
+              </label>
+              {form.efeitoHabilitado && (
+                <fieldset className="lista-meta" style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 10 }}>
+                  <legend>Definição canônica do efeito</legend>
+                  <div className="grade-form">
+                    <label>Categoria do efeito
+                      <select value={form.efeitoCategoria}
+                        onChange={(e) => setForm({ ...form, efeitoCategoria: e.target.value })}>
+                        <option value="buff">Buff</option>
+                        <option value="debuff">Debuff</option>
+                        <option value="controle">Controle</option>
+                        <option value="suporte">Suporte</option>
+                      </select>
+                    </label>
+                    <label>Unidade da magnitude
+                      <input value={form.efeitoUnidade} maxLength={40}
+                        onChange={(e) => setForm({ ...form, efeitoUnidade: e.target.value })}
+                        placeholder="ex.: dados" />
+                    </label>
+                    <label>Magnitudes permitidas (separadas por vírgula)
+                      <input value={form.efeitoMagnitudes}
+                        onChange={(e) => setForm({ ...form, efeitoMagnitudes: e.target.value })}
+                        placeholder="ex.: 1, 2, 3" />
+                    </label>
+                    <label>Duração máxima (rodadas)
+                      <input type="number" min="1" max="100" step="1"
+                        value={form.efeitoDuracaoMaxima}
+                        onChange={(e) => setForm({ ...form, efeitoDuracaoMaxima: e.target.value })} />
+                    </label>
+                    <label>Política de empilhamento
+                      <select value={form.efeitoPolitica}
+                        onChange={(e) => setForm({ ...form, efeitoPolitica: e.target.value })}>
+                        <option value="rejeitar">Rejeitar duplicata</option>
+                        <option value="acumular">Acumular</option>
+                        <option value="substituir">Substituir efeito ativo</option>
+                        <option value="renovar">Renovar efeito ativo</option>
+                      </select>
+                    </label>
+                    <label>Modificador explícito de D10
+                      <select value={form.efeitoModificadorD10}
+                        onChange={(e) => setForm({ ...form, efeitoModificadorD10: e.target.value })}>
+                        <option value="">Nenhum (somente registro/duração)</option>
+                        <option value="bonus_dados">Bônus de dados</option>
+                        <option value="penalidade_dados">Penalidade de dados</option>
+                      </select>
+                    </label>
+                  </div>
+                  <small className="meta">Se selecionar bônus/penalidade de D10, a unidade deve ser "dados". Sem operação explícita, magnitude não altera a rolagem. As magnitudes permitidas e a duração são validadas também pelo servidor.</small>
+                </fieldset>
+              )}
+            </>
           )}
           <label className="checkbox">
             <input type="checkbox" checked={form.disponivel} onChange={(e) => setForm({ ...form, disponivel: e.target.checked })} />
