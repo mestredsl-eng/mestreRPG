@@ -250,7 +250,7 @@ test("contexto carrega snapshot aplicado da campanha e exclui edição e campanh
     promptEnviado = payload.messages.find((message) => message.role === "user")?.content ?? "";
     return new Response(JSON.stringify({
       model: "mock-narrative-model",
-      choices: [{ message: { content: JSON.stringify(narrativeOutput) } }],
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify(narrativeOutput) } }],
       usage: { prompt_tokens: 80, completion_tokens: 120 },
     }), { status: 200, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
@@ -304,7 +304,7 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
     promptEnviado = payload.messages.find((message) => message.role === "user")?.content ?? "";
     return new Response(JSON.stringify({
       model: "mock-narrative-model",
-      choices: [{ message: { content: JSON.stringify(narrativeOutput) } }],
+      choices: [{ finish_reason: "stop", message: { content: JSON.stringify(narrativeOutput) } }],
       usage: { prompt_tokens: 123, completion_tokens: 456 },
     }), { status: 200, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
