@@ -402,6 +402,33 @@ test("saída pública bloqueia reprodução literal de anotações reservadas", 
     () => validarSaidaTurnoMestreIA(resumoVazando, entradaComSegredo),
     /anotação reservada do Mestre/,
   );
+
+  const testeVazando = {
+    ...saidaTurnoTeste,
+    solicitacoesDeTeste: [{
+      ...saidaTurnoTeste.solicitacoesDeTeste[0]!,
+      acao: "A guardiã protege a passagem sob o teatro antigo.",
+    }],
+  };
+  assert.throws(
+    () => validarSaidaTurnoMestreIA(testeVazando, entradaComSegredo),
+    /anotação reservada do Mestre/,
+    "a ação publicada no chat do teste também precisa passar pela guarda",
+  );
+
+  const motivoVazando = {
+    ...saidaTurnoTeste,
+    solicitacoesDeTeste: [{
+      ...saidaTurnoTeste.solicitacoesDeTeste[0]!,
+      motivo: "A guardiã protege a passagem sob o teatro antigo.",
+      visibilidade: "privada" as const,
+    }],
+  };
+  assert.throws(
+    () => validarSaidaTurnoMestreIA(motivoVazando, entradaComSegredo),
+    /anotação reservada do Mestre/,
+    "a mesma proteção cobre solicitações privadas destinadas ao jogador",
+  );
 });
 
 test("runtime bloqueia mistura de edições e mapeia o snapshot do Acervo para o contexto do turno", () => {
