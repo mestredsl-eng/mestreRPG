@@ -176,7 +176,7 @@ A memória do narrador pode resumir e referenciar fatos, mas não substitui time
 
 1. **Concluído nesta evolução:** recuperar snapshots aplicados do Acervo por campanha/universo/edição e mapear as referências para o turno, preservando versão aplicada.
 2. **Concluído como fundação:** contratos de entrada/saída do Mestre IA, validação de NPC/PC e Structured Outputs específicos. Ainda não é um runtime operacional.
-3. **Antes de adicionar novas tabelas:** resolver a colisão de migration da PR #635 com a #636. As duas branches alteram `0110_*.sql`, `0110_snapshot.json` e `_journal.json`. Preservar #635 em 0110 e renumerar a migration de IA para 0111 somente após a integração/rebase ordenada; novas tabelas do runtime devem seguir como 0112.
+3. **Resolvido por empilhamento:** a PR #636 usa como base a branch `feat/exp2-evidencias-independencia` da PR #635. A #635 preserva `0110_exp2_dossies_evidencias`; a IA Mestra usa `0111_ia_narrativa`, com `prevId` apontando para o snapshot 0110 da #635. Novas tabelas do runtime devem seguir como 0112. Não alterar nem mesclar a PR #635 nesta PR.
 4. Construir contexto completo do Mestre com fontes públicas e reservadas compartimentadas, política de revelação e isolamento de mensagens privadas entre jogadores.
 5. Criar persistência própria de execução autônoma e fila durável idempotente.
 6. Implementar controlador de sessão e intake Socket.IO serial, usando o evento e o registro de chat existentes.

@@ -1833,6 +1833,31 @@ export const factionKnowledge = sqliteTable("faction_knowledge", {
   index("faction_knowledge_faction_status_idx").on(t.campaignId, t.factionId, t.status),
 ]);
 
+
+export const factionDossiers = sqliteTable("faction_dossiers", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  targetCharacterId: text("target_character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  knowledgeId: text("knowledge_id").notNull().references(() => factionKnowledge.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pista"),
+  statusBeforeConfirmation: text("status_before_confirmation"),
+  confirmationBasis: text("confirmation_basis"),
+  confirmedByMembershipId: text("confirmed_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  confirmationReason: text("confirmation_reason"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("faction_dossiers_status_check", sql.raw("status IN ('pista','suspeito','sob_vigilancia','identificado','sobrenatural_confirmado','captura_planejada','captura_em_tentativa','capturado','perdido','abortado','escapou','resgatado','libertado','transferido')")),
+  check("faction_dossiers_previous_status_check", sql.raw("status_before_confirmation IS NULL OR status_before_confirmation IN ('pista','suspeito','sob_vigilancia','identificado')")),
+  check("faction_dossiers_confirmation_basis_check", sql.raw("confirmation_basis IS NULL OR confirmation_basis IN ('duas_fontes_independentes','evidencia_direta_inequivoca')")),
+  uniqueIndex("faction_dossiers_target_idx").on(t.campaignId, t.factionId, t.targetCharacterId),
+  uniqueIndex("faction_dossiers_request_idx").on(t.campaignId, t.requestId).where(sql.raw("request_id IS NOT NULL")),
+  index("faction_dossiers_status_idx").on(t.campaignId, t.factionId, t.status, t.updatedAt),
+]);
+
 export const factionAccessGrants = sqliteTable("faction_access_grants", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
@@ -1866,6 +1891,18 @@ export const factionEvidence = sqliteTable("faction_evidence", {
   knowledgeId: text("knowledge_id").notNull().references(() => factionKnowledge.id, { onDelete: "cascade" }),
   sourceType: text("source_type").notNull(),
   sourceId: text("source_id"),
+  originId: text("origin_id"),
+  classification: text("classification").notNull().default("indireta"),
+  nature: text("nature").notNull().default("indireta"),
+  dossierId: text("dossier_id").references(() => factionDossiers.id, { onDelete: "set null" }),
+  parentEvidenceId: text("parent_evidence_id"),
+  observedAtWorldMs: integer("observed_at_world_ms"),
+  locationId: text("location_id"),
+  method: text("method"),
+  context: text("context"),
+  integrityStatus: text("integrity_status").notNull().default("integra"),
+  adjudicatedByMembershipId: text("adjudicated_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  adjudicationReason: text("adjudication_reason"),
   summary: text("summary").notNull(),
   confidence: text("confidence").notNull().default("duvidosa"),
   recordedByMembershipId: text("recorded_by_membership_id").references(() => memberships.id, { onDelete: "set null" }),
@@ -1875,9 +1912,36 @@ export const factionEvidence = sqliteTable("faction_evidence", {
 }, (t) => [
   check("faction_evidence_source_check", sql`source_type IN ('manual','npc_memoria','publicacao','audit_log','world_place','character','external_url')`),
   check("faction_evidence_confidence_check", sql`confidence IN ('certeza','provavel','duvidosa')`),
+  check("faction_evidence_classification_check", sql.raw("classification IN ('direta','indireta','testemunhal','documental','derivada')")),
+  check("faction_evidence_nature_check", sql.raw("nature IN ('direta','indireta')")),
+  check("faction_evidence_integrity_check", sql.raw("integrity_status IN ('integra','contestada','cadeia_comprometida')")),
   uniqueIndex("faction_evidence_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("faction_evidence_knowledge_idx").on(t.campaignId, t.factionId, t.knowledgeId, t.recordedAt, t.id),
+  index("faction_evidence_dossier_idx").on(t.campaignId, t.factionId, t.dossierId, t.recordedAt, t.id),
+  index("faction_evidence_origin_idx").on(t.campaignId, t.factionId, t.dossierId, t.originId),
 ]);
+
+export const factionDossierEvents = sqliteTable("faction_dossier_events", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  factionId: text("faction_id").notNull().references(() => factions.id, { onDelete: "cascade" }),
+  dossierId: text("dossier_id").notNull().references(() => factionDossiers.id, { onDelete: "cascade" }),
+  evidenceId: text("evidence_id").references(() => factionEvidence.id, { onDelete: "set null" }),
+  eventType: text("event_type").notNull(),
+  previousStatus: text("previous_status"),
+  nextStatus: text("next_status"),
+  reason: text("reason").notNull(),
+  actorMembershipId: text("actor_membership_id").references(() => memberships.id, { onDelete: "set null" }),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+}, (t) => [
+  check("faction_dossier_events_type_check", sql.raw("event_type IN ('dossie_criado','estado_alterado','confirmacao_concedida','confirmacao_retirada','evidencia_registrada','evidencia_contestada','cadeia_comprometida','cadeia_revalidada')")),
+  uniqueIndex("faction_dossier_events_request_idx").on(t.campaignId, t.requestId).where(sql.raw("request_id IS NOT NULL")),
+  index("faction_dossier_events_dossier_idx").on(t.campaignId, t.factionId, t.dossierId, t.createdAt, t.id),
+  index("faction_dossier_events_evidence_idx").on(t.campaignId, t.evidenceId, t.createdAt),
+]);
+
 
 // EXP-1: os dados da instalação são separados da fachada, do emprego e do conhecimento.
 export const experimentalInstallations = sqliteTable("experimental_installations", {

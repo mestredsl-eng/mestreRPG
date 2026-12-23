@@ -17,7 +17,7 @@
 - API autenticada e Mestre-only, com revalidação transacional da membership antes de salvar a geração.
 - Aba da IA Mestra na campanha, somente para Mestre.
 - Edição, aprovação, rejeição, exclusão e salvamento explícito de memória.
-- Migration SQLite `0110_ia_narrativa`, snapshot Drizzle v7 e testes de contrato.
+- Migration SQLite `0111_ia_narrativa` (empilhada após a 0110 da PR #635), snapshot Drizzle v7 e testes de contrato.
 - Auditoria limitada a metadados operacionais; prompt e resposta não são escritos nos logs de auditoria.
 
 ## Privacidade e consentimento
