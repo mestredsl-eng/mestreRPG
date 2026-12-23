@@ -263,6 +263,10 @@ jobs:
         run: npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts
       - name: Testes do cálculo/configuração de recompensas XP (N-XP-1)
         run: npx tsx --test servidor/testes/xp-recompensas.test.ts
+      - name: Testes unitários de identidade cross-account (N-XP-2)
+        run: npx tsx --test servidor/testes/identidade-contas.test.ts
+      - name: Homologação HTTP/SQLite de vínculos entre contas (N-XP-2)
+        run: npx tsx --test servidor/testes/account-links-http.test.ts
       - name: Simulações determinísticas de distribuição XP (N-XP-3)
         run: npx tsx --test servidor/testes/xp-recompensas-simulacao.test.ts
       - name: Homologação HTTP/SQLite do fluxo de recompensas XP (N-XP-1)
