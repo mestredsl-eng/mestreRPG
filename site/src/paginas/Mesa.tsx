@@ -4,7 +4,8 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type EfeitosEncontroCombate,
+  type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -627,14 +628,39 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   }, [sessao.id]);
   const [papel, setPapel] = useState<string>(souMestre ? "mestre" : "jogador");
   const [encontrosCombate, setEncontrosCombate] = useState<EncontroCombateMesa[]>([]);
+  const [efeitosPorEncontro, setEfeitosPorEncontro] = useState<Record<string, EfeitosEncontroCombate>>({});
   useEffect(() => {
-    if (papel === "espectador") { setEncontrosCombate([]); return; }
+    if (papel === "espectador") { setEncontrosCombate([]); setEfeitosPorEncontro({}); return; }
     let ativo = true;
     api.listarEncontrosCombate(campaignId)
       .then((resposta) => { if (ativo) setEncontrosCombate(resposta.encontros.filter((e) => e.estado === "ativo")); })
       .catch(() => { if (ativo) setEncontrosCombate([]); });
     return () => { ativo = false; };
   }, [campaignId, papel]);
+  const chaveEncontrosEfeitos = encontrosCombate.map((e) => e.id + ":" + e.rodada).join("|");
+  const recarregarEfeitosEncontro = useCallback(async (encontroId: string) => {
+    const dados = await api.listarEfeitosEncontroCombate(campaignId, encontroId);
+    setEfeitosPorEncontro((atual) => ({ ...atual, [encontroId]: dados }));
+    return dados;
+  }, [campaignId]);
+  useEffect(() => {
+    if (papel !== "mestre" || !encontrosCombate.length) {
+      setEfeitosPorEncontro({});
+      return;
+    }
+    let ativo = true;
+    void Promise.all(encontrosCombate.map((encontro) =>
+      api.listarEfeitosEncontroCombate(campaignId, encontro.id),
+    )).then((resultados) => {
+      if (!ativo) return;
+      const mapa: Record<string, EfeitosEncontroCombate> = {};
+      resultados.forEach((item) => { mapa[item.encontroId] = item; });
+      setEfeitosPorEncontro(mapa);
+    }).catch(() => {
+      if (ativo) setEfeitosPorEncontro({});
+    });
+    return () => { ativo = false; };
+  }, [campaignId, papel, chaveEncontrosEfeitos]);
   // papel ATUAL vem do ACK de mesa:entrar — a prop inicial só serve
   // para o primeiro render; após cada entrada/reentrada o servidor é
   // a fonte de verdade para todos os controles administrativos.
@@ -1607,6 +1633,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       participante.tipo === "jogador" && participante.refId === personagem.membershipId
                       && participante.characterId === personagem.id)),
                 );
+                const efeitosEncontro = t.encontroId ? efeitosPorEncontro[t.encontroId] : undefined;
+                const efeitosDaCategoria = efeitosEncontro?.catalogo.filter((item) => item.categoria === t.acaoCategoria) ?? [];
                 return (
                   <div key={t.id} className="teste-card">
                     <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag">{rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
@@ -1649,6 +1677,19 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             </select>
                           </label>
                         )}
+                        {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
+                          <label style={{ minWidth: 250 }}>
+                            Efeito tipado do Poder (opcional)
+                            <select id={`efeito-poder-${t.id}`} defaultValue="">
+                              <option value="">Somente confirmar alvos (sem duração/magnitude)</option>
+                              {efeitosDaCategoria.map((efeito) => (
+                                <option key={efeito.efeitoKey} value={efeito.efeitoKey}>
+                                  {efeito.poderNome} — {efeito.key}: {efeito.magnitude} {efeito.unidade}, {efeito.duracaoRodadas} rodada(s)
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
                         {ehMestreAtual && !!t.encontroId && t.acaoCategoria === "objetivo" && (
                           <label style={{ minWidth: 190 }}>
                             Resultado do objetivo
@@ -1679,6 +1720,18 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
                               const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
                               const momentoCriticoConfirmado = (document.getElementById(`momento-critico-${t.id}`) as HTMLInputElement | null)?.checked === true;
+                              const seletorEfeito = document.getElementById(`efeito-poder-${t.id}`) as HTMLSelectElement | null;
+                              const efeitoKeySelecionado = seletorEfeito?.value || "";
+                              const outcomeSelecionado = sel.value;
+                              const resultadoComSucesso = outcomeSelecionado === "acerto" || outcomeSelecionado === "acerto_critico";
+                              if (efeitoKeySelecionado && alvosEfeitoConfirmado.length === 0) {
+                                reportarErro("Selecione pelo menos um alvo para aplicar ou resistir ao efeito.");
+                                return;
+                              }
+                              if (efeitoKeySelecionado && !nota?.trim()) {
+                                reportarErro("Justifique a aplicação ou resistência do efeito.");
+                                return;
+                              }
                               if (alvosEfeitoConfirmado.length > 20) {
                                 reportarErro("É possível confirmar no máximo 20 alvos por ação.");
                                 return;
@@ -1689,18 +1742,78 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               }
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
-                                ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(resultadoComSucesso && alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
                               }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
                                 const espera = retryAfterDoAck(r);
-                                if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); }
+                                if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); return; }
+                                if (!r?.ok || !efeitoKeySelecionado || !t.encontroId) return;
+                                const acaoRequestId = `teste:${t.encontroId}:${t.id}`;
+                                const hashEstavel = (valor: string) => {
+                                  let a = 0x811c9dc5;
+                                  let b = 0x01000193;
+                                  for (let i = 0; i < valor.length; i++) {
+                                    const code = valor.charCodeAt(i);
+                                    a = Math.imul(a ^ code, 0x01000193);
+                                    b = Math.imul(b ^ (code + i), 0x85ebca6b);
+                                  }
+                                  return `ef-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
+                                };
+                                void (async () => {
+                                  for (const targetCharacterId of alvosEfeitoConfirmado) {
+                                    await api.registrarEfeitoEncontroCombate(campaignId, t.encontroId!, {
+                                      operacao: resultadoComSucesso ? "aplicar" : "resistir",
+                                      requestId: hashEstavel([t.id, efeitoKeySelecionado, targetCharacterId, resultadoComSucesso ? "aplicar" : "resistir"].join("|")),
+                                      actionRequestId: acaoRequestId,
+                                      efeitoKey: efeitoKeySelecionado,
+                                      targetCharacterId,
+                                      motivo: nota!.trim(),
+                                    });
+                                  }
+                                  await recarregarEfeitosEncontro(t.encontroId!);
+                                })().catch((erro) => {
+                                  reportarErro(erro instanceof Error ? erro.message : "Não foi possível registrar o ciclo do efeito.");
+                                });
                               });
                             }}>Confirmar</button>
                           </>
                         )}
                       </div>
                     )}
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          {ehMestreAtual && encontrosCombate.some((encontro) => efeitosPorEncontro[encontro.id]?.ativos.length) && (
+            <section className="cartao">
+              <h3>Efeitos ativos dos encontros</h3>
+              {encontrosCombate.map((encontro) => {
+                const ativos = efeitosPorEncontro[encontro.id]?.ativos ?? [];
+                if (!ativos.length) return null;
+                return (
+                  <div key={encontro.id} className="grupo-regras">
+                    <h4>{encontro.nome ?? "Encontro"} — rodada {encontro.rodada}</h4>
+                    {ativos.map((efeito) => (
+                      <div className="elemento" key={efeito.effectId}>
+                        <div className="elemento-info">
+                          <strong>{efeito.poderNome} — {efeito.effectKey}</strong>
+                          <span className="tag">{efeito.categoria === "controle" ? "Controle" : "Suporte"}</span>
+                          <span className="meta">{efeito.magnitude} {efeito.unidade} · ativo desde a rodada {efeito.inicioRodada} · expira no início da rodada {efeito.expiresAtRoundExclusive}</span>
+                        </div>
+                        <button className="mini perigo" onClick={() => {
+                          void api.registrarEfeitoEncontroCombate(campaignId, encontro.id, {
+                            operacao: "remover",
+                            requestId: `remover-${efeito.effectId}`,
+                            effectId: efeito.effectId,
+                            motivo: "Removido pelo Mestre na Mesa.",
+                          }).then(() => recarregarEfeitosEncontro(encontro.id))
+                            .catch((erro) => reportarErro(erro instanceof Error ? erro.message : "Não foi possível remover o efeito."));
+                        }}>Remover efeito</button>
+                      </div>
+                    ))}
                   </div>
                 );
               })}
