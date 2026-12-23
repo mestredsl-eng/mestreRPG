@@ -115,9 +115,12 @@ try {
     .filter({ hasText: "Aguardando aceite" }).first();
   await convitePendenteB.getByRole("button", { name: "Recusar convite" }).waitFor({ timeout: 10000 });
   await convitePendenteB.getByRole("button", { name: "Recusar convite" }).click();
-  await convitePendenteB.getByText("Revogado", { exact: true }).waitFor({ timeout: 10000 });
   await pageB.getByText("Convite recusado. As contas continuam separadas.").waitFor({ timeout: 10000 });
-  t("destinatário identifica e recusa convite pendente", await convitePendenteB.isVisible());
+  const conviteRecusadoB = boxB.locator(".registro-cartao")
+    .filter({ hasText: "@jogador_link_a" })
+    .filter({ hasText: "Revogado" }).first();
+  await conviteRecusadoB.waitFor({ state: "visible", timeout: 10000 });
+  t("destinatário identifica e recusa convite pendente", await conviteRecusadoB.isVisible());
   await boxA.getByRole("button", { name: "Atualizar vínculos" }).click();
   const conviteRecusadoA = boxA.locator(".registro-cartao").filter({ hasText: "Revogado" }).first();
   t("a conta remetente recebe o estado revogado após a recusa", await conviteRecusadoA.isVisible());
