@@ -1592,6 +1592,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           if (Array.isArray(acao.alvosEfeitoConfirmado) && !acao.alvosEfeitoConfirmado.includes(ativo.targetCharacterId)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
           if (efeito.politicaAcumulo !== "renovar") fail(409, "politica_efeito_nao_permite_renovar");
           const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+          const novaExpiracaoRodada = encontro.rodada + ativo.duracaoRodadas;
+          if (novaExpiracaoRodada <= ativo.expiresAtRoundExclusive) fail(409, "renovacao_sem_extensao");
           const renovado = {
             ...dadosAtivos,
             evento: "renovado" as const,
@@ -1599,7 +1601,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
             solicitacaoHash,
             actionRequestId: d.actionRequestId,
             rodada: encontro.rodada,
-            expiresAtRoundExclusive: encontro.rodada + ativo.duracaoRodadas,
+            expiresAtRoundExclusive: novaExpiracaoRodada,
             em,
             motivo: d.motivo,
           };
@@ -1623,6 +1625,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               if (existentes.length === 1) {
                 const ativo = existentes[0]!;
                 if (ativo.sourceActorId !== atorOrigem) fail(403, "somente_origem_pode_renovar_efeito");
+                const novaExpiracaoRodada = encontro.rodada + efeito.duracaoRodadas;
+                if (novaExpiracaoRodada <= ativo.expiresAtRoundExclusive) fail(409, "renovacao_sem_extensao");
                 const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
                 novas.push(eventoEfeitoXpSchema.parse({
                   ...dadosAtivos,
@@ -1631,7 +1635,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                   solicitacaoHash,
                   actionRequestId: d.actionRequestId,
                   rodada: encontro.rodada,
-                  expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
+                  expiresAtRoundExclusive: novaExpiracaoRodada,
                   em,
                   motivo: d.motivo,
                 }));
