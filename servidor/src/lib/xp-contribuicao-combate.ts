@@ -812,13 +812,14 @@ export function resumirContribuicaoCombate(
   // novamente ao D10 de origem para impedir que um evento isolado credite XP.
   if (eventosEfeitoBrutos.length > 0) {
     try {
+      const encontroIdEventos = texto(eventosEfeitoBrutos[0]?.encounterId);
       if (!contexto || !Number.isSafeInteger(contexto.rodadas) || contexto.rodadas < 1
-        || !texto(contexto.encontroId)) {
+        || !encontroIdEventos) {
         throw new Error("contexto_efeitos_ausente");
       }
       for (const evento of eventosEfeitoBrutos) {
         if (!texto(evento.hash) || !instanteIsoCanonico(evento.em)
-          || evento.encounterId !== contexto.encontroId) {
+          || evento.encounterId !== encontroIdEventos) {
           throw new Error("evento_efeito_sem_integridade");
         }
       }
@@ -852,6 +853,7 @@ export function resumirContribuicaoCombate(
           acao.testId === estado.testId
           && acao.atorId === estado.sourceActorId
           && acao.characterId === estado.sourceCharacterId
+          && acao.encounterId === estado.encounterId
           && acao.poderKey === estado.effectKey
           && acao.efeitoLifecycleVersion === 1
           && acao.categoria === estado.categoriaAcao
