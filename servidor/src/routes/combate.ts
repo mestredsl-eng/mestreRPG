@@ -1141,6 +1141,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         versao: 1,
         rodada: 1,
         capturadaEm: capturaInicialEfeitos,
+        ultimaSequencia: -1,
         eventHash: hashEventoEfeitoXp([]),
         ativos: [],
       };
@@ -1297,6 +1298,9 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
                 versao: 1,
                 rodada,
                 capturadaEm: agora.toISOString(),
+                ultimaSequencia: tx.select({ sequence: combatEncounterActions.sequence })
+                  .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, e.id))
+                  .orderBy(desc(combatEncounterActions.sequence)).limit(1).get()?.sequence ?? -1,
                 eventHash: hashEventoEfeitoXp(eventosDepois),
                 ativos: estadoNovaRodada.ativos,
               },
@@ -1682,7 +1686,30 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
       }
 
       for (const evento of novas) anexarEventoEfeitoNaTx(tx, encontro.id, evento, agora);
-      const [atualizado] = tx.update(combatEncounters).set({ updatedAt: agora })
+      const eventosAtualizados = eventosEfeitoNaTx(tx, encontro.id);
+      const estadoAtualizado = projetarEfeitosXp(eventosAtualizados, encontro.rodada);
+      if (estadoAtualizado.invalidos.length) fail(409, "historico_efeitos_invalido");
+      const snapshotsEfeitosAtuais = Array.isArray(dados.__xpEfeitosRodadas)
+        ? dados.__xpEfeitosRodadas.map(objetoXp).filter((item): item is Record<string, unknown> => !!item) : [];
+      const snapshotsSemRodadaAtual = snapshotsEfeitosAtuais.filter((item) => item.rodada !== encontro.rodada);
+      const ultimaSequenciaEfeitos = tx.select({ sequence: combatEncounterActions.sequence })
+        .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, encontro.id))
+        .orderBy(desc(combatEncounterActions.sequence)).limit(1).get()?.sequence ?? -1;
+      const dadosAtualizados = {
+        ...dados,
+        __xpEfeitosRodadas: [
+          ...snapshotsSemRodadaAtual,
+          {
+            versao: 1,
+            rodada: encontro.rodada,
+            capturadaEm: agora.toISOString(),
+            ultimaSequencia: ultimaSequenciaEfeitos,
+            eventHash: hashEventoEfeitoXp(eventosAtualizados),
+            ativos: estadoAtualizado.ativos,
+          },
+        ].sort((a, b) => Number(a.rodada ?? 0) - Number(b.rodada ?? 0)),
+      };
+      const [atualizado] = tx.update(combatEncounters).set({ data: dadosAtualizados, updatedAt: agora })
         .where(eq(combatEncounters.id, encontro.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeito_" + d.operacao, {
         encontroId: encontro.id, operacao: d.operacao, requestId: d.requestId,
