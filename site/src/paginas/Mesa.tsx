@@ -415,7 +415,7 @@ function PainelEncontrosCombate({
                     {resumoEfeitos.efeitos.map((efeito) => (
                       <div key={efeito.effectId} className="linha-meta" style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 6 }}>
                         <p className="meta">
-                          **{efeito.effectKey}** · {efeito.categoria} · {efeito.magnitude} {efeito.unidade}
+                          <strong>{efeito.effectKey}</strong> · {efeito.categoria} · {efeito.magnitude} {efeito.unidade}
                           {" · alvo: " + (personagens.find((p) => p.id === efeito.targetCharacterId)?.name ?? efeito.targetCharacterId)}
                           {" · expira após rodada " + efeito.expiraAposRodada}
                         </p>
@@ -865,6 +865,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   const [destinoPriv, setDestinoPriv] = useState("");
   const [rolagens, setRolagens] = useState<RolagemMesa[]>([]);
   const [minimoD10, setMinimoD10] = useState(6);
+  const [elementosRegras, setElementosRegras] = useState<ElementoRegra[]>([]);
   // Preferências individuais de visibilidade (Issue #147) — compartilhadas
   // com o PainelDados para que os toggles afetem Mesa e painel juntos.
   const prefsDados = usePreferenciasDados();
@@ -924,7 +925,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
           papelRef.current === "espectador"
             ? Promise.resolve({ personagens: [] as PersonagemResumo[] })
             : api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
-          api.obterConfigRegras(campaignId).catch(() => null),
+          api.obterRegras(campaignId).catch(() => null),
         ]);
         // geração superada → rebusca com a seq vigente (mesmo motivo de
         // recarregarFiltrado/recarregarPersonagens)
@@ -938,6 +939,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setPersonagens(pers.personagens);
         const minD10 = regras?.config?.dados?.d10SucessoMinimo;
         if (typeof minD10 === "number") setMinimoD10(minD10);
+        setElementosRegras(Array.isArray(regras?.elementos) ? regras.elementos : []);
         const eu = mem.find((m) => m.ehEu);
         if (eu) setMeuUserId(eu.userId);
       } catch (e) { reportarErro(e instanceof Error ? e.message : "Erro ao carregar mesa"); }
