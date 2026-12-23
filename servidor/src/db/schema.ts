@@ -3280,6 +3280,9 @@ export const prisonRecords = sqliteTable("prison_records", {
 export const combatEncounters = sqliteTable("combat_encounters", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  // Opcional: encontros seguem independentes da Mesa, mas podem se vincular
+  // explicitamente a uma sessão para integração narrativa autorizada.
+  sessionId: text("session_id").references(() => sessions.id, { onDelete: "set null" }),
   nome: text("nome"),
   // rascunho|ativo|encerrado
   estado: text("estado").notNull().default("ativo"),
@@ -3303,6 +3306,7 @@ export const combatEncounters = sqliteTable("combat_encounters", {
 }, (t) => [
   uniqueIndex("combat_encounters_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("combat_encounters_estado_idx").on(t.campaignId, t.estado),
+  index("combat_encounters_session_idx").on(t.sessionId),
 ]);
 
 // ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------
