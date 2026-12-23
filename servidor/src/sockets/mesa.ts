@@ -591,7 +591,7 @@ export async function solicitarTesteMestreIA(
         eq(chatMessages.sessionId, input.sessionId),
       )).get();
       if (!origem || origem.visibility !== "publica" || !origem.authorId ||
-          (origem.kind !== "texto" && origem.kind !== "acao")) {
+          (origem.kind !== "texto" && origem.kind !== "acao" && origem.kind !== "rolagem")) {
         throw new ErroTurnoMestreIAObsoleto("origem_revogada");
       }
 
