@@ -117,9 +117,53 @@ test("provedor usa max_completion_tokens e não fixa temperature", async () => {
     assert.equal(requestBody?.max_completion_tokens, 900);
     assert.equal("max_tokens" in (requestBody ?? {}), false);
     assert.equal("temperature" in (requestBody ?? {}), false);
-    assert.deepEqual(requestBody?.response_format, { type: "json_object" });
+    const format = requestBody?.response_format as {
+      type: string;
+      json_schema: { name: string; strict: boolean; schema: { required: string[]; additionalProperties: boolean } };
+    };
+    assert.equal(format.type, "json_schema");
+    assert.equal(format.json_schema.name, "ia_mestra_narrativa");
+    assert.equal(format.json_schema.strict, true);
+    assert.equal(format.json_schema.schema.additionalProperties, false);
+    assert.deepEqual(format.json_schema.schema.required, [
+      "title", "summary", "narrative", "sections", "hooks",
+      "npcProposals", "consequences", "possibleEndings", "openQuestions",
+    ]);
     const messages = requestBody?.messages as { role: string }[];
     assert.equal(messages[0]?.role, "developer");
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of nomes) {
+      const value = anteriores.get(name);
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
+});
+
+test("provedor rejeita truncamento, filtro de conteúdo e recusa explícita", async () => {
+  const nomes = ["IA_MESTRA_HABILITADA", "IA_MESTRA_PERMITIR_ENVIO_EXTERNO", "IA_MESTRA_API_KEY", "IA_MESTRA_MODEL"] as const;
+  const anteriores = new Map(nomes.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  process.env.IA_MESTRA_HABILITADA = "true";
+  process.env.IA_MESTRA_PERMITIR_ENVIO_EXTERNO = "true";
+  process.env.IA_MESTRA_API_KEY = "token-falso-de-teste";
+  process.env.IA_MESTRA_MODEL = "modelo-teste";
+  try {
+    const respostas = [
+      { choices: [{ finish_reason: "length", message: { content: JSON.stringify(saida) } }] },
+      { choices: [{ finish_reason: "content_filter", message: { content: null } }] },
+      { choices: [{ finish_reason: "stop", message: { content: null, refusal: "Não posso atender." } }] },
+    ];
+    for (const payload of respostas) {
+      globalThis.fetch = (async () => new Response(JSON.stringify(payload), {
+        status: 200, headers: { "Content-Type": "application/json" },
+      })) as typeof fetch;
+      await assert.rejects(
+        () => gerarComModelo([{ role: "user", content: "Crie uma proposta narrativa." }]),
+        (error: unknown) => error instanceof ErroProvedorIA && error.codigo === "resposta_invalida",
+      );
+    }
   } finally {
     globalThis.fetch = originalFetch;
     for (const name of nomes) {
