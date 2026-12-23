@@ -36,6 +36,8 @@ export interface IndicadoresAutomaticosXp {
   controle: number;
   /** Alvos beneficiados por suporte confirmados pelo Mestre em ações bem-sucedidas. */
   suporte: number;
+  /** Vitória coletiva confirmada pela derrota definitiva do desafio do encontro. */
+  resultadoColetivo: number;
 }
 
 export function calcularIndicadoresAutomaticosXp(metrica: {
@@ -81,6 +83,7 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   return {
     quantidade, impactoTatico, objetivos: objetivosConfirmados,
     momentoCritico: momentosCriticosConfirmados, controle: alvosControle, suporte: alvosSuporte,
+    resultadoColetivo: 0,
   };
 }
 
@@ -167,6 +170,8 @@ export interface ParcelaXpPersonagem {
   primeiraParticipacaoEm: string;
   pontuacao: number;
   quantidade: number;
+  /** Verdadeiro quando a unidade mínima de XP protegeu uma contribuição legítima. */
+  contribuicaoMinimaGarantida: boolean;
   valores: Record<CriterioXpRecompensa, number>;
 }
 
@@ -322,40 +327,51 @@ function distribuirMaioresRestos(
     primeiraParticipacaoMs: number;
   }>,
 ): ParcelaXpPersonagem[] {
-  const totalPontuacao = selecionados.reduce((soma, item) => soma + item.pontuacao, 0);
-  if (!Number.isFinite(totalPontuacao) || totalPontuacao <= 0) {
-    throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há contribuição positiva para distribuir XP");
+  if (selecionados.length === 0) {
+    throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há participantes com ação legítima para distribuir XP");
+  }
+  if (totalXp < selecionados.length) {
+    throw new ErroCalculoXpRecompensa(
+      "total_insuficiente_contribuicao_minima",
+      "O total de XP é menor que a quantidade de participantes elegíveis. Cada participante com ação legítima precisa receber ao menos 1 XP; aumente a base/fatores da campanha ou reduza o número de participantes antes de propor.",
+    );
   }
 
-  const quotas = selecionados.map((item) => {
-    const exata = totalXp * item.pontuacao / totalPontuacao;
-    const inteira = Math.floor(exata);
+  // A menor unidade indivisível do ledger é 1 XP. Primeiro garantimos essa
+  // unidade a cada participante com ação legítima; o restante continua sendo
+  // distribuído pelos pesos calculados. Nenhum XP é criado e todos os pontos
+  // são fechados exatamente pelo método dos maiores restos.
+  const saldoDistribuivel = totalXp - selecionados.length;
+  const totalPontuacao = selecionados.reduce((soma, item) => soma + Math.max(0, item.pontuacao), 0);
+  const pesoUniforme = totalPontuacao <= 0;
+  const pesos = selecionados.map((item) => pesoUniforme ? 1 : Math.max(0, item.pontuacao));
+  const somaPesos = pesos.reduce((soma, peso) => soma + peso, 0);
+  if (!Number.isFinite(somaPesos) || somaPesos <= 0) {
+    throw new ErroCalculoXpRecompensa("rateio_invalido", "Não foi possível calcular os pesos restantes");
+  }
+
+  const quotas = selecionados.map((item, indice) => {
+    const exata = saldoDistribuivel * pesos[indice] / somaPesos;
+    const inteiraExtra = Math.floor(exata);
     return {
       item,
-      exata,
-      inteira,
-      resto: exata - inteira,
+      inteira: 1 + inteiraExtra,
+      resto: exata - inteiraExtra,
+      contribuicaoMinimaGarantida: item.pontuacao <= 0 || inteiraExtra === 0,
     };
   });
-
   let restantes = totalXp - quotas.reduce((soma, item) => soma + item.inteira, 0);
   const ordemRestos = [...quotas].sort((a, b) =>
     b.resto - a.resto
     || a.item.primeiraParticipacaoMs - b.item.primeiraParticipacaoMs
     || a.item.entrada.characterId.localeCompare(b.item.entrada.characterId),
   );
+  const minimoProtegido = new Set<string>();
+  for (const quota of quotas) if (quota.contribuicaoMinimaGarantida) minimoProtegido.add(quota.item.entrada.characterId);
   for (let i = 0; i < ordemRestos.length && restantes > 0; i++, restantes--) {
     ordemRestos[i].inteira++;
   }
-  if (restantes !== 0) {
-    throw new ErroCalculoXpRecompensa("rateio_invalido", "Não foi possível fechar o rateio inteiro");
-  }
-  if (quotas.some((quota) => quota.inteira <= 0)) {
-    throw new ErroCalculoXpRecompensa(
-      "contribuicao_minima_pendente_parametros",
-      "O total do encontro é insuficiente para atribuir XP inteiro positivo a todos os participantes com contribuição. A proposta foi bloqueada para não remover silenciosamente um participante do rateio.",
-    );
-  }
+  if (restantes !== 0) throw new ErroCalculoXpRecompensa("rateio_invalido", "Não foi possível fechar o rateio inteiro");
 
   return quotas
     .map(({ item, inteira }) => ({
@@ -364,6 +380,7 @@ function distribuirMaioresRestos(
       primeiraParticipacaoEm: item.entrada.primeiraParticipacaoEm,
       pontuacao: item.pontuacao,
       quantidade: inteira,
+      contribuicaoMinimaGarantida: minimoProtegido.has(item.entrada.characterId),
       valores: item.entrada.valores,
     }))
     .sort((a, b) =>
@@ -428,18 +445,14 @@ export function calcularRecompensaXp(input: {
   }
 
   const { selecionados, descartados } = selecionarUmPorMembership(input.contribuicoes, pesosNormalizados);
-  const semPontuacao = selecionados.filter((item) => item.pontuacao <= 0);
-  if (semPontuacao.length > 0) {
+  const semAcaoLegitima = selecionados.filter((item) => item.entrada.valores.quantidade <= 0);
+  if (semAcaoLegitima.length > 0) {
     throw new ErroCalculoXpRecompensa(
-      "contribuicao_minima_pendente_parametros",
-      "Há participante com evidência legítima, mas a avaliação configurada produz pontuação zero. A proposta foi bloqueada para não excluir silenciosamente a contribuição mínima ainda sem escala numérica adjudicada.",
+      "participante_sem_acao_legitima",
+      "Toda parcela precisa ter ao menos uma ação/oportunidade legítima registrada no encontro.",
     );
   }
-  const positivas = selecionados;
-  if (positivas.length === 0) {
-    throw new ErroCalculoXpRecompensa("sem_contribuicao_positiva", "Não há participantes com contribuição positiva");
-  }
-  const parcelas = distribuirMaioresRestos(totalXp, positivas);
+  const parcelas = distribuirMaioresRestos(totalXp, selecionados);
   if (parcelas.reduce((soma, item) => soma + item.quantidade, 0) !== totalXp) {
     throw new ErroCalculoXpRecompensa("rateio_inconsistente", "A soma das parcelas não corresponde ao total do encontro");
   }
