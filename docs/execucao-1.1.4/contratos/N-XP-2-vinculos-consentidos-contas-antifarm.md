@@ -43,19 +43,18 @@ Os vínculos ativos formam componentes transitivos: A–B e B–C pertencem ao m
 
 Migration 0112_account_identity_links.sql é aditiva: cria somente account_identity_links, suas FKs/checks e índices; não reescreve memberships, usuários nem histórico de XP. O token possui índice único; o par aberto possui índice único parcial para os estados pendente|ativo.
 
-A aplicação antiga pode ser revertida mantendo a tabela 0112 no banco: a tabela extra é inerte para código que não conhece N-XP-2. Não remover manualmente a linha do journal Drizzle nem editar migrations já aplicadas.
+**Não basta fazer downgrade do código e manter a migration 0112 aplicada.** O reconhecedor de schema compara os objetos SQLite de forma exata e valida o journal posicionalmente. Uma versão anterior cujo journal termina em 0111 rejeita um banco com a linha 0112 (motivo `journal-extra`) e a tabela adicional também diverge da assinatura estrutural esperada. Portanto, não iniciar uma versão antiga sem um caminho de compatibilidade comprovado.
 
 ### Reversão e recuperação operacional
 
-As migrations Drizzle do projeto são aplicadas para frente; não existe rollback automático por arquivo down. A reversão de versão deve priorizar:
+As migrations Drizzle do projeto são aplicadas para frente; não existe rollback automático por arquivo `down`. Há dois caminhos seguros:
 
-1. interromper o servidor e verificar a conclusão de um backup pré-migration íntegro;
-2. fazer backup/exportação atual antes de qualquer restauração;
-3. voltar o código para a versão anterior, **mantendo a tabela 0112** e a linha de migration aplicada; isso preserva os dados e evita executar novamente a criação da tabela;
-4. para retorno integral ao schema anterior, restaurar um backup completo criado antes da 0112, sabendo que os vínculos criados depois daquele backup não estarão presentes;
-5. não executar DROP TABLE account_identity_links como rotina de rollback. Essa operação elimina os vínculos ativos e o histórico da tabela; só pode ocorrer após decisão operacional explícita, exportação verificável e confirmação de que nenhum código/histórico pendente depende da tabela. Os eventos já gravados em audit_logs não substituem uma exportação dos registros completos da tabela.
+1. **Downgrade integral:** interromper o servidor, confirmar backup pré-migration íntegro e restaurar o banco completo criado antes da 0112. Isso devolve o journal e a estrutura ao prefixo 0111, mas elimina todos os vínculos e demais alterações de dados posteriores àquele backup. Fazer exportação/backup do estado atual antes da restauração para preservar evidências e dados que precisem de recuperação seletiva.
+2. **Manter os dados posteriores à 0112:** não usar o binário antigo diretamente. Preparar uma versão de compatibilidade cujo journal/reconhecedor conheça a 0112 e que desative o fluxo N-XP-2 sem apagar a tabela, ou manter a versão atual até uma migração reversa planejada e testada. Essa versão de compatibilidade precisa passar pelo mesmo gate de identidade e estrutura; não editar journal manualmente.
 
-A migration deve ser validada em banco descartável: upgrade a partir do schema 0111, checks, FKs e índices, criação/aceite/revogação, exportação/restauração e recuperação de backup. Nenhum teste desta PR deve abrir ou alterar o SQLite real da campanha.
+Não executar `DROP TABLE account_identity_links` nem remover a linha do journal como rotina de rollback. Isso elimina vínculos ativos/históricos e cria divergência estrutural/journal. Uma remoção explícita só pode ser planejada com exportação verificável, backup íntegro e migration reversa formal cuja execução e restauração tenham sido validadas em banco descartável. Os eventos em `audit_logs` não substituem uma exportação dos registros completos da tabela.
+
+A validação operacional deve incluir banco descartável no prefixo 0111, aplicação da 0112, reconhecimento no prefixo 0112, restauração integral do backup 0111 e comprovação de que a versão antiga só inicia após essa restauração. Nenhum teste desta PR deve abrir ou alterar o SQLite real da campanha.
 
 ## Matriz mínima de aceite
 
