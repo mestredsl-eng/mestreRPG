@@ -168,6 +168,11 @@ export interface IAMestraAutonomiaConfig {
 export interface IAMestraAutonomia {
   sessao: { id: string; status: string };
   configuracao: IAMestraAutonomiaConfig | null;
+  uso: {
+    turnosConsumidosUltimaHora: number;
+    jobsPendentes: number;
+    limiteTurnosHora: number;
+  };
 }
 export const api = {
   health: () => requisicao<HealthStatus>("/health"),
