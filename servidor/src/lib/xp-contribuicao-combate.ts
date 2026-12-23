@@ -695,14 +695,16 @@ export function resumirContribuicaoCombate(
     acoesPorId.set(requestId, hash);
 
     if (resultadoObjetivo && idsObjetivoValidos) {
-      const chaveMarco = objetivoId + "\\u0000" + marcoId;
+      const idObjetivoValido = objetivoId as string;
+      const idMarcoValido = marcoId as string;
+      const chaveMarco = JSON.stringify([idObjetivoValido, idMarcoValido]);
       if (marcosObjetivoRegistrados.has(chaveMarco)
-        || objetivosConcluidos.has(objetivoId)) {
+        || objetivosConcluidos.has(idObjetivoValido)) {
         acoesInvalidas++;
         continue;
       }
       marcosObjetivoRegistrados.add(chaveMarco);
-      if (resultadoObjetivo === "conclusao") objetivosConcluidos.add(objetivoId);
+      if (resultadoObjetivo === "conclusao") objetivosConcluidos.add(idObjetivoValido);
     }
 
     if (tipo === "acao_livre" && acao?.impactoTaticoConfirmado !== true) {
