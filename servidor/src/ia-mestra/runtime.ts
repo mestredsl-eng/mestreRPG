@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { ErroProvedorIA, gerarComModelo, type MensagemModelo } from "./provedor.js";
+import { edicoesNarrativas, universosNarrativos } from "./contratos.js";
+import type { ResultadoConhecimentoAcervo } from "./conhecimento.js";
 
 export const modosOperacionaisIA = ["ajudante_mestre", "mestre_ia"] as const;
 export type ModoOperacionalIA = (typeof modosOperacionaisIA)[number];
@@ -20,6 +22,8 @@ const referenciaRegraSchema = z.object({
   livro: z.string().trim().min(1).max(200),
   sistema: z.string().trim().min(1).max(120),
   edicao: z.string().trim().min(1).max(80),
+  edicaoFonte: z.string().max(80),
+  universo: z.enum(universosNarrativos),
   versaoAplicada: z.number().int().nonnegative(),
   tipo: z.string().trim().min(1).max(60),
   chave: z.string().trim().min(1).max(100),
@@ -44,6 +48,8 @@ export const entradaTurnoMestreIASchema = z.object({
     id: z.string().trim().min(1).max(100),
     nome: z.string().trim().min(1).max(180),
     sistema: z.string().trim().min(1).max(180),
+    universo: z.enum(universosNarrativos),
+    edicao: z.enum(edicoesNarrativas),
     resumo: z.string().max(4000),
   }).strict(),
   sessao: z.object({
@@ -84,6 +90,15 @@ export const entradaTurnoMestreIASchema = z.object({
       message: "A lista de personagens jogadores contém IDs duplicados.",
     });
   }
+  value.contextoPublico.referenciasRegras.forEach((referencia, index) => {
+    if (referencia.universo !== value.campanha.universo || referencia.edicao !== value.campanha.edicao) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["contextoPublico", "referenciasRegras", index],
+        message: "A referência de regra não pertence ao universo e à edição desta campanha.",
+      });
+    }
+  });
   if (npcs.size !== value.contextoPublico.npcsDisponiveis.length) {
     ctx.addIssue({
       code: "custom",
@@ -171,6 +186,28 @@ export const saidaTurnoMestreIAJsonSchema = {
 
 export type EntradaTurnoMestreIA = z.infer<typeof entradaTurnoMestreIASchema>;
 export type SaidaTurnoMestreIA = z.infer<typeof saidaTurnoMestreIASchema>;
+
+/**
+ * Converte a recuperação do Acervo aplicado em referências do turno.
+ * A edição do item fica registrada como origem, enquanto "edicao" usa a
+ * edição canônica solicitada e já validada pelo recuperador.
+ */
+export function mapearReferenciasAcervo(
+  conhecimento: ResultadoConhecimentoAcervo,
+): z.infer<typeof entradaTurnoMestreIASchema>["contextoPublico"]["referenciasRegras"] {
+  return conhecimento.itens.map((item) => ({
+    livro: item.fonteLivro,
+    sistema: item.sistema,
+    edicao: conhecimento.edicaoSolicitada,
+    edicaoFonte: item.edicao,
+    universo: conhecimento.universo as (typeof universosNarrativos)[number],
+    versaoAplicada: item.versaoAplicada,
+    tipo: item.tipo,
+    chave: item.chave,
+    nome: item.nome,
+    definicao: JSON.stringify(item.definicao ?? {}).slice(0, 1800),
+  }));
+}
 
 const INSTRUCOES_MESTRE_IA = [
   "Você é o Mestre Mestre IA do MestreRPG, conduzindo uma sessão de RPG.",

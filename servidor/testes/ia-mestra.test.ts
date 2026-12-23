@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { entradaGeracaoSchema, saidaNarrativaSchema, validarSaidaNarrativa } from "../src/ia-mestra/contratos.js";
 import { ErroProvedorIA, gerarComModelo, lerConfigProvedor } from "../src/ia-mestra/provedor.js";
 import { lerItensSnapshotAcervo, recuperarConhecimentoAcervo } from "../src/ia-mestra/conhecimento.js";
+import { mapearReferenciasAcervo } from "../src/ia-mestra/runtime.js";
 import { entradaTurnoMestreIASchema, saidaTurnoMestreIASchema, validarSaidaTurnoMestreIA, gerarDecisaoTurnoMestreIA } from "../src/ia-mestra/runtime.js";
 
 const pedido = {
@@ -315,7 +316,7 @@ test("metadados incompletos usam título para identificar universo e edição se
 
 const entradaTurnoTeste = {
   modoOperacional: "mestre_ia" as const,
-  campanha: { id: "cmp-runtime", nome: "Noite Eterna", sistema: "Vampire: The Masquerade", resumo: "Uma disputa entre clãs ameaça a cidade." },
+  campanha: { id: "cmp-runtime", nome: "Noite Eterna", sistema: "Vampire: The Masquerade", universo: "vampire_the_masquerade" as const, edicao: "V20" as const, resumo: "Uma disputa entre clãs ameaça a cidade." },
   sessao: { id: "ses-runtime", numero: 1, nome: "A primeira noite", resumo: "Os personagens chegam à cidade." },
   mensagemJogador: {
     id: "msg-runtime", autorId: "usr-jogador", personagemId: "char-jogador",
@@ -328,7 +329,7 @@ const entradaTurnoTeste = {
     personagensJogadores: [{ id: "char-jogador", nome: "Ariadne", jogador: "Jogador" }],
     npcsDisponiveis: [{ id: "npc-arquivista", nome: "Helena", resumoPublico: "Arquivista que trabalha no prédio." }],
     referenciasRegras: [{
-      livro: "Vampire V20", sistema: "Vampire: The Masquerade", edicao: "V20",
+      livro: "Vampire V20", sistema: "Vampire: The Masquerade", edicao: "V20", edicaoFonte: "V20", universo: "vampire_the_masquerade" as const,
       versaoAplicada: 2, tipo: "habilidade", chave: "investigacao",
       nome: "Investigação", definicao: "Conhecimento aplicado à pesquisa de pistas.",
     }],
@@ -358,6 +359,31 @@ test("contrato do runtime separa modo operacional do tipo de geração narrativa
     ...entradaTurnoTeste, modoOperacional: "cena",
   }).success, false);
   assert.equal(saidaTurnoMestreIASchema.safeParse(saidaTurnoTeste).success, true);
+});
+
+test("runtime bloqueia mistura de edições e mapeia o snapshot do Acervo para o contexto do turno", () => {
+  const mixedEdition = structuredClone(entradaTurnoTeste);
+  mixedEdition.contextoPublico.referenciasRegras[0]!.edicao = "V5";
+  assert.equal(entradaTurnoMestreIASchema.safeParse(mixedEdition).success, false);
+
+  const knowledge = recuperarConhecimentoAcervo([
+    {
+      titulo: "Vampiro V20",
+      sistema: "Vampiro: A Máscara",
+      edicao: "V20 / 20th Anniversary",
+      versaoAplicada: 9,
+      snapshot: [{
+        kind: "disciplina", key: "auspicios", name: "Auspícios",
+        definition: { regra: "Regra do snapshot V20" },
+      }],
+    },
+  ], "vampire_the_masquerade", "V20", "Auspícios");
+  const mapped = mapearReferenciasAcervo(knowledge);
+  assert.equal(mapped.length, 1);
+  assert.equal(mapped[0]?.universo, "vampire_the_masquerade");
+  assert.equal(mapped[0]?.edicao, "V20");
+  assert.equal(mapped[0]?.edicaoFonte, "V20 / 20th Anniversary");
+  assert.equal(mapped[0]?.versaoAplicada, 9);
 });
 
 test("runtime rejeita diálogos de NPCs fora da sessão e testes para PCs não participantes", () => {
