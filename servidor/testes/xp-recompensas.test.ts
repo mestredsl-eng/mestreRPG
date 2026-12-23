@@ -65,14 +65,14 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 2, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
       objetivosAvancados: 1, objetivosConcluidos: 2,
-    }), { quantidade: 2, impactoTatico: 0, objetivos: 3, momentoCritico: 0 });
+    }), { quantidade: 2, impactoTatico: 0, objetivos: 3, momentoCritico: 0, controle: 0, suporte: 0 });
   });
 
   it("mantém compatibilidade com métricas históricas sem contador de ações livres", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1,
       movimentos: 1, danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
-    }), { quantidade: 3, impactoTatico: 0, objetivos: 0, momentoCritico: 0 });
+    }), { quantidade: 3, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 });
   });
 });
 
@@ -123,7 +123,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
   it("publica uma calibração inicial explícita e válida", () => {
     assert.equal(configuracaoXpRecompensaSchema.safeParse(CALIBRACAO_INICIAL_XP_RECOMPENSA).success, true);
     assert.deepEqual(CALIBRACAO_INICIAL_XP_RECOMPENSA.pesos, {
-      quantidade: 0.20, impactoTatico: 0.35, objetivos: 0.20,
+      quantidade: 0.16, impactoTatico: 0.28, objetivos: 0.16,
       momentoCritico: 0.08, controle: 0.10, suporte: 0.10, resultadoColetivo: 0.12,
     });
     assert.deepEqual(CALIBRACAO_INICIAL_XP_RECOMPENSA.bases, { boss: 100, mvp: 150, deus: 250 });
@@ -184,7 +184,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
       momentosCriticosConfirmados: 2,
-    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 2 });
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 2, controle: 0, suporte: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 0, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
@@ -220,7 +220,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       danoAplicado: 0,
       danoAbsorvido: 0,
       curaAplicada: 0,
-    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0 });
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0.5,
       defesasTentadas: 0,
@@ -304,7 +304,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
         tier: "boss",
         configuracao: {
           ...configuracao,
-          pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, resultadoColetivo: 0 },
+          pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
         },
         fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
         contribuicoes: [
