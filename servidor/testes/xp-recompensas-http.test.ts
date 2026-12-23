@@ -890,6 +890,9 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
     assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
     const evidencia = await evidenciaResp.json() as {
+      fatoresAutomaticosDisponiveis: boolean;
+      fatoresAutomaticosRodada: { rodada: number; dificuldade: number; risco: number }[];
+      motivoFatoresAutomaticos: string | null;
       evidencia: { acoesContadas: number };
       evidenciaPorRodada: {
         rodada: number; ataques: number; defesas: number; testesAcao: number;
@@ -920,6 +923,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       }[];
     };
     assert.equal(evidencia.evidencia.acoesContadas, 2);
+    assert.equal(evidencia.fatoresAutomaticosDisponiveis, true);
+    assert.equal(evidencia.motivoFatoresAutomaticos, null);
+    assert.equal(evidencia.fatoresAutomaticosRodada.length, 1);
+    assert.equal(evidencia.fatoresAutomaticosRodada[0].rodada, 1);
+    assert.ok([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(evidencia.fatoresAutomaticosRodada[0].dificuldade));
+    assert.ok([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(evidencia.fatoresAutomaticosRodada[0].risco));
     const participanteXp = evidencia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR);
     assert.deepEqual(participanteXp?.indicadoresAutomaticos, {
       quantidade: 3,
@@ -928,6 +937,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       momentoCritico: 1,
       controle: 0,
       suporte: 0,
+      resultadoColetivo: 0,
     });
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
@@ -1639,15 +1649,19 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     const evidencia = await evidenciaResp.json() as {
       avaliacaoXp: { snapshotsCompletos: boolean };
       evidencia: { completa: boolean };
+      fatoresAutomaticosDisponiveis: boolean;
+      fatoresAutomaticosRodada: { rodada: number; dificuldade: number; risco: number }[];
       participantes: Array<{
         membershipId: string;
         characterId: string;
         primeiraParticipacaoEm: string | null;
-        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number };
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
       }>;
     };
     assert.equal(evidencia.avaliacaoXp.snapshotsCompletos, true);
     assert.equal(evidencia.evidencia.completa, true);
+    assert.equal(evidencia.fatoresAutomaticosDisponiveis, true);
+    assert.equal(evidencia.fatoresAutomaticosRodada.length, 1);
     assert.deepEqual(
       evidencia.participantes.map((p) => [p.membershipId, p.characterId])
         .sort((a, b) => String(a[1]).localeCompare(String(b[1]))),
