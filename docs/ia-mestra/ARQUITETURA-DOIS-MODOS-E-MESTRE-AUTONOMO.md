@@ -106,7 +106,7 @@ Texto privado do Mestre nunca é misturado à mensagem pública. O consumidor de
 O LLM não recebe SQL, acesso livre ao banco, shell, fetch arbitrário nem ferramentas genéricas. A ponte expõe ações tipadas, allowlisted e idempotentes.
 
 - **Rolagens e testes:** o contexto fornece aliases opacos para capacidades numéricas elegíveis e visíveis ao dono da ficha. A IA só pode solicitar um teste público usando `personagemId`/`campoId` da allowlist. O servidor remapeia os aliases, revalida ficha, ownership, ACL, valor atual e regras, e cria um desafio D10 pendente na tabela `tests`. O pool é derivado no servidor; o modelo não informa dados, dificuldade, bônus ou resultado. A rolagem e sua resolução permanecem no fluxo oficial da Mesa. Resultados públicos retornam à fila da IA; testes privados e seus resultados não são suportados pelo loop autônomo nesta versão.
-- **Combate:** usar o motor de combate existente para iniciativa, turnos, ações e dano.
+- **Combate:** iniciativa, turnos, ações, testes, defesa e dano continuam no motor existente. Encontros podem ser vinculados opcionalmente a uma sessão da Mesa. Para encontros vinculados, ataques resolvidos geram um resumo público mínimo que retorna à fila narrativa somente quando a sessão está ativa e a autonomia está ativada. A projeção exclui a declaração espacial privada do Mestre, pools, dificuldades e detalhes internos do resolvedor. A integração atual cobre ataques; iniciativa, avanço de turno e outros eventos de combate ainda não são reingeridos.
 - **Vampiro:** reutilizar os serviços de Sangue, estado vampírico, geração, caixão/torpor e demais regras implementadas. Nenhum valor mecânico é inferido ou escrito diretamente pela IA.
 - **Fichas, HP, inventário, XP e economia:** somente por serviços de domínio com validação e trilha de auditoria.
 - **NPCs:** reutilizar perfis, simulação e `npc_memoria`. O conhecimento de cada NPC é limitado às fontes/canais que ele poderia conhecer.
@@ -161,7 +161,7 @@ A memória do narrador pode resumir e referenciar fatos, mas não substitui time
 - Testes mecânicos automatizados pelo runtime são públicos nesta versão; eventos de rolagem privados/secretos permanecem fora do prompt.
 - Toda saída do modelo é dado não confiável; validar Zod, limites, IDs, campanha, sessão e estado antes de publicar ou executar.
 - Proteger contra prompt injection em mensagens e material recuperado.
-- Limitar tokens, custo, frequência, concorrência, tempo de execução e tamanho de contexto; tornar o orçamento visível ao Mestre.
+- Limitar tokens, custo, frequência, concorrência, tempo de execução e tamanho de contexto; tornar o orçamento visível ao Mestre. A autonomia possui cota configurável por campanha/janela móvel de 60 minutos, reservada atomicamente antes da chamada externa; retries que reaproveitam a saída persistida não consomem nova chamada.
 - Chaves do provedor ficam apenas no ambiente privado do servidor.
 - Falha de modelo/provedor não altera o estado do jogo nem consome/repete comandos mecânicos.
 
@@ -189,8 +189,8 @@ A memória do narrador pode resumir e referenciar fatos, mas não substitui time
 4. **Concluído com limites:** contexto público + contexto reservado com opt-in individual, isolamento de notas e revogação.
 5. **Concluído:** fila durável, leases, backoff, controlador de sessão, intake idempotente e consumidor persistente.
 6. **Concluído:** publicação narrativa no chat existente, continuidade pública e reingestão de resultados de rolagens públicas.
-7. **Parcial:** ponte allowlisted cria testes D10 públicos pendentes; a rolagem usa o motor oficial. Integração de combate, efeitos de domínio e resultados privados ainda não está disponível.
-8. **Concluído em testes automatizados:** SQLite/HTTP, consumidor real com provedor mockado, retomada por lease, idempotência, notas reservadas, revogação, teste D10 pendente e retorno de rolagens públicas. A CI do HEAD final ainda precisa terminar.
-9. **Pendente externo:** smoke test do provedor real com credencial privada, sessão funcional completa com jogadores e revisão independente formal do mantenedor.
+7. **Parcial:** ponte allowlisted cria testes D10 públicos pendentes e reingere seus resultados públicos. Encontros possuem vínculo opcional com sessão; ataques resolvidos em encontros vinculados alimentam a fila por um resumo público mínimo. Iniciativa, avanço de turno, outras ações de combate e resultados privados ainda não retornam ao narrador.
+8. **Concluído em testes automatizados adicionados:** SQLite/HTTP, consumidor real com provedor mockado, retomada por lease, idempotência, notas reservadas, revogação, teste D10 pendente, resultados públicos de rolagem, limite de chamadas do provedor e isolamento do resumo de combate. A CI do HEAD final ainda precisa terminar.
+9. **Pendente externo:** smoke test do provedor real com credencial privada, homologação de campanha completa com jogadores e revisão independente formal do mantenedor.
 
-**Decisão atual:** não considerar a PR pronta para merge até CI verde no HEAD final, revisão independente aprovada, smoke test real e fechamento explícito das limitações de combate/resultados privados. O modo Ajudante continua disponível; a autonomia de sessão já funciona para o fluxo público coberto pelos testes, mas ainda não equivale a todos os recursos de um Mestre humano.
+**Decisão atual:** não fazer merge até CI verde no HEAD final, revisão independente formal e smoke test em ambiente privado. O loop narrativo público e os testes D10 públicos estão integrados; ataques em encontros vinculados também geram eventos narrativos públicos. Iniciativa/turnos e resultados privados/secretos ainda são limites conhecidos.
