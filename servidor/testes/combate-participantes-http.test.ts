@@ -474,6 +474,15 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(aplicado.ativos.length, 1);
     assert.equal(aplicado.ativos[0]?.targetCharacterId, CHAR_B);
     assert.equal(aplicado.ativos[0]?.expiresAtRoundExclusive, 3);
+    let encontroComSnapshot = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(encontroComSnapshot);
+    let snapshotsDeEfeito = (encontroComSnapshot.data as Record<string, unknown>).__xpEfeitosRodadas as {
+      rodada: number; ultimaSequencia: number; eventHash: string; ativos: unknown[];
+    }[];
+    assert.equal(snapshotsDeEfeito[0]?.ativos.length, 1,
+      "o snapshot da rodada atual é atualizado na mesma transação da aplicação");
+    assert.ok((snapshotsDeEfeito[0]?.ultimaSequencia ?? -1) >= 1);
 
     const replay = await requisicao("POST", pathEfeitos, aplicar);
     assert.equal(replay.status, 200, await replay.clone().text());
@@ -524,6 +533,14 @@ describe("combate — várias fichas de uma membership", () => {
     });
     assert.equal(remover.status, 200, await remover.clone().text());
     assert.equal((await remover.json() as { ativos: unknown[] }).ativos.length, 0);
+    encontroComSnapshot = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(encontroComSnapshot);
+    snapshotsDeEfeito = (encontroComSnapshot.data as Record<string, unknown>).__xpEfeitosRodadas as {
+      rodada: number; ultimaSequencia: number; eventHash: string; ativos: unknown[];
+    }[];
+    assert.equal(snapshotsDeEfeito[0]?.ativos.length, 0,
+      "a remoção também atualiza o retrato da rodada sem apagar a trilha");
 
     const acaoSuporte = adicionarAcaoD10({
       id: "efeito-expirar-suporte", categoria: "suporte", poderKey: "proteger",
@@ -547,6 +564,13 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(respostasConcorrentes.filter((x) => !x.replay).length, 1);
     assert.equal(respostasConcorrentes.filter((x) => x.replay).length, 1);
     assert.equal(respostasConcorrentes[0]!.ativos.length, 1);
+    encontroComSnapshot = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(encontroComSnapshot);
+    snapshotsDeEfeito = (encontroComSnapshot.data as Record<string, unknown>).__xpEfeitosRodadas as {
+      rodada: number; ultimaSequencia: number; eventHash: string; ativos: unknown[];
+    }[];
+    assert.equal(snapshotsDeEfeito[0]?.ativos.length, 1);
 
     const encontroPersistido = db.select().from(schema.combatEncounters)
       .where(eq(schema.combatEncounters.id, encontroId)).get();
