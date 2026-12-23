@@ -161,7 +161,7 @@ export function reservarChamadaProvedorTurnoMestreIA(input: {
   workerId: string;
   limite: number;
   agora?: Date;
-}): boolean {
+}): { reservada: boolean; retryAfterMs: number } {
   const agora = normalizarAgora(input.agora);
   const limite = Math.min(120, Math.max(1, Math.trunc(input.limite)));
   const inicioJanela = new Date(agora.getTime() - 60 * 60 * 1000);
@@ -176,12 +176,22 @@ export function reservarChamadaProvedorTurnoMestreIA(input: {
 
     const tentativasRecentes = tx.select({
       providerCallCount: iaMestreTurnJobs.providerCallCount,
+      lastProviderCallAt: iaMestreTurnJobs.lastProviderCallAt,
     }).from(iaMestreTurnJobs).where(and(
       eq(iaMestreTurnJobs.campaignId, job.campaignId),
       gte(iaMestreTurnJobs.lastProviderCallAt, inicioJanela),
     )).all();
     const utilizadas = tentativasRecentes.reduce((total, item) => total + item.providerCallCount, 0);
-    if (utilizadas >= limite) return false;
+    if (utilizadas >= limite) {
+      const maisAntiga = tentativasRecentes.reduce<Date | null>((maisAntiga, item) => {
+        const data = item.lastProviderCallAt;
+        return data && (!maisAntiga || data.getTime() < maisAntiga.getTime()) ? data : maisAntiga;
+      }, null);
+      const retryAfterMs = maisAntiga
+        ? Math.max(1_000, maisAntiga.getTime() + 60 * 60 * 1000 - agora.getTime() + 1_000)
+        : 60_000;
+      return { reservada: false, retryAfterMs: Math.min(60 * 60 * 1000, retryAfterMs) };
+    }
 
     const changed = tx.update(iaMestreTurnJobs).set({
       providerCallCount: job.providerCallCount + 1,
@@ -194,7 +204,7 @@ export function reservarChamadaProvedorTurnoMestreIA(input: {
       gt(iaMestreTurnJobs.leaseExpiresAt, agora),
     )).run();
     if (changed.changes !== 1) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
-    return true;
+    return { reservada: true, retryAfterMs: 0 };
   });
 }
 
