@@ -407,6 +407,27 @@ export function reconstruirEfeitosCombate(
  * eventos nem pilhas. Dois efeitos da mesma categoria sobre o mesmo alvo na
  * mesma rodada contam uma vez, impedindo farm por empilhamento redundante.
  */
+/** O pool TEST-1 limita a rolagem a 30 dados; efeitos respeitam o mesmo limite. */
+export const LIMITE_POOL_D10_EFEITOS = 30;
+
+export function aplicarModificadorEfeitosD10AoPool(
+  poolBase: number,
+  modificadorSolicitado: number,
+): { dadosFinais: number; modificadorAplicado: number } {
+  if (!Number.isSafeInteger(poolBase) || poolBase < 0 || poolBase > LIMITE_POOL_D10_EFEITOS
+    || !Number.isSafeInteger(modificadorSolicitado)) {
+    falhar("pool_modificador_d10_invalido");
+  }
+  const dadosFinais = Math.min(
+    LIMITE_POOL_D10_EFEITOS,
+    Math.max(0, poolBase + modificadorSolicitado),
+  );
+  return {
+    dadosFinais,
+    modificadorAplicado: dadosFinais - poolBase,
+  };
+}
+
 /**
  * Soma apenas modificadores D10 explícitos de efeitos ativos no personagem.
  * O chamador limita o resultado ao teto de dados do motor após somar o pool-base.
