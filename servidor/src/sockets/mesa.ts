@@ -2250,7 +2250,8 @@ function socket_handlers(
           campo: campoDoSkillRef(tRow.skillRef),
           acao: tRow.acao ?? null, acaoCategoria: tRow.acaoCategoria ?? null,
           dados: r.resultados, total: r.total, lados: tRow.diceSides, count: r.countFinal,
-          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade, d10: r.d10,
+          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade,
+          modificadorEfeitosDados: r.modificadorEfeitosDados, d10: r.d10,
           alvo: tRow.target, // só mestres recebem via filtro abaixo
           visibility: tRow.visibility, createdAt: agora,
         };
