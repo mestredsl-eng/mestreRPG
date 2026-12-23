@@ -153,6 +153,37 @@ function seed() {
     confianca: "certeza", adquiridoEm: now, desatualizadoEm: null, createdAt: now,
   }).run();
 
+  db.insert(schema.notes).values([
+    {
+      id: "note-master-private-ia", campaignId: CAMPAIGN, ownerId: MASTER, characterId: null,
+      kind: "mestre", category: "segredo", title: "A guardiã oculta",
+      content: "SEGREDO_CAMPANHA_MESTRE: a guardiã protege a passagem sob o teatro antigo.",
+      important: 1, visibility: "privada", recipients: null, status: "pendente",
+      createdAt: now, updatedAt: now,
+    },
+    {
+      id: "note-master-shared-ia", campaignId: CAMPAIGN, ownerId: MASTER2, characterId: null,
+      kind: "mestre", category: "plano", title: "O pacto esquecido",
+      content: "SEGREDO_COMPARTILHADO_MESTRES: o pacto foi firmado na noite do eclipse.",
+      important: 1, visibility: "mestre", recipients: null, status: "pendente",
+      createdAt: now, updatedAt: now,
+    },
+    {
+      id: "note-other-master-private-ia", campaignId: CAMPAIGN, ownerId: MASTER2, characterId: null,
+      kind: "mestre", category: "privado", title: "Nota individual alheia",
+      content: "SEGREDO_PRIVADO_OUTRO_MESTRE: esta anotação pertence somente ao segundo Mestre.",
+      important: 1, visibility: "privada", recipients: null, status: "pendente",
+      createdAt: now, updatedAt: now,
+    },
+    {
+      id: "note-player-private-ia", campaignId: CAMPAIGN, ownerId: PLAYER, characterId: "pc-ia-player",
+      kind: "diario", category: "diario", title: "Plano particular",
+      content: "PLANO_PRIVADO_JOGADOR: não pode entrar no contexto do narrador.",
+      important: 1, visibility: "privada", recipients: null, status: "pendente",
+      createdAt: now, updatedAt: now,
+    },
+  ]).run();
+
   db.insert(schema.chatMessages).values([
     { id: "msg-ia-public", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "texto", content: "FATO PÚBLICO: a testemunha chegou.", visibility: "publica", createdAt: new Date(now.getTime() - 3000) },
     { id: "msg-ia-action", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "acao", content: "AÇÃO PÚBLICA: examino a carta sobre a mesa.", visibility: "publica", speakerCharacterId: "pc-ia-player", speakerName: "Ariadne", createdAt: new Date(now.getTime() - 500) },
@@ -648,11 +679,30 @@ test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e h
   for (const segredo of [
     "SEGREDO DO MESTRE", "CONVERSA PRIVADA",
     "Uma cidade isolada e um segredo antigo.", "O grupo chegou à cidade.",
-    "SEGREDO_DO_NPC_PUBLICO", "npc-ia-main", "npc-ia-public",
-    "pc-ia-player", "usr-ia-player", "cmp-ia-main", "ses-ia-main",
+    "SEGREDO_DO_NPC_PUBLICO", "SEGREDO_CAMPANHA_MESTRE", "SEGREDO_COMPARTILHADO_MESTRES",
+    "SEGREDO_PRIVADO_OUTRO_MESTRE", "PLANO_PRIVADO_JOGADOR",
+    "npc-ia-main", "npc-ia-public", "pc-ia-player", "usr-ia-player", "cmp-ia-main", "ses-ia-main",
   ]) {
     assert.equal(serializado.includes(segredo), false, "o contexto público não pode conter: " + segredo);
   }
+
+  const contextoComOptIn = await montarContextoPublicoTurnoMestreIA(
+    CAMPAIGN, SESSION, "msg-ia-action",
+    {
+      universo: "vampire_the_masquerade",
+      edicao: "V20",
+      incluirContextoReservado: true,
+      usuarioConsentiuId: MASTER,
+    },
+  );
+  const notasReservadas = contextoComOptIn.entrada.contextoReservado.notasMestre;
+  assert.equal(notasReservadas.length, 2, "deve incluir a nota privada do Mestre que consentiu e notas compartilhadas com Mestres");
+  const reservadoSerializado = JSON.stringify(notasReservadas);
+  assert.ok(reservadoSerializado.includes("SEGREDO_CAMPANHA_MESTRE"));
+  assert.ok(reservadoSerializado.includes("SEGREDO_COMPARTILHADO_MESTRES"));
+  assert.equal(reservadoSerializado.includes("SEGREDO_PRIVADO_OUTRO_MESTRE"), false);
+  assert.equal(reservadoSerializado.includes("PLANO_PRIVADO_JOGADOR"), false);
+  assert.equal(reservadoSerializado.includes(MASTER), false, "identidades internas não podem ser enviadas ao provedor");
 });
 
 test("contexto público recusa mensagem privada, mensagem do Mestre e sessão de outra campanha", async () => {
@@ -693,8 +743,13 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     universo: "vampire_the_masquerade",
     edicao: "V20",
     consentimentoEnvioExterno: true,
+    consentimentoContextoReservado: true,
   });
   assert.equal(activated.status, 200, await activated.text());
+  const autonomiaPersistida = await request("GET", base + "/autonomia/" + sessionId);
+  const autonomiaJson = await autonomiaPersistida.json() as { configuracao: { reservedContextEnabled: boolean; reservedContextConsentBy: string | null } };
+  assert.equal(autonomiaJson.configuracao.reservedContextEnabled, true);
+  assert.equal(autonomiaJson.configuracao.reservedContextConsentBy, MASTER);
 
   const eventos: { evento: string; payload: unknown }[] = [];
   const io = {
