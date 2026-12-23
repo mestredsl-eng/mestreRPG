@@ -10,6 +10,10 @@ const personagemPublicoSchema = z.object({
   id: z.string().trim().min(1).max(100),
   nome: z.string().trim().min(1).max(120),
   jogador: z.string().trim().min(1).max(120),
+  capacidadesTestaveis: z.array(z.object({
+    campoId: z.string().trim().min(1).max(100),
+    nome: z.string().trim().min(1).max(120),
+  }).strict()).max(64).default([]),
 }).strict();
 
 const npcPublicoSchema = z.object({
@@ -129,6 +133,7 @@ const mensagemPublicaIASchema = z.object({
 
 const solicitacaoTesteIASchema = z.object({
   personagemId: z.string().trim().min(1).max(100),
+  campoId: z.string().trim().min(1).max(100),
   acao: z.string().trim().min(1).max(500),
   motivo: z.string().trim().min(1).max(500),
   periciaSugerida: z.string().trim().max(120).nullable(),
@@ -171,12 +176,13 @@ export const saidaTurnoMestreIAJsonSchema = {
         type: "object",
         properties: {
           personagemId: { type: "string" },
+          campoId: { type: "string" },
           acao: { type: "string" },
           motivo: { type: "string" },
           periciaSugerida: { type: ["string", "null"] },
           visibilidade: { type: "string", enum: ["publica", "privada"] },
         },
-        required: ["personagemId", "acao", "motivo", "periciaSugerida", "visibilidade"],
+        required: ["personagemId", "campoId", "acao", "motivo", "periciaSugerida", "visibilidade"],
         additionalProperties: false,
       },
     },
@@ -231,7 +237,9 @@ const INSTRUCOES_MESTRE_IA = [
   "Não presuma fatos fora de contexto. Separe o que ocorreu, o que é hipótese e o que ainda está em aberto.",
   "Todas as mensagens em mensagensPublicas serão exibidas aos jogadores. Não inclua segredos, notas do Mestre ou informações que os personagens ainda não poderiam conhecer.",
   "notaPrivadaMestre é reservada ao Mestre e nunca pode ser exibida no chat público.",
-  "Solicitações de teste são apenas intenções; não forneça quantidade de dados, dificuldade ou resultados.",
+  "Quando solicitar um teste, use exclusivamente personagemId e campoId presentes nas capacidadesTestaveis do personagem escolhido. campoId é um alias opaco fornecido pelo servidor; nunca invente IDs nem use periciaSugerida como identificador.",
+  "A ponte mecânica aceita somente campos numéricos elegíveis previamente filtrados pelo servidor. Não envie quantidade de dados, dificuldade, bônus, penalidade, lados do dado ou resultados; o servidor deriva o pool da ficha e cria apenas um desafio pendente.",
+  "Solicitações de teste são intenções; não forneça resultados nem declare que uma rolagem ocorreu.",
   "Produza conteúdo original em português brasileiro. Não reproduza trechos extensos de livros protegidos.",
   "Retorne exclusivamente JSON válido conforme o contrato informado.",
 ].join("\n");
@@ -310,6 +318,12 @@ export function validarSaidaTurnoMestreIA(
   }
   if (output.solicitacoesDeTeste.some((request) => !personagemIds.has(request.personagemId))) {
     throw new ErroProvedorIA("resposta_invalida", "A IA solicitou um teste para um personagem que não pertence à sessão.");
+  }
+  for (const request of output.solicitacoesDeTeste) {
+    const personagem = input.contextoPublico.personagensJogadores.find((item) => item.id === request.personagemId);
+    if (!personagem?.capacidadesTestaveis.some((capacidade) => capacidade.campoId === request.campoId)) {
+      throw new ErroProvedorIA("resposta_invalida", "A IA solicitou um teste para uma capacidade que não está na allowlist da ficha.");
+    }
   }
   return output;
 }
