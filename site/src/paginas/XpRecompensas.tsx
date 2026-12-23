@@ -509,7 +509,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               )}
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
               {proposta.avaliacao.origem === "automatica_parcial" ? (
-                <p className="meta">Avaliação parcialmente automática: quantidade, impacto tático, objetivos, momentos críticos e alvos confirmados de Controle/Suporte vêm de evidências do combate; resultado coletivo e dificuldade/risco continuam sob avaliação do Mestre. A proposta não altera saldo até aprovação.</p>
+                <p className="meta">Cálculo automático a partir de eventos e snapshots imutáveis: sete critérios de contribuição, dificuldade e risco por rodada. O Mestre ainda pode ajustar as parcelas, justificar e aprovar/rejeitar; nenhum XP é concedido antes da aprovação.</p>
               ) : (
                 <p className="meta">Avaliação histórica registrada como complemento do Mestre. A proposta não altera saldo até aprovação.</p>
               )}
