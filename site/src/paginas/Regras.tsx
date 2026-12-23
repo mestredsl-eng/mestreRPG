@@ -1420,7 +1420,7 @@ function ModalElemento({
                   <div className="grade-form">
                     <label>Categoria do efeito
                       <select value={form.efeitoCategoria}
-                        onChange={(e) => setForm({ ...form, efeitoCategoria: e.target.value })}>
+                        onChange={(e) => setForm({ ...form, efeitoCategoria: e.target.value as "buff" | "debuff" | "controle" | "suporte" })}>
                         <option value="buff">Buff</option>
                         <option value="debuff">Debuff</option>
                         <option value="controle">Controle</option>
@@ -1444,7 +1444,7 @@ function ModalElemento({
                     </label>
                     <label>Política de empilhamento
                       <select value={form.efeitoPolitica}
-                        onChange={(e) => setForm({ ...form, efeitoPolitica: e.target.value })}>
+                        onChange={(e) => setForm({ ...form, efeitoPolitica: e.target.value as "acumular" | "substituir" | "renovar" | "rejeitar" })}>
                         <option value="rejeitar">Rejeitar duplicata</option>
                         <option value="acumular">Acumular</option>
                         <option value="substituir">Substituir efeito ativo</option>
