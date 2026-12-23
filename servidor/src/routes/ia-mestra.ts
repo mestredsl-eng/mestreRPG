@@ -11,6 +11,7 @@ import { adquirirOperacaoCampanha } from "../lib/io.js";
 import { limiteUsuario } from "../lib/ratelimit.js";
 import { entradaGeracaoSchema, saidaNarrativaSchema } from "../ia-mestra/contratos.js";
 import { gerarPropostaNarrativa } from "../ia-mestra/orquestrador.js";
+import { saidaTurnoMestreIASchema } from "../ia-mestra/runtime.js";
 import { ErroContextoIA } from "../ia-mestra/contexto.js";
 import { ErroProvedorIA, lerConfigProvedor } from "../ia-mestra/provedor.js";
 import { validarConfiguracaoMestreIA } from "../ia-mestra/contexto-publico.js";
@@ -88,6 +89,7 @@ const autonomiaMestreIASchema = z.discriminatedUnion("acao", [
     universo: z.enum(["vampire_the_masquerade", "werewolf_the_apocalypse", "original"]),
     edicao: z.enum(["V3", "Revised", "V20", "V5", "W20", "W5", "original"]),
     consentimentoEnvioExterno: z.literal(true),
+    consentimentoContextoReservado: z.boolean().optional(),
   }).strict(),
   z.object({ acao: z.enum(["pausar", "retomar", "encerrar"]) }).strict(),
 ]);
@@ -102,6 +104,39 @@ iaMestraRouter.get("/autonomia/:sessionId", requirePapelAuth("mestre"), async (r
   const [configuracao] = await db.select().from(iaMestreSessionConfigs)
     .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).limit(1);
   res.json({ sessao, configuracao: configuracao ?? null });
+});
+
+iaMestraRouter.get("/autonomia/:sessionId/notas", requirePapelAuth("mestre"), async (req, res) => {
+  const [sessao] = await db.select({ id: sessions.id })
+    .from(sessions).where(and(
+      eq(sessions.id, req.params.sessionId),
+      eq(sessions.campaignId, req.params.campaignId),
+    )).limit(1);
+  if (!sessao) { res.status(404).json({ erro: "sessao_nao_encontrada" }); return; }
+
+  const jobs = await db.select({
+    id: iaMestreTurnJobs.id,
+    resultJson: iaMestreTurnJobs.resultJson,
+    completedAt: iaMestreTurnJobs.completedAt,
+  }).from(iaMestreTurnJobs).where(and(
+    eq(iaMestreTurnJobs.campaignId, req.params.campaignId),
+    eq(iaMestreTurnJobs.sessionId, sessao.id),
+    eq(iaMestreTurnJobs.status, "concluido"),
+  )).orderBy(desc(iaMestreTurnJobs.completedAt)).limit(40);
+
+  const notasPrivadas = jobs.flatMap((job) => {
+    const persisted = job.resultJson && typeof job.resultJson === "object"
+      ? job.resultJson as { output?: unknown }
+      : null;
+    const parsed = persisted ? saidaTurnoMestreIASchema.safeParse(persisted.output) : null;
+    const nota = parsed?.success ? parsed.data.notaPrivadaMestre : null;
+    return nota ? [{ turnoId: job.id, nota, criadaEm: job.completedAt }] : [];
+  });
+  await audit(req, "ia_mestra.consultar_notas_privadas", {
+    sessionId: sessao.id,
+    quantidade: notasPrivadas.length,
+  }, { campaignId: req.params.campaignId });
+  res.json({ notasPrivadas });
 });
 
 iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (req, res) => {
@@ -150,10 +185,15 @@ iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (
         if (!campanha) return { status: 404 as const, erro: "campanha_nao_encontrada" };
         try { validarConfiguracaoMestreIA(campanha.system, { universo: acao.universo, edicao: acao.edicao }); }
         catch { return { status: 409 as const, erro: "universo_edicao_incompativeis" }; }
+        const incluirContextoReservado = acao.consentimentoContextoReservado === true;
         const valoresAtualizacao = {
           campaignId: req.params.campaignId, status: "ativa",
           universe: acao.universo, edition: acao.edicao,
-          externalConsentAt: now, externalConsentBy: req.usuario!.id, updatedAt: now,
+          externalConsentAt: now, externalConsentBy: req.usuario!.id,
+          reservedContextEnabled: incluirContextoReservado,
+          reservedContextConsentAt: incluirContextoReservado ? now : null,
+          reservedContextConsentBy: incluirContextoReservado ? req.usuario!.id : null,
+          updatedAt: now,
         };
         tx.insert(iaMestreSessionConfigs).values({
           sessionId: sessao.id, ...valoresAtualizacao, createdAt: atual?.createdAt ?? now,
