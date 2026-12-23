@@ -179,6 +179,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(defensor?.defesasTentadas, 1, "a reação defensiva legítima ainda conta em quantidade");
     assert.deepEqual(calcularIndicadoresAutomaticosXp(defensor!), {
       quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+      controle: 0, suporte: 0, resultadoColetivo: 0,
     },
       "defesa legítima mantém contribuição mínima de quantidade sem pontuar o dano recebido");
     assert.equal(defensor?.danoRecebido, 0, "dano PvP não credita contribuição defensiva");
@@ -1054,7 +1055,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       acaoLivreValida({ requestId: "acao-livre:encontro-1:historica", impactoTaticoConfirmado: undefined }),
     ], contextoEncontroXp);
     const jogador = semImpacto.participantes.find((p) => p.characterId === "char-j1");
-    assert.equal(semImpacto.completa, true);
+    assert.equal(semImpacto.completa, false,
+      "sem ação com impacto confirmado, não existe evidência elegível para rateio");
+    assert.equal(semImpacto.motivoIncompleto, "nenhuma_resolucao");
     assert.equal(semImpacto.acoesContadas, 0);
     assert.equal(jogador?.acoesLivres, 0,
       "ações gratuitas sem confirmação explícita de impacto, inclusive históricas, não pontuam");
