@@ -240,6 +240,31 @@ function hashPayload(valor: unknown): string {
   return createHash("sha256").update(JSON.stringify(valor)).digest("hex");
 }
 
+/** Canonicaliza arrays que podem refletir a ordem de entrada do cliente/SQLite. */
+function hashResultadoCalculoXp(valor: unknown): string | null {
+  const calculo = objeto(valor);
+  if (!calculo || !Array.isArray(calculo.parcelas)
+    || !Array.isArray(calculo.personagensDescartadosPorMembership)) return null;
+  const parcelas = calculo.parcelas.map(objeto);
+  const descartados = calculo.personagensDescartadosPorMembership.map(objeto);
+  if (parcelas.some((item) => !item || typeof item.characterId !== "string")
+    || descartados.some((item) => !item
+      || typeof item.membershipId !== "string"
+      || typeof item.characterId !== "string"
+      || typeof item.selecionadoCharacterId !== "string")) return null;
+  parcelas.sort((a, b) => (a!.characterId as string).localeCompare(b!.characterId as string));
+  descartados.sort((a, b) =>
+    (a!.membershipId as string).localeCompare(b!.membershipId as string)
+    || (a!.characterId as string).localeCompare(b!.characterId as string)
+    || (a!.selecionadoCharacterId as string).localeCompare(b!.selecionadoCharacterId as string),
+  );
+  return hashPayload({
+    ...calculo,
+    parcelas,
+    personagensDescartadosPorMembership: descartados,
+  });
+}
+
 const cursorXpSchema = z.object({
   campo: z.enum(["createdAt", "updatedAt"]),
   timestamp: z.number().int().nonnegative().safe(),
@@ -1451,7 +1476,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           erro: e instanceof Error ? e.message : "Não foi possível revalidar a recompensa original.",
         } as const;
       }
-      if (hashPayload(calculoRevalidado) !== hashPayload(proposta.calculo)) {
+      const hashCalculoRevalidado = hashResultadoCalculoXp(calculoRevalidado);
+      const hashCalculoPersistido = hashResultadoCalculoXp(proposta.calculo);
+      if (!hashCalculoRevalidado || !hashCalculoPersistido
+        || hashCalculoRevalidado !== hashCalculoPersistido) {
         return {
           tipo: "falha", status: 409, codigo: "calculo_xp_divergente",
           erro: "O cálculo original da proposta diverge da fórmula versionada e dos eventos atuais; concessão bloqueada.",
