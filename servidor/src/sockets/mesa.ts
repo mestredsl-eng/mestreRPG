@@ -2442,6 +2442,16 @@ function socket_handlers(
               ? encontroXp.data as Record<string, unknown> : {};
             const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
             let acaoFinalXp: Record<string, unknown> | null = null;
+            let metadadosEfeitoXp: {
+              definicao: DefinicaoEfeitoCombate;
+              poderKey: string;
+              ruleSetId: string;
+              ruleSetFingerprint: string;
+              categoriaAcao: "controle" | "suporte";
+              sourceActorId: string;
+              sourceCharacterId: string;
+              alvos: Array<{ characterId: string; actorId: string; resistido: boolean }>;
+            } | null = null;
             const acoesAtualizadasXp = acoesXp.map((valor) => {
               if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
               const acaoXp = valor as Record<string, unknown>;
@@ -2453,9 +2463,9 @@ function socket_handlers(
                 acaoXp.categoria !== "objetivo"
                 || !["acerto", "acerto_critico"].includes(outcomeDecisao)
               )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
-              if (alvosEfeitoConfirmado.length > 0) {
-                const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
-                if (!["controle", "suporte"].includes(categoria)
+              if (alvosEfeitoTodos.length > 0) {
+                const categoriaAcao = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
+                if (!["controle", "suporte"].includes(categoriaAcao)
                   || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
                   throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
                 }
@@ -2465,9 +2475,9 @@ function socket_handlers(
                   isNpc: characters.isNpc,
                 }).from(characters).where(and(
                   eq(characters.campaignId, encontroXp.campaignId),
-                  inArray(characters.id, alvosEfeitoConfirmado),
+                  inArray(characters.id, alvosEfeitoTodos),
                 )).all();
-                if (ids.length !== alvosEfeitoConfirmado.length) {
+                if (ids.length !== alvosEfeitoTodos.length) {
                   throw new Error("alvo_efeito_fora_da_campanha");
                 }
                 const participantesSnapshot = Array.isArray(encontroXp.participantes)
@@ -2478,22 +2488,87 @@ function socket_handlers(
                   && !Array.isArray(dadosEncontroXp.__xpPersonagens)
                   ? dadosEncontroXp.__xpPersonagens as Record<string, unknown>
                   : {};
+                const atorIdPorAlvo = new Map<string, string>();
                 for (const alvo of ids) {
-                  const pertenceAoEncontro = participantesSnapshot.some((bruto) => {
+                  const participante = participantesSnapshot.find((bruto) => {
                     if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
-                    const participante = bruto as Record<string, unknown>;
+                    const item = bruto as Record<string, unknown>;
                     if (alvo.isNpc) {
-                      return participante.tipo === "npc"
-                        && participante.refId === alvo.id
-                        && participante.atorId === "npc:" + alvo.id;
+                      return item.tipo === "npc" && item.refId === alvo.id
+                        && item.atorId === "npc:" + alvo.id;
                     }
-                    return participante.tipo === "jogador"
-                      && participante.refId === alvo.membershipId
-                      && typeof participante.atorId === "string"
-                      && (participante.characterId === alvo.id
-                        || identidadesXp[participante.atorId] === alvo.id);
+                    return item.tipo === "jogador" && item.refId === alvo.membershipId
+                      && typeof item.atorId === "string"
+                      && (item.characterId === alvo.id || identidadesXp[item.atorId] === alvo.id);
                   });
-                  if (!pertenceAoEncontro) throw new Error("alvo_efeito_nao_participa_do_encontro");
+                  const atorId = participante && typeof participante.atorId === "string"
+                    ? participante.atorId : null;
+                  if (!atorId) throw new Error("alvo_efeito_nao_participa_do_encontro");
+                  atorIdPorAlvo.set(alvo.id, atorId);
+                }
+
+                if (parametrosEfeito) {
+                  const poderKey = typeof acaoXp.poderKey === "string" ? acaoXp.poderKey : "";
+                  const ruleSetIdRegistrado = typeof acaoXp.ruleSetId === "string" ? acaoXp.ruleSetId : "";
+                  const fingerprintRegistrada = typeof acaoXp.ruleSetFingerprint === "string"
+                    ? acaoXp.ruleSetFingerprint : "";
+                  if (!poderKey || !ruleSetIdRegistrado || !fingerprintRegistrada) {
+                    throw new Error("efeito_exige_poder_d10_com_ruleset_registrado");
+                  }
+                  const regrasEfeito = carregarRegrasSincrono(tx, atual.campaignId);
+                  if (!regrasEfeito || regrasEfeito.ruleSetId !== ruleSetIdRegistrado
+                    || impressaoDigitalRegras(regrasEfeito) !== fingerprintRegistrada) {
+                    throw new Error("ruleset_alterado_entre_rolagem_e_decisao");
+                  }
+                  const poder = regrasEfeito.elementos.get("poder:" + poderKey);
+                  const efeitoDoPoder = poder?.definition?.efeitoCombate;
+                  if (!poder || poder.ruleSetId !== regrasEfeito.ruleSetId
+                    || !validarDefinicaoEfeitoCombate(efeitoDoPoder)) {
+                    throw new Error("poder_sem_definicao_canonica_de_efeito");
+                  }
+                  const definicao: DefinicaoEfeitoCombate = {
+                    key: poderKey,
+                    categoria: efeitoDoPoder.categoria,
+                    unidade: efeitoDoPoder.unidade,
+                    magnitudesPermitidas: efeitoDoPoder.magnitudesPermitidas,
+                    duracaoMaximaRodadas: efeitoDoPoder.duracaoMaximaRodadas,
+                    politicaEmpilhamento: efeitoDoPoder.politicaEmpilhamento,
+                  };
+                  validarParametrosAplicacaoEfeito({
+                    definicao,
+                    effectKey: poderKey,
+                    categoria: definicao.categoria,
+                    unidade: definicao.unidade,
+                    magnitude: parametrosEfeito.magnitude,
+                    duracaoRodadas: parametrosEfeito.duracaoRodadas,
+                  });
+                  const sourceActorId = typeof acaoXp.atorId === "string" ? acaoXp.atorId : "";
+                  const sourceCharacterId = typeof acaoXp.characterId === "string" ? acaoXp.characterId : "";
+                  const fonteNoSnapshot = participantesSnapshot.some((bruto) => {
+                    if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
+                    const item = bruto as Record<string, unknown>;
+                    if (item.atorId !== sourceActorId) return false;
+                    if (item.tipo === "npc") return item.refId === sourceCharacterId;
+                    return item.tipo === "jogador"
+                      && (item.characterId === sourceCharacterId || identidadesXp[sourceActorId] === sourceCharacterId);
+                  });
+                  if (!sourceActorId || !sourceCharacterId || !fonteNoSnapshot) {
+                    throw new Error("origem_efeito_fora_do_snapshot");
+                  }
+                  metadadosEfeitoXp = {
+                    definicao,
+                    poderKey,
+                    ruleSetId: regrasEfeito.ruleSetId,
+                    ruleSetFingerprint: fingerprintRegistrada,
+                    categoriaAcao: categoriaAcao as "controle" | "suporte",
+                    sourceActorId,
+                    sourceCharacterId,
+                    alvos: alvosEfeitoTodos.map((characterId) => ({
+                      characterId,
+                      actorId: atorIdPorAlvo.get(characterId)!,
+                      resistido: alvosEfeitoResistido.includes(characterId),
+                    })),
+                  };
                 }
               }
               acaoFinalXp = {
