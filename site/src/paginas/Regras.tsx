@@ -1291,6 +1291,15 @@ function ModalElemento({
       if (form.efeitoModificadorD10 && form.efeitoUnidade.trim() !== "dados") {
         erros.push("Efeito: modificadores de D10 usam a unidade 'dados'.");
       }
+      if (form.efeitoModificadorD10 === "bonus_dados" && form.efeitoCategoria !== "buff") {
+        erros.push("Efeito: bônus de dados exige a categoria buff.");
+      }
+      if (form.efeitoModificadorD10 === "penalidade_dados" && form.efeitoCategoria !== "debuff") {
+        erros.push("Efeito: penalidade de dados exige a categoria debuff.");
+      }
+      if (form.efeitoModificadorD10 && magnitudes.some((valor) => !Number.isSafeInteger(valor) || valor <= 0)) {
+        erros.push("Efeito: bônus/penalidade de dados exige magnitudes inteiras positivas.");
+      }
       efeitoCombate = {
         categoria: form.efeitoCategoria as "buff" | "debuff" | "controle" | "suporte",
         unidade: form.efeitoUnidade.trim(),
