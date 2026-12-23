@@ -60,7 +60,6 @@ export interface EventoEfeitoAplicado extends EventoEfeitoBase {
   tipo: "efeito_aplicado";
   testId: string;
   encounterId: string;
-  sequenceAplicacao: number;
   sourceActorId: string;
   sourceCharacterId: string;
   targetActorId: string;
@@ -119,6 +118,7 @@ export interface EstadoEfeitoCombate {
   effectId: string;
   testId: string;
   encounterId: string;
+  sequenceAplicacao: number;
   sourceActorId: string;
   sourceCharacterId: string;
   targetActorId: string;
@@ -331,6 +331,7 @@ export function reconstruirEfeitosCombate(
         effectId: evento.effectId,
         testId: evento.testId,
         encounterId: evento.encounterId,
+        sequenceAplicacao: evento.sequence,
         sourceActorId: evento.sourceActorId,
         sourceCharacterId: evento.sourceCharacterId,
         targetActorId: evento.targetActorId,
