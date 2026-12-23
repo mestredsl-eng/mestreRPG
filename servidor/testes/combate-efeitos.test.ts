@@ -36,7 +36,7 @@ const aplicado = (
     targetCharacterId: "character-target",
     effectKey: d.key,
     ruleSetId: "ruleset-1",
-    ruleSetVersion: 3,
+    ruleSetFingerprint: "sha256:ruleset-v1",
     categoria: d.categoria,
     unidade: d.unidade,
     magnitude: 2,
@@ -163,7 +163,7 @@ test("resistência registra tentativa mas não cria duração nem XP", () => {
     targetCharacterId: "character-target",
     effectKey: "controle_raiz",
     ruleSetId: "ruleset-1",
-    ruleSetVersion: 3,
+    ruleSetFingerprint: "sha256:ruleset-v1",
     categoria: "controle",
     motivo: "Resistência confirmada pelo Mestre.",
   };
