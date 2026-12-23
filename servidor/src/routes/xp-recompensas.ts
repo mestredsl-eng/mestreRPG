@@ -1527,7 +1527,6 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         } as const;
       }
 
-      const metricasAtuais = evidenciaCombateAtual.participantes;
       const candidatosAtuais = candidatosIdentidadeAtuais;
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
