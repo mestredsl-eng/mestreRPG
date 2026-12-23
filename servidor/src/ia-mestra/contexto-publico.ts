@@ -174,10 +174,10 @@ export async function montarContextoPublicoTurnoMestreIA(
     if (!usuarioConsentiuId || !mestresAtivos.some((mestre) => mestre.userId === usuarioConsentiuId)) {
       throw new ErroContextoPublicoMestreIA(403, "consentimento_reservado_revogado", "O Mestre que autorizou o contexto reservado não está mais ativo na campanha.");
     }
-    const idsMestresAtivos = mestresAtivos.map((mestre) => mestre.userId);
+    // O opt-in vale somente para as anotações do próprio Mestre que o
+    // concedeu. Mesmo notas compartilhadas com outros Mestres não podem ser
+    // enviadas por consentimento de um terceiro.
     const notas = await db.select({
-      ownerId: notes.ownerId,
-      visibility: notes.visibility,
       titulo: notes.title,
       conteudo: notes.content,
       categoria: notes.category,
@@ -185,17 +185,9 @@ export async function montarContextoPublicoTurnoMestreIA(
       updatedAt: notes.updatedAt,
     }).from(notes).where(and(
       eq(notes.campaignId, campaignId),
+      eq(notes.ownerId, usuarioConsentiuId),
       eq(notes.kind, "mestre"),
-      or(
-        and(
-          eq(notes.ownerId, usuarioConsentiuId),
-          inArray(notes.visibility, ["mestre", "privada"]),
-        ),
-        and(
-          eq(notes.visibility, "mestre"),
-          inArray(notes.ownerId, idsMestresAtivos),
-        ),
-      ),
+      inArray(notes.visibility, ["mestre", "privada"]),
     )).orderBy(desc(notes.important), desc(notes.updatedAt)).limit(40);
 
     let restante = 10_000;
