@@ -1770,6 +1770,7 @@ export interface DefinicaoElemento {
     magnitudesPermitidas: number[];
     duracaoMaximaRodadas: number;
     politicaEmpilhamento: "acumular" | "substituir" | "renovar" | "rejeitar";
+    modificadorD10?: "bonus_dados" | "penalidade_dados";
   };
   /** Uso deste Poder só deve ser registrado no fluxo de teste D10. */
   exigeTeste?: boolean;
