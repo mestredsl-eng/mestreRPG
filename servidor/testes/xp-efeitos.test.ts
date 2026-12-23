@@ -238,6 +238,81 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(snapshots[2]?.ultimaSequencia, 12);
   });
 
+  it("soma rodadas sequenciais de efeitos substituídos sem duplicar magnitude simultânea", () => {
+    const anterior = baseEvento({
+      evento: "aplicado",
+      requestId: "efeito:replace-antigo-0001",
+      effectId: "33333333-3333-4333-8333-333333333333",
+      politicaAcumulo: "substituir",
+      magnitude: 5,
+      duracaoRodadas: 2,
+      expiresAtRoundExclusive: 3,
+    });
+    const removido = baseEvento({
+      evento: "removido",
+      requestId: "efeito:replace-removido-0002",
+      effectId: anterior.effectId,
+      politicaAcumulo: "substituir",
+      magnitude: 5,
+      duracaoRodadas: 2,
+      expiresAtRoundExclusive: 3,
+      rodada: 2,
+      motivo: "O Mestre substituiu o efeito no início desta rodada.",
+    });
+    const novo = baseEvento({
+      evento: "aplicado",
+      requestId: "efeito:replace-novo-0003",
+      effectId: "44444444-4444-4444-8444-444444444444",
+      politicaAcumulo: "substituir",
+      magnitude: 5,
+      duracaoRodadas: 2,
+      expiresAtRoundExclusive: 4,
+      rodada: 2,
+      em: "2026-12-22T12:02:00.000Z",
+      motivo: "O novo efeito substituiu a aplicação anterior.",
+    });
+    const resumo = resumirContribuicaoEfeitosXp([anterior, removido, novo], 3);
+    assert.deepEqual(resumo.get("char1"), { controle: 15, suporte: 0 },
+      "a rodada comum aos dois efeitos conta uma vez, mas as rodadas sequenciais são somadas");
+  });
+
+  it("soma stacks simultâneos na política acumular e rejeita definição alterada no mesmo encontro", () => {
+    const primeiro = baseEvento({
+      evento: "aplicado",
+      requestId: "efeito:stack-0001",
+      effectId: "55555555-5555-4555-8555-555555555555",
+      politicaAcumulo: "acumular",
+      magnitude: 2,
+      maxStacks: 2,
+    });
+    const segundo = baseEvento({
+      evento: "aplicado",
+      requestId: "efeito:stack-0002",
+      effectId: "66666666-6666-4666-8666-666666666666",
+      actionRequestId: "teste:encontro-1:teste-2",
+      politicaAcumulo: "acumular",
+      magnitude: 2,
+      maxStacks: 2,
+      motivo: "Segundo stack permitido pelo ruleset.",
+    });
+    const resumo = resumirContribuicaoEfeitosXp([primeiro, segundo], 2);
+    assert.deepEqual(resumo.get("char1"), { controle: 8, suporte: 0 },
+      "dois stacks de 2 pontos durante duas rodadas somam oito unidades");
+
+    const definicaoAlterada = baseEvento({
+      evento: "aplicado",
+      requestId: "efeito:stack-definicao-divergente",
+      effectId: "77777777-7777-4777-8777-777777777777",
+      actionRequestId: "teste:encontro-1:teste-3",
+      magnitude: 9,
+      politicaAcumulo: "acumular",
+      maxStacks: 2,
+      motivo: "Tentativa de alterar a magnitude no meio do encontro.",
+    });
+    assert.ok(projetarEfeitosXp([primeiro, definicaoAlterada], 2).invalidos
+      .includes("ruleset_efeito_alterado_no_meio_do_encontro"));
+  });
+
   it("rejeita replay com requestId duplicado e expiração antecipada", () => {
     const aplicado = baseEvento();
     const replay = baseEvento({
