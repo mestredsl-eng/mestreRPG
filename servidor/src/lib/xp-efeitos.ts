@@ -234,6 +234,8 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
   }
   const ativos = new Map<string, EfeitoAtivoXp>();
   const requests = new Set<string>();
+  const definicoesPorChave = new Map<string, string>();
+  const unidadesPorCategoria = new Map<string, string>();
   const invalidos: string[] = [];
   let ultimaRodada = 0;
   for (const bruto of eventos) {
@@ -243,6 +245,22 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     const evento = parsed.data;
+    const unidadeAnterior = unidadesPorCategoria.get(evento.categoria);
+    if (unidadeAnterior && unidadeAnterior !== evento.unidade) {
+      invalidos.push("catalogo_efeitos_unidade_incompativel");
+      continue;
+    }
+    unidadesPorCategoria.set(evento.categoria, evento.unidade);
+    const definicao = JSON.stringify([
+      evento.poderKey, evento.poderNome, evento.categoria, evento.magnitude,
+      evento.unidade, evento.duracaoRodadas, evento.politicaAcumulo, evento.maxStacks,
+    ]);
+    const definicaoAnterior = definicoesPorChave.get(evento.effectKey);
+    if (definicaoAnterior && definicaoAnterior !== definicao) {
+      invalidos.push("ruleset_efeito_alterado_no_meio_do_encontro");
+      continue;
+    }
+    definicoesPorChave.set(evento.effectKey, definicao);
     if (evento.rodada < ultimaRodada) {
       invalidos.push("evento_efeito_ordem_temporal_invalida");
       continue;
