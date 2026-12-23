@@ -712,7 +712,8 @@ try {
               : null;
             t("decisão D10 gravada append-only com sequência/requestId/hash", !!linhaAcao
               && Number.isSafeInteger(linhaAcao.sequence)
-              && linhaAcao.request_id === requestIdAcao
+              && typeof linhaAcao.request_id === "string" && linhaAcao.request_id.length > 0
+              && linhaAcao.request_id === acaoPersistida?.requestId
               && linhaAcao.payload_hash === hashAcao
               && acaoPersistida?.requestId === requestIdAcao
               && acaoPersistida?.testId === pedido.id,
@@ -729,7 +730,7 @@ try {
             const acoesDetalheD10 = leituraEncontroD10.json?.encontro?.data?.acoes;
             t("detalhe do encontro hidrata decisões D10 append-only para o Mestre",
               leituraEncontroD10.status === 200 && Array.isArray(acoesDetalheD10)
-                && acoesDetalheD10.some((item) => item?.requestId === requestIdAcao),
+                && acoesDetalheD10.some((item) => item?.testId === pedido.id),
               JSON.stringify(acoesDetalheD10).slice(-220));
             const leituraListaD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros`,
@@ -738,7 +739,7 @@ try {
               ?.find((item) => item.id === encontroId)?.data?.acoes;
             t("lista de encontros hidrata decisões D10 em lote",
               leituraListaD10.status === 200 && Array.isArray(acoesListaD10)
-                && acoesListaD10.some((item) => item?.requestId === requestIdAcao),
+                && acoesListaD10.some((item) => item?.testId === pedido.id),
               JSON.stringify(acoesListaD10).slice(-220));
 
             const evidenciaXp = await req(BASE, "GET",
@@ -754,7 +755,7 @@ try {
             const dbAdulterar = abrirDb(BANCO);
             try {
               dbAdulterar.prepare("update combat_encounter_actions set payload_hash='hash-forjado' where encounter_id=? and request_id=?")
-                .run(encontroId, requestIdAcao);
+                .run(encontroId, linhaAcao.request_id);
             } finally { dbAdulterar.close(); }
             const evidenciaAdulterada = await req(BASE, "GET",
               `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
