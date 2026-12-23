@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  aplicarModificadorEfeitosD10AoPool,
   calcularModificadorEfeitosD10,
   reconstruirEfeitosCombate,
   resumirEfeitosPorRodadaXp,
@@ -191,6 +192,25 @@ test("bloqueia duplicação quando a política não permite empilhamento", () =>
   assert.throws(
     () => reconstruirEfeitosCombate([primeiro, segundo], 1),
     /politica_empilhamento_violada/,
+  );
+});
+
+test("pool D10 limita bônus a 30 e penalidades a zero, registrando o delta efetivo", () => {
+  assert.deepEqual(aplicarModificadorEfeitosD10AoPool(28, 5), {
+    dadosFinais: 30,
+    modificadorAplicado: 2,
+  });
+  assert.deepEqual(aplicarModificadorEfeitosD10AoPool(2, -5), {
+    dadosFinais: 0,
+    modificadorAplicado: -2,
+  });
+  assert.deepEqual(aplicarModificadorEfeitosD10AoPool(30, 3), {
+    dadosFinais: 30,
+    modificadorAplicado: 0,
+  });
+  assert.throws(
+    () => aplicarModificadorEfeitosD10AoPool(31, 0),
+    /pool_modificador_d10_invalido/,
   );
 });
 
