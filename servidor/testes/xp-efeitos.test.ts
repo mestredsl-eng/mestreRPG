@@ -132,6 +132,23 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.deepEqual(resumo.get("char1"), { controle: 8, suporte: 0 });
   });
 
+  it("rejeita renovação que não estende a expiração existente", () => {
+    const aplicado = baseEvento();
+    const renovadoSemExtensao = baseEvento({
+      evento: "renovado",
+      requestId: "efeito:request-sem-extensao",
+      solicitacaoHash: "e".repeat(64),
+      rodada: 1,
+      expiresAtRoundExclusive: aplicado.expiresAtRoundExclusive,
+      em: "2026-12-22T12:00:30.000Z",
+      motivo: "Tentativa de renovar sem estender a duração.",
+    });
+    const estado = projetarEfeitosXp([aplicado, renovadoSemExtensao], 1);
+    assert.ok(estado.invalidos.includes("renovacao_efeito_invalida"));
+    assert.throws(() => resumirContribuicaoEfeitosXp([aplicado, renovadoSemExtensao], 2),
+      /renovacao_efeito_invalida/);
+  });
+
   it("conta somente rodadas ativas até remoção; resistência não gera contribuição", () => {
     const aplicado = baseEvento();
     const removido = baseEvento({
