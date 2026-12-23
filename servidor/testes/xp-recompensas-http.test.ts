@@ -730,7 +730,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       requestId: "proposta-xp-objetivo-forjado",
       contribuicoes: payloadProposta.contribuicoes.map((entrada) => ({
         ...entrada,
-        valores: { ...entrada.valores, objetivos: 10, momentoCritico: 10 },
+        valores: { ...entrada.valores, objetivos: 10, momentoCritico: 10, controle: 10, suporte: 10 },
       })),
     });
     assert.equal(clienteTentaDefinirCriteriosAutomaticos.status, 400,
@@ -957,7 +957,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       requestId: "proposta-xp-http-adulterada",
       contribuicoes: [{
         ...payloadProposta.contribuicoes[0],
-        valores: { ...payloadProposta.contribuicoes[0].valores, quantidade: 999, impactoTatico: 999 },
+        valores: { ...payloadProposta.contribuicoes[0].valores, quantidade: 999, impactoTatico: 999, objetivos: 999, momentoCritico: 999, controle: 999, suporte: 999 },
       }],
     };
     const tentativaAdulterada = await requisicao("POST", base + "/propostas", payloadAdulterado);
@@ -1147,7 +1147,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         status: string;
         avaliacao: {
           origem: string;
-          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number }>;
+          indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number }>;
           acoesObjetivoComSucesso: Record<string, number>;
           janelaEvidencia: { inicio: string; fim: string; rodadas: number };
           hashEvidenciaCombate: string;
@@ -1167,6 +1167,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       impactoTatico: 30,
       objetivos: 1,
       momentoCritico: 1,
+      controle: 0,
+      suporte: 0,
     });
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
     assert.equal(criada.proposta.calculo.totalXp, 100);
@@ -1651,7 +1653,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       evidencia.participantes.map((p) => p.indicadoresAutomaticos),
       [
         { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 },
-        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0 },
+        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 },
       ],
     );
 
