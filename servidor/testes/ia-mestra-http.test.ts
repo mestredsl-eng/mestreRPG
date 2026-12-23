@@ -594,8 +594,19 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
   }
 });
 
-test("contexto público do Mestre IA usa apenas mensagens públicas e aliases efêmeros", async () => {
+test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e histórico até a origem", async () => {
   const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
+  const futura = "MENSAGEM_POSTERIOR_A_ORIGEM_NAO_PODE_ENTRAR";
+  db.insert(schema.chatMessages).values({
+    id: "msg-ia-after-origin",
+    campaignId: CAMPAIGN,
+    sessionId: SESSION,
+    authorId: PLAYER,
+    kind: "texto",
+    content: futura,
+    visibility: "publica",
+    createdAt: new Date(Date.now() + 60_000),
+  }).run();
   const contexto = await montarContextoPublicoTurnoMestreIA(
     CAMPAIGN, SESSION, "msg-ia-action",
     { universo: "vampire_the_masquerade", edicao: "V20" },
@@ -621,6 +632,8 @@ test("contexto público do Mestre IA usa apenas mensagens públicas e aliases ef
   assert.equal(entrada.contextoPublico.npcsDisponiveis[0]?.resumoPublico, "");
   assert.ok(entrada.contextoPublico.historico.some((item) => item.conteudo.includes("FATO PÚBLICO")));
   assert.equal(entrada.contextoPublico.historico.some((item) => item.conteudo.includes("AÇÃO PÚBLICA")), false);
+  assert.equal(serializado.includes(futura), false, "mensagens posteriores não podem alterar o contexto de um turno anterior");
+  db.delete(schema.chatMessages).where((await import("drizzle-orm")).eq(schema.chatMessages.id, "msg-ia-after-origin")).run();
 
   assert.ok(entrada.contextoPublico.referenciasRegras.some((item) => item.edicao === "V20"));
   assert.equal(entrada.contextoPublico.referenciasRegras.some((item) => item.edicao === "V5"), false);
