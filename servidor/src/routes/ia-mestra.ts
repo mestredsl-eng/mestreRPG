@@ -140,6 +140,10 @@ iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (
       const atual = tx.select().from(iaMestreSessionConfigs)
         .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).get();
 
+      if (atual?.status === "encerrada") {
+        return { status: 409 as const, erro: "autonomia_encerrada" };
+      }
+
       if (acao.acao === "ativar") {
         const campanha = tx.select({ system: campaigns.system }).from(campaigns)
           .where(eq(campaigns.id, req.params.campaignId)).get();
@@ -160,7 +164,6 @@ iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (
       }
 
       if (!atual) return { status: 404 as const, erro: "autonomia_nao_configurada" };
-      if (atual.status === "encerrada") return { status: 409 as const, erro: "autonomia_encerrada" };
       if (acao.acao === "pausar") {
         if (atual.status !== "ativa") return { status: 409 as const, erro: "autonomia_nao_ativa" };
         tx.update(iaMestreSessionConfigs).set({ status: "pausada", updatedAt: now })

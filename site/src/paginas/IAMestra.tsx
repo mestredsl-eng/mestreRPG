@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type IAMestraItem, type IAMestraGeracao } from "../api";
+import { api, type IAMestraAutonomiaConfig, type IAMestraItem, type IAMestraGeracao, type Sessao } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 
 const MODOS: { value: IAMestraGeracao["mode"]; label: string }[] = [
@@ -22,6 +22,12 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   const [mode, setMode] = useState<IAMestraGeracao["mode"]>("enredo");
   const [prompt, setPrompt] = useState("");
   const [sessionId, setSessionId] = useState("");
+  const [sessoes, setSessoes] = useState<Sessao[]>([]);
+  const [autonomia, setAutonomia] = useState<IAMestraAutonomiaConfig | null>(null);
+  const [consentimentoAutonomia, setConsentimentoAutonomia] = useState(false);
+  const [carregandoAutonomia, setCarregandoAutonomia] = useState(false);
+  const [operandoAutonomia, setOperandoAutonomia] = useState(false);
+  const [erroAutonomia, setErroAutonomia] = useState<string | null>(null);
   const [characterId, setCharacterId] = useState("");
   const [npcKnowledgeFactsText, setNpcKnowledgeFactsText] = useState("");
   const [universe, setUniverse] = useState<IAMestraGeracao["universe"]>("original");
@@ -37,6 +43,10 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const selected = useMemo(() => items.find((item) => item.id === selectedId) ?? null, [items, selectedId]);
+  const sessaoSelecionada = useMemo(
+    () => sessoes.find((sessao) => sessao.id === sessionId) ?? null,
+    [sessoes, sessionId],
+  );
 
   const carregar = useCallback(async () => {
     try {
@@ -49,6 +59,65 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
     }
   }, [campaignId]);
   useEffect(() => { void carregar(); }, [carregar]);
+
+  const carregarSessoes = useCallback(async () => {
+    try {
+      const resposta = await api.listarSessoes(campaignId);
+      setSessoes(resposta.sessoes);
+      setSessionId((atual) => {
+        if (atual && resposta.sessoes.some((sessao) => sessao.id === atual)) return atual;
+        return resposta.sessoes.find((sessao) => sessao.status === "ativa")?.id
+          ?? resposta.sessoes.find((sessao) => sessao.status === "pausada")?.id
+          ?? "";
+      });
+    } catch (e) {
+      setErroAutonomia(e instanceof Error ? e.message : "Não foi possível carregar as sessões.");
+    }
+  }, [campaignId]);
+  useEffect(() => { void carregarSessoes(); }, [carregarSessoes]);
+
+  const carregarAutonomia = useCallback(async () => {
+    if (!sessionId) { setAutonomia(null); setErroAutonomia(null); return; }
+    setCarregandoAutonomia(true);
+    setErroAutonomia(null);
+    try {
+      const resposta = await api.iaMestraObterAutonomia(campaignId, sessionId);
+      setAutonomia(resposta.configuracao);
+    } catch (e) {
+      setErroAutonomia(e instanceof Error ? e.message : "Não foi possível consultar a autonomia.");
+      setAutonomia(null);
+    } finally {
+      setCarregandoAutonomia(false);
+    }
+  }, [campaignId, sessionId]);
+  useEffect(() => { void carregarAutonomia(); }, [carregarAutonomia]);
+
+  const executarAutonomia = async (acao: "ativar" | "pausar" | "retomar" | "encerrar") => {
+    if (!sessionId || operandoAutonomia) return;
+    if (acao === "ativar" && !consentimentoAutonomia) return;
+    setOperandoAutonomia(true);
+    setErroAutonomia(null);
+    setNotice(null);
+    try {
+      const dados = acao === "ativar"
+        ? { acao, universo: universe, edicao: edition, consentimentoEnvioExterno: true as const }
+        : { acao };
+      await api.iaMestraAtualizarAutonomia(campaignId, sessionId, dados);
+      setConsentimentoAutonomia(false);
+      await carregarAutonomia();
+      await carregarSessoes();
+      setNotice(
+        acao === "ativar" ? "Mestre IA ativado para esta sessão. Somente mensagens públicas de jogadores ativos entram na fila."
+          : acao === "pausar" ? "Mestre IA pausado. Eventos pendentes serão preservados para retomada."
+            : acao === "retomar" ? "Mestre IA retomado. A fila continuará pela ordem da sessão."
+              : "Mestre IA encerrado. Os jobs pendentes foram cancelados.",
+      );
+    } catch (e) {
+      setErroAutonomia(e instanceof Error ? e.message : "Não foi possível alterar a autonomia.");
+    } finally {
+      setOperandoAutonomia(false);
+    }
+  };
   useEffect(() => {
     if (!selected) { setTitle(""); setContent(""); return; }
     setTitle(selected.title);
@@ -111,6 +180,52 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
         <p><strong>Controle de cânone:</strong> toda saída nasce como rascunho. A IA não controla personagens de jogadores, não rola dados e não altera fichas, regras, mapas, economia ou estado do jogo.</p>
       </section>
       <section className="cartao">
+        <h3>Mestre IA autônomo</h3>
+        <p className="meta">Ative a condução autônoma somente para uma sessão específica. A IA responde a mensagens públicas de jogadores ativos; mensagens privadas não entram na fila. A IA não controla fichas nem executa rolagens.</p>
+        <label>Sessão do narrador autônomo
+          <select value={sessionId} onChange={(event) => setSessionId(event.target.value)}>
+            <option value="">Selecione uma sessão</option>
+            {sessoes.map((sessao) => (
+              <option key={sessao.id} value={sessao.id} disabled={sessao.status === "encerrada"}>
+                Sessão #{sessao.number} · {sessao.name || "Sem nome"} · {sessao.status}
+              </option>
+            ))}
+          </select>
+        </label>
+        {!sessionId && <p className="meta">Selecione uma sessão ativa para configurar o narrador.</p>}
+        {sessionId && (
+          <>
+            <p role="status">
+              Estado da sessão: <strong>{sessaoSelecionada?.status ?? "carregando"}</strong>
+              {" · "}
+              Estado do Mestre IA: <strong>{carregandoAutonomia ? "consultando..." : autonomia?.status ?? "desativado"}</strong>
+            </p>
+            {autonomia?.status === "ativa" && <div className="linha">
+              <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("pausar")}>Pausar IA Mestra</button>
+              <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("encerrar")}>Encerrar autonomia</button>
+            </div>}
+            {autonomia?.status === "pausada" && <div className="linha">
+              <button type="button" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("retomar")}>Retomar IA Mestra</button>
+              <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("encerrar")}>Encerrar autonomia</button>
+            </div>}
+            {(!autonomia || autonomia.status === "encerrada") && <div className="formulario">
+              {autonomia?.status === "encerrada"
+                ? <p className="meta">A autonomia desta sessão foi encerrada e não pode ser reativada.</p>
+                : <>
+                    <label className="linha">
+                      <input type="checkbox" checked={consentimentoAutonomia} onChange={(event) => setConsentimentoAutonomia(event.target.checked)} />
+                      Autorizo explicitamente o envio das mensagens públicas e do contexto permitido desta sessão ao provedor de IA configurado.
+                    </label>
+                    <button type="button" disabled={operandoAutonomia || carregandoAutonomia || !consentimentoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("ativar")}>
+                      {operandoAutonomia ? "Ativando..." : "Ativar Mestre IA nesta sessão"}
+                    </button>
+                  </>}
+            </div>}
+          </>
+        )}
+        {erroAutonomia && <p role="alert" className="erro">{erroAutonomia}</p>}
+      </section>
+      <section className="cartao">
         <h3>Nova proposta narrativa</h3>
         <form className="formulario" onSubmit={gerar}>
           <label>Tipo de criação
@@ -143,7 +258,16 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
             </select>
           </label>
           <label>Tom narrativo<input value={tone} onChange={(event) => setTone(event.target.value)} maxLength={80} /></label>
-          <label>ID da sessão (opcional; deve pertencer a esta campanha)<input value={sessionId} onChange={(event) => setSessionId(event.target.value)} maxLength={100} /></label>
+          <label>Sessão vinculada (opcional)
+            <select value={sessionId} onChange={(event) => setSessionId(event.target.value)}>
+              <option value="">Sem sessão vinculada</option>
+              {sessoes.filter((sessao) => sessao.status !== "encerrada").map((sessao) => (
+                <option key={sessao.id} value={sessao.id}>
+                  Sessão #{sessao.number} · {sessao.name || "Sem nome"} · {sessao.status}
+                </option>
+              ))}
+            </select>
+          </label>
           {mode === "npc" && <>
             <label>ID do NPC desta campanha<input value={characterId} onChange={(event) => setCharacterId(event.target.value)} maxLength={100} required /></label>
             <label>Fatos que este NPC sabe (um por linha; somente fatos já confirmados)

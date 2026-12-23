@@ -566,6 +566,29 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
       eq(schema.iaMestreTurnJobs.id, job.id),
     ).limit(1);
     assert.equal(final.status, "concluido");
+
+    const segundaOrigemId = "00000000-0000-4000-8000-000000000096";
+    await registrarChat(io, { ...chat, clientId: segundaOrigemId, content: "A última mensagem antes do encerramento." });
+    const [jobPendente] = await db.select().from(schema.iaMestreTurnJobs).where(
+      eq(schema.iaMestreTurnJobs.sourceMessageId, segundaOrigemId),
+    ).limit(1);
+    assert.ok(jobPendente);
+    assert.equal(jobPendente.status, "pendente");
+
+    const encerrada = await request("POST", base + "/autonomia/" + SESSION, { acao: "encerrar" });
+    assert.equal(encerrada.status, 200);
+    const [jobCancelado] = await db.select().from(schema.iaMestreTurnJobs).where(
+      eq(schema.iaMestreTurnJobs.id, jobPendente.id),
+    ).limit(1);
+    assert.equal(jobCancelado.status, "cancelado");
+
+    const reativacao = await request("POST", base + "/autonomia/" + SESSION, {
+      acao: "ativar",
+      universo: "vampire_the_masquerade",
+      edicao: "V20",
+      consentimentoEnvioExterno: true,
+    });
+    assert.equal(reativacao.status, 409, "autonomia encerrada não pode ser reativada na mesma sessão");
   } finally {
     await new Promise<void>((resolveClose) => io.close(() => resolveClose()));
   }

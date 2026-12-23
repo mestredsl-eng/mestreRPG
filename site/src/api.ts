@@ -149,10 +149,38 @@ export interface IAMestraGeracao {
   edition: "V3" | "Revised" | "V20" | "V5" | "W20" | "W5" | "original";
   tone?: string; consent: true;
 }
+
+export type IAMestraAutonomiaAcao = "ativar" | "pausar" | "retomar" | "encerrar";
+export interface IAMestraAutonomiaConfig {
+  sessionId: string;
+  campaignId: string;
+  status: "ativa" | "pausada" | "encerrada";
+  universe: IAMestraGeracao["universe"];
+  edition: IAMestraGeracao["edition"];
+  externalConsentAt: string;
+  externalConsentBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface IAMestraAutonomia {
+  sessao: { id: string; status: string };
+  configuracao: IAMestraAutonomiaConfig | null;
+}
 export const api = {
   health: () => requisicao<HealthStatus>("/health"),
   iaMestraListar: (campaignId: string) =>
     requisicao<{ itens: IAMestraItem[] }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra`),
+  iaMestraObterAutonomia: (campaignId: string, sessionId: string) =>
+    requisicao<IAMestraAutonomia>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`),
+  iaMestraAtualizarAutonomia: (
+    campaignId: string,
+    sessionId: string,
+    dados: { acao: "ativar"; universo: IAMestraGeracao["universe"]; edicao: IAMestraGeracao["edition"]; consentimentoEnvioExterno: true }
+      | { acao: "pausar" | "retomar" | "encerrar" },
+  ) => requisicao<{ ok: boolean; estado: "ativa" | "pausada" | "encerrada" }>(
+    `/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`,
+    { method: "POST", body: JSON.stringify(dados) },
+  ),
   iaMestraGerar: (campaignId: string, dados: IAMestraGeracao) =>
     requisicao<{ item: IAMestraItem }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/gerar`, { method: "POST", body: JSON.stringify(dados) }),
   iaMestraEditar: (campaignId: string, itemId: string, dados: { title: string; content: string }) =>
