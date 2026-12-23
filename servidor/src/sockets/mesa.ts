@@ -96,16 +96,17 @@ function calcularModificadorEfeitosD10NaTx(
   for (const estado of estados) {
     if (estado.estado !== "ativo" || estado.targetCharacterId !== characterId
       || encontro.rodada > estado.expiraAposRodada || !estado.modificadorD10) continue;
-    const alvoNoSnapshot = participantes.some((bruto) => {
+    const identidadeNoSnapshot = (atorId: string, fichaId: string) => participantes.some((bruto) => {
       if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
       if (bruto.tipo === "npc") {
-        return bruto.refId === characterId && bruto.atorId === estado.targetActorId
-          && estado.targetActorId === "npc:" + characterId;
+        return bruto.refId === fichaId && bruto.atorId === atorId && atorId === "npc:" + fichaId;
       }
-      return bruto.tipo === "jogador" && bruto.characterId === characterId
-        && bruto.atorId === estado.targetActorId;
+      return bruto.tipo === "jogador" && bruto.characterId === fichaId && bruto.atorId === atorId;
     });
-    if (!alvoNoSnapshot) throw new Error("efeito_d10_alvo_fora_do_snapshot");
+    if (!identidadeNoSnapshot(estado.targetActorId, estado.targetCharacterId)
+      || !identidadeNoSnapshot(estado.sourceActorId, estado.sourceCharacterId)) {
+      throw new Error("efeito_d10_identidade_fora_do_snapshot");
+    }
   }
   return calcularModificadorEfeitosD10(estados, characterId, encontro.rodada);
 }
