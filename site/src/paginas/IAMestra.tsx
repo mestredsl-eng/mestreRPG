@@ -24,6 +24,11 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   const [sessionId, setSessionId] = useState("");
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
   const [autonomia, setAutonomia] = useState<IAMestraAutonomiaConfig | null>(null);
+  const [usoAutonomia, setUsoAutonomia] = useState<{
+    turnosConsumidosUltimaHora: number;
+    jobsPendentes: number;
+    limiteTurnosHora: number;
+  } | null>(null);
   const [consentimentoAutonomia, setConsentimentoAutonomia] = useState(false);
   const [consentimentoContextoReservado, setConsentimentoContextoReservado] = useState(false);
   const [notasPrivadas, setNotasPrivadas] = useState<{ turnoId: string; nota: string; criadaEm: string | null }[]>([]);
@@ -79,15 +84,17 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   useEffect(() => { void carregarSessoes(); }, [carregarSessoes]);
 
   const carregarAutonomia = useCallback(async () => {
-    if (!sessionId) { setAutonomia(null); setErroAutonomia(null); return; }
+    if (!sessionId) { setAutonomia(null); setUsoAutonomia(null); setErroAutonomia(null); return; }
     setCarregandoAutonomia(true);
     setErroAutonomia(null);
     try {
       const resposta = await api.iaMestraObterAutonomia(campaignId, sessionId);
       setAutonomia(resposta.configuracao);
+      setUsoAutonomia(resposta.uso);
     } catch (e) {
       setErroAutonomia(e instanceof Error ? e.message : "Não foi possível consultar a autonomia.");
       setAutonomia(null);
+      setUsoAutonomia(null);
     } finally {
       setCarregandoAutonomia(false);
     }
@@ -196,12 +203,12 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
     <div className="pagina-ia-mestra">
       <section className="cartao">
         <h2>IA Mestra Narrativa</h2>
-        <p className="meta">Copiloto privado do Mestre para preparar campanhas, cenas, NPCs, pistas, consequências e desfechos. Sistema da campanha: {campaignSystem || "não especificado"}.</p>
-        <p><strong>Controle de cânone:</strong> toda saída nasce como rascunho. A IA não controla personagens de jogadores, não rola dados e não altera fichas, regras, mapas, economia ou estado do jogo.</p>
+        <p className="meta">Dois modos independentes: Ajudante de Mestre, que prepara materiais privados para revisão, e Mestre Mestre IA, que conduz a narrativa de uma sessão ativada pelo Mestre. Sistema da campanha: {campaignSystem || "não especificado"}.</p>
+        <p><strong>Autoridade mecânica:</strong> o servidor e os motores do jogo controlam fichas, rolagens, combate e estado. A IA pode solicitar testes públicos D10 allowlisted, mas só cria um desafio pendente; não rola dados nem decide resultados.</p>
       </section>
       <section className="cartao">
         <h3>Mestre IA autônomo</h3>
-        <p className="meta">Ative a condução autônoma somente para uma sessão específica. A IA responde a mensagens públicas de jogadores ativos; mensagens privadas não entram na fila. A IA não controla fichas nem executa rolagens.</p>
+        <p className="meta">Ative a condução autônoma somente para uma sessão específica. Mensagens públicas de jogadores e resultados públicos de rolagens entram na fila. Conteúdo privado e resultados secretos não são enviados ao provedor. Testes solicitados pela IA criam desafios D10 públicos pendentes; a rolagem continua com o motor oficial.</p>
         <label>Sessão do narrador autônomo
           <select value={sessionId} onChange={(event) => setSessionId(event.target.value)}>
             <option value="">Selecione uma sessão</option>
@@ -220,6 +227,13 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
               {" · "}
               Estado do Mestre IA: <strong>{carregandoAutonomia ? "consultando..." : autonomia?.status ?? "desativado"}</strong>
             </p>
+            {autonomia?.status === "ativa" && usoAutonomia && <p className="meta" role="status">
+              Orçamento nesta campanha: <strong>{usoAutonomia.turnosConsumidosUltimaHora}/{usoAutonomia.limiteTurnosHora}</strong> turnos consumidos na última hora
+              {" · "}<strong>{usoAutonomia.jobsPendentes}</strong> pendentes. O limite é por campanha e pode ser ajustado por configuração do servidor.
+            </p>}
+            <div className="linha">
+              <button type="button" className="secundario" disabled={carregandoAutonomia || operandoAutonomia} onClick={() => void carregarAutonomia()}>Atualizar estado e orçamento</button>
+            </div>
             {autonomia?.status === "ativa" && <div className="linha">
               <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("pausar")}>Pausar IA Mestra</button>
               <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("encerrar")}>Encerrar autonomia</button>
