@@ -56,6 +56,8 @@ function configDeContexto(config: NonNullable<Awaited<ReturnType<typeof buscarCo
   return {
     universo: config.universe as "vampire_the_masquerade" | "werewolf_the_apocalypse" | "original",
     edicao: config.edition as "V3" | "Revised" | "V20" | "V5" | "W20" | "W5" | "original",
+    incluirContextoReservado: config.reservedContextEnabled === true,
+    usuarioConsentiuId: config.reservedContextConsentBy,
   };
 }
 
