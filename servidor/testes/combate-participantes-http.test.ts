@@ -410,6 +410,8 @@ describe("combate — várias fichas de uma membership", () => {
       requestId: "remocao-efeito-http-0001",
       motivo: "O Mestre encerrou o controle após a fuga do alvo.",
     };
+    const jogadorNaoPodeRemover = await requisicao("POST", pathRemover, dados, TOKEN_JOGADOR);
+    assert.equal(jogadorNaoPodeRemover.status, 403, await jogadorNaoPodeRemover.clone().text());
     const resposta = await requisicao("POST", pathRemover, dados);
     assert.equal(resposta.status, 200, await resposta.clone().text());
     const corpo = await resposta.json() as {
