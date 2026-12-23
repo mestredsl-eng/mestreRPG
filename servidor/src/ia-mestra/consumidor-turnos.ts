@@ -55,12 +55,12 @@ function limiteTurnosAutonomiaPorHora(env: NodeJS.ProcessEnv = process.env): num
 function excedeuCotaDeTurnos(job: JobTurnoMestreIA, agora = new Date()): boolean {
   const limite = limiteTurnosAutonomiaPorHora();
   const inicio = new Date(agora.getTime() - 60 * 60 * 1000);
-  const utilizados = db.select({ id: iaMestreTurnJobs.id })
+  const tentativas = db.select({ attemptCount: iaMestreTurnJobs.attemptCount })
     .from(iaMestreTurnJobs).where(and(
       eq(iaMestreTurnJobs.campaignId, job.campaignId),
-      gte(iaMestreTurnJobs.createdAt, inicio),
-      inArray(iaMestreTurnJobs.status, ["processando", "concluido", "falhou"]),
-    )).all().length;
+      gte(iaMestreTurnJobs.updatedAt, inicio),
+    )).all();
+  const utilizados = tentativas.reduce((total, item) => total + item.attemptCount, 0);
   return utilizados > limite;
 }
 
