@@ -4,7 +4,7 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type ParticipanteEntradaCombate, type EncontroCombateMesa, type EfeitosDisponiveisAcao, type EfeitoMecanicoDisponivel, type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type EfeitosDisponiveisAcao, type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -2335,7 +2335,7 @@ function AplicarEfeitoTeste({ teste, encontro, campaignId, aoErro }: {
     setEnviando(true);
     aoErro(null);
     try {
-      const resposta = await api.aplicarEfeitoCombate(campaignId, encontro.id, {
+      await api.aplicarEfeitoCombate(campaignId, encontro.id, {
         requestId: crypto.randomUUID(),
         acaoRequestId,
         effectKey,
