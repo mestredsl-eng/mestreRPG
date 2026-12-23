@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { accountIdentityLinks, auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
+import { accountIdentityLinks, auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, combatEncounterEffectEvents, memberships, users, xpLotes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { pontosSelados } from "../lib/pontos.js";
@@ -13,6 +13,7 @@ import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
+import { calcularExposicaoEfeitos, reproduzirLinhaTemporalEfeitos } from "../lib/xp-efeitos.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -594,6 +595,58 @@ function mapearIdentidadesAntiFarm(
     gruposPorFicha: Object.fromEntries(Object.entries(grupos).sort(([a], [b]) => a.localeCompare(b))),
     titularesPorFicha: Object.fromEntries(Object.entries(titulares).sort(([a], [b]) => a.localeCompare(b))),
   };
+}
+
+interface ResumoEfeitosXp {
+  linhas: LinhaEventoEfeitoPersistida[];
+  hash: string;
+  possuiEventosCanonicos: boolean;
+  exposicaoPorPersonagem: Map<string, { controle: number; suporte: number }>;
+}
+
+function resumirEfeitosXpNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelect): ResumoEfeitosXp | null {
+  const linhas = tx.select({
+    sequence: combatEncounterEffectEvents.sequence,
+    requestId: combatEncounterEffectEvents.requestId,
+    payloadHash: combatEncounterEffectEvents.payloadHash,
+    payload: combatEncounterEffectEvents.payload,
+  }).from(combatEncounterEffectEvents)
+    .where(eq(combatEncounterEffectEvents.encounterId, encontro.id))
+    .orderBy(asc(combatEncounterEffectEvents.sequence))
+    .all();
+  const replay = reproduzirLinhaTemporalEfeitos(linhas, encontro.id);
+  if (!replay.completo) return null;
+  const exposicoes = calcularExposicaoEfeitos(replay, encontro.rodada);
+  const exposicaoPorPersonagem = new Map<string, { controle: number; suporte: number }>();
+  for (const item of exposicoes) {
+    const atual = exposicaoPorPersonagem.get(item.characterId) ?? { controle: 0, suporte: 0 };
+    if (item.categoria === "controle") atual.controle += item.exposicao;
+    else atual.suporte += item.exposicao;
+    exposicaoPorPersonagem.set(item.characterId, atual);
+  }
+  return {
+    linhas,
+    hash: hashPayload(linhas.map((linha) => ({
+      sequence: linha.sequence, requestId: linha.requestId,
+      payloadHash: linha.payloadHash, payload: linha.payload,
+    }))),
+    possuiEventosCanonicos: linhas.length > 0,
+    exposicaoPorPersonagem,
+  };
+}
+
+function calcularIndicadoresComEfeitosXp(
+  metrica: Parameters<typeof calcularIndicadoresAutomaticosXp>[0],
+  resumoEfeitos: ResumoEfeitosXp,
+  characterId: string,
+): IndicadoresAutomaticosXp {
+  if (!resumoEfeitos.possuiEventosCanonicos) return calcularIndicadoresAutomaticosXp(metrica);
+  const exposicao = resumoEfeitos.exposicaoPorPersonagem.get(characterId) ?? { controle: 0, suporte: 0 };
+  return calcularIndicadoresAutomaticosXp({
+    ...metrica,
+    exposicaoControle: exposicao.controle,
+    exposicaoSuporte: exposicao.suporte,
+  });
 }
 
 function sucessosPorCategoriaXp(
