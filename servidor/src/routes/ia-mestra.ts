@@ -1,5 +1,5 @@
 import { Router, type Response } from "express";
-import { and, desc, eq, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
@@ -103,7 +103,24 @@ iaMestraRouter.get("/autonomia/:sessionId", requirePapelAuth("mestre"), async (r
   if (!sessao) { res.status(404).json({ erro: "sessao_nao_encontrada" }); return; }
   const [configuracao] = await db.select().from(iaMestreSessionConfigs)
     .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).limit(1);
-  res.json({ sessao, configuracao: configuracao ?? null });
+  const inicioJanela = new Date(Date.now() - 60 * 60 * 1000);
+  const limiteTurnosHora = Math.min(120, Math.max(
+    1, Math.trunc(Number(process.env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA) || 30),
+  ));
+  const jobsRecentes = await db.select({
+    status: iaMestreTurnJobs.status,
+  }).from(iaMestreTurnJobs).where(and(
+    eq(iaMestreTurnJobs.campaignId, req.params.campaignId),
+    gte(iaMestreTurnJobs.createdAt, inicioJanela),
+  )).all();
+  const uso = {
+    turnosConsumidosUltimaHora: jobsRecentes.filter((job) =>
+      job.status === "processando" || job.status === "concluido" || job.status === "falhou"
+    ).length,
+    jobsPendentes: jobsRecentes.filter((job) => job.status === "pendente").length,
+    limiteTurnosHora,
+  };
+  res.json({ sessao, configuracao: configuracao ?? null, uso });
 });
 
 iaMestraRouter.get("/autonomia/:sessionId/notas", requirePapelAuth("mestre"), async (req, res) => {
