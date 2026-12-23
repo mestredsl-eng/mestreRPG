@@ -858,13 +858,17 @@ test("limite horário da autonomia bloqueia nova chamada externa sem bloquear re
       segunda = await db.select().from(schema.iaMestreTurnJobs)
         .where(eq(schema.iaMestreTurnJobs.sourceMessageId, sourceTwo)).get();
       if (primeira?.status === "concluido" &&
-          (segunda?.status === "falhou" || segunda?.status === "concluido")) break;
+          (segunda?.status === "concluido" ||
+            (segunda?.status === "pendente" && segunda.errorCode === "limite_turnos_hora"))) break;
       await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     }
 
     assert.equal(primeira?.status, "concluido");
-    assert.equal(segunda?.status, "falhou");
+    assert.equal(segunda?.status, "pendente",
+      "a cota cheia deve adiar o job, não descartá-lo");
     assert.equal(segunda?.errorCode, "limite_turnos_hora");
+    assert.ok(segunda?.availableAt && segunda.availableAt.getTime() > Date.now(),
+      "o job deve aguardar a liberação da janela móvel");
     assert.equal(primeira?.providerCallCount, 1);
     assert.equal(segunda?.providerCallCount, 0, "o job bloqueado não reserva uma chamada externa");
     assert.equal(chamadasModelo, 1, "o segundo job não deve chamar o provedor depois de atingir a cota");
@@ -879,7 +883,7 @@ test("limite horário da autonomia bloqueia nova chamada externa sem bloquear re
       uso: { turnosConsumidosUltimaHora: number; jobsPendentes: number; limiteTurnosHora: number };
     };
     assert.equal(payloadUso.uso.turnosConsumidosUltimaHora, 1);
-    assert.equal(payloadUso.uso.jobsPendentes, 0);
+    assert.equal(payloadUso.uso.jobsPendentes, 1);
     assert.equal(payloadUso.uso.limiteTurnosHora, 1);
   } finally {
     if (parar) await parar();
