@@ -101,6 +101,7 @@ test("efeito expira na última rodada completa e não pontua depois dela", () =>
   });
   const expiracao: EventoEfeitoCombate = {
     tipo: "efeito_expirado",
+    encounterId: "encounter-1",
     requestId: "efeito-request-0002",
     sequence: 2,
     rodada: 4,
@@ -122,6 +123,7 @@ test("renovação só é aceita pela política do ruleset e atualiza a expiraç�
   });
   const renovacao: EventoEfeitoCombate = {
     tipo: "efeito_renovado",
+    encounterId: "encounter-1",
     requestId: "efeito-request-0002",
     sequence: 2,
     rodada: 1,
@@ -139,6 +141,7 @@ test("remoção encerra a contagem sem apagar o histórico", () => {
   const aplicacao = aplicado();
   const remocao: EventoEfeitoCombate = {
     tipo: "efeito_removido",
+    encounterId: "encounter-1",
     requestId: "efeito-request-0002",
     sequence: 2,
     rodada: 2,
