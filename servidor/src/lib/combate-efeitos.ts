@@ -41,6 +41,7 @@ export interface DefinicaoEfeitoCombate {
   magnitudesPermitidas: readonly number[];
   duracaoMaximaRodadas: number;
   politicaEmpilhamento: PoliticaEmpilhamentoEfeito;
+  modificadorD10?: "bonus_dados" | "penalidade_dados";
 }
 
 interface EventoEfeitoBase {
@@ -129,6 +130,7 @@ export interface EstadoEfeitoCombate {
   unidade: string;
   magnitude: number;
   politicaEmpilhamento: PoliticaEmpilhamentoEfeito;
+  modificadorD10?: "bonus_dados" | "penalidade_dados";
   aplicadoNaRodada: number;
   expiraAposRodada: number;
   duracaoEfetivaRodadas: number;
@@ -176,7 +178,15 @@ export function validarDefinicaoEfeitoCombate(
     && definicao.duracaoMaximaRodadas <= 100
     && POLITICAS_EMPILHAMENTO_EFEITO.includes(
       definicao.politicaEmpilhamento as PoliticaEmpilhamentoEfeito,
-    );
+    )
+    && (definicao.modificadorD10 === undefined || (
+      ["bonus_dados", "penalidade_dados"].includes(String(definicao.modificadorD10))
+      && definicao.unidade === "dados"
+      && (definicao.categoria === "buff" && definicao.modificadorD10 === "bonus_dados"
+        || definicao.categoria === "debuff" && definicao.modificadorD10 === "penalidade_dados")
+      && definicao.magnitudesPermitidas.every((magnitude) =>
+        Number.isSafeInteger(magnitude) && magnitude > 0)
+    ));
 }
 
 export function validarParametrosAplicacaoEfeito(input: {
@@ -293,6 +303,7 @@ export function reconstruirEfeitosCombate(
         unidade: evento.unidade,
         magnitude: evento.magnitude,
         politicaEmpilhamento: evento.definicao.politicaEmpilhamento,
+        ...(evento.definicao.modificadorD10 ? { modificadorD10: evento.definicao.modificadorD10 } : {}),
         aplicadoNaRodada: evento.rodada,
         expiraAposRodada: evento.expiraAposRodada,
         duracaoEfetivaRodadas: 0,
