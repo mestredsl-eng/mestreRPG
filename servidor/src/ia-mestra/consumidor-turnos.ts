@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer } from "socket.io";
-import { and, eq, gte, inArray } from "drizzle-orm";
+import { and, eq, gte } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { characters, iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 import { adquirirOperacaoCampanha } from "../lib/io.js";
