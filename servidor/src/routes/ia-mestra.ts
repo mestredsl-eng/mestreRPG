@@ -91,7 +91,7 @@ const autonomiaMestreIASchema = z.discriminatedUnion("acao", [
     consentimentoEnvioExterno: z.literal(true),
     consentimentoContextoReservado: z.boolean().optional(),
   }).strict(),
-  z.object({ acao: z.enum(["pausar", "retomar", "encerrar"]) }).strict(),
+  z.object({ acao: z.enum(["pausar", "retomar", "encerrar", "revogar_contexto_reservado"]) }).strict(),
 ]);
 
 iaMestraRouter.get("/autonomia/:sessionId", requirePapelAuth("mestre"), async (req, res) => {
@@ -215,6 +215,19 @@ iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (
         tx.update(iaMestreSessionConfigs).set({ status: "ativa", updatedAt: now })
           .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).run();
         return { status: 200 as const, estado: "ativa" as const };
+      }
+
+      if (acao.acao === "revogar_contexto_reservado") {
+        if (!atual.reservedContextEnabled) {
+          return { status: 409 as const, erro: "contexto_reservado_ja_desativado" };
+        }
+        tx.update(iaMestreSessionConfigs).set({
+          reservedContextEnabled: false,
+          reservedContextConsentAt: null,
+          reservedContextConsentBy: null,
+          updatedAt: now,
+        }).where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).run();
+        return { status: 200 as const, estado: atual.status as "ativa" | "pausada" };
       }
 
       tx.update(iaMestreSessionConfigs).set({ status: "encerrada", updatedAt: now })
