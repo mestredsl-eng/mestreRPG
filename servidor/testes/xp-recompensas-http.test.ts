@@ -956,7 +956,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1,
-      acoesLivres: 0, acoesPorCategoria: { objetivo: 1 },
+      acoesLivres: 0, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 },
       poderesUsados: 1, poderesPorKey: { celeridade: 1 }, movimentos: 1, etapasD10: 1,
       danoAplicado: 30, danoAbsorvido: 0, curaAplicada: 0,
       alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
