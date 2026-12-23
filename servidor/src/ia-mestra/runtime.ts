@@ -137,7 +137,9 @@ const solicitacaoTesteIASchema = z.object({
   acao: z.string().trim().min(1).max(500),
   motivo: z.string().trim().min(1).max(500),
   periciaSugerida: z.string().trim().max(120).nullable(),
-  visibilidade: z.enum(["publica", "privada"]),
+  // Até existir um opt-in separado para resultados mecânicos privados,
+  // a IA só pode abrir testes públicos e receber o resultado na sequência.
+  visibilidade: z.literal("publica"),
 }).strict();
 
 /**
@@ -180,7 +182,7 @@ export const saidaTurnoMestreIAJsonSchema = {
           acao: { type: "string" },
           motivo: { type: "string" },
           periciaSugerida: { type: ["string", "null"] },
-          visibilidade: { type: "string", enum: ["publica", "privada"] },
+          visibilidade: { type: "string", enum: ["publica"] },
         },
         required: ["personagemId", "campoId", "acao", "motivo", "periciaSugerida", "visibilidade"],
         additionalProperties: false,
@@ -239,6 +241,7 @@ const INSTRUCOES_MESTRE_IA = [
   "notaPrivadaMestre é reservada ao Mestre e nunca pode ser exibida no chat público.",
   "Quando solicitar um teste, use exclusivamente personagemId e campoId presentes nas capacidadesTestaveis do personagem escolhido. campoId é um alias opaco fornecido pelo servidor; nunca invente IDs nem use periciaSugerida como identificador.",
   "A ponte mecânica aceita somente campos numéricos elegíveis previamente filtrados pelo servidor. Não envie quantidade de dados, dificuldade, bônus, penalidade, lados do dado ou resultados; o servidor deriva o pool da ficha e cria apenas um desafio pendente.",
+  "Solicitações de teste da IA são sempre públicas nesta versão, pois o runtime só reingere resultados que todos os participantes podem ver. Se a cena exigir um teste secreto/privado, não crie o teste automaticamente; deixe a decisão para o Mestre humano.",
   "Solicitações de teste são intenções; não forneça resultados nem declare que uma rolagem ocorreu.",
   "Produza conteúdo original em português brasileiro. Não reproduza trechos extensos de livros protegidos.",
   "Retorne exclusivamente JSON válido conforme o contrato informado.",
