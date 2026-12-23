@@ -351,6 +351,163 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal((await resposta.json() as { erro: string }).erro, "personagem_jogador_invalido");
   });
 
+  it("remove efeito ativo com justificativa, preserva o histórico e aceita replay idempotente", async () => {
+    const criar = await requisicao("POST", base, {
+      requestId: "combate-efeito-remocao-encontro",
+      participantes: [{ tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A }],
+    });
+    assert.equal(criar.status, 201, await criar.clone().text());
+    const { encontro } = await criar.json() as { encontro: { id: string; participantes: { atorId: string }[] } };
+    const effectId = "effect-http-remove-1";
+    const agora = new Date().toISOString();
+    const definicao = {
+      key: "controle_raiz",
+      categoria: "controle",
+      unidade: "nivel",
+      magnitudesPermitidas: [1, 2],
+      duracaoMaximaRodadas: 4,
+      politicaEmpilhamento: "rejeitar",
+    };
+    const baseEvento = {
+      tipo: "efeito_aplicado",
+      encounterId: encontro.id,
+      requestId: "efeito:aplicar:http-remove-1",
+      sequence: 1,
+      rodada: 1,
+      effectId,
+      testId: "test-http-remove-1",
+      sourceActorId: encontro.participantes[0]!.atorId,
+      sourceCharacterId: CHAR_A,
+      targetActorId: encontro.participantes[0]!.atorId,
+      targetCharacterId: CHAR_A,
+      effectKey: "controle_raiz",
+      ruleSetId: "ruleset-http",
+      ruleSetFingerprint: "fingerprint-http",
+      categoria: "controle",
+      categoriaAcao: "controle",
+      unidade: "nivel",
+      magnitude: 1,
+      duracaoRodadas: 4,
+      expiraAposRodada: 4,
+      definicao,
+      em: agora,
+    };
+    const evento = {
+      ...baseEvento,
+      hash: createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex"),
+    };
+    db.insert(schema.combatEncounterActions).values({
+      encounterId: encontro.id,
+      sequence: 1,
+      requestId: evento.requestId,
+      payloadHash: createHash("sha256").update(JSON.stringify(evento)).digest("hex"),
+      payload: evento,
+      createdAt: new Date(),
+    }).run();
+
+    const pathRemover = base + "/" + encontro.id + "/efeitos/" + effectId + "/remover";
+    const dados = {
+      requestId: "remocao-efeito-http-0001",
+      motivo: "O Mestre encerrou o controle após a fuga do alvo.",
+    };
+    const resposta = await requisicao("POST", pathRemover, dados);
+    assert.equal(resposta.status, 200, await resposta.clone().text());
+    const corpo = await resposta.json() as {
+      replay: boolean;
+      encontro: { data: { acoes: Record<string, unknown>[] } };
+    };
+    assert.equal(corpo.replay, false);
+    const removido = corpo.encontro.data.acoes.find((acao) => acao.tipo === "efeito_removido");
+    assert.ok(removido);
+    assert.equal(removido?.effectId, effectId);
+    assert.equal(removido?.motivo, dados.motivo);
+
+    const replay = await requisicao("POST", pathRemover, dados);
+    assert.equal(replay.status, 200, await replay.clone().text());
+    assert.equal((await replay.json() as { replay: boolean }).replay, true);
+    assert.equal(db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all().length, 2);
+
+    const divergente = await requisicao("POST", pathRemover, {
+      ...dados, motivo: "Outro motivo para o mesmo requestId.",
+    });
+    assert.equal(divergente.status, 409, await divergente.clone().text());
+  });
+
+  it("materializa expiração no ledger quando o Mestre avança a rodada", async () => {
+    const criar = await requisicao("POST", base, {
+      requestId: "combate-efeito-expiracao-encontro",
+      participantes: [{ tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A }],
+    });
+    assert.equal(criar.status, 201, await criar.clone().text());
+    const { encontro } = await criar.json() as { encontro: { id: string; participantes: { atorId: string }[] } };
+    const effectId = "effect-http-expire-1";
+    const agora = new Date().toISOString();
+    const definicao = {
+      key: "controle_raiz",
+      categoria: "controle",
+      unidade: "nivel",
+      magnitudesPermitidas: [1],
+      duracaoMaximaRodadas: 1,
+      politicaEmpilhamento: "rejeitar",
+    };
+    const baseEvento = {
+      tipo: "efeito_aplicado",
+      encounterId: encontro.id,
+      requestId: "efeito:aplicar:http-expire-1",
+      sequence: 1,
+      rodada: 1,
+      effectId,
+      testId: "test-http-expire-1",
+      sourceActorId: encontro.participantes[0]!.atorId,
+      sourceCharacterId: CHAR_A,
+      targetActorId: encontro.participantes[0]!.atorId,
+      targetCharacterId: CHAR_A,
+      effectKey: "controle_raiz",
+      ruleSetId: "ruleset-http",
+      ruleSetFingerprint: "fingerprint-http",
+      categoria: "controle",
+      categoriaAcao: "controle",
+      unidade: "nivel",
+      magnitude: 1,
+      duracaoRodadas: 1,
+      expiraAposRodada: 1,
+      definicao,
+      em: agora,
+    };
+    const evento = {
+      ...baseEvento,
+      hash: createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex"),
+    };
+    db.insert(schema.combatEncounterActions).values({
+      encounterId: encontro.id,
+      sequence: 1,
+      requestId: evento.requestId,
+      payloadHash: createHash("sha256").update(JSON.stringify(evento)).digest("hex"),
+      payload: evento,
+      createdAt: new Date(),
+    }).run();
+
+    const resposta = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
+    assert.equal(resposta.status, 200, await resposta.clone().text());
+    const corpo = await resposta.json() as {
+      encontro: { rodada: number; data: { acoes: Record<string, unknown>[] } };
+    };
+    assert.equal(corpo.encontro.rodada, 2);
+    const expirado = corpo.encontro.data.acoes.find((acao) => acao.tipo === "efeito_expirado");
+    assert.ok(expirado, "a transição de rodada deve anexar o evento de expiração");
+    assert.equal(expirado?.effectId, effectId);
+    assert.equal(expirado?.rodada, 2);
+
+    const linhas = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all();
+    assert.equal(linhas.length, 2);
+    for (const linha of linhas) {
+      assert.equal(linha.payloadHash,
+        createHash("sha256").update(JSON.stringify(linha.payload)).digest("hex"));
+    }
+  });
+
   it("rejeita repetir a mesma ficha do mesmo jogador no elenco", async () => {
     const resposta = await requisicao("POST", base, {
       requestId: "combate-multi-fichas-0003",
