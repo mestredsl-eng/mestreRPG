@@ -1260,7 +1260,7 @@ function ModalElemento({
       custo: num(n.custo, `Nível ${i + 1} (custo)`),
     }));
     const custoPontos = num(form.custoPontos, "Custo por ponto");
-    let efeitos: ElementoRegraInput["definition"] extends infer D ? D extends { efeitos?: infer E } ? E : never : never;
+    let efeitos: NonNullable<ElementoRegraInput["definition"]>["efeitos"] | undefined;
     try {
       const parsed = JSON.parse(form.efeitosJson || "[]") as unknown;
       if (!Array.isArray(parsed)) throw new Error("A lista de efeitos precisa ser um array JSON.");
