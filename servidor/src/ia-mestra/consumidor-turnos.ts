@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer } from "socket.io";
-import { and, eq } from "drizzle-orm";
+import { and, eq, gte, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { characters, iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 import { adquirirOperacaoCampanha } from "../lib/io.js";
@@ -42,6 +42,26 @@ function fingerprintContexto(contexto: {
   return createHash("sha256")
     .update(JSON.stringify({ entrada: contexto.entrada, identificadores: contexto.identificadores }))
     .digest("hex");
+}
+
+function limiteTurnosAutonomiaPorHora(env: NodeJS.ProcessEnv = process.env): number {
+  return Math.min(120, Math.max(1, Math.trunc(Number(env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA) || 30)));
+}
+
+/**
+ * Cota por campanha para chamadas externas novas. Jobs apenas retomados com
+ * resultJson persistido não consomem uma segunda unidade de orçamento.
+ */
+function excedeuCotaDeTurnos(job: JobTurnoMestreIA, agora = new Date()): boolean {
+  const limite = limiteTurnosAutonomiaPorHora();
+  const inicio = new Date(agora.getTime() - 60 * 60 * 1000);
+  const utilizados = db.select({ id: iaMestreTurnJobs.id })
+    .from(iaMestreTurnJobs).where(and(
+      eq(iaMestreTurnJobs.campaignId, job.campaignId),
+      gte(iaMestreTurnJobs.createdAt, inicio),
+      inArray(iaMestreTurnJobs.status, ["processando", "concluido", "falhou"]),
+    )).all().length;
+  return utilizados > limite;
 }
 
 async function buscarConfiguracao(job: JobTurnoMestreIA) {
@@ -251,6 +271,18 @@ async function processarJob(io: SocketIOServer, job: JobTurnoMestreIA, workerId:
     let resultado: ResultadoPersistidoTurnoMestreIA;
     if (job.resultJson) resultado = await lerResultado(job);
     else {
+      if (excedeuCotaDeTurnos(job)) {
+        falharTurnoMestreIA({ jobId: job.id, workerId, codigo: "limite_turnos_hora" });
+        const config = await buscarConfiguracao(job);
+        if (config?.externalConsentBy) {
+          io.to("usuario:" + config.externalConsentBy).emit("ia-mestra:limite", {
+            campaignId: job.campaignId,
+            sessionId: job.sessionId,
+            limiteTurnosHora: limiteTurnosAutonomiaPorHora(),
+          });
+        }
+        return;
+      }
       const gerado = await gerarResultado(job, workerId);
       if (!gerado) return;
       resultado = gerado;
