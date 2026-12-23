@@ -12,15 +12,13 @@ CREATE TABLE `account_identity_links` (
   `created_at` integer NOT NULL,
   `updated_at` integer NOT NULL,
   CONSTRAINT `account_identity_links_pair_check`
-    CHECK (`user_a_id` < `user_b_id`),
+    CHECK("account_identity_links"."user_a_id" < "account_identity_links"."user_b_id"),
   CONSTRAINT `account_identity_links_participants_check`
     CHECK (
-      (`invited_by_user_id` = `user_a_id` AND `recipient_user_id` = `user_b_id`)
-      OR
-      (`invited_by_user_id` = `user_b_id` AND `recipient_user_id` = `user_a_id`)
+      ("account_identity_links"."invited_by_user_id" = "account_identity_links"."user_a_id" AND "account_identity_links"."recipient_user_id" = "account_identity_links"."user_b_id") OR ("account_identity_links"."invited_by_user_id" = "account_identity_links"."user_b_id" AND "account_identity_links"."recipient_user_id" = "account_identity_links"."user_a_id")
     ),
   CONSTRAINT `account_identity_links_status_check`
-    CHECK (`status` IN ('pendente', 'ativo', 'revogado')),
+    CHECK("account_identity_links"."status" IN ('pendente', 'ativo', 'revogado')),
   FOREIGN KEY (`user_a_id`) REFERENCES `users`(`id`)
     ON UPDATE no action ON DELETE cascade,
   FOREIGN KEY (`user_b_id`) REFERENCES `users`(`id`)

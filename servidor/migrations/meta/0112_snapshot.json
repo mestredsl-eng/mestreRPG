@@ -20644,15 +20644,15 @@
       "checkConstraints": {
         "account_identity_links_pair_check": {
           "name": "account_identity_links_pair_check",
-          "value": "user_a_id < user_b_id"
+          "value": "\"account_identity_links\".\"user_a_id\" < \"account_identity_links\".\"user_b_id\""
         },
         "account_identity_links_participants_check": {
           "name": "account_identity_links_participants_check",
-          "value": "(invited_by_user_id = user_a_id AND recipient_user_id = user_b_id) OR (invited_by_user_id = user_b_id AND recipient_user_id = user_a_id)"
+          "value": "(\"account_identity_links\".\"invited_by_user_id\" = \"account_identity_links\".\"user_a_id\" AND \"account_identity_links\".\"recipient_user_id\" = \"account_identity_links\".\"user_b_id\") OR (\"account_identity_links\".\"invited_by_user_id\" = \"account_identity_links\".\"user_b_id\" AND \"account_identity_links\".\"recipient_user_id\" = \"account_identity_links\".\"user_a_id\")"
         },
         "account_identity_links_status_check": {
           "name": "account_identity_links_status_check",
-          "value": "status IN ('pendente', 'ativo', 'revogado')"
+          "value": "\"account_identity_links\".\"status\" IN ('pendente', 'ativo', 'revogado')"
         }
       }
     }
