@@ -110,3 +110,14 @@ npm run test:ia-mestra-provedor-real --workspace servidor
 O diagnóstico faz uma chamada pequena ao provedor, valida a resposta pelo mesmo schema Zod da aplicação e informa modelo/uso de tokens. Ele não consulta campanha, não grava no SQLite e não cria rascunho. A chamada pode gerar cobrança de tokens. A chave nunca deve ser informada no chat, commitada ou exibida em logs.
 
 A homologação completa da funcionalidade ainda exige uma geração real na aba IA Mestra, com consentimento por solicitação, após o diagnóstico passar.
+
+## Contrato de resposta do provedor
+
+A integração OpenAI Chat Completions usa `max_completion_tokens`, o papel `developer` para instruções e Structured Outputs em modo `json_schema` estrito. A resposta continua sendo validada localmente pelo Zod antes de qualquer persistência. Respostas interrompidas por limite de tokens, bloqueadas por filtro ou marcadas como recusa são descartadas; nunca viram rascunho.
+
+Referências oficiais consultadas:
+- [GPT-6.3 Astra — endpoints e recursos](https://developers.openai.com/api/docs/models/gpt-6.3-astra)
+- [Chat Completions — criação e max_completion_tokens](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
+- [Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+
+A homologação automatizada da CI continua usando provedor simulado. A chamada real exige execução manual no ambiente privado configurado e não é executada no CI público para evitar dependência de chave/cobrança.
