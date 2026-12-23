@@ -1,3 +1,4 @@
+import { ehCain, HP_MINIMO_CAIN } from "./npc-cain.js";
 import { todosCampos, type EstruturaFicha } from "./ficha.js";
 import type { ConfigRegras } from "./regras.js";
 
@@ -78,7 +79,8 @@ export function hpMaximo(cfg: ConfigRegras["hp"], estrutura: EstruturaFicha, dad
   if (!cfg?.habilitado) return null;
   const campo = campoHp(estrutura, cfg);
   const nivel = campo ? Math.max(0, num(dados[campo.id]) ?? 0) : 0;
-  return cfg.base + nivel * cfg.porNivel;
+  const calculado = cfg.base + nivel * cfg.porNivel;
+  return ehCain(dados) ? Math.max(calculado, HP_MINIMO_CAIN) : calculado;
 }
 
 /** Lê o estado de HP dos dados do personagem (sem persistir). */
