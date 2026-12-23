@@ -59,6 +59,8 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   alvosControleConfirmados?: number;
   /** Alvos de Suporte confirmados após sucesso D10. */
   alvosSuporteConfirmados?: number;
+  /** Só verdadeiro depois de o servidor validar a derrota definitiva do desafio no encontro. */
+  resultadoColetivoConfirmado?: boolean;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
@@ -66,6 +68,10 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   const momentosCriticos = [metrica.momentosCriticosConfirmados ?? 0];
   const controles = [metrica.alvosControleConfirmados ?? 0];
   const suportes = [metrica.alvosSuporteConfirmados ?? 0];
+  if (metrica.resultadoColetivoConfirmado !== undefined
+    && typeof metrica.resultadoColetivoConfirmado !== "boolean") {
+    throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A confirmação de resultado coletivo precisa ser booleana e derivada pelo servidor");
+  }
   if ([...contagens, ...impactos, ...objetivos, ...momentosCriticos, ...controles, ...suportes].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
   )) {
@@ -83,7 +89,7 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   return {
     quantidade, impactoTatico, objetivos: objetivosConfirmados,
     momentoCritico: momentosCriticosConfirmados, controle: alvosControle, suporte: alvosSuporte,
-    resultadoColetivo: 0,
+    resultadoColetivo: metrica.resultadoColetivoConfirmado === true ? 10 : 0,
   };
 }
 
