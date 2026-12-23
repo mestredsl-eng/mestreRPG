@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer } from "socket.io";
-import { and, eq, gte } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { characters, iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 import { adquirirOperacaoCampanha } from "../lib/io.js";
@@ -13,7 +13,7 @@ import {
   adiarTurnoMestreIA, cancelarTurnoMestreIA, concluirTurnoMestreIA,
   ErroTurnoMestreIAObsoleto,
   falharTurnoMestreIA, persistirSaidaTurnoMestreIA, resetarSaidaTurnoMestreIA, renovarLeaseTurnoMestreIA,
-  reivindicarProximoTurnoMestreIA,
+  reivindicarProximoTurnoMestreIA, reservarChamadaProvedorTurnoMestreIA,
   type JobTurnoMestreIA, type ResultadoPersistidoTurnoMestreIA,
 } from "./fila-turnos.js";
 
@@ -48,22 +48,6 @@ function limiteTurnosAutonomiaPorHora(env: NodeJS.ProcessEnv = process.env): num
   return Math.min(120, Math.max(1, Math.trunc(Number(env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA) || 30)));
 }
 
-/**
- * Cota por campanha para chamadas externas novas. Jobs apenas retomados com
- * resultJson persistido não consomem uma segunda unidade de orçamento.
- */
-function excedeuCotaDeTurnos(job: JobTurnoMestreIA, agora = new Date()): boolean {
-  const limite = limiteTurnosAutonomiaPorHora();
-  const inicio = new Date(agora.getTime() - 60 * 60 * 1000);
-  const tentativas = db.select({ attemptCount: iaMestreTurnJobs.attemptCount })
-    .from(iaMestreTurnJobs).where(and(
-      eq(iaMestreTurnJobs.campaignId, job.campaignId),
-      gte(iaMestreTurnJobs.updatedAt, inicio),
-    )).all();
-  const utilizados = tentativas.reduce((total, item) => total + item.attemptCount, 0);
-  return utilizados > limite;
-}
-
 async function buscarConfiguracao(job: JobTurnoMestreIA) {
   const [config] = await db.select().from(iaMestreSessionConfigs).where(and(
     eq(iaMestreSessionConfigs.sessionId, job.sessionId),
@@ -96,7 +80,7 @@ async function lerResultado(job: JobTurnoMestreIA): Promise<ResultadoPersistidoT
   return { ...stored, output };
 }
 
-async function gerarResultado(job: JobTurnoMestreIA, workerId: string): Promise<ResultadoPersistidoTurnoMestreIA | null> {
+async function gerarResultado(io: SocketIOServer, job: JobTurnoMestreIA, workerId: string): Promise<ResultadoPersistidoTurnoMestreIA | null> {
   const config = await buscarConfiguracao(job);
   if (!config || config.status === "encerrada") {
     cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: "autonomia_encerrada" });
@@ -113,6 +97,22 @@ async function gerarResultado(job: JobTurnoMestreIA, workerId: string): Promise<
     job.campaignId, job.sessionId, job.sourceMessageId, configDeContexto(config),
   );
   const contextFingerprint = fingerprintContexto(contexto);
+  const reservado = reservarChamadaProvedorTurnoMestreIA({
+    jobId: job.id,
+    workerId,
+    limite: limiteTurnosAutonomiaPorHora(),
+  });
+  if (!reservado) {
+    falharTurnoMestreIA({ jobId: job.id, workerId, codigo: "limite_turnos_hora" });
+    if (config.externalConsentBy) {
+      io.to("usuario:" + config.externalConsentBy).emit("ia-mestra:limite", {
+        campaignId: job.campaignId,
+        sessionId: job.sessionId,
+        limiteTurnosHora: limiteTurnosAutonomiaPorHora(),
+      });
+    }
+    return null;
+  }
   const gerado = await gerarDecisaoTurnoMestreIA(contexto.entrada);
 
   // Depois do provedor, uma lease curta protege a revalidação e a persistência.
@@ -271,19 +271,7 @@ async function processarJob(io: SocketIOServer, job: JobTurnoMestreIA, workerId:
     let resultado: ResultadoPersistidoTurnoMestreIA;
     if (job.resultJson) resultado = await lerResultado(job);
     else {
-      if (excedeuCotaDeTurnos(job)) {
-        falharTurnoMestreIA({ jobId: job.id, workerId, codigo: "limite_turnos_hora" });
-        const config = await buscarConfiguracao(job);
-        if (config?.externalConsentBy) {
-          io.to("usuario:" + config.externalConsentBy).emit("ia-mestra:limite", {
-            campaignId: job.campaignId,
-            sessionId: job.sessionId,
-            limiteTurnosHora: limiteTurnosAutonomiaPorHora(),
-          });
-        }
-        return;
-      }
-      const gerado = await gerarResultado(job, workerId);
+      const gerado = await gerarResultado(io, job, workerId);
       if (!gerado) return;
       resultado = gerado;
     }
