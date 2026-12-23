@@ -1,9 +1,9 @@
 import { Router, type Response } from "express";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, inArray } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { iaNarrativeItems, memberships } from "../db/schema.js";
+import { campaigns, iaMestreSessionConfigs, iaMestreTurnJobs, iaNarrativeItems, memberships, sessions } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel, requirePapelAuth } from "../lib/permissoes.js";
 import { audit } from "../lib/audit.js";
@@ -12,7 +12,8 @@ import { limiteUsuario } from "../lib/ratelimit.js";
 import { entradaGeracaoSchema, saidaNarrativaSchema } from "../ia-mestra/contratos.js";
 import { gerarPropostaNarrativa } from "../ia-mestra/orquestrador.js";
 import { ErroContextoIA } from "../ia-mestra/contexto.js";
-import { ErroProvedorIA } from "../ia-mestra/provedor.js";
+import { ErroProvedorIA, lerConfigProvedor } from "../ia-mestra/provedor.js";
+import { validarConfiguracaoMestreIA } from "../ia-mestra/contexto-publico.js";
 
 const db = getDb();
 export const iaMestraRouter = Router({ mergeParams: true });
@@ -79,6 +80,115 @@ iaMestraRouter.get("/", requirePapelAuth("mestre"), async (req, res) => {
     eq(iaNarrativeItems.ownerId, req.usuario!.id),
   )).orderBy(desc(iaNarrativeItems.updatedAt)).limit(50);
   res.json({ itens });
+});
+
+const autonomiaMestreIASchema = z.discriminatedUnion("acao", [
+  z.object({
+    acao: z.literal("ativar"),
+    universo: z.enum(["vampire_the_masquerade", "werewolf_the_apocalypse", "original"]),
+    edicao: z.enum(["V3", "Revised", "V20", "V5", "W20", "W5", "original"]),
+    consentimentoEnvioExterno: z.literal(true),
+  }).strict(),
+  z.object({ acao: z.enum(["pausar", "retomar", "encerrar"]) }).strict(),
+]);
+
+iaMestraRouter.get("/autonomia/:sessionId", requirePapelAuth("mestre"), async (req, res) => {
+  const [sessao] = await db.select({ id: sessions.id, status: sessions.status })
+    .from(sessions).where(and(
+      eq(sessions.id, req.params.sessionId),
+      eq(sessions.campaignId, req.params.campaignId),
+    )).limit(1);
+  if (!sessao) { res.status(404).json({ erro: "sessao_nao_encontrada" }); return; }
+  const [configuracao] = await db.select().from(iaMestreSessionConfigs)
+    .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).limit(1);
+  res.json({ sessao, configuracao: configuracao ?? null });
+});
+
+iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (req, res) => {
+  let acao: z.infer<typeof autonomiaMestreIASchema>;
+  try { acao = autonomiaMestreIASchema.parse(req.body); }
+  catch (error) { registrarErro(res, error); return; }
+
+  if (acao.acao === "ativar") {
+    try {
+      if (!lerConfigProvedor()) throw new ErroProvedorIA("nao_configurado", "A ativação exige os dois opt-ins do servidor, chave e modelo configurados.");
+    } catch (error) { registrarErro(res, error); return; }
+  }
+
+  const liberar = adquirirOperacaoCampanha(req.params.campaignId);
+  if (!liberar) { res.status(409).json({ erro: "campanha_em_restauracao" }); return; }
+
+  try {
+    const now = new Date();
+    const result = db.transaction((tx) => {
+      const membership = tx.select({ role: memberships.role, status: memberships.status })
+        .from(memberships).where(and(
+          eq(memberships.campaignId, req.params.campaignId),
+          eq(memberships.userId, req.usuario!.id),
+        )).get();
+      if (!membership || membership.status !== "ativo" || membership.role !== "mestre")
+        return { status: 403 as const, erro: "permissao_revogada" };
+
+      const sessao = tx.select({ id: sessions.id, status: sessions.status })
+        .from(sessions).where(and(
+          eq(sessions.id, req.params.sessionId),
+          eq(sessions.campaignId, req.params.campaignId),
+        )).get();
+      if (!sessao) return { status: 404 as const, erro: "sessao_nao_encontrada" };
+      if (sessao.status !== "ativa") return { status: 409 as const, erro: "sessao_inativa" };
+
+      const atual = tx.select().from(iaMestreSessionConfigs)
+        .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).get();
+
+      if (acao.acao === "ativar") {
+        const campanha = tx.select({ system: campaigns.system }).from(campaigns)
+          .where(eq(campaigns.id, req.params.campaignId)).get();
+        if (!campanha) return { status: 404 as const, erro: "campanha_nao_encontrada" };
+        try { validarConfiguracaoMestreIA(campanha.system, { universo: acao.universo, edicao: acao.edicao }); }
+        catch { return { status: 409 as const, erro: "universo_edicao_incompativeis" }; }
+        const valores = {
+          campaignId: req.params.campaignId, status: "ativa",
+          universe: acao.universo, edition: acao.edicao,
+          externalConsentAt: now, externalConsentBy: req.usuario!.id, updatedAt: now,
+          ...(!atual ? { createdAt: now } : {}),
+        };
+        tx.insert(iaMestreSessionConfigs).values({ sessionId: sessao.id, ...valores })
+          .onConflictDoUpdate({ target: iaMestreSessionConfigs.sessionId, set: valores }).run();
+        return { status: 200 as const, estado: "ativa" as const };
+      }
+
+      if (!atual) return { status: 404 as const, erro: "autonomia_nao_configurada" };
+      if (atual.status === "encerrada") return { status: 409 as const, erro: "autonomia_encerrada" };
+      if (acao.acao === "pausar") {
+        if (atual.status !== "ativa") return { status: 409 as const, erro: "autonomia_nao_ativa" };
+        tx.update(iaMestreSessionConfigs).set({ status: "pausada", updatedAt: now })
+          .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).run();
+        return { status: 200 as const, estado: "pausada" as const };
+      }
+      if (acao.acao === "retomar") {
+        if (atual.status !== "pausada") return { status: 409 as const, erro: "autonomia_nao_pausada" };
+        tx.update(iaMestreSessionConfigs).set({ status: "ativa", updatedAt: now })
+          .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).run();
+        return { status: 200 as const, estado: "ativa" as const };
+      }
+
+      tx.update(iaMestreSessionConfigs).set({ status: "encerrada", updatedAt: now })
+        .where(eq(iaMestreSessionConfigs.sessionId, sessao.id)).run();
+      tx.update(iaMestreTurnJobs).set({
+        status: "cancelado", leaseOwner: null, leaseExpiresAt: null,
+        errorCode: "autonomia_encerrada", updatedAt: now,
+      }).where(and(
+        eq(iaMestreTurnJobs.sessionId, sessao.id),
+        inArray(iaMestreTurnJobs.status, ["pendente", "processando"]),
+      )).run();
+      return { status: 200 as const, estado: "encerrada" as const };
+    });
+
+    if (result.status !== 200) { res.status(result.status).json({ erro: result.erro }); return; }
+    await audit(req, "ia_mestra.autonomia_" + acao.acao, { sessionId: req.params.sessionId, estado: result.estado }, { campaignId: req.params.campaignId });
+    res.json({ ok: true, estado: result.estado });
+  } catch (error) { registrarErro(res, error); }
+  finally { liberar(); }
 });
 
 iaMestraRouter.post("/gerar", requirePapelAuth("mestre"), limiteGeracao, async (req, res) => {

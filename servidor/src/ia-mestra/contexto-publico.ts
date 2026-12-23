@@ -46,7 +46,7 @@ const EDICOES_VAMPIRO = new Set(["V3", "Revised", "V20", "V5"]);
 const EDICOES_LOBISOMEM = new Set(["W20", "W5"]);
 const STATUS_PERSONAGEM_ATIVO = ["aprovada", "reaberta"] as const;
 
-function validarConfiguracao(sistemaCampanha: string | null, config: ConfiguracaoPersistidaMestreIA): void {
+export function validarConfiguracaoMestreIA(sistemaCampanha: string | null, config: ConfiguracaoPersistidaMestreIA): void {
   if (config.universo === "vampire_the_masquerade" && !EDICOES_VAMPIRO.has(config.edicao)) {
     throw new ErroContextoPublicoMestreIA(409, "edicao_incompativel", "A edição selecionada não pertence a Vampire: The Masquerade.");
   }
@@ -98,7 +98,7 @@ export async function montarContextoPublicoTurnoMestreIA(
   if (!campanha) {
     throw new ErroContextoPublicoMestreIA(404, "campanha_nao_encontrada", "Campanha não encontrada.");
   }
-  validarConfiguracao(campanha.sistema, configPersistida);
+  validarConfiguracaoMestreIA(campanha.sistema, configPersistida);
 
   const [sessao] = await db.select({
     id: sessions.id,

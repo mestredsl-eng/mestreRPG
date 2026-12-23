@@ -4,6 +4,7 @@ import { and, eq, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files,
+  iaMestreSessionConfigs, iaMestreTurnJobs,
 } from "../db/schema.js";
 import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
@@ -354,15 +355,47 @@ async function registrarChat(
     // completar o ciclo (o restore espera por ela na drenagem)
     if (!reutiliza && barreiraRestauracaoAtiva(opts.campaignId)) return null;
     try {
-      await db.insert(chatMessages).values({
-        id, campaignId: opts.campaignId, sessionId: opts.sessionId ?? null,
-        authorId: opts.authorId ?? null, kind: opts.kind ?? "texto",
-        content: opts.content, visibility: opts.visibility ?? "publica",
-        recipients: opts.recipients ?? null,
-        speakerCharacterId: opts.speakerCharacterId ?? null,
-        speakerName: opts.speakerName ?? null,
-        speakerGender: opts.speakerGender ?? null,
-        createdAt: new Date(),
+      // Grava mensagem e job no mesmo commit SQLite para não confirmar
+      // uma mensagem elegível sem evento durável correspondente.
+      db.transaction((tx) => {
+        const createdAt = new Date();
+        tx.insert(chatMessages).values({
+          id, campaignId: opts.campaignId, sessionId: opts.sessionId ?? null,
+          authorId: opts.authorId ?? null, kind: opts.kind ?? "texto",
+          content: opts.content, visibility: opts.visibility ?? "publica",
+          recipients: opts.recipients ?? null,
+          speakerCharacterId: opts.speakerCharacterId ?? null,
+          speakerName: opts.speakerName ?? null,
+          speakerGender: opts.speakerGender ?? null,
+          createdAt,
+        }).run();
+
+        const kind = opts.kind ?? "texto";
+        const visibility = opts.visibility ?? "publica";
+        if (opts.sessionId && opts.authorId && visibility === "publica" && (kind === "texto" || kind === "acao")) {
+          const membership = tx.select({ id: memberships.id, role: memberships.role })
+            .from(memberships).where(and(
+              eq(memberships.campaignId, opts.campaignId),
+              eq(memberships.userId, opts.authorId!),
+              eq(memberships.status, "ativo"),
+            )).get();
+          const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+            eq(sessions.id, opts.sessionId), eq(sessions.campaignId, opts.campaignId),
+          )).get();
+          const config = tx.select({ status: iaMestreSessionConfigs.status })
+            .from(iaMestreSessionConfigs).where(and(
+              eq(iaMestreSessionConfigs.sessionId, opts.sessionId),
+              eq(iaMestreSessionConfigs.campaignId, opts.campaignId),
+            )).get();
+          if (membership?.role === "jogador" && sessao?.status === "ativa" && config?.status === "ativa") {
+            tx.insert(iaMestreTurnJobs).values({
+              id: randomUUID(), campaignId: opts.campaignId, sessionId: opts.sessionId,
+              sourceMessageId: id, status: "pendente", attemptCount: 0, availableAt: createdAt,
+              leaseOwner: null, leaseExpiresAt: null, resultJson: null, errorCode: null,
+              createdAt, updatedAt: createdAt, completedAt: null,
+            }).onConflictDoNothing().run();
+          }
+        }
       });
     } catch (e) {
       if (String(e).includes("UNIQUE")) {
