@@ -1,0 +1,203 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  reconstruirEfeitosCombate,
+  resumirEfeitosPorRodadaXp,
+  validarParametrosAplicacaoEfeito,
+  type DefinicaoEfeitoCombate,
+  type EventoEfeitoCombate,
+} from "../src/lib/combate-efeitos.js";
+
+const definicao = (overrides: Partial<DefinicaoEfeitoCombate> = {}): DefinicaoEfeitoCombate => ({
+  key: "controle_raiz",
+  categoria: "controle",
+  unidade: "nivel",
+  magnitudesPermitidas: [1, 2, 3],
+  duracaoMaximaRodadas: 4,
+  politicaEmpilhamento: "rejeitar",
+  ...overrides,
+});
+
+const aplicado = (
+  overrides: Partial<Extract<EventoEfeitoCombate, { tipo: "efeito_aplicado" }>> = {},
+): Extract<EventoEfeitoCombate, { tipo: "efeito_aplicado" }> => {
+  const d = definicao();
+  return {
+    tipo: "efeito_aplicado",
+    requestId: "efeito-request-0001",
+    sequence: 1,
+    rodada: 1,
+    effectId: "effect-1",
+    encounterId: "encounter-1",
+    sourceActorId: "actor-source",
+    sourceCharacterId: "character-source",
+    targetActorId: "actor-target",
+    targetCharacterId: "character-target",
+    effectKey: d.key,
+    ruleSetId: "ruleset-1",
+    ruleSetVersion: 3,
+    categoria: d.categoria,
+    unidade: d.unidade,
+    magnitude: 2,
+    duracaoRodadas: 3,
+    expiraAposRodada: 3,
+    definicao: d,
+    ...overrides,
+  };
+};
+
+test("efeito ativo conta uma vez por alvo/rodada e encerra na duração registrada", () => {
+  const controle = aplicado();
+  const suporteDef = definicao({
+    key: "suporte_escudo",
+    categoria: "suporte",
+    unidade: "camadas",
+    politicaEmpilhamento: "acumular",
+  });
+  const suporte = aplicado({
+    requestId: "efeito-request-0002",
+    sequence: 2,
+    effectId: "effect-2",
+    rodada: 2,
+    effectKey: suporteDef.key,
+    categoria: suporteDef.categoria,
+    unidade: suporteDef.unidade,
+    definicao: suporteDef,
+    duracaoRodadas: 2,
+    expiraAposRodada: 3,
+  });
+
+  const estados = reconstruirEfeitosCombate([controle, suporte], 2);
+  assert.equal(estados.length, 2);
+  assert.equal(estados[0].duracaoEfetivaRodadas, 2);
+  assert.deepEqual(resumirEfeitosPorRodadaXp(estados, 2), {
+    alvosControleConfirmados: 2,
+    alvosSuporteConfirmados: 1,
+  });
+});
+
+test("empilhamento acumulável não multiplica XP no mesmo alvo e rodada", () => {
+  const primeiro = aplicado({
+    definicao: definicao({ politicaEmpilhamento: "acumular" }),
+  });
+  const segundo = aplicado({
+    requestId: "efeito-request-0002",
+    sequence: 2,
+    effectId: "effect-2",
+    effectKey: "controle_raiz_secundario",
+    definicao: definicao({ key: "controle_raiz_secundario", politicaEmpilhamento: "acumular" }),
+  });
+  const estados = reconstruirEfeitosCombate([primeiro, segundo], 1);
+  assert.equal(resumirEfeitosPorRodadaXp(estados, 1).alvosControleConfirmados, 1);
+});
+
+test("efeito expira na última rodada completa e não pontua depois dela", () => {
+  const aplicacao = aplicado({
+    rodada: 2,
+    duracaoRodadas: 2,
+    expiraAposRodada: 3,
+  });
+  const expiracao: EventoEfeitoCombate = {
+    tipo: "efeito_expirado",
+    requestId: "efeito-request-0002",
+    sequence: 2,
+    rodada: 4,
+    effectId: "effect-1",
+  };
+
+  const estados = reconstruirEfeitosCombate([aplicacao, expiracao], 4);
+  assert.equal(estados[0].estado, "expirado");
+  assert.equal(estados[0].duracaoEfetivaRodadas, 2);
+  assert.equal(resumirEfeitosPorRodadaXp(estados, 4).alvosControleConfirmados, 2);
+});
+
+test("renovação só é aceita pela política do ruleset e atualiza a expiração", () => {
+  const d = definicao({ politicaEmpilhamento: "renovar" });
+  const aplicacao = aplicado({
+    definicao: d,
+    duracaoRodadas: 1,
+    expiraAposRodada: 1,
+  });
+  const renovacao: EventoEfeitoCombate = {
+    tipo: "efeito_renovado",
+    requestId: "efeito-request-0002",
+    sequence: 2,
+    rodada: 1,
+    effectId: "effect-1",
+    duracaoRodadas: 3,
+    expiraAposRodada: 3,
+  };
+
+  const estados = reconstruirEfeitosCombate([aplicacao, renovacao], 2);
+  assert.equal(estados[0].expiraAposRodada, 3);
+  assert.equal(estados[0].duracaoEfetivaRodadas, 2);
+});
+
+test("remoção encerra a contagem sem apagar o histórico", () => {
+  const aplicacao = aplicado();
+  const remocao: EventoEfeitoCombate = {
+    tipo: "efeito_removido",
+    requestId: "efeito-request-0002",
+    sequence: 2,
+    rodada: 2,
+    effectId: "effect-1",
+    motivo: "O Mestre encerrou o efeito.",
+  };
+  const estados = reconstruirEfeitosCombate([aplicacao, remocao], 4);
+  assert.equal(estados[0].estado, "removido");
+  assert.equal(estados[0].duracaoEfetivaRodadas, 2);
+});
+
+test("resistência registra tentativa mas não cria duração nem XP", () => {
+  const resistente: EventoEfeitoCombate = {
+    tipo: "efeito_resistido",
+    requestId: "efeito-request-0001",
+    sequence: 1,
+    rodada: 1,
+    effectId: "effect-resistido",
+    encounterId: "encounter-1",
+    sourceActorId: "actor-source",
+    sourceCharacterId: "character-source",
+    targetActorId: "actor-target",
+    targetCharacterId: "character-target",
+    effectKey: "controle_raiz",
+    ruleSetId: "ruleset-1",
+    ruleSetVersion: 3,
+    categoria: "controle",
+    motivo: "Resistência confirmada pelo Mestre.",
+  };
+  const estados = reconstruirEfeitosCombate([resistente], 1);
+  assert.equal(estados[0].estado, "resistido");
+  assert.equal(estados[0].duracaoEfetivaRodadas, 0);
+  assert.equal(resumirEfeitosPorRodadaXp(estados, 1).alvosControleConfirmados, 0);
+});
+
+test("bloqueia duplicação quando a política não permite empilhamento", () => {
+  const primeiro = aplicado();
+  const segundo = aplicado({
+    requestId: "efeito-request-0002",
+    sequence: 2,
+    effectId: "effect-2",
+  });
+  assert.throws(
+    () => reconstruirEfeitosCombate([primeiro, segundo], 1),
+    /politica_empilhamento_violada/,
+  );
+});
+
+test("magnitude, unidade, categoria e duração precisam respeitar a definição do ruleset", () => {
+  const d = definicao();
+  assert.throws(() => validarParametrosAplicacaoEfeito({
+    definicao: d, effectKey: d.key, categoria: d.categoria,
+    unidade: d.unidade, magnitude: 9, duracaoRodadas: 2,
+  }), /magnitude_efeito_fora_do_ruleset/);
+  assert.throws(() => validarParametrosAplicacaoEfeito({
+    definicao: d, effectKey: d.key, categoria: d.categoria,
+    unidade: "pontos", magnitude: 2, duracaoRodadas: 2,
+  }), /unidade_efeito_divergente/);
+  assert.throws(() => validarParametrosAplicacaoEfeito({
+    definicao: d, effectKey: d.key, categoria: d.categoria,
+    unidade: d.unidade, magnitude: 2, duracaoRodadas: 5,
+  }), /duracao_efeito_fora_do_ruleset/);
+});
