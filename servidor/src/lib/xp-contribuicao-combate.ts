@@ -4,6 +4,7 @@
  * evidência explicável para uma proposta que o Mestre ainda deverá aprovar.
  */
 import { atorIdJogador } from "./combate-identidade.js";
+import { eventoEfeitoXpSchema } from "./xp-efeitos.js";
 
 export interface ParticipanteEncontro {
   atorId: string;
@@ -561,6 +562,15 @@ export function resumirContribuicaoCombate(
   const acoesBrutas = Array.isArray(acoesEntrada) ? acoesEntrada : [];
   const acoesLidas = Array.isArray(acoesEntrada) ? acoesBrutas.length : acoesEntrada == null ? 0 : 1;
   const acoesPorId = new Map<string, string>();
+  // Para ações D10 que originaram um evento tipado, o alvo deixa de ser
+  // pontuado pela contagem legada de alvo e passa a valer magnitude × duração.
+  const alvosComCicloEfeito = new Set<string>();
+  for (const bruto of acoesBrutas) {
+    const evento = eventoEfeitoXpSchema.safeParse(bruto);
+    if (evento.success) {
+      alvosComCicloEfeito.add(evento.data.actionRequestId + "|" + evento.data.targetCharacterId);
+    }
+  }
   let acoesContadas = 0;
   let acoesDuplicadas = 0;
   let acoesInvalidas = Array.isArray(acoesEntrada) || acoesEntrada == null ? 0 : 1;
@@ -574,6 +584,33 @@ export function resumirContribuicaoCombate(
     const rodada = acao?.rodada;
     const em = instanteIsoCanonico(acao?.em);
     const tipo = acao?.tipo;
+    if (tipo === "efeito_evento") {
+      const evento = eventoEfeitoXpSchema.safeParse(acao);
+      if (!evento.success) {
+        acoesInvalidas++;
+        continue;
+      }
+      const dado = evento.data;
+      const origem = porAtor.get(dado.sourceActorId);
+      const alvo = porAtor.get(dado.targetActorId);
+      const acaoOrigemConhecida = acoesPorId.has(dado.actionRequestId);
+      const identidadesEfeitoValidas = origem?.characterId === dado.sourceCharacterId
+        && alvo?.characterId === dado.targetCharacterId
+        && !!origem && !!alvo;
+      if (!identidadesEfeitoValidas || !acaoOrigemConhecida
+        || !instanteNaJanelaDoEncontro(dado.em, dado.rodada, contexto)) {
+        acoesInvalidas++;
+        continue;
+      }
+      const anteriorEfeito = acoesPorId.get(dado.requestId);
+      if (anteriorEfeito !== undefined) {
+        if (anteriorEfeito === dado.solicitacaoHash) acoesDuplicadas++;
+        else acoesInvalidas++;
+        continue;
+      }
+      acoesPorId.set(dado.requestId, dado.solicitacaoHash);
+      continue;
+    }
     const categoriaAcao = texto(acao?.categoria);
     const outcomeAcao = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
     const resultadoObjetivo = texto(acao?.resultadoObjetivo);
@@ -731,8 +768,11 @@ export function resumirContribuicaoCombate(
       const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
       const contagemPoder = poderKey ? metrica.poderesPorKey[poderKey] ?? 0 : 0;
       const contagemPoderRodada = poderKey ? resumoRodada.poderesPorKey[poderKey] ?? 0 : 0;
-      const alvosControle = categoria === "controle" ? alvosEfeitoConfirmado.length : 0;
-      const alvosSuporte = categoria === "suporte" ? alvosEfeitoConfirmado.length : 0;
+      const alvosSemCicloTipado = alvosEfeitoConfirmado.filter((id) =>
+        !alvosComCicloEfeito.has(requestId + "|" + id),
+      ).length;
+      const alvosControle = categoria === "controle" ? alvosSemCicloTipado : 0;
+      const alvosSuporte = categoria === "suporte" ? alvosSemCicloTipado : 0;
       if (!Number.isSafeInteger(contagemCategoria + 1)
         || !Number.isSafeInteger(contagemCategoriaRodada + 1)
         || !Number.isSafeInteger(metrica.testesAcao + 1)
