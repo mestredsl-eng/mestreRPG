@@ -12,6 +12,7 @@ import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import { resumirContribuicaoEfeitosXp } from "../lib/xp-efeitos.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -513,6 +514,39 @@ function buscarDesafioNaTx(
   return { personagem, tier } as const;
 }
 
+function aplicarEfeitosNaContribuicaoXp(
+  resumo: ReturnType<typeof resumirContribuicaoCombate>,
+  acoesValue: unknown,
+  rodadaFinal: number,
+): ReturnType<typeof resumirContribuicaoCombate> {
+  const eventos = Array.isArray(acoesValue)
+    ? acoesValue.filter((item) => objeto(item)?.tipo === "efeito_evento")
+    : [];
+  if (!eventos.length) return resumo;
+  try {
+    const porPersonagem = resumirContribuicaoEfeitosXp(eventos, rodadaFinal);
+    return {
+      ...resumo,
+      participantes: resumo.participantes.map((metrica) => {
+        const adicional = porPersonagem.get(metrica.characterId);
+        if (!adicional) return metrica;
+        return {
+          ...metrica,
+          alvosControleConfirmados: metrica.alvosControleConfirmados + adicional.controle,
+          alvosSuporteConfirmados: metrica.alvosSuporteConfirmados + adicional.suporte,
+        };
+      }),
+    };
+  } catch {
+    return {
+      ...resumo,
+      completa: false,
+      motivoIncompleto: "acoes_invalidas",
+      acoesInvalidas: resumo.acoesInvalidas + 1,
+    };
+  }
+}
+
 function participantesComEvidencia(
   snapshot: ReturnType<typeof participantesDoSnapshot>,
   metricas: ReturnType<typeof resumirContribuicaoCombate>["participantes"],
@@ -759,11 +793,12 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   const resolucoes = resolucoesEncontroNoDb(encontro);
   const acoesPersistidas = acoesEncontroNoDb(encontro);
   const acoes = acoesPersistidas.combinadas;
-  const resumo = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
+  const resumoBase = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
     inicio: encontro.createdAt,
     fim: encontro.updatedAt,
     rodadas: encontro.rodada,
   });
+  const resumo = aplicarEfeitosNaContribuicaoXp(resumoBase, acoes, encontro.rodada);
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
     characterId: item.metrica.characterId,
@@ -1009,11 +1044,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
 
     const acoesPersistidas = acoesEncontroNaTx(tx, encontro);
     const acoes = acoesPersistidas.combinadas;
-    const metricas = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
+    const metricasBase = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
       inicio: encontro.createdAt,
       fim: encontro.updatedAt,
       rodadas: encontro.rodada,
     });
+    const metricas = aplicarEfeitosNaContribuicaoXp(metricasBase, acoes, encontro.rodada);
     if (!metricas.completa) {
       return {
         erro: "A evidência de combate está incompleta; corrija integridade/identidade das resoluções antes de propor XP",
@@ -1377,13 +1413,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     const hashEvidenciaCombateAtual = janelaValida
       ? hashEvidenciaCombateEncontro(encontro, { ...data, resolucoes }, janelaEvidencia!, acoesPersistidas.normalizadas)
       : null;
-    const evidenciaCombateAtual = janelaValida
+    const evidenciaCombateAtualBase = janelaValida
       ? resumirContribuicaoCombate(
           participantesDoSnapshot(encontro.participantes),
           resolucoes,
           acoes,
           { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
         )
+      : null;
+    const evidenciaCombateAtual = evidenciaCombateAtualBase
+      ? aplicarEfeitosNaContribuicaoXp(evidenciaCombateAtualBase, acoes, janelaEvidencia!.rodadas)
       : null;
     if (!janelaValida
       || !evidenciaCombateAtual?.completa
