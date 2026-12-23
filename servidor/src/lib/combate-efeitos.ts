@@ -19,7 +19,14 @@ export const CATEGORIAS_EFEITO_COMBATE = [
 ] as const;
 
 export type CategoriaEfeitoCombate = (typeof CATEGORIAS_EFEITO_COMBATE)[number];
-export type CategoriaAcaoEfeito = "controle" | "suporte";
+
+export const CATEGORIAS_ACAO_EFEITO = [
+  "conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho",
+  "social", "exploracao", "combate", "outro", "cura", "controle", "suporte",
+  "objetivo", "interacao",
+] as const;
+
+export type CategoriaAcaoEfeito = (typeof CATEGORIAS_ACAO_EFEITO)[number];
 
 export const POLITICAS_EMPILHAMENTO_EFEITO = [
   "acumular",
@@ -204,7 +211,7 @@ export function validarParametrosAplicacaoEfeito(input: {
   }
   if (input.effectKey !== input.definicao.key) falhar("chave_efeito_divergente");
   if (input.categoria !== input.definicao.categoria) falhar("categoria_efeito_divergente");
-  if (!["controle", "suporte"].includes(input.categoriaAcao)) {
+  if (!CATEGORIAS_ACAO_EFEITO.includes(input.categoriaAcao)) {
     falhar("categoria_acao_efeito_invalida");
   }
   if (input.unidade !== input.definicao.unidade) falhar("unidade_efeito_divergente");
@@ -262,7 +269,7 @@ export function reconstruirEfeitosCombate(
         || !textoValido(evento.sourceCharacterId) || !textoValido(evento.targetActorId)
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.ruleSetId)
         || !textoValido(evento.ruleSetFingerprint, 128)
-        || !["controle", "suporte"].includes(evento.categoriaAcao)) {
+        || !CATEGORIAS_ACAO_EFEITO.includes(evento.categoriaAcao)) {
         falhar("identidade_efeito_invalida");
       }
       validarParametrosAplicacaoEfeito({
@@ -323,7 +330,7 @@ export function reconstruirEfeitosCombate(
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.effectKey)
         || !textoValido(evento.ruleSetId) || !textoValido(evento.ruleSetFingerprint, 128)
         || !CATEGORIAS_EFEITO_COMBATE.includes(evento.categoria)
-        || !["controle", "suporte"].includes(evento.categoriaAcao)
+        || !CATEGORIAS_ACAO_EFEITO.includes(evento.categoriaAcao)
         || !textoValido(evento.motivo, 500)) {
         falhar("evento_efeito_resistido_invalido");
       }
