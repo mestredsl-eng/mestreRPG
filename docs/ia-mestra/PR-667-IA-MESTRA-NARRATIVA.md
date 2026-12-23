@@ -174,7 +174,7 @@ A implementação exige dois opt-ins para envio externo: configuração do opera
 
 Rascunhos aprovados não são publicados automaticamente nem mudam o estado do jogo. A memória narrativa é privada por Mestre e separada de `npc_memoria`, timeline e diário. Os registros IA são deliberadamente excluídos do pacote JSON de campanha nesta fase para não propagar segredos privados.
 
-**Limites restantes do escopo:** a autonomia narrativa pública está implementada no fluxo coberto por testes; a ponte mecânica permite testes D10 públicos pendentes e ataques de encontros explicitamente vinculados a uma sessão. Não há ainda reingestão de resultados privados/secretos, eventos de iniciativa/avanço de turno, nem automação de todas as ações de combate. O smoke test com provedor real, homologação com jogadores e revisão independente formal ainda dependem de validação própria.
+**Limites restantes do escopo:** a autonomia narrativa pública está implementada no fluxo coberto por testes; a ponte mecânica permite testes D10 públicos pendentes e recebe eventos públicos de início/encerramento de encontro, iniciativa, turno e ataques em encontros explicitamente vinculados à sessão. Movimento, declaração de cena e outras ações adicionais ainda não são automatizados. Resultados privados/secretos continuam excluídos até existir consentimento específico e segregação de saída segura. O smoke test com provedor real, homologação com jogadores e revisão independente formal ainda dependem de validação própria.
 
 
 ### Isolamento epistêmico dos NPCs
@@ -206,7 +206,7 @@ Essas alterações exigem nova execução de CI no novo HEAD; a execução integ
 | Reingestão de ataques públicos | Parcial: ataques em encontros com sessionId e autonomia ativa geram evento público sanitizado |
 | Cota de chamadas externas | Implementada: reserva atômica por campanha/janela móvel de 60 minutos, exibida na UI |
 | Resultados mecânicos privados | Não são enfileirados nem enviados ao provedor |
-| Ataques em encontros vinculados à sessão | Implementado: resumo público mínimo do resultado retorna à fila; iniciativa/turno/ações adicionais permanecem pendentes |
+| Eventos de combate vinculados à sessão | Implementado: início/encerramento do encontro, iniciativa, turno e ataques geram eventos públicos mínimos; movimento/cena e ações adicionais permanecem pendentes |
 | Smoke test do provedor real | Pendente; depende de credencial/ambiente privado |
 | Revisão independente formal do HEAD final | Pendente do mantenedor |
 | Homologação de sessão completa com jogadores | Pendente |
@@ -221,7 +221,7 @@ Essas alterações exigem nova execução de CI no novo HEAD; a execução integ
 
 **Limites de segurança:** a guarda lexical detecta trechos literais, não paráfrases semânticas. O provedor recebe apenas conteúdo público e notas próprias do Mestre que concedeu consentimento; resultados privados não são enviados. A CI deve ser validada no SHA final, e nenhuma execução cancelada ou de HEAD anterior vale como prova do HEAD atual.
 
-**Decisão:** manter a PR aberta, sem merge. A autonomia cobre o loop narrativo público, testes D10 públicos e a reação narrativa a ataques em encontros vinculados. Iniciativa/avanço de turno, reingestão privada/secretas, smoke test com provedor real e sessão completa homologada ainda estão pendentes.
+**Decisão:** manter a PR aberta, sem merge. A autonomia cobre o loop narrativo público, testes D10 públicos e os eventos públicos de ciclo do encontro (início, iniciativa, turno, ataque e encerramento). Movimento/cena e outras ações adicionais, reingestão privada/secretas, smoke test com provedor real e sessão completa homologada ainda estão pendentes.
 
 ### Evolução de combate e orçamento — 23/12/2026
 
