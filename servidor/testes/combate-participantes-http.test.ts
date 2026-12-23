@@ -445,8 +445,10 @@ describe("combate — várias fichas de uma membership", () => {
       assert.equal(eventosRestaurados[0]?.sequence, 1);
       assert.equal(eventosRestaurados[1]?.sequence, 2);
       for (const linha of eventosRestaurados) {
+        const payloadRestaurado = typeof linha.payload === "string"
+          ? JSON.parse(linha.payload) as unknown : linha.payload;
         assert.equal(linha.payload_hash,
-          createHash("sha256").update(JSON.stringify(linha.payload)).digest("hex"));
+          createHash("sha256").update(JSON.stringify(payloadRestaurado)).digest("hex"));
       }
     } finally {
       restaurado?.close();
