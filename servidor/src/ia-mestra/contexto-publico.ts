@@ -243,41 +243,51 @@ export async function montarContextoPublicoTurnoMestreIA(
     jogadoresAtivos.map((membro, index) => [membro.userId, "Jogador " + (index + 1)] as const),
   );
 
-  const historico = historicoBruto
-    .reverse()
-    .filter((mensagem) => mensagem.id !== mensagemOrigem.id)
-    .flatMap((mensagem) => {
-      const conteudo = limitarTexto(mensagem.content, 1600);
-      if (!conteudo) return [];
+  type MensagemHistoricoRuntime = EntradaTurnoMestreIA["contextoPublico"]["historico"][number];
+  const historico: MensagemHistoricoRuntime[] = [];
 
-      if (mensagem.authorId === null) {
-        return [{ tipo: "sistema" as const, emissor: "Sistema", conteudo }];
-      }
+  for (const mensagem of historicoBruto.reverse()) {
+    if (mensagem.id === mensagemOrigem.id) continue;
+    const conteudo = limitarTexto(mensagem.content, 1600);
+    if (!conteudo) continue;
 
-      const role = rolePorAutor.get(mensagem.authorId);
-      if (role === "jogador") {
-        const npcAlias = mensagem.speakerCharacterId
-          ? aliasNpcPorId.get(mensagem.speakerCharacterId)
-          : undefined;
-        if (npcAlias) {
-          const npc = npcsPublicos.find((item) => item.id === mensagem.speakerCharacterId);
-          return [{ tipo: "npc" as const, emissor: limitarTexto(npc?.name, 120) || "NPC", conteudo }];
-        }
-        const personagem = mensagem.speakerCharacterId
-          ? personagensOrdenados.find((item) => item.id === mensagem.speakerCharacterId)
-          : undefined;
-        return [{
-          tipo: "jogador" as const,
-          emissor: personagem?.nome ?? emissorPorAutor.get(mensagem.authorId) ?? "Jogador",
-          conteudo,
-        }];
-      }
-      if (role === "mestre") {
-        return [{ tipo: "narrador" as const, emissor: "Narrador", conteudo }];
-      }
-      return [];
-    })
-    .slice(-24);
+    // O evento público pode ter sido registrado pelo Mestre em nome de um NPC.
+    // A identidade NPC só é usada se a ficha estiver aprovada e publicamente exposta.
+    const npcConhecido = mensagem.speakerCharacterId
+      ? npcsPublicos.find((npc) => npc.id === mensagem.speakerCharacterId)
+      : undefined;
+    if (npcConhecido) {
+      historico.push({
+        tipo: "npc",
+        emissor: limitarTexto(npcConhecido.name, 120) || "NPC",
+        conteudo,
+      });
+      continue;
+    }
+
+    if (mensagem.authorId === null) {
+      historico.push({ tipo: "sistema", emissor: "Sistema", conteudo });
+      continue;
+    }
+
+    const role = rolePorAutor.get(mensagem.authorId);
+    if (role === "jogador") {
+      const personagem = mensagem.speakerCharacterId
+        ? personagensOrdenados.find((item) => item.id === mensagem.speakerCharacterId)
+        : undefined;
+      historico.push({
+        tipo: "jogador",
+        emissor: personagem?.nome ?? emissorPorAutor.get(mensagem.authorId) ?? "Jogador",
+        conteudo,
+      });
+      continue;
+    }
+    if (role === "mestre") {
+      historico.push({ tipo: "narrador", emissor: "Narrador", conteudo });
+    }
+  }
+
+  if (historico.length > 24) historico.splice(0, historico.length - 24);
 
   const livrosAplicados = await db.select({
     titulo: ruleBooks.titulo,
