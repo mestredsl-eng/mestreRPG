@@ -1306,6 +1306,48 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.ok(terceiraMensagemModelo.includes("RESULTADO_PUBLICO_COMBATE"));
     assert.equal(terceiraMensagemModelo.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR"), false);
 
+    // A membership do autor também é revalidada dentro da transação que cria
+    // o D10: revogar o jogador depois da geração bloqueia o desafio.
+    const origemRevogadaId = "00000000-0000-4000-8000-000000000102";
+    const jobRevogadoId = "00000000-0000-4000-8000-000000000103";
+    const workerRevogado = "worker-origem-revogada";
+    const agoraRevogacao = new Date();
+    db.transaction((tx) => {
+      tx.insert(schema.chatMessages).values({
+        id: origemRevogadaId, campaignId: CAMPAIGN, sessionId,
+        authorId: PLAYER, kind: "rolagem",
+        content: "RESULTADO_PUBLICO_COMBATE: origem cujo autor será revogado.",
+        visibility: "publica", createdAt: agoraRevogacao,
+      }).run();
+      tx.insert(schema.iaMestreTurnJobs).values({
+        id: jobRevogadoId, campaignId: CAMPAIGN, sessionId,
+        sourceMessageId: origemRevogadaId, status: "processando",
+        attemptCount: 1, providerCallCount: 0, lastProviderCallAt: null,
+        availableAt: agoraRevogacao, leaseOwner: workerRevogado,
+        leaseExpiresAt: new Date(agoraRevogacao.getTime() + 60_000),
+        resultJson: null, errorCode: null, createdAt: agoraRevogacao,
+        updatedAt: agoraRevogacao, completedAt: null,
+      }).run();
+    });
+    await db.update(schema.memberships).set({ status: "inativo" })
+      .where(eq(schema.memberships.id, "mem-ia-player")).run();
+    const { solicitarTesteMestreIA } = await import("../src/sockets/mesa.js");
+    await assert.rejects(() => solicitarTesteMestreIA(io, {
+      campaignId: CAMPAIGN, sessionId, jobId: jobRevogadoId,
+      workerId: workerRevogado, sourceMessageId: origemRevogadaId,
+      masterUserId: MASTER, characterId: "pc-ia-player",
+      fieldId: "campo-investigacao",
+      acao: "Examinar a pista após a revogação do autor.",
+      motivo: "A membership da origem foi revogada.",
+      visibilidade: "publica", indice: 0,
+    }), /origem_revogada/);
+    await db.update(schema.memberships).set({ status: "ativo" })
+      .where(eq(schema.memberships.id, "mem-ia-player")).run();
+    await db.update(schema.iaMestreTurnJobs).set({
+      status: "cancelado", leaseOwner: null, leaseExpiresAt: null,
+      errorCode: "teste_origem_revogada", updatedAt: new Date(),
+    }).where(eq(schema.iaMestreTurnJobs.id, jobRevogadoId)).run();
+
     const notasResponse = await request("GET", base + "/autonomia/" + sessionId + "/notas");
     assert.equal(notasResponse.status, 200);
     const notasResponseJson = await notasResponse.json() as { notasPrivadas: { nota: string }[] };
