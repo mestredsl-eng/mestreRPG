@@ -1270,7 +1270,7 @@ function ModalElemento({
     const maximo = num(form.maximo, "Máximo");
     const prerequisitos = listaRefs(form.prerequisitos);
     const limitacoes = listaLimitacoes(form.limitacoes);
-    let efeitoCombate: ElementoRegraInput["definition"]["efeitoCombate"];
+    let efeitoCombate: NonNullable<ElementoRegraInput["definition"]>["efeitoCombate"];
     if (form.kind === "poder" && form.efeitoHabilitado) {
       const magnitudes = form.efeitoMagnitudes.split(",")
         .map((valor) => valor.trim())
