@@ -431,9 +431,10 @@ export function enfileirarResultadoCombateParaMestreIATx(
   if (!autor || autor.status !== "ativo" || (autor.role !== "mestre" && autor.role !== "jogador")) return null;
 
   const publico = resolucaoPublica(input.resolucao, false) as ResolucaoGravada;
-  const resultado = publico.resultado && typeof publico.resultado === "object"
-    ? publico.resultado as { sucesso?: unknown; dano?: { final?: unknown } | null }
-    : {};
+  const resultado: { sucesso?: unknown; dano?: { final?: unknown } | null } =
+    publico.resultado && typeof publico.resultado === "object"
+      ? publico.resultado as { sucesso?: unknown; dano?: { final?: unknown } | null }
+      : {};
   const sucesso = resultado.sucesso === true;
   const danoFinal = typeof resultado.dano?.final === "number" && Number.isFinite(resultado.dano.final)
     ? Math.max(0, resultado.dano.final)
