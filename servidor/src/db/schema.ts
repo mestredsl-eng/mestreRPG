@@ -684,6 +684,9 @@ export const iaMestreSessionConfigs = sqliteTable("ia_mestre_session_configs", {
   edition: text("edition").notNull(),
   externalConsentAt: integer("external_consent_at", { mode: "timestamp_ms" }).notNull(),
   externalConsentBy: text("external_consent_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reservedContextEnabled: integer("reserved_context_enabled", { mode: "boolean" }).notNull().default(false),
+  reservedContextConsentAt: integer("reserved_context_consent_at", { mode: "timestamp_ms" }),
+  reservedContextConsentBy: text("reserved_context_consent_by").references(() => users.id, { onDelete: "set null" }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, (t) => [
