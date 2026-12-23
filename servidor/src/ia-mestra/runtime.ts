@@ -271,8 +271,6 @@ export function validarNaoDivulgacaoReservada(
     output.perguntaAosJogadores ?? "",
     output.resumoContinuidade,
   ];
-  const tokensPublicos = new Set(textosPublicos.flatMap(normalizarTokensReservados)
-    .filter((token) => !PALAVRAS_FUNCIONAIS.has(token)));
   const publicacaoNormalizada = textosPublicos.map((texto) =>
     normalizarTokensReservados(texto).filter((token) => !PALAVRAS_FUNCIONAIS.has(token)).join(" ")
   ).join(" ");
