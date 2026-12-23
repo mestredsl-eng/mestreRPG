@@ -16,6 +16,8 @@ const JOGADOR_ID = "usr-xp-jogador";
 const JOGADOR_B_ID = "usr-xp-jogador-b";
 const USUARIO_PONTE_ID = "usr-xp-ponte-externa";
 const CAMPANHA_PONTE_ID = "cmp-xp-ponte-externa";
+const MEM_JOGADOR = "mem-xp-jogador";
+const PERSONAGEM_JOGADOR = "char-xp-jogador";
 const MEM_JOGADOR_B = "mem-xp-jogador-b";
 const PERSONAGEM_JOGADOR_C = "char-xp-jogador-c";
 const ATOR_ANTI_FARM_A = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR);
@@ -26,8 +28,6 @@ const ENCONTRO_ANTI_FARM_ATIVO = "enc-xp-antifarm-ativo";
 const ENCONTRO_ANTI_FARM_REVOGADO = "enc-xp-antifarm-revogado";
 const CAMPANHA_ID = "cmp-xp-http";
 const MEM_MESTRE = "mem-xp-mestre";
-const MEM_JOGADOR = "mem-xp-jogador";
-const PERSONAGEM_JOGADOR = "char-xp-jogador";
 const PERSONAGEM_JOGADOR_B = "char-xp-jogador-b";
 const ATOR_JOGADOR_A = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR);
 const ATOR_JOGADOR_B = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR_B);
@@ -1011,6 +1011,11 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         poderesPorKey: Record<string, number>;
         sangueGasto: number; municaoConsumida: number; municoesPorTipo: Record<string, number>;
         personagensAtuantes: number;
+        acoesLivres: number;
+        alvosControleConfirmados: number;
+        alvosSuporteConfirmados: number;
+        objetivosAvancados: number;
+        objetivosConcluidos: number;
       }[];
       participantes: {
         characterId: string;
@@ -1064,6 +1069,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1, etapasD10: 1, momentosCriticosConfirmados: 1,
       poderesUsados: 1, poderesPorKey: { celeridade: 1 }, sangueGasto: 1,
       municaoConsumida: 1, municoesPorTipo: { "calibre-xp-http": 1 },
+      acoesLivres: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
+      objetivosAvancados: 1, objetivosConcluidos: 0,
     });
 
     const payloadAdulterado = {
@@ -2268,6 +2275,24 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     // a topologia com os vínculos que existem hoje.
     const ENCONTRO_SEM_RETRATO = "enc-xp-antifarm-sem-retrato";
     const NPC_SEM_RETRATO = "npc-xp-boss-antifarm-sem-retrato";
+    db.insert(schema.characters).values({
+      id: NPC_SEM_RETRATO,
+      campaignId: CAMPANHA_ID,
+      membershipId: MEM_MESTRE,
+      name: "Boss anti-farm sem retrato congelado",
+      status: "aprovada",
+      isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{
+          em: "2026-12-20T10:30:00.000Z",
+          causa: "Derrotado no encontro sem retrato",
+          revertidaEm: null,
+        }],
+      },
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:30:00.000Z"),
+    }).run();
     criarEncontro(ENCONTRO_SEM_RETRATO, NPC_SEM_RETRATO, "sem-retrato");
     const propostaSemRetratoResp = await requisicao("POST", baseXp + "/propostas", {
       requestId: "proposta-xp-antifarm-sem-retrato",
