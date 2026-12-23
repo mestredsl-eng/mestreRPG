@@ -174,7 +174,7 @@ A implementação exige dois opt-ins para envio externo: configuração do opera
 
 Rascunhos aprovados não são publicados automaticamente nem mudam o estado do jogo. A memória narrativa é privada por Mestre e separada de `npc_memoria`, timeline e diário. Os registros IA são deliberadamente excluídos do pacote JSON de campanha nesta fase para não propagar segredos privados.
 
-**Ainda não equivale ao escopo final da IA Mestra:** condução autônoma em tempo real, publicação para jogadores, aplicação de consequências pelos serviços de domínio, recuperação documental/RAG de material licenciado, limite financeiro global, portabilidade de memória entre campanhas e homologação independente continuam dependentes de fases e validações próprias. A PR deve permanecer Draft até CI, homologação e revisão independente concluídas.
+**Limites restantes do escopo:** a autonomia narrativa pública está implementada no fluxo coberto por testes; a ponte mecânica permite testes D10 públicos pendentes e ataques de encontros explicitamente vinculados a uma sessão. Não há ainda reingestão de resultados privados/secretos, eventos de iniciativa/avanço de turno, nem automação de todas as ações de combate. O smoke test com provedor real, homologação com jogadores e revisão independente formal ainda dependem de validação própria.
 
 
 ### Isolamento epistêmico dos NPCs
@@ -203,8 +203,10 @@ Essas alterações exigem nova execução de CI no novo HEAD; a execução integ
 | Continuidade pública entre turnos | Implementada como memória derivada, não canônica |
 | Teste D10 público via allowlist da ficha | Implementado: cria desafio pendente, sem rolagem automática |
 | Reingestão de resultados públicos D10 | Implementada para jogador e Mestre |
+| Reingestão de ataques públicos | Parcial: ataques em encontros com sessionId e autonomia ativa geram evento público sanitizado |
+| Cota de chamadas externas | Implementada: reserva atômica por campanha/janela móvel de 60 minutos, exibida na UI |
 | Resultados mecânicos privados | Não são enfileirados nem enviados ao provedor |
-| Integração de ataque/iniciativa/ações de combate | Pendente; requer ponte com os serviços canônicos do motor de combate |
+| Ataques em encontros vinculados à sessão | Implementado: resumo público mínimo do resultado retorna à fila; iniciativa/turno/ações adicionais permanecem pendentes |
 | Smoke test do provedor real | Pendente; depende de credencial/ambiente privado |
 | Revisão independente formal do HEAD final | Pendente do mantenedor |
 | Homologação de sessão completa com jogadores | Pendente |
@@ -219,4 +221,14 @@ Essas alterações exigem nova execução de CI no novo HEAD; a execução integ
 
 **Limites de segurança:** a guarda lexical detecta trechos literais, não paráfrases semânticas. O provedor recebe apenas conteúdo público e notas próprias do Mestre que concedeu consentimento; resultados privados não são enviados. A CI deve ser validada no SHA final, e nenhuma execução cancelada ou de HEAD anterior vale como prova do HEAD atual.
 
-**Decisão:** manter a PR aberta, sem merge. A autonomia cobre o loop narrativo público e os testes D10 públicos, mas ainda não cobre combate nem resultados privados.
+**Decisão:** manter a PR aberta, sem merge. A autonomia cobre o loop narrativo público, testes D10 públicos e a reação narrativa a ataques em encontros vinculados. Iniciativa/avanço de turno, reingestão privada/secretas, smoke test com provedor real e sessão completa homologada ainda estão pendentes.
+
+### Evolução de combate e orçamento — 23/12/2026
+
+- Migration 0113 adiciona `session_id` opcional a `combat_encounters`, preservando encontros sem vínculo e sem alterar o fluxo antigo.
+- A criação do encontro valida que a sessão pertence à campanha e está ativa.
+- Ataques concluídos em encontros vinculados geram, na transação do combate, um evento público mínimo (atacante, alvo, arma, sucesso e dano final). A cena tática reservada, pools e detalhes internos do resolvedor não são enviados à IA.
+- O motor canônico continua responsável por iniciativa, regras, resolução, consumo de munição e dano; a ponte narrativa não decide nem reexecuta mecânica.
+- Falha ao enfileirar o evento narrativo não deve desfazer um ataque já validado.
+- Cota externa é reservada atomicamente no SQLite antes de cada nova chamada ao provedor; reentregas que reutilizam resultado persistido não gastam outra unidade. Quando cheia, o job aguarda na fila e o Mestre recebe aviso.
+- Teste de homologação da ponte valida projeção pública, exclusão de informação tática privada e ausência de job quando a sessão não tem autonomia ativa.
