@@ -594,6 +594,22 @@ export async function solicitarTesteMestreIA(
           (origem.kind !== "texto" && origem.kind !== "acao" && origem.kind !== "rolagem")) {
         throw new ErroTurnoMestreIAObsoleto("origem_revogada");
       }
+      // A membership do autor da origem precisa continuar ativa no mesmo
+      // commit que cria o desafio. A validação do contexto antes da chamada
+      // ao modelo não elimina a corrida de uma revogação ocorrida depois.
+      const autorOrigem = tx.select({
+        role: memberships.role,
+        status: memberships.status,
+      }).from(memberships).where(and(
+        eq(memberships.campaignId, input.campaignId),
+        eq(memberships.userId, origem.authorId),
+      )).get();
+      const origemMecanica = origem.kind === "rolagem";
+      const papelOrigemElegivel = autorOrigem?.role === "jogador" ||
+        (origemMecanica && autorOrigem?.role === "mestre");
+      if (!autorOrigem || autorOrigem.status !== "ativo" || !papelOrigemElegivel) {
+        throw new ErroTurnoMestreIAObsoleto("origem_revogada");
+      }
 
       const personagem = tx.select().from(characters).where(and(
         eq(characters.id, input.characterId),
