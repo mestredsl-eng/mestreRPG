@@ -701,6 +701,8 @@ export const iaMestreTurnJobs = sqliteTable("ia_mestre_turn_jobs", {
   sourceMessageId: text("source_message_id").notNull().references(() => chatMessages.id, { onDelete: "cascade" }),
   status: text("status").notNull().default("pendente"),
   attemptCount: integer("attempt_count").notNull().default(0),
+  providerCallCount: integer("provider_call_count").notNull().default(0),
+  lastProviderCallAt: integer("last_provider_call_at", { mode: "timestamp_ms" }),
   availableAt: integer("available_at", { mode: "timestamp_ms" }).notNull(),
   leaseOwner: text("lease_owner"),
   leaseExpiresAt: integer("lease_expires_at", { mode: "timestamp_ms" }),
@@ -713,6 +715,7 @@ export const iaMestreTurnJobs = sqliteTable("ia_mestre_turn_jobs", {
   uniqueIndex("ia_mestre_turn_jobs_session_source_idx").on(t.sessionId, t.sourceMessageId),
   index("ia_mestre_turn_jobs_claim_idx").on(t.status, t.availableAt, t.createdAt),
   index("ia_mestre_turn_jobs_session_status_idx").on(t.sessionId, t.status, t.createdAt),
+  index("ia_mestre_turn_jobs_campaign_provider_window_idx").on(t.campaignId, t.lastProviderCallAt),
 ]);
 
 
