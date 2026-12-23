@@ -128,6 +128,21 @@ function seed() {
     data: {}, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now,
   }).run();
 
+  db.insert(schema.characters).values([
+    {
+      id: "pc-ia-player", campaignId: CAMPAIGN, membershipId: "mem-ia-player",
+      name: "Ariadne", data: {}, overrides: {}, status: "aprovada", isNpc: false,
+      createdAt: now, updatedAt: now,
+    },
+    {
+      id: "npc-ia-public", campaignId: CAMPAIGN, membershipId: "mem-ia-master",
+      name: "Helena Visível",
+      data: { __npcVisivel: { visivel: true }, segredoDoNpc: "SEGREDO_DO_NPC_PUBLICO" },
+      overrides: {}, status: "aprovada", isNpc: true,
+      createdAt: now, updatedAt: now,
+    },
+  ]).run();
+
   db.insert(schema.npcMemoria).values({
     id: "npc-memory-ia", campaignId: CAMPAIGN, characterId: NPC,
     fonteTipo: "chat_message", fonteId: "source-123", canal: "presenciou",
@@ -136,6 +151,7 @@ function seed() {
 
   db.insert(schema.chatMessages).values([
     { id: "msg-ia-public", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "texto", content: "FATO PÚBLICO: a testemunha chegou.", visibility: "publica", createdAt: new Date(now.getTime() - 3000) },
+    { id: "msg-ia-action", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "acao", content: "AÇÃO PÚBLICA: examino a carta sobre a mesa.", visibility: "publica", speakerCharacterId: "pc-ia-player", speakerName: "Ariadne", createdAt: new Date(now.getTime() - 500) },
     { id: "msg-ia-master", campaignId: CAMPAIGN, sessionId: SESSION, authorId: MASTER, kind: "texto", content: "SEGREDO DO MESTRE: o arquivo está sob a igreja.", visibility: "mestre", createdAt: new Date(now.getTime() - 2000) },
     { id: "msg-ia-private", campaignId: CAMPAIGN, sessionId: SESSION, authorId: PLAYER, kind: "texto", content: "CONVERSA PRIVADA: plano secreto do jogador.", visibility: "privada", recipients: [MASTER], createdAt: new Date(now.getTime() - 1000) },
   ]).run();
@@ -367,4 +383,68 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   ).get();
   assert.deepEqual(character?.data, {});
   assert.deepEqual(character?.overrides, {});
+});
+
+
+test("contexto público do Mestre IA usa apenas mensagens públicas e aliases efêmeros", async () => {
+  const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
+  const contexto = await montarContextoPublicoTurnoMestreIA(
+    CAMPAIGN, SESSION, "msg-ia-action",
+    { universo: "vampire_the_masquerade", edicao: "V20" },
+  );
+  const entrada = contexto.entrada;
+  const serializado = JSON.stringify(entrada);
+
+  assert.equal(entrada.modoOperacional, "mestre_ia");
+  assert.equal(entrada.campanha.resumo, "");
+  assert.equal(entrada.sessao.resumo, "");
+  assert.equal(entrada.sessao.nome, null);
+  assert.equal(entrada.mensagemJogador.id, "mensagem_atual");
+  assert.equal(entrada.mensagemJogador.autorId, "jogador_1");
+  assert.equal(entrada.mensagemJogador.personagemId, "pc_1");
+  assert.equal(entrada.mensagemJogador.conteudo, "AÇÃO PÚBLICA: examino a carta sobre a mesa.");
+
+  assert.equal(entrada.contextoPublico.personagensJogadores.length, 1);
+  assert.equal(entrada.contextoPublico.personagensJogadores[0]?.id, "pc_1");
+  assert.equal(entrada.contextoPublico.personagensJogadores[0]?.jogador, "Jogador 1");
+  assert.equal(entrada.contextoPublico.npcsDisponiveis.length, 1);
+  assert.equal(entrada.contextoPublico.npcsDisponiveis[0]?.id, "npc_1");
+  assert.equal(entrada.contextoPublico.npcsDisponiveis[0]?.nome, "Helena Visível");
+  assert.equal(entrada.contextoPublico.npcsDisponiveis[0]?.resumoPublico, "");
+  assert.ok(entrada.contextoPublico.historico.some((item) => item.conteudo.includes("FATO PÚBLICO")));
+  assert.equal(entrada.contextoPublico.historico.some((item) => item.conteudo.includes("AÇÃO PÚBLICA")), false);
+
+  assert.ok(entrada.contextoPublico.referenciasRegras.some((item) => item.edicao === "V20"));
+  assert.equal(entrada.contextoPublico.referenciasRegras.some((item) => item.edicao === "V5"), false);
+  assert.equal(contexto.coberturaConhecimento.livrosCompativeis, 1);
+  assert.equal(contexto.identificadores.personagemIdPorAlias.pc_1, "pc-ia-player");
+  assert.equal(contexto.identificadores.npcIdPorAlias.npc_1, "npc-ia-public");
+
+  for (const segredo of [
+    "SEGREDO DO MESTRE", "CONVERSA PRIVADA",
+    "Uma cidade isolada e um segredo antigo.", "O grupo chegou à cidade.",
+    "SEGREDO_DO_NPC_PUBLICO", "npc-ia-main", "npc-ia-public",
+    "pc-ia-player", "usr-ia-player", "cmp-ia-main", "ses-ia-main",
+  ]) {
+    assert.equal(serializado.includes(segredo), false, "o contexto público não pode conter: " + segredo);
+  }
+});
+
+test("contexto público recusa mensagem privada, mensagem do Mestre e sessão de outra campanha", async () => {
+  const { montarContextoPublicoTurnoMestreIA, ErroContextoPublicoMestreIA } =
+    await import("../src/ia-mestra/contexto-publico.js");
+  const config = { universo: "vampire_the_masquerade" as const, edicao: "V20" as const };
+
+  await assert.rejects(
+    () => montarContextoPublicoTurnoMestreIA(CAMPAIGN, SESSION, "msg-ia-private", config),
+    (error: unknown) => error instanceof ErroContextoPublicoMestreIA && error.status === 404,
+  );
+  await assert.rejects(
+    () => montarContextoPublicoTurnoMestreIA(CAMPAIGN, SESSION, "msg-ia-master", config),
+    (error: unknown) => error instanceof ErroContextoPublicoMestreIA && error.status === 404,
+  );
+  await assert.rejects(
+    () => montarContextoPublicoTurnoMestreIA(CAMPAIGN, FOREIGN_SESSION, "msg-ia-action", config),
+    (error: unknown) => error instanceof ErroContextoPublicoMestreIA && error.status === 404,
+  );
 });

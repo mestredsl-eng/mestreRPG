@@ -1,0 +1,346 @@
+import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { getDb } from "../db/index.js";
+import {
+  campaigns, sessions, chatMessages, memberships, characters,
+  campaignRuleBooks, ruleBooks,
+} from "../db/schema.js";
+import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { edicoesNarrativas, universosNarrativos } from "./contratos.js";
+import { recuperarConhecimentoAcervo } from "./conhecimento.js";
+import { mapearReferenciasAcervo, type EntradaTurnoMestreIA } from "./runtime.js";
+
+type UniversoMestreIA = (typeof universosNarrativos)[number];
+type EdicaoMestreIA = (typeof edicoesNarrativas)[number];
+
+export interface ConfiguracaoPersistidaMestreIA {
+  universo: UniversoMestreIA;
+  edicao: EdicaoMestreIA;
+}
+
+export interface ContextoPublicoTurnoMestreIA {
+  entrada: EntradaTurnoMestreIA;
+  identificadores: {
+    personagemIdPorAlias: Record<string, string>;
+    npcIdPorAlias: Record<string, string>;
+  };
+  coberturaConhecimento: {
+    livrosCompativeis: number;
+    itensDisponiveis: number;
+    itensRecuperados: number;
+    recuperacaoLimitada: boolean;
+  };
+}
+
+export class ErroContextoPublicoMestreIA extends Error {
+  constructor(
+    public readonly status: number,
+    public readonly codigo: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "ErroContextoPublicoMestreIA";
+  }
+}
+
+const EDICOES_VAMPIRO = new Set(["V3", "Revised", "V20", "V5"]);
+const EDICOES_LOBISOMEM = new Set(["W20", "W5"]);
+const STATUS_PERSONAGEM_ATIVO = ["aprovada", "reaberta"] as const;
+
+function validarConfiguracao(sistemaCampanha: string | null, config: ConfiguracaoPersistidaMestreIA): void {
+  if (config.universo === "vampire_the_masquerade" && !EDICOES_VAMPIRO.has(config.edicao)) {
+    throw new ErroContextoPublicoMestreIA(409, "edicao_incompativel", "A edição selecionada não pertence a Vampire: The Masquerade.");
+  }
+  if (config.universo === "werewolf_the_apocalypse" && !EDICOES_LOBISOMEM.has(config.edicao)) {
+    throw new ErroContextoPublicoMestreIA(409, "edicao_incompativel", "A edição selecionada não pertence a Werewolf: The Apocalypse.");
+  }
+  if (config.universo === "original" && config.edicao !== "original") {
+    throw new ErroContextoPublicoMestreIA(409, "edicao_incompativel", "Campanhas originais devem usar a edição original.");
+  }
+
+  const sistema = (sistemaCampanha ?? "").normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
+  const campanhaVampiro = /vampir|vampire|masquerade|mascara/.test(sistema);
+  const campanhaLobisomem = /lobisomem|werewolf|garou|apocalypse/.test(sistema);
+  if (campanhaVampiro && config.universo !== "vampire_the_masquerade") {
+    throw new ErroContextoPublicoMestreIA(409, "universo_incompativel", "A campanha está configurada para Vampiro.");
+  }
+  if (campanhaLobisomem && config.universo !== "werewolf_the_apocalypse") {
+    throw new ErroContextoPublicoMestreIA(409, "universo_incompativel", "A campanha está configurada para Lobisomem.");
+  }
+}
+
+function limitarTexto(value: string | null | undefined, max: number): string {
+  return (value ?? "").trim().slice(0, max);
+}
+
+/**
+ * Monta contexto exclusivo para a condução pública da mesa.
+ * A configuração deve vir do controlador de sessão carregado pelo servidor,
+ * nunca de um payload de jogador. Não usa resumos do Mestre, mensagens
+ * privadas, logs, ficha bruta ou memória reservada.
+ *
+ * IDs internos são substituídos por aliases antes de qualquer envio ao modelo.
+ * O mapa reverso fica somente no servidor para validar e traduzir a resposta.
+ */
+export async function montarContextoPublicoTurnoMestreIA(
+  campaignId: string,
+  sessionId: string,
+  sourceMessageId: string,
+  configPersistida: ConfiguracaoPersistidaMestreIA,
+): Promise<ContextoPublicoTurnoMestreIA> {
+  const db = getDb();
+
+  const [campanha] = await db.select({
+    id: campaigns.id,
+    nome: campaigns.name,
+    sistema: campaigns.system,
+  }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
+  if (!campanha) {
+    throw new ErroContextoPublicoMestreIA(404, "campanha_nao_encontrada", "Campanha não encontrada.");
+  }
+  validarConfiguracao(campanha.sistema, configPersistida);
+
+  const [sessao] = await db.select({
+    id: sessions.id,
+    campaignId: sessions.campaignId,
+    number: sessions.number,
+    status: sessions.status,
+  }).from(sessions).where(and(
+    eq(sessions.id, sessionId),
+    eq(sessions.campaignId, campaignId),
+  )).limit(1);
+  if (!sessao) {
+    throw new ErroContextoPublicoMestreIA(404, "sessao_nao_encontrada", "Sessão não encontrada nesta campanha.");
+  }
+  if (sessao.status !== "ativa") {
+    throw new ErroContextoPublicoMestreIA(409, "sessao_inativa", "A sessão não está ativa para receber ações do Mestre IA.");
+  }
+
+  const [mensagemOrigem] = await db.select({
+    id: chatMessages.id,
+    authorId: chatMessages.authorId,
+    kind: chatMessages.kind,
+    content: chatMessages.content,
+    visibility: chatMessages.visibility,
+    speakerCharacterId: chatMessages.speakerCharacterId,
+  }).from(chatMessages).where(and(
+    eq(chatMessages.id, sourceMessageId),
+    eq(chatMessages.campaignId, campaignId),
+    eq(chatMessages.sessionId, sessionId),
+  )).limit(1);
+
+  if (!mensagemOrigem || mensagemOrigem.visibility !== "publica"
+      || !mensagemOrigem.authorId
+      || (mensagemOrigem.kind !== "texto" && mensagemOrigem.kind !== "acao")
+      || !limitarTexto(mensagemOrigem.content, 4000)) {
+    throw new ErroContextoPublicoMestreIA(404, "mensagem_publica_nao_encontrada", "A mensagem de origem não é uma ação pública elegível.");
+  }
+
+  const membrosAtivos = await db.select({
+    id: memberships.id,
+    userId: memberships.userId,
+    role: memberships.role,
+  }).from(memberships).where(and(
+    eq(memberships.campaignId, campaignId),
+    eq(memberships.status, "ativo"),
+  )).orderBy(asc(memberships.id));
+
+  const membroAutor = membrosAtivos.find((membro) => membro.userId === mensagemOrigem.authorId);
+  if (!membroAutor || membroAutor.role !== "jogador") {
+    throw new ErroContextoPublicoMestreIA(403, "autor_nao_jogador", "Somente mensagens públicas de jogadores ativos podem acionar o narrador.");
+  }
+
+  const jogadoresAtivos = membrosAtivos.filter((membro) => membro.role === "jogador");
+  const aliasJogadorPorMembership = new Map(
+    jogadoresAtivos.map((membro, index) => [membro.id, "jogador_" + (index + 1)] as const),
+  );
+  const aliasJogadorAutor = aliasJogadorPorMembership.get(membroAutor.id);
+  if (!aliasJogadorAutor) {
+    throw new ErroContextoPublicoMestreIA(403, "autor_nao_jogador", "O autor não possui identidade de jogador ativa.");
+  }
+
+  const membershipIdsJogadores = jogadoresAtivos.map((membro) => membro.id);
+  const linhasPersonagens = await db.select({
+    id: characters.id,
+    membershipId: characters.membershipId,
+    nome: characters.name,
+  }).from(characters).where(and(
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, false),
+    inArray(characters.membershipId, membershipIdsJogadores),
+    inArray(characters.status, [...STATUS_PERSONAGEM_ATIVO]),
+  )).orderBy(asc(characters.name), asc(characters.id)).limit(128);
+
+  const personagemOrigem = mensagemOrigem.speakerCharacterId
+    ? linhasPersonagens.find((personagem) =>
+        personagem.id === mensagemOrigem.speakerCharacterId && personagem.membershipId === membroAutor.id
+      )
+    : null;
+  if (mensagemOrigem.speakerCharacterId && !personagemOrigem) {
+    throw new ErroContextoPublicoMestreIA(409, "personagem_origem_invalido", "A mensagem usa uma ficha que não pertence ao jogador ou não está ativa.");
+  }
+
+  const personagensOrdenados = [...linhasPersonagens].sort((a, b) => {
+    if (a.id === mensagemOrigem.speakerCharacterId) return -1;
+    if (b.id === mensagemOrigem.speakerCharacterId) return 1;
+    return a.nome.localeCompare(b.nome, "pt-BR") || a.id.localeCompare(b.id);
+  }).slice(0, 16);
+
+  const aliasPersonagemPorId = new Map<string, string>();
+  const personagemIdPorAlias: Record<string, string> = {};
+  const personagensJogadores = personagensOrdenados.map((personagem, index) => {
+    const alias = "pc_" + (index + 1);
+    aliasPersonagemPorId.set(personagem.id, alias);
+    personagemIdPorAlias[alias] = personagem.id;
+    const indiceJogador = jogadoresAtivos.findIndex((membro) => membro.id === personagem.membershipId);
+    return {
+      id: alias,
+      nome: limitarTexto(personagem.nome, 120),
+      jogador: "Jogador " + (indiceJogador + 1),
+    };
+  });
+
+  const linhasNpc = await db.select({
+    id: characters.id,
+    name: characters.name,
+    isNpc: characters.isNpc,
+    status: characters.status,
+    data: characters.data,
+  }).from(characters).where(and(
+    eq(characters.campaignId, campaignId),
+    eq(characters.isNpc, true),
+    inArray(characters.status, [...STATUS_PERSONAGEM_ATIVO]),
+  )).orderBy(asc(characters.name), asc(characters.id)).limit(160);
+
+  const npcsPublicos = linhasNpc.filter((npc) => npcExpostoPublicamente(npc)).slice(0, 40);
+  const aliasNpcPorId = new Map<string, string>();
+  const npcIdPorAlias: Record<string, string> = {};
+  const npcsDisponiveis = npcsPublicos.map((npc, index) => {
+    const alias = "npc_" + (index + 1);
+    aliasNpcPorId.set(npc.id, alias);
+    npcIdPorAlias[alias] = npc.id;
+    return {
+      id: alias,
+      nome: limitarTexto(npc.name, 120),
+      // Não há projetor reutilizável de resumo público do NPC; não enviar data bruta.
+      resumoPublico: "",
+    };
+  });
+
+  const historicoBruto = await db.select({
+    id: chatMessages.id,
+    authorId: chatMessages.authorId,
+    content: chatMessages.content,
+    speakerCharacterId: chatMessages.speakerCharacterId,
+  }).from(chatMessages).where(and(
+    eq(chatMessages.campaignId, campaignId),
+    eq(chatMessages.sessionId, sessionId),
+    inArray(chatMessages.visibility, ["publica", "sistema"]),
+  )).orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)).limit(32);
+
+  const rolePorAutor = new Map(membrosAtivos.map((membro) => [membro.userId, membro.role] as const));
+  const emissorPorAutor = new Map(
+    jogadoresAtivos.map((membro, index) => [membro.userId, "Jogador " + (index + 1)] as const),
+  );
+
+  const historico = historicoBruto
+    .reverse()
+    .filter((mensagem) => mensagem.id !== mensagemOrigem.id)
+    .flatMap((mensagem) => {
+      const conteudo = limitarTexto(mensagem.content, 1600);
+      if (!conteudo) return [];
+
+      if (mensagem.authorId === null) {
+        return [{ tipo: "sistema" as const, emissor: "Sistema", conteudo }];
+      }
+
+      const role = rolePorAutor.get(mensagem.authorId);
+      if (role === "jogador") {
+        const npcAlias = mensagem.speakerCharacterId
+          ? aliasNpcPorId.get(mensagem.speakerCharacterId)
+          : undefined;
+        if (npcAlias) {
+          const npc = npcsPublicos.find((item) => item.id === mensagem.speakerCharacterId);
+          return [{ tipo: "npc" as const, emissor: limitarTexto(npc?.name, 120) || "NPC", conteudo }];
+        }
+        const personagem = mensagem.speakerCharacterId
+          ? personagensOrdenados.find((item) => item.id === mensagem.speakerCharacterId)
+          : undefined;
+        return [{
+          tipo: "jogador" as const,
+          emissor: personagem?.nome ?? emissorPorAutor.get(mensagem.authorId) ?? "Jogador",
+          conteudo,
+        }];
+      }
+      if (role === "mestre") {
+        return [{ tipo: "narrador" as const, emissor: "Narrador", conteudo }];
+      }
+      return [];
+    })
+    .slice(-24);
+
+  const livrosAplicados = await db.select({
+    titulo: ruleBooks.titulo,
+    sistema: ruleBooks.sistema,
+    edicao: ruleBooks.edicao,
+    versaoAplicada: campaignRuleBooks.appliedVersion,
+    snapshot: campaignRuleBooks.snapshot,
+  }).from(campaignRuleBooks)
+    .innerJoin(ruleBooks, eq(ruleBooks.id, campaignRuleBooks.bookId))
+    .where(eq(campaignRuleBooks.campaignId, campaignId));
+
+  const conhecimento = recuperarConhecimentoAcervo(
+    livrosAplicados,
+    configPersistida.universo,
+    configPersistida.edicao,
+    [mensagemOrigem.content, ...historico.map((mensagem) => mensagem.conteudo)].join("\n"),
+    { limiteItens: 40, limiteCaracteres: 6500 },
+  );
+
+  const personagemAliasAtual = mensagemOrigem.speakerCharacterId
+    ? aliasPersonagemPorId.get(mensagemOrigem.speakerCharacterId) ?? null
+    : null;
+  const entrada = {
+    modoOperacional: "mestre_ia" as const,
+    campanha: {
+      id: "campanha_ativa",
+      nome: limitarTexto(campanha.nome, 180),
+      sistema: limitarTexto(campanha.sistema, 180) || "Sistema não definido",
+      universo: configPersistida.universo,
+      edicao: configPersistida.edicao,
+      resumo: "",
+    },
+    sessao: {
+      id: "sessao_ativa",
+      numero: sessao.number,
+      nome: null,
+      resumo: "",
+    },
+    mensagemJogador: {
+      id: "mensagem_atual",
+      autorId: aliasJogadorAutor,
+      personagemId: personagemAliasAtual,
+      emissor: personagemOrigem?.nome ?? ("Jogador " + (jogadoresAtivos.findIndex((membro) => membro.id === membroAutor.id) + 1)),
+      tipo: mensagemOrigem.kind as "texto" | "acao",
+      conteudo: limitarTexto(mensagemOrigem.content, 4000),
+    },
+    contextoPublico: {
+      estadoNarrativo: "Não há resumo público consolidado; use somente o histórico público desta sessão e as referências de regras fornecidas.",
+      historico,
+      personagensJogadores,
+      npcsDisponiveis,
+      referenciasRegras: mapearReferenciasAcervo(conhecimento),
+    },
+  } satisfies EntradaTurnoMestreIA;
+
+  return {
+    entrada,
+    identificadores: { personagemIdPorAlias, npcIdPorAlias },
+    coberturaConhecimento: {
+      livrosCompativeis: conhecimento.livrosCompativeis.length,
+      itensDisponiveis: conhecimento.totalItensDisponiveis,
+      itensRecuperados: conhecimento.totalItensRecuperados,
+      recuperacaoLimitada: conhecimento.recuperacaoLimitada,
+    },
+  };
+}
