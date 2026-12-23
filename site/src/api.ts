@@ -150,7 +150,7 @@ export interface IAMestraGeracao {
   tone?: string; consent: true;
 }
 
-export type IAMestraAutonomiaAcao = "ativar" | "pausar" | "retomar" | "encerrar";
+export type IAMestraAutonomiaAcao = "ativar" | "pausar" | "retomar" | "encerrar" | "revogar_contexto_reservado";
 export interface IAMestraAutonomiaConfig {
   sessionId: string;
   campaignId: string;
@@ -183,7 +183,7 @@ export const api = {
     campaignId: string,
     sessionId: string,
     dados: { acao: "ativar"; universo: IAMestraGeracao["universe"]; edicao: IAMestraGeracao["edition"]; consentimentoEnvioExterno: true; consentimentoContextoReservado?: boolean }
-      | { acao: "pausar" | "retomar" | "encerrar" },
+      | { acao: "pausar" | "retomar" | "encerrar" | "revogar_contexto_reservado" },
   ) => requisicao<{ ok: boolean; estado: "ativa" | "pausada" | "encerrada" }>(
     `/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`,
     { method: "POST", body: JSON.stringify(dados) },
