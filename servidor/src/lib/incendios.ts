@@ -175,6 +175,7 @@ export function definirEstadoIncendioNaTx(
     data: {
       ...data,
       ultimaTransicao: { status: statusFinal, mundoMs, motivo },
+    },
     updatedAt: new Date(),
   }).where(eq(fireIncidents.id, incidente.id)).run();
 }
