@@ -38,3 +38,13 @@ CREATE INDEX IF NOT EXISTS ia_mestre_turn_jobs_claim_idx
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS ia_mestre_turn_jobs_session_status_idx
   ON ia_mestre_turn_jobs (session_id, status, created_at);
+--> statement-breakpoint
+ALTER TABLE ia_mestre_session_configs
+  ADD COLUMN reserved_context_enabled INTEGER NOT NULL DEFAULT 0;
+--> statement-breakpoint
+ALTER TABLE ia_mestre_session_configs
+  ADD COLUMN reserved_context_consent_at INTEGER;
+--> statement-breakpoint
+ALTER TABLE ia_mestre_session_configs
+  ADD COLUMN reserved_context_consent_by TEXT REFERENCES users(id) ON DELETE SET NULL;
+
