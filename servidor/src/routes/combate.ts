@@ -1187,6 +1187,12 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       const snapshotDaRodada = snapshotsAtuais.some((valor) =>
         objetoXp(valor)?.rodada === rodada,
       );
+      // Efeitos com expiresAtRound igual à nova rodada deixam de estar
+      // ativos antes do snapshot factual dessa rodada. A expiração é
+      // registrada no ledger e pode ser repetida sem duplicar o evento.
+      const efeitosExpirados = deltaRodada > 0
+        ? expirarEfeitosNaTx(tx, e.id, rodada)
+        : 0;
       const dataAtualizada = deltaRodada > 0 && !snapshotDaRodada
         ? {
             ...dataAtual,
@@ -1205,7 +1211,10 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.turno", {
         encontroId: e.id, acao: d.acao, atual, rodada,
       });
-      return { encontro: row };
+      if (efeitosExpirados > 0) auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeitos.expirados", {
+        encontroId: e.id, rodada, quantidade: efeitosExpirados,
+      });
+      return { encontro: row, efeitosExpirados };
     });
     res.json(out);
   } catch (e) {
@@ -1355,7 +1364,6 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), (req, res) =>
       const replay = reproduzirEfeitosNaTx(tx, encontro.id);
       if (!replay.completo) fail(409, replay.motivo ?? "trilha_efeitos_invalida");
       const requestIdAplicacao = "efeito:aplicar:" + d.requestId;
-      const jaAplicado = replay.ativos.find((efeito) => efeito.requestId === requestIdAplicacao);
       const linhas = linhasEfeitosNaTx(tx, encontro.id);
       const eventoAnterior = linhas.find((linha) => linha.requestId === requestIdAplicacao);
       if (eventoAnterior) {
