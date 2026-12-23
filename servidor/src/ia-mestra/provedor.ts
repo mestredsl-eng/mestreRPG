@@ -1,3 +1,4 @@
+import { saidaNarrativaJsonSchema } from "./contratos.js";
 export interface MensagemModelo { role: "system" | "developer" | "user"; content: string; }
 
 const MAX_RESPOSTA_PROVEDOR_BYTES = 128 * 1024;
@@ -97,7 +98,15 @@ export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<Resul
       redirect: "error",
       body: JSON.stringify({
         model: config.model, messages: mensagens,
-        max_completion_tokens: config.maxTokens, response_format: { type: "json_object" },
+        max_completion_tokens: config.maxTokens,
+        response_format: {
+          type: "json_schema",
+          json_schema: {
+            name: "ia_mestra_narrativa",
+            strict: true,
+            schema: saidaNarrativaJsonSchema,
+          },
+        },
       }),
     });
     if (!response.ok) {
@@ -110,8 +119,24 @@ export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<Resul
     }
     const choices = (payload as { choices?: unknown }).choices;
     const choice = Array.isArray(choices) ? choices[0] : null;
-    const content = choice && typeof choice === "object"
-      ? (choice as { message?: { content?: unknown } }).message?.content : null;
+    if (!choice || typeof choice !== "object") {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor não retornou uma escolha de resposta.");
+    }
+    const finishReason = (choice as { finish_reason?: unknown }).finish_reason;
+    if (finishReason === "length") {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor atingiu o limite de tokens antes de concluir a proposta.");
+    }
+    if (finishReason === "content_filter") {
+      throw new ErroProvedorIA("resposta_invalida", "A resposta foi bloqueada pelo filtro de conteúdo do provedor.");
+    }
+    if (finishReason !== undefined && finishReason !== "stop") {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor encerrou a geração sem uma resposta textual concluída.");
+    }
+    const message = (choice as { message?: { content?: unknown; refusal?: unknown } }).message;
+    if (typeof message?.refusal === "string" && message.refusal.trim()) {
+      throw new ErroProvedorIA("resposta_invalida", "O provedor recusou esta solicitação narrativa.");
+    }
+    const content = message?.content;
     if (typeof content !== "string" || !content.trim() || content.length > 30000) {
       throw new ErroProvedorIA("resposta_invalida", "O provedor não retornou conteúdo JSON válido dentro do limite.");
     }
