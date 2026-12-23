@@ -1680,7 +1680,6 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
       }
 
       for (const evento of novas) anexarEventoEfeitoNaTx(tx, encontro.id, evento, agora);
-      const eventosAtualizados = eventosEfeitoNaTx(tx, encontro.id);
       const snapshotsEfeitos = capturarSnapshotsEfeitosXp(
         linhasEfeitoSequenciadasNaTx(tx, encontro.id),
         encontro.rodada,
