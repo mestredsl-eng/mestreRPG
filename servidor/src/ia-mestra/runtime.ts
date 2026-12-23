@@ -293,7 +293,7 @@ export function validarNaoDivulgacaoReservada(
     normalizarTokensReservados(texto).filter((token) => !PALAVRAS_FUNCIONAIS.has(token)).join(" ")
   ).join(" ");
 
-  for (const nota of input.contextoReservado.notasMestre) {
+  for (const nota of input.contextoReservado?.notasMestre ?? []) {
     const termos = normalizarTokensReservados([nota.categoria ?? "", nota.titulo, nota.conteudo].join(" "))
       .filter((token) => !PALAVRAS_FUNCIONAIS.has(token));
     if (termos.length < 4) {
