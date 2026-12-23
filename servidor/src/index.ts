@@ -69,6 +69,7 @@ import { recipesRouter, productionJobsRouter } from "./routes/production.js";
 import { vehiclesRouter, vehicleRentalsRouter } from "./routes/vehicles.js";
 import { placeTypesRouter, placeTypesCampanhaRouter } from "./routes/place-types.js";
 import { iaMestraRouter } from "./routes/ia-mestra.js";
+import { iniciarConsumidorTurnosMestreIA } from "./ia-mestra/consumidor-turnos.js";
 import { configurarSockets } from "./sockets/index.js";
 import { errorHandler } from "./middleware/error.js";
 import { headersSeguranca } from "./middleware/headers.js";
@@ -389,6 +390,7 @@ httpServer.on("error", (e: NodeJS.ErrnoException) => {
   process.exit(1);
 });
 const ioServer = configurarSockets(httpServer, { dominioPublico });
+let pararConsumidorIA: (() => Promise<void>) | null = null;
 
 httpServer.listen(config.porta, config.host, () => {
   console.log("============================================");
@@ -397,6 +399,7 @@ httpServer.listen(config.porta, config.host, () => {
   console.log(`  Health: http://${config.host}:${config.porta}/api/health`);
   console.log("============================================");
   log("info", "servidor iniciado", { porta: config.porta });
+  pararConsumidorIA = iniciarConsumidorTurnosMestreIA(ioServer);
   // recuperação de agendamentos de backup perdidos — não bloqueia a subida
   setImmediate(() => void verificarBackupAgendado(true));
   // P10-A: health-ready real = listen confirmado acima. Se um bootstrap
@@ -509,6 +512,11 @@ async function desligar(sinal: string) {
   console.log(`\n[${sinal}] Encerrando Mestre RPG…`);
   clearInterval(timerBackup);
   clearInterval(timerPatrocinios);
+  // Drena o job ativo antes de fechar Socket.IO/SQLite; jobs não publicados
+  // mantêm o resultado durável e retomam pelo lease no próximo boot.
+  try { await pararConsumidorIA?.(); } catch (e) {
+    log("erro", "falha ao drenar consumidor IA Mestra", { erro: String(e) });
+  }
   // para de aceitar novas conexões e desconecta sockets existentes
   try { ioServer?.close(); } catch { }
   try { httpServer.closeIdleConnections?.(); } catch { }
