@@ -55,6 +55,9 @@ const payloadProposta = {
   requestId: "proposta-xp-http-0001",
   encontroId: ENCONTRO_ID,
   desafioCharacterId: NPC_BOSS,
+  // Campo legado deliberadamente divergente: o servidor deve ignorá-lo e
+  // usar os fatores derivados dos snapshots íntegros.
+  fatoresRodada: [{ rodada: 1, dificuldade: 2, risco: 2 }],
   contribuicoes: [{
     characterId: PERSONAGEM_JOGADOR,
     justificativa: "Participou ativamente do combate e contribuiu para a derrota do Boss.",
@@ -1186,6 +1189,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
     const fatorAutomatico = criada.proposta.avaliacao.fatoresRodada[0];
+    assert.deepEqual(criada.proposta.avaliacao.fatoresRodada, evidencia.fatoresAutomaticosRodada,
+      "fatores legados enviados pelo navegador nunca substituem o cálculo do servidor");
+    assert.ok(fatorAutomatico.dificuldade !== 2 || fatorAutomatico.risco !== 2,
+      "fatores manuais divergentes não podem controlar a recompensa");
     assert.equal(criada.proposta.calculo.mediaDificuldade, fatorAutomatico.dificuldade);
     assert.equal(criada.proposta.calculo.mediaRisco, fatorAutomatico.risco);
     assert.equal(criada.proposta.calculo.totalXp, Math.round(100 * fatorAutomatico.dificuldade * fatorAutomatico.risco));
@@ -1501,7 +1508,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       "uma requisição concorrente deve receber replay");
     const resultadoAprovacao = resultadosConcorrentes.find((resultado) => !resultado.replay);
     assert.ok(resultadoAprovacao, "exatamente uma requisição precisa efetivar a concessão");
-    const xpEsperado = criada.proposta.calculo.totalXp;
+    // A segunda alteração manual acima define a parcela final a aprovar.
+    const xpEsperado = segundoCorpoAjuste.parcelas[0].quantidade;
     assert.equal(resultadoAprovacao.ok, true);
     assert.equal(resultadoAprovacao.totalXp, xpEsperado);
     assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, xpEsperado);
