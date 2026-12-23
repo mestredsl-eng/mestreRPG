@@ -79,7 +79,10 @@ test("migration 0112 aplica em SQLite descartável, preserva FKs/checks/índices
     "somente os estados documentados são aceitos",
   );
   assert.throws(
-    () => inserir.run({ ...linkBase, id: "link-fk-invalida", userB: "user-unknown", tokenHash: "token-fk" }),
+    () => inserir.run({
+      ...linkBase, id: "link-fk-invalida", userB: "user-unknown",
+      recipient: "user-unknown", tokenHash: "token-fk",
+    }),
     /FOREIGN KEY constraint failed/,
     "ambas as contas precisam existir",
   );
