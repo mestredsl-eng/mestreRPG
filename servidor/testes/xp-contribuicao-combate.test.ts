@@ -71,6 +71,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       impactoTatico: 0,
       objetivos: 0,
       momentoCritico: 0,
+      controle: 0,
+      suporte: 0,
+      resultadoColetivo: 0,
     });
   });
 
@@ -169,6 +172,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(atacante?.ataquesRegistrados, 1, "a tentativa legítima ainda conta em quantidade");
     assert.deepEqual(calcularIndicadoresAutomaticosXp(atacante!), {
       quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+      controle: 0, suporte: 0, resultadoColetivo: 0,
     },
       "ataque legítimo sem impacto em PvP mantém contribuição de quantidade, sem impacto fictício");
     assert.equal(atacante?.danoAplicado, 0, "dano entre jogadores não credita contribuição ofensiva");
