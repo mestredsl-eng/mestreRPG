@@ -779,6 +779,114 @@ test("resultados D10 públicos de jogadores e Mestres retornam à IA; rolagens p
   }
 });
 
+test("limite horário da autonomia bloqueia nova chamada externa sem bloquear retry de publicação", async () => {
+  const { iniciarConsumidorTurnosMestreIA } = await import("../src/ia-mestra/consumidor-turnos.js");
+  const { eq } = await import("drizzle-orm");
+  const campaignId = "cmp-ia-hourly-cap";
+  const sessionId = "ses-ia-hourly-cap";
+  const sourceOne = "00000000-0000-4000-8000-000000000121";
+  const sourceTwo = "00000000-0000-4000-8000-000000000122";
+  const now = new Date();
+  const previousLimit = process.env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA;
+  process.env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA = "1";
+
+  db.insert(schema.campaigns).values({
+    id: campaignId, name: "Campanha com cota limitada", ownerId: MASTER,
+    system: "Criação original", summary: null, createdAt: now, updatedAt: now,
+  }).run();
+  db.insert(schema.memberships).values([
+    { id: "mem-ia-cap-master", campaignId, userId: MASTER, role: "mestre", status: "ativo", permissions: {}, createdAt: now, updatedAt: now },
+    { id: "mem-ia-cap-player", campaignId, userId: PLAYER, role: "jogador", status: "ativo", permissions: {}, createdAt: now, updatedAt: now },
+  ]).run();
+  db.insert(schema.sessions).values({
+    id: sessionId, campaignId, number: 1, name: "Cota horária",
+    summary: null, status: "ativa", createdAt: now, updatedAt: now,
+  }).run();
+
+  const capBase = "/api/campaigns/" + campaignId + "/ia-mestra";
+  const activated = await request("POST", capBase + "/autonomia/" + sessionId, {
+    acao: "ativar",
+    universo: "vampire_the_masquerade",
+    edicao: "V20",
+    consentimentoEnvioExterno: true,
+  });
+  assert.equal(activated.status, 200, await activated.text());
+
+  const eventos: { sala: string; evento: string; payload: unknown }[] = [];
+  const io = {
+    to: (sala: string) => ({
+      emit: (evento: string, payload: unknown) => eventos.push({ sala, evento, payload }),
+    }),
+  } as unknown as import("socket.io").Server;
+
+  const resposta = {
+    mensagensPublicas: [{ tipo: "narracao", npcId: null, conteudo: "A chuva cobre a praça vazia." }],
+    perguntaAosJogadores: null,
+    solicitacoesDeTeste: [],
+    notaPrivadaMestre: null,
+    resumoContinuidade: "A praça está vazia sob a chuva.",
+  };
+  const fetchOriginal = globalThis.fetch;
+  let chamadasModelo = 0;
+  globalThis.fetch = (async () => {
+    chamadasModelo += 1;
+    return new Response(JSON.stringify({
+      model: "mock-hourly-cap-model",
+      choices: [{ message: { content: JSON.stringify(resposta) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 25, completion_tokens: 30 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  let parar: (() => Promise<void>) | null = null;
+  try {
+    await registrarChat(io, {
+      campaignId, sessionId, authorId: PLAYER, kind: "texto",
+      content: "Entro na praça procurando abrigo.", visibility: "publica", clientId: sourceOne,
+    });
+    await registrarChat(io, {
+      campaignId, sessionId, authorId: PLAYER, kind: "texto",
+      content: "Olho para as janelas iluminadas.", visibility: "publica", clientId: sourceTwo,
+    });
+
+    parar = iniciarConsumidorTurnosMestreIA(io, { intervaloMs: 250 });
+    const deadline = Date.now() + 15_000;
+    let primeira: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    let segunda: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    while (Date.now() < deadline) {
+      primeira = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, sourceOne)).get();
+      segunda = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, sourceTwo)).get();
+      if (primeira?.status === "concluido" &&
+          (segunda?.status === "falhou" || segunda?.status === "concluido")) break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+
+    assert.equal(primeira?.status, "concluido");
+    assert.equal(segunda?.status, "falhou");
+    assert.equal(segunda?.errorCode, "limite_turnos_hora");
+    assert.equal(chamadasModelo, 1, "o segundo job não deve chamar o provedor depois de atingir a cota");
+    assert.ok(eventos.some((item) =>
+      item.sala === "usuario:" + MASTER &&
+      item.evento === "ia-mestra:limite",
+    ), "o Mestre deve receber aviso privado da cota atingida");
+
+    const uso = await request("GET", capBase + "/autonomia/" + sessionId);
+    assert.equal(uso.status, 200);
+    const payloadUso = await uso.json() as {
+      uso: { turnosConsumidosUltimaHora: number; jobsPendentes: number; limiteTurnosHora: number };
+    };
+    assert.equal(payloadUso.uso.turnosConsumidosUltimaHora, 2);
+    assert.equal(payloadUso.uso.jobsPendentes, 0);
+    assert.equal(payloadUso.uso.limiteTurnosHora, 1);
+  } finally {
+    if (parar) await parar();
+    globalThis.fetch = fetchOriginal;
+    if (previousLimit === undefined) delete process.env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA;
+    else process.env.IA_MESTRA_AUTONOMIA_LIMITE_TURNOS_HORA = previousLimit;
+  }
+});
+
 test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e histórico até a origem", async () => {
   const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
   const futura = "MENSAGEM_POSTERIOR_A_ORIGEM_NAO_PODE_ENTRAR";
