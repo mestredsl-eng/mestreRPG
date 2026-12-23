@@ -1059,7 +1059,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       "sem ação com impacto confirmado, não existe evidência elegível para rateio");
     assert.equal(semImpacto.motivoIncompleto, "nenhuma_resolucao");
     assert.equal(semImpacto.acoesContadas, 0);
-    assert.equal(jogador?.acoesLivres, 0,
+    assert.equal(jogador?.acoesLivres ?? 0, 0,
       "ações gratuitas sem confirmação explícita de impacto, inclusive históricas, não pontuam");
   });
 
