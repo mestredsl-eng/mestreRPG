@@ -12,6 +12,7 @@ import { permissoesDe } from "../lib/permissoes.js";
 import { barreiraRestauracaoAtiva, emitirCampanha, emitirPrivadoCampanha, adquirirOperacaoCampanha, pausaTesteEmit, opCampanhaALS, leaseOperacaoALS, liberarLeasesALS } from "../lib/io.js";
 import { carregarRegras, carregarRegrasSincrono, impressaoDigitalRegras, type RegrasCampanha } from "../lib/regras.js";
 import {
+  aplicarModificadorEfeitosD10AoPool,
   calcularModificadorEfeitosD10,
   reconstruirEfeitosCombate,
   validarDefinicaoEfeitoCombate,
@@ -45,7 +46,6 @@ import {
 
 const db = getDb();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-const D10_POOL_MAX = 30;
 
 function calcularModificadorEfeitosD10NaTx(
   tx: Tx,
@@ -1848,9 +1848,11 @@ function socket_handlers(
             const modificadorSolicitado = tRow.diceSides === 10
               ? calcularModificadorEfeitosD10NaTx(tx, tRow.campaignId, tRow, cRow.id)
               : 0;
-            const countFinal = Math.min(D10_POOL_MAX,
-              Math.max(0, dadosAntesDosEfeitos + modificadorSolicitado));
-            const modificadorEfeitosDados = countFinal - dadosAntesDosEfeitos;
+            const ajusteEfeitosD10 = tRow.diceSides === 10
+              ? aplicarModificadorEfeitosD10AoPool(dadosAntesDosEfeitos, modificadorSolicitado)
+              : { dadosFinais: dadosAntesDosEfeitos, modificadorAplicado: 0 };
+            const countFinal = ajusteEfeitosD10.dadosFinais;
+            const modificadorEfeitosDados = ajusteEfeitosD10.modificadorAplicado;
             const vitalidade = vit ? {
               nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
               dadosOriginais: tRow.diceCount, dadosFinais: countFinal,
