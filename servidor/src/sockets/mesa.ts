@@ -1,12 +1,12 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { and, eq, gt, inArray, sql, getTableColumns } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, isNull, or, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files,
+  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, sheetTemplates, files,
   iaMestreSessionConfigs, iaMestreTurnJobs,
 } from "../db/schema.js";
-import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
+import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, campoVisivelPara, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
 import { agendarAutosave } from "../lib/autosave.js";
 import { permissoesDe } from "../lib/permissoes.js";
@@ -607,8 +607,16 @@ export async function solicitarTesteMestreIA(
       }
 
       if (!personagem.templateVersionId) throw new ErroTurnoMestreIAObsoleto("ficha_sem_estrutura");
-      const versao = tx.select({ structure: sheetVersions.structure }).from(sheetVersions)
-        .where(eq(sheetVersions.id, personagem.templateVersionId)).get();
+      const versao = tx.select({
+        structure: sheetVersions.structure,
+        publishedAt: sheetVersions.publishedAt,
+      }).from(sheetVersions)
+        .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+        .where(and(
+          eq(sheetVersions.id, personagem.templateVersionId),
+          isNotNull(sheetVersions.publishedAt),
+          or(isNull(sheetTemplates.campaignId), eq(sheetTemplates.campaignId, input.campaignId)),
+        )).get();
       const estrutura = versao ? estruturaFichaSchema.safeParse(versao.structure) : null;
       if (!estrutura?.success) throw new ErroTurnoMestreIAObsoleto("estrutura_ficha_invalida");
 
@@ -620,11 +628,27 @@ export async function solicitarTesteMestreIA(
       const dadosFicha = personagem.data && typeof personagem.data === "object" && !Array.isArray(personagem.data)
         ? personagem.data as Record<string, unknown>
         : {};
+      const overrides = personagem.overrides && typeof personagem.overrides === "object" && !Array.isArray(personagem.overrides)
+        ? personagem.overrides as Record<string, { visibilidade?: "todos" | "dono_mestre" | "mestre" | "selecionados"; destinatarios?: string[] }>
+        : {};
+      if (!campoVisivelPara(campo, overrides[campo.id], false, true, dono.userId, dono.id)) {
+        throw new ErroTurnoMestreIAObsoleto("capacidade_visibilidade_revogada");
+      }
       const valorCampo = dadosFicha[campo.id];
       if (typeof valorCampo !== "number" || !Number.isFinite(valorCampo) || valorCampo < 0) {
         throw new ErroTurnoMestreIAObsoleto("capacidade_sem_valor_atual");
       }
-      const dadosCount = Math.min(30, Math.max(0, Math.round(valorCampo)));
+      let bonusEspecie = 0;
+      try {
+        const regras = carregarRegrasSincrono(tx, input.campaignId);
+        if (regras) bonusEspecie = bonusTestesLobisomem(estrutura.data, dadosFicha, regras.config.sangue);
+      } catch {
+        // Mesma política do fluxo oficial: falha da leitura de regras não
+        // concede bônus derivado; o pool base permanece autoritativo.
+        bonusEspecie = 0;
+      }
+      const positivos = Math.round(valorCampo + bonusEspecie);
+      const dadosCount = Math.min(30, Math.max(0, positivos));
       const secao = estrutura.data.secoes.find((item) => item.campos.some((def) => def.id === campo.id))?.titulo ?? null;
       const skillRef = {
         campoId: campo.id,
@@ -654,7 +678,7 @@ export async function solicitarTesteMestreIA(
         characterId: personagem.id,
         requestedBy: input.masterUserId,
         skillRef,
-        modifiers: { bonus: 0, malus: 0, valorCampo, positivos: dadosCount },
+        modifiers: { bonus: bonusEspecie, malus: 0, valorCampo, positivos },
         diceCount: dadosCount,
         diceSides: 10,
         target: null,
@@ -683,7 +707,7 @@ export async function solicitarTesteMestreIA(
       characterId: persistido.character.id,
       characterName: persistido.character.name,
       requestedByName: nomeAutor,
-      rotulo: persistido.character.name ? (persistido.skillRef as { rotulo: string }).rotulo : null,
+      rotulo: (persistido.skillRef as { rotulo: string }).rotulo,
       skillRef: persistido.skillRef,
       status: "pendente",
       createdAt: agora,
