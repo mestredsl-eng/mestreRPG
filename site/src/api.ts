@@ -159,6 +159,9 @@ export interface IAMestraAutonomiaConfig {
   edition: IAMestraGeracao["edition"];
   externalConsentAt: string;
   externalConsentBy: string;
+  reservedContextEnabled: boolean;
+  reservedContextConsentAt: string | null;
+  reservedContextConsentBy: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -172,10 +175,14 @@ export const api = {
     requisicao<{ itens: IAMestraItem[] }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra`),
   iaMestraObterAutonomia: (campaignId: string, sessionId: string) =>
     requisicao<IAMestraAutonomia>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`),
+  iaMestraListarNotasPrivadas: (campaignId: string, sessionId: string) =>
+    requisicao<{ notasPrivadas: { turnoId: string; nota: string; criadaEm: string | null }[] }>(
+      `/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}/notas`,
+    ),
   iaMestraAtualizarAutonomia: (
     campaignId: string,
     sessionId: string,
-    dados: { acao: "ativar"; universo: IAMestraGeracao["universe"]; edicao: IAMestraGeracao["edition"]; consentimentoEnvioExterno: true }
+    dados: { acao: "ativar"; universo: IAMestraGeracao["universe"]; edicao: IAMestraGeracao["edition"]; consentimentoEnvioExterno: true; consentimentoContextoReservado?: boolean }
       | { acao: "pausar" | "retomar" | "encerrar" },
   ) => requisicao<{ ok: boolean; estado: "ativa" | "pausada" | "encerrada" }>(
     `/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`,
