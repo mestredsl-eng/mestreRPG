@@ -4,7 +4,8 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt,
+  type ElementoRegra, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -15,6 +16,11 @@ import MesaDadosArea from "../MesaDadosArea";
 import type { ItemDadoMesa } from "../MesaDados3D";
 import { efeitoDaClasse, classificarD10, rotuloClasseD10, faceExibida, type ClasseD10 } from "../convencaoD10";
 import { ModalConfirmar } from "../Modal";
+import {
+  reconstruirEfeitosCombate,
+  type EstadoEfeitoCombate,
+  type EventoEfeitoCombate,
+} from "../../../servidor/src/lib/combate-efeitos.ts";
 import { IndicadorConexao } from "../ConexaoSocket";
 import PainelSangue from "../PainelSangue";
 import { criarFilaMestreVoice } from "../lib/mestreVoice";
@@ -63,6 +69,46 @@ const ROTULO_CATEGORIA_ACAO = new Map(CATEGORIAS_ACAO.map((c) => [c.valor, c.rot
 function rotuloCategoriaAcao(categoria: string | null | undefined): string | null {
   if (!categoria) return null;
   return ROTULO_CATEGORIA_ACAO.get(categoria) ?? categoria;
+}
+
+function efeitoCanonicoDoTeste(teste: TesteMesa, elementos: ElementoRegra[]) {
+  const skillRef = teste.skillRef && typeof teste.skillRef === "object" && !Array.isArray(teste.skillRef)
+    ? teste.skillRef as Record<string, unknown> : {};
+  const regra = skillRef.regra && typeof skillRef.regra === "object" && !Array.isArray(skillRef.regra)
+    ? skillRef.regra as Record<string, unknown> : {};
+  const key = typeof skillRef.elementoKey === "string" ? skillRef.elementoKey
+    : regra.kind === "poder" && typeof regra.key === "string" ? regra.key : null;
+  if (!key) return null;
+  const poder = elementos.find((elemento) => elemento.kind === "poder" && elemento.key === key);
+  const efeito = poder?.definition?.efeitoCombate;
+  if (!efeito || !Array.isArray(efeito.magnitudesPermitidas)
+    || !Number.isSafeInteger(efeito.duracaoMaximaRodadas)) return null;
+  return { poderKey: key, efeito };
+}
+
+function efeitosAtivosDoEncontro(encontro: EncontroCombateMesa): {
+  efeitos: EstadoEfeitoCombate[];
+  erro: boolean;
+} {
+  const acoes = encontro.data && Array.isArray(encontro.data.acoes) ? encontro.data.acoes : [];
+  const eventos = acoes
+    .filter((acao): acao is Record<string, unknown> =>
+      !!acao && typeof acao === "object" && !Array.isArray(acao)
+      && typeof (acao as Record<string, unknown>).tipo === "string"
+      && String((acao as Record<string, unknown>).tipo).startsWith("efeito_"),
+    )
+    .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  if (eventos.length === 0) return { efeitos: [], erro: false };
+  try {
+    const estados = reconstruirEfeitosCombate(eventos as unknown as EventoEfeitoCombate[], encontro.rodada);
+    return {
+      efeitos: estados.filter((estado) =>
+        estado.estado === "ativo" && encontro.rodada <= estado.expiraAposRodada),
+      erro: false,
+    };
+  } catch {
+    return { efeitos: [], erro: true };
+  }
 }
 
 interface Props {
@@ -202,6 +248,7 @@ function PainelEncontrosCombate({
   const [selecionados, setSelecionados] = useState<string[]>([]);
   const [salvando, setSalvando] = useState(false);
   const [operacaoEncontro, setOperacaoEncontro] = useState<string | null>(null);
+  const [motivosRemocaoEfeito, setMotivosRemocaoEfeito] = useState<Record<string, string>>({});
 
   const elegiveis = personagens.filter((p) =>
     p.status === "aprovada"
@@ -262,6 +309,32 @@ function PainelEncontrosCombate({
       aoAtualizado(resposta.encontro);
     } catch (erro) {
       aoErro(erro instanceof Error ? erro.message : "Não foi possível avançar a rodada.");
+    } finally {
+      setOperacaoEncontro(null);
+    }
+  };
+
+  const removerEfeito = async (encontro: EncontroCombateMesa, efeito: EstadoEfeitoCombate) => {
+    if (operacaoEncontro) return;
+    const motivo = (motivosRemocaoEfeito[efeito.effectId] ?? "").trim();
+    if (motivo.length < 3) {
+      aoErro("Informe um motivo com pelo menos 3 caracteres para remover o efeito.");
+      return;
+    }
+    setOperacaoEncontro(encontro.id);
+    try {
+      const resposta = await api.removerEfeitoCombate(campaignId, encontro.id, efeito.effectId, {
+        requestId: crypto.randomUUID(),
+        motivo,
+      });
+      aoAtualizado(resposta.encontro);
+      setMotivosRemocaoEfeito((atuais) => {
+        const proximo = { ...atuais };
+        delete proximo[efeito.effectId];
+        return proximo;
+      });
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível remover o efeito.");
     } finally {
       setOperacaoEncontro(null);
     }
@@ -333,6 +406,42 @@ function PainelEncontrosCombate({
                   : " · Sem turno definido"}
               </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
+              {(() => {
+                const resumoEfeitos = efeitosAtivosDoEncontro(encontro);
+                return (
+                  <div className="lista-meta" style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
+                    <strong>Efeitos ativos ({resumoEfeitos.efeitos.length})</strong>
+                    {resumoEfeitos.erro && <p className="erro">Não foi possível reconstruir o ledger de efeitos. A remoção foi bloqueada por segurança.</p>}
+                    {resumoEfeitos.efeitos.map((efeito) => (
+                      <div key={efeito.effectId} className="linha-meta" style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 6 }}>
+                        <p className="meta">
+                          **{efeito.effectKey}** · {efeito.categoria} · {efeito.magnitude} {efeito.unidade}
+                          {" · alvo: " + (personagens.find((p) => p.id === efeito.targetCharacterId)?.name ?? efeito.targetCharacterId)}
+                          {" · expira após rodada " + efeito.expiraAposRodada}
+                        </p>
+                        <label>Motivo da remoção
+                          <input
+                            value={motivosRemocaoEfeito[efeito.effectId] ?? ""}
+                            maxLength={500}
+                            onChange={(e) => setMotivosRemocaoEfeito((atuais) => ({
+                              ...atuais, [efeito.effectId]: e.target.value,
+                            }))}
+                            placeholder="Justifique o encerramento do efeito"
+                          />
+                        </label>
+                        <button type="button" className="secundario"
+                          disabled={operacaoEncontro !== null || resumoEfeitos.erro
+                            || (motivosRemocaoEfeito[efeito.effectId] ?? "").trim().length < 3}
+                          onClick={() => void removerEfeito(encontro, efeito)}>
+                          Remover efeito
+                        </button>
+                      </div>
+                    ))}
+                    {!resumoEfeitos.erro && resumoEfeitos.efeitos.length === 0
+                      && <p className="meta">Nenhum efeito ativo nesta rodada.</p>}
+                  </div>
+                );
+              })()}
               {encontro.estado === "ativo" && <FormularioAcaoLivreEncontro campaignId={campaignId} encontro={encontro} personagens={personagens} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
               <div className="linha linha-botoes">
                 <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
