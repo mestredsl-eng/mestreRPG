@@ -1743,6 +1743,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
                                 ...(resultadoComSucesso && alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(!resultadoComSucesso && alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoResistido: alvosEfeitoConfirmado } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
                               }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
