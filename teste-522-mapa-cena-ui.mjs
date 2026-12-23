@@ -1295,6 +1295,34 @@ try {
       .find((el) => el.textContent?.includes("Carregar mais personagens"));
     return !!select && select.options.length > 1 && !!botao && !botao.disabled;
   }, null, { timeout: 15000 });
+
+  // Força uma invalidação real enquanto o seletor já tem a primeira página.
+  // O Socket.IO deve atualizar os dados sem reiniciar os cursores acumulados.
+  const refreshJogadoresSocket = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 15000 });
+  const refreshNpcsSocket = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 15000 });
+  const reposicaoDurantePaginacao = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarB }),
+    },
+  );
+  t("reposicionamento válido dispara atualização durante a paginação do seletor",
+    reposicaoDurantePaginacao.status === 200);
+  await Promise.all([refreshJogadoresSocket, refreshNpcsSocket]);
+  t("Socket.IO atualiza as primeiras páginas sem bloquear o seletor paginado",
+    await seletorReferencia.locator("option").count() > 1
+      && await pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true }).isEnabled());
+
   for (let pagina = 0; pagina < 200 && ((await opcaoNpcOculto.count() === 0) || (await opcaoPersonagemJogador.count() === 0)); pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
     if (await carregarMais.count() === 0) break;
