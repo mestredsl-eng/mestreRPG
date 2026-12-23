@@ -105,7 +105,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   }, [campaignId, sessionId]);
   useEffect(() => { void carregarNotasPrivadas(); }, [carregarNotasPrivadas]);
 
-  const executarAutonomia = async (acao: "ativar" | "pausar" | "retomar" | "encerrar") => {
+  const executarAutonomia = async (acao: "ativar" | "pausar" | "retomar" | "encerrar" | "revogar_contexto_reservado") => {
     if (!sessionId || operandoAutonomia) return;
     if (acao === "ativar" && !consentimentoAutonomia) return;
     setOperandoAutonomia(true);
@@ -129,7 +129,8 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
         acao === "ativar" ? "Mestre IA ativado para esta sessão. Somente mensagens públicas de jogadores ativos entram na fila."
           : acao === "pausar" ? "Mestre IA pausado. Eventos pendentes serão preservados para retomada."
             : acao === "retomar" ? "Mestre IA retomado. A fila continuará pela ordem da sessão."
-              : "Mestre IA encerrado. Os jobs pendentes foram cancelados.",
+              : acao === "revogar_contexto_reservado" ? "Acesso às anotações privadas do Mestre revogado imediatamente para os próximos turnos."
+                : "Mestre IA encerrado. Os jobs pendentes foram cancelados.",
       );
     } catch (e) {
       setErroAutonomia(e instanceof Error ? e.message : "Não foi possível alterar a autonomia.");
@@ -227,6 +228,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
               <button type="button" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("retomar")}>Retomar IA Mestra</button>
               <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("encerrar")}>Encerrar autonomia</button>
             </div>}
+            {autonomia?.reservedContextEnabled && <button type="button" className="secundario" disabled={operandoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("revogar_contexto_reservado")}>Revogar acesso às anotações privadas</button>}
             {(!autonomia || autonomia.status === "encerrada") && <div className="formulario">
               {autonomia?.status === "encerrada"
                 ? <p className="meta">A autonomia desta sessão foi encerrada e não pode ser reativada.</p>
