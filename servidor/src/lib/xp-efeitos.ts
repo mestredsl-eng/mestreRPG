@@ -205,8 +205,10 @@ export function eventosExpiracaoEfeitosXp(
   if (!Number.isFinite(instante.getTime()) || instante.toISOString() !== em) throw new Error("efeitos_instante_invalido");
   return ativos
     .filter((efeito) => efeito.expiresAtRoundExclusive <= novaRodada)
-    .map((efeito) => eventoEfeitoXpSchema.parse({
-      ...efeito,
+    .map((efeito) => {
+      const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = efeito;
+      return eventoEfeitoXpSchema.parse({
+      ...dadosAtivos,
       evento: "expirado",
       requestId: "efeito-expira:" + efeito.effectId + ":" + novaRodada,
       solicitacaoHash: createHash("sha256").update(JSON.stringify({
@@ -215,7 +217,8 @@ export function eventosExpiracaoEfeitosXp(
       rodada: novaRodada,
       em,
       motivo: "Duração definida no ruleset encerrada no início da rodada.",
-    }));
+    });
+    });
 }
 
 /**
