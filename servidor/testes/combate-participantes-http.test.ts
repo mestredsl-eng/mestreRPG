@@ -439,7 +439,10 @@ describe("combate — várias fichas de uma membership", () => {
   it("materializa expiração no ledger quando o Mestre avança a rodada", async () => {
     const criar = await requisicao("POST", base, {
       requestId: "combate-efeito-expiracao-encontro",
-      participantes: [{ tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A }],
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_B },
+      ],
     });
     assert.equal(criar.status, 201, await criar.clone().text());
     const { encontro } = await criar.json() as { encontro: { id: string; participantes: { atorId: string }[] } };
@@ -490,6 +493,9 @@ describe("combate — várias fichas de uma membership", () => {
       createdAt: new Date(),
     }).run();
 
+    const primeiroAvanco = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
+    assert.equal(primeiroAvanco.status, 200, await primeiroAvanco.clone().text());
+    assert.equal(((await primeiroAvanco.json()) as { encontro: { rodada: number } }).encontro.rodada, 1);
     const resposta = await requisicao("POST", base + "/" + encontro.id + "/turno", { acao: "avancar" });
     assert.equal(resposta.status, 200, await resposta.clone().text());
     const corpo = await resposta.json() as {
