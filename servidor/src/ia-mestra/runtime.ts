@@ -20,7 +20,7 @@ const npcPublicoSchema = z.object({
 
 const referenciaRegraSchema = z.object({
   livro: z.string().trim().min(1).max(200),
-  sistema: z.string().trim().min(1).max(120),
+  sistema: z.string().max(120),
   edicao: z.string().trim().min(1).max(80),
   edicaoFonte: z.string().max(80),
   universo: z.enum(universosNarrativos),

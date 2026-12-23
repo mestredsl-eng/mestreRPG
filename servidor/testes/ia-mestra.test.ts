@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { entradaGeracaoSchema, saidaNarrativaSchema, validarSaidaNarrativa } from "../src/ia-mestra/contratos.js";
 import { ErroProvedorIA, gerarComModelo, lerConfigProvedor } from "../src/ia-mestra/provedor.js";
 import { lerItensSnapshotAcervo, recuperarConhecimentoAcervo } from "../src/ia-mestra/conhecimento.js";
-import { mapearReferenciasAcervo } from "../src/ia-mestra/runtime.js";
-import { entradaTurnoMestreIASchema, saidaTurnoMestreIASchema, validarSaidaTurnoMestreIA, gerarDecisaoTurnoMestreIA } from "../src/ia-mestra/runtime.js";
+import { mapearReferenciasAcervo, entradaTurnoMestreIASchema, saidaTurnoMestreIASchema, validarSaidaTurnoMestreIA, gerarDecisaoTurnoMestreIA } from "../src/ia-mestra/runtime.js";
 
 const pedido = {
   mode: "enredo",
@@ -362,9 +361,29 @@ test("contrato do runtime separa modo operacional do tipo de geração narrativa
 });
 
 test("runtime bloqueia mistura de edições e mapeia o snapshot do Acervo para o contexto do turno", () => {
-  const mixedEdition = structuredClone(entradaTurnoTeste);
-  mixedEdition.contextoPublico.referenciasRegras[0]!.edicao = "V5";
+  const mixedEdition = {
+    ...entradaTurnoTeste,
+    contextoPublico: {
+      ...entradaTurnoTeste.contextoPublico,
+      referenciasRegras: [{
+        ...entradaTurnoTeste.contextoPublico.referenciasRegras[0]!,
+        edicao: "V5",
+      }],
+    },
+  };
   assert.equal(entradaTurnoMestreIASchema.safeParse(mixedEdition).success, false);
+
+  const mixedUniverse = {
+    ...entradaTurnoTeste,
+    contextoPublico: {
+      ...entradaTurnoTeste.contextoPublico,
+      referenciasRegras: [{
+        ...entradaTurnoTeste.contextoPublico.referenciasRegras[0]!,
+        universo: "werewolf_the_apocalypse",
+      }],
+    },
+  };
+  assert.equal(entradaTurnoMestreIASchema.safeParse(mixedUniverse).success, false);
 
   const knowledge = recuperarConhecimentoAcervo([
     {
