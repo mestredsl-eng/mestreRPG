@@ -1385,21 +1385,46 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), (req, res) =>
       if (template.politicaAcumulacao === "rejeitar" && existentes.length > 0) {
         fail(409, "efeito_ja_ativo");
       }
-      const encerrar = template.politicaAcumulacao === "substituir"
-        ? existentes
-        : template.politicaAcumulacao === "renovar"
-          ? existentes.filter((efeito) => efeito.sourceCharacterId === sourceCharacterId)
-          : [];
       const agora = new Date();
+      const existenteMesmoAutor = template.politicaAcumulacao === "renovar"
+        ? existentes.find((efeito) => efeito.sourceCharacterId === sourceCharacterId)
+        : undefined;
+      if (existenteMesmoAutor) {
+        const renovacao: EventoEfeitoCombate = {
+          tipoEvento: "renovado",
+          requestId: requestIdAplicacao,
+          effectId: existenteMesmoAutor.effectId,
+          rodada: encontro.rodada,
+          expiresAtRound: encontro.rodada + d.durationRounds,
+          magnitude: d.magnitude,
+          justificativa: d.justificativa,
+        };
+        anexarEventoEfeitoNaTx(tx, encontro.id, renovacao, agora);
+        auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeito.renovado", {
+          encontroId: encontro.id,
+          effectId: existenteMesmoAutor.effectId,
+          effectKey: template.chave,
+          sourceCharacterId,
+          sourceActionRequestId: d.acaoRequestId,
+          targetCharacterId: d.targetCharacterId,
+          magnitude: d.magnitude,
+          unidade: template.unidade,
+          rodada: encontro.rodada,
+          expiresAtRound: renovacao.expiresAtRound,
+          politicaAcumulacao: template.politicaAcumulacao,
+          requestId: d.requestId,
+        });
+        return { replay: false, efeitoId: existenteMesmoAutor.effectId, eventosNovos: 1 };
+      }
+
+      const encerrar = template.politicaAcumulacao === "substituir" ? existentes : [];
       for (const efeito of encerrar) {
         anexarEventoEfeitoNaTx(tx, encontro.id, {
           tipoEvento: "removido",
           requestId: "efeito:substituir:" + d.requestId + ":" + efeito.effectId,
           effectId: efeito.effectId,
           rodada: encontro.rodada,
-          justificativa: template.politicaAcumulacao === "renovar"
-            ? "Efeito renovado por nova aplicação validada no mesmo alvo."
-            : "Efeito substituído por nova aplicação validada no mesmo alvo.",
+          justificativa: "Efeito substituído por nova aplicação validada no mesmo alvo.",
         }, agora);
       }
 
