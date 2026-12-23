@@ -1667,6 +1667,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               ID único deste marco
                               <input id={`marco-id-${t.id}`} placeholder="ex.: abrir-acesso" maxLength={80} autoComplete="off" />
                             </label>
+                            <span className="meta">Reutilize o mesmo ID para o objetivo e use um marco diferente em cada avanço. O servidor bloqueia marcos repetidos e ações após a conclusão.</span>
                           </>
                         )}
                         {ehMestreAtual && (
@@ -1714,9 +1715,16 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
-                              }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
+                              }, (r: { ok?: boolean; erro?: string; codigo?: string; retryAfterMs?: number }) => {
                                 const espera = retryAfterDoAck(r);
-                                if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); }
+                                if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); return; }
+                                if (r?.ok === false) {
+                                  const mensagens: Record<string, string> = {
+                                    marco_objetivo_ja_registrado: "Este marco já foi registrado neste encontro. Use outro marco ou revise o registro anterior.",
+                                    objetivo_ja_concluido: "Este objetivo já foi concluído; não é possível registrar novos avanços.",
+                                  };
+                                  reportarErro((r.codigo && mensagens[r.codigo]) || r.erro || "Não foi possível registrar a decisão do teste.");
+                                }
                               });
                             }}>Confirmar</button>
                           </>
