@@ -167,7 +167,7 @@ export interface PropostaRecompensaXp {
     totalXp: number;
     parcelas: {
        membershipId: string; characterId: string; primeiraParticipacaoEm: string;
-       pontuacao: number; quantidade: number; valores: Record<XpCriterioRecompensa, number>;
+       pontuacao: number; quantidade: number; contribuicaoMinimaGarantida?: boolean; valores: Record<XpCriterioRecompensa, number>;
      }[];
     personagensDescartadosPorMembership: { membershipId: string; characterId: string; selecionadoCharacterId: string; motivo: string }[];
   };
@@ -334,11 +334,14 @@ export interface EvidenciaEncontroXp {
   evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
-    indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number };
+    indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
     metricasObservadas: MetricasObservadasXp;
   }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];
+  fatoresAutomaticosRodada: { rodada: number; dificuldade: number; risco: number }[];
+  fatoresAutomaticosDisponiveis: boolean;
+  motivoFatoresAutomaticos: string | null;
   evidenciaPorRodada: {
     rodada: number; ataques: number; defesas: number; testesAcao: number;
     testesAcaoBemSucedidos: number; acoesLivres: number; acoesPorCategoria: Record<string, number>;
