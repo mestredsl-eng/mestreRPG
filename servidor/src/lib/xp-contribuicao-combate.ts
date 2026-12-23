@@ -598,6 +598,7 @@ export function resumirContribuicaoCombate(
       && acao?.estado === "decidida" && categoriaAcaoLivreValida
       && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
       && texto(acao?.justificativaMestre) === descricaoAcaoLivre
+      && acao?.impactoTaticoConfirmado === true
       && resultadoObjetivoValido
       && momentoCriticoValido;
     const alvosEfeitoBrutos = acao?.alvosEfeitoConfirmado;
