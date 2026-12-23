@@ -284,6 +284,7 @@ export function reconstruirEfeitosCombate(
     }
 
     if (evento.tipo === "efeito_resistido") {
+      if (evento.rodada > rodadaReferencia) falhar("evento_efeito_no_futuro");
       if (estados.has(evento.effectId)) falhar("effect_id_duplicado");
       if (!textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
         || !textoValido(evento.sourceCharacterId) || !textoValido(evento.targetActorId)
@@ -322,6 +323,9 @@ export function reconstruirEfeitosCombate(
     if (evento.rodada > rodadaReferencia) falhar("evento_efeito_no_futuro");
 
     if (evento.tipo === "efeito_renovado") {
+      if (evento.rodada > estado.expiraAposRodada) {
+        falhar("renovacao_apos_expiracao");
+      }
       if (estado.politicaEmpilhamento !== "renovar") {
         falhar("renovacao_nao_permitida");
       }
