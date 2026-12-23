@@ -48,3 +48,13 @@ ALTER TABLE ia_mestre_session_configs
 ALTER TABLE ia_mestre_session_configs
   ADD COLUMN reserved_context_consent_by TEXT REFERENCES users(id) ON DELETE SET NULL;
 
+
+--> statement-breakpoint
+ALTER TABLE ia_mestre_turn_jobs
+  ADD COLUMN provider_call_count INTEGER NOT NULL DEFAULT 0;
+--> statement-breakpoint
+ALTER TABLE ia_mestre_turn_jobs
+  ADD COLUMN last_provider_call_at INTEGER;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS ia_mestre_turn_jobs_campaign_provider_window_idx
+  ON ia_mestre_turn_jobs (campaign_id, last_provider_call_at);
