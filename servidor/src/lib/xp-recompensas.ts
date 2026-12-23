@@ -57,8 +57,12 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   momentosCriticosConfirmados?: number;
   /** Alvos de Controle confirmados após sucesso D10. */
   alvosControleConfirmados?: number;
+  /** Exposição efetiva (magnitude normalizada × rodadas ativas) de Controle. */
+  exposicaoControle?: number;
   /** Alvos de Suporte confirmados após sucesso D10. */
   alvosSuporteConfirmados?: number;
+  /** Exposição efetiva (magnitude normalizada × rodadas ativas) de Suporte. */
+  exposicaoSuporte?: number;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
@@ -66,9 +70,10 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   const momentosCriticos = [metrica.momentosCriticosConfirmados ?? 0];
   const controles = [metrica.alvosControleConfirmados ?? 0];
   const suportes = [metrica.alvosSuporteConfirmados ?? 0];
+  const exposicoes = [metrica.exposicaoControle, metrica.exposicaoSuporte].filter((valor): valor is number => valor !== undefined);
   if ([...contagens, ...impactos, ...objetivos, ...momentosCriticos, ...controles, ...suportes].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
-  )) {
+  ) || exposicoes.some((valor) => !Number.isFinite(valor) || valor < 0)) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A evidência automática precisa conter contagens e deltas inteiros não negativos");
   }
   const quantidade = contagens.reduce((soma, valor) => soma + valor, 0);
@@ -77,12 +82,15 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   const momentosCriticosConfirmados = momentosCriticos.reduce((soma, valor) => soma + valor, 0);
   const alvosControle = controles.reduce((soma, valor) => soma + valor, 0);
   const alvosSuporte = suportes.reduce((soma, valor) => soma + valor, 0);
-  if (![quantidade, impactoTatico, objetivosConfirmados, momentosCriticosConfirmados, alvosControle, alvosSuporte].every(Number.isSafeInteger)) {
+  const controle = metrica.exposicaoControle ?? alvosControle;
+  const suporte = metrica.exposicaoSuporte ?? alvosSuporte;
+  if (![quantidade, impactoTatico, objetivosConfirmados, momentosCriticosConfirmados, alvosControle, alvosSuporte].every(Number.isSafeInteger)
+    || !Number.isFinite(controle) || !Number.isFinite(suporte)) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_fora_intervalo", "A soma dos indicadores automáticos excede o intervalo inteiro seguro");
   }
   return {
     quantidade, impactoTatico, objetivos: objetivosConfirmados,
-    momentoCritico: momentosCriticosConfirmados, controle: alvosControle, suporte: alvosSuporte,
+    momentoCritico: momentosCriticosConfirmados, controle, suporte,
     resultadoColetivo: 0,
   };
 }
