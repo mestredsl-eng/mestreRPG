@@ -5,6 +5,8 @@ export const CRITERIOS_XP_RECOMPENSA = [
   "impactoTatico",
   "objetivos",
   "momentoCritico",
+  "controle",
+  "suporte",
   "resultadoColetivo",
 ] as const;
 
@@ -30,6 +32,10 @@ export interface IndicadoresAutomaticosXp {
   objetivos: number;
   /** Ações marcadas explicitamente como momento crítico pelo Mestre. */
   momentoCritico: number;
+  /** Alvos de controle/debuff confirmados pelo Mestre em ações bem-sucedidas. */
+  controle: number;
+  /** Alvos beneficiados por suporte confirmados pelo Mestre em ações bem-sucedidas. */
+  suporte: number;
 }
 
 export function calcularIndicadoresAutomaticosXp(metrica: {
@@ -47,12 +53,18 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   objetivosConcluidos?: number;
   /** Ações com marcação explícita de momento crítico e justificativa do Mestre. */
   momentosCriticosConfirmados?: number;
+  /** Alvos de Controle confirmados após sucesso D10. */
+  alvosControleConfirmados?: number;
+  /** Alvos de Suporte confirmados após sucesso D10. */
+  alvosSuporteConfirmados?: number;
 }): IndicadoresAutomaticosXp {
   const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
   const objetivos = [metrica.objetivosAvancados ?? 0, metrica.objetivosConcluidos ?? 0];
   const momentosCriticos = [metrica.momentosCriticosConfirmados ?? 0];
-  if ([...contagens, ...impactos, ...objetivos, ...momentosCriticos].some((valor) =>
+  const controles = [metrica.alvosControleConfirmados ?? 0];
+  const suportes = [metrica.alvosSuporteConfirmados ?? 0];
+  if ([...contagens, ...impactos, ...objetivos, ...momentosCriticos, ...controles, ...suportes].some((valor) =>
     !Number.isSafeInteger(valor) || valor < 0
   )) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A evidência automática precisa conter contagens e deltas inteiros não negativos");
@@ -61,10 +73,15 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   const impactoTatico = impactos.reduce((soma, valor) => soma + valor, 0);
   const objetivosConfirmados = objetivos.reduce((soma, valor) => soma + valor, 0);
   const momentosCriticosConfirmados = momentosCriticos.reduce((soma, valor) => soma + valor, 0);
-  if (![quantidade, impactoTatico, objetivosConfirmados, momentosCriticosConfirmados].every(Number.isSafeInteger)) {
+  const alvosControle = controles.reduce((soma, valor) => soma + valor, 0);
+  const alvosSuporte = suportes.reduce((soma, valor) => soma + valor, 0);
+  if (![quantidade, impactoTatico, objetivosConfirmados, momentosCriticosConfirmados, alvosControle, alvosSuporte].every(Number.isSafeInteger)) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_fora_intervalo", "A soma dos indicadores automáticos excede o intervalo inteiro seguro");
   }
-  return { quantidade, impactoTatico, objetivos: objetivosConfirmados, momentoCritico: momentosCriticosConfirmados };
+  return {
+    quantidade, impactoTatico, objetivos: objetivosConfirmados,
+    momentoCritico: momentosCriticosConfirmados, controle: alvosControle, suporte: alvosSuporte,
+  };
 }
 
 const numeroNaoNegativo = z.number().finite().min(0);
@@ -75,6 +92,9 @@ const pesosSchema = z.object({
   impactoTatico: numeroNaoNegativo,
   objetivos: numeroNaoNegativo,
   momentoCritico: numeroNaoNegativo,
+  // Configurações legadas recebem peso zero; o Mestre pode ativar as dimensões por campanha.
+  controle: numeroNaoNegativo.default(0),
+  suporte: numeroNaoNegativo.default(0),
   resultadoColetivo: numeroNaoNegativo,
 }).strict().refine(
   (p) => CRITERIOS_XP_RECOMPENSA.some((criterio) => p[criterio] > 0),
@@ -112,11 +132,13 @@ export type ConfiguracaoXpRecompensa = z.infer<typeof configuracaoXpRecompensaSc
 export const CALIBRACAO_INICIAL_XP_RECOMPENSA: ConfiguracaoXpRecompensa = {
   versao: 1,
   pesos: {
-    quantidade: 0.20,
-    impactoTatico: 0.35,
-    objetivos: 0.20,
-    momentoCritico: 0.10,
-    resultadoColetivo: 0.15,
+    quantidade: 0.16,
+    impactoTatico: 0.28,
+    objetivos: 0.16,
+    momentoCritico: 0.08,
+    controle: 0.10,
+    suporte: 0.10,
+    resultadoColetivo: 0.12,
   },
   bases: { boss: 100, mvp: 150, deus: 250 },
   multiplicadores: { dificuldade: 1, risco: 1 },
@@ -218,6 +240,8 @@ function selecionarUmPorMembership(
     impactoTatico: Math.max(0, ...entradas.map((entrada) => entrada.valores.impactoTatico)),
     objetivos: Math.max(0, ...entradas.map((entrada) => entrada.valores.objetivos)),
     momentoCritico: Math.max(0, ...entradas.map((entrada) => entrada.valores.momentoCritico)),
+    controle: Math.max(0, ...entradas.map((entrada) => entrada.valores.controle)),
+    suporte: Math.max(0, ...entradas.map((entrada) => entrada.valores.suporte)),
   };
   // Indicadores automáticos são contagens/deltas brutos. Normalizamos cada
   // dimensão para 0–10 em relação ao maior valor do encontro; resultado
@@ -234,6 +258,10 @@ function selecionarUmPorMembership(
         ? entrada.valores.objetivos / maximosAutomaticos.objetivos * 10 : 0,
       momentoCritico: maximosAutomaticos.momentoCritico > 0
         ? entrada.valores.momentoCritico / maximosAutomaticos.momentoCritico * 10 : 0,
+      controle: maximosAutomaticos.controle > 0
+        ? entrada.valores.controle / maximosAutomaticos.controle * 10 : 0,
+      suporte: maximosAutomaticos.suporte > 0
+        ? entrada.valores.suporte / maximosAutomaticos.suporte * 10 : 0,
     },
   }));
   const porMembership = new Map<string, Array<{
