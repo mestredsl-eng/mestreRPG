@@ -1722,6 +1722,15 @@ export interface DefinicaoElemento {
   reservaPontos?: string;
   /** Uso deste Poder só deve ser registrado no fluxo de teste D10. */
   exigeTeste?: boolean;
+  efeitos?: {
+    key: string;
+    categoria: "controle" | "suporte";
+    magnitude: number;
+    unidade: "pontos_hp" | "dados_d10" | "pontos_atributo" | "nivel_condicao";
+    duracaoRodadas: number;
+    politicaAcumulo: "acumular" | "substituir" | "renovar" | "rejeitar";
+    maxStacks?: number;
+  }[];
   disponivel?: boolean;
   ordem?: number;
   formulas?: Record<string, string>;
