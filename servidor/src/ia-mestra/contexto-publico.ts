@@ -136,9 +136,9 @@ export async function montarContextoPublicoTurnoMestreIA(
 
   if (!mensagemOrigem || mensagemOrigem.visibility !== "publica"
       || !mensagemOrigem.authorId
-      || (mensagemOrigem.kind !== "texto" && mensagemOrigem.kind !== "acao")
+      || (mensagemOrigem.kind !== "texto" && mensagemOrigem.kind !== "acao" && mensagemOrigem.kind !== "rolagem")
       || !limitarTexto(mensagemOrigem.content, 4000)) {
-    throw new ErroContextoPublicoMestreIA(404, "mensagem_publica_nao_encontrada", "A mensagem de origem não é uma ação pública elegível.");
+    throw new ErroContextoPublicoMestreIA(404, "evento_publico_nao_encontrado", "A origem não é uma fala, ação ou rolagem pública elegível.");
   }
 
   // Continuidade pública: recupera somente o resumo do último turno concluído
@@ -202,17 +202,31 @@ export async function montarContextoPublicoTurnoMestreIA(
   }
 
   const membroAutor = membrosAtivos.find((membro) => membro.userId === mensagemOrigem.authorId);
-  if (!membroAutor || membroAutor.role !== "jogador") {
-    throw new ErroContextoPublicoMestreIA(403, "autor_nao_jogador", "Somente mensagens públicas de jogadores ativos podem acionar o narrador.");
+  const rolagemPublica = mensagemOrigem.kind === "rolagem";
+  const autorElegivel = membroAutor && (
+    rolagemPublica
+      ? membroAutor.role === "jogador" || membroAutor.role === "mestre"
+      : membroAutor.role === "jogador"
+  );
+  if (!autorElegivel) {
+    throw new ErroContextoPublicoMestreIA(
+      403,
+      "autor_nao_elegivel",
+      rolagemPublica
+        ? "Somente jogadores ou Mestres ativos podem publicar resultados mecânicos para o narrador."
+        : "Somente mensagens públicas de jogadores ativos podem acionar o narrador.",
+    );
   }
 
   const jogadoresAtivos = membrosAtivos.filter((membro) => membro.role === "jogador");
   const aliasJogadorPorMembership = new Map(
     jogadoresAtivos.map((membro, index) => [membro.id, "jogador_" + (index + 1)] as const),
   );
-  const aliasJogadorAutor = aliasJogadorPorMembership.get(membroAutor.id);
+  const aliasJogadorAutor = membroAutor.role === "mestre"
+    ? "mestre"
+    : aliasJogadorPorMembership.get(membroAutor.id);
   if (!aliasJogadorAutor) {
-    throw new ErroContextoPublicoMestreIA(403, "autor_nao_jogador", "O autor não possui identidade de jogador ativa.");
+    throw new ErroContextoPublicoMestreIA(403, "autor_nao_elegivel", "O autor não possui identidade ativa na campanha.");
   }
 
   const membershipIdsJogadores = jogadoresAtivos.map((membro) => membro.id);
@@ -230,7 +244,7 @@ export async function montarContextoPublicoTurnoMestreIA(
     inArray(characters.status, [...STATUS_PERSONAGEM_ATIVO]),
   )).orderBy(asc(characters.name), asc(characters.id)).limit(128);
 
-  const personagemOrigem = mensagemOrigem.speakerCharacterId
+  const personagemOrigem = membroAutor.role === "jogador" && mensagemOrigem.speakerCharacterId
     ? linhasPersonagens.find((personagem) =>
         personagem.id === mensagemOrigem.speakerCharacterId && personagem.membershipId === membroAutor.id
       )
@@ -434,8 +448,10 @@ export async function montarContextoPublicoTurnoMestreIA(
       id: "mensagem_atual",
       autorId: aliasJogadorAutor,
       personagemId: personagemAliasAtual,
-      emissor: personagemOrigem?.nome ?? ("Jogador " + (jogadoresAtivos.findIndex((membro) => membro.id === membroAutor.id) + 1)),
-      tipo: mensagemOrigem.kind as "texto" | "acao",
+      emissor: personagemOrigem?.nome ?? (membroAutor.role === "mestre"
+        ? "Mestre"
+        : "Jogador " + (jogadoresAtivos.findIndex((membro) => membro.id === membroAutor.id) + 1)),
+      tipo: mensagemOrigem.kind as "texto" | "acao" | "rolagem",
       conteudo: limitarTexto(mensagemOrigem.content, 4000),
     },
     contextoPublico: {
