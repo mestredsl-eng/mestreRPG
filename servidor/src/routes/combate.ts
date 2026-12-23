@@ -52,6 +52,7 @@ const cid = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type LeitorEfeito = Pick<ReturnType<typeof getDb>, "select">;
 
 const requestIdCampo = z.string().trim().min(8).max(100).optional();
 
@@ -913,7 +914,7 @@ function encontroNaTx(tx: Tx, campaignId: string, id: string): CombatEncounterRo
   return row;
 }
 
-function eventosEfeitoNaTx(tx: Tx, encounterId: string): EventoEfeitoXp[] {
+function eventosEfeitoNaTx(tx: LeitorEfeito, encounterId: string): EventoEfeitoXp[] {
   const linhas = tx.select({
     requestId: combatEncounterActions.requestId,
     payloadHash: combatEncounterActions.payloadHash,
@@ -1460,7 +1461,7 @@ combateRouter.get("/:encontroId/efeitos", requirePapel("mestre"), async (req, re
     if (!encontro) return erro(res, 404, "encontro_inexistente");
     const regras = carregarRegrasSincrono(db, campaignId);
     const catalogo = catalogarEfeitosXp([...(regras?.elementos.values() ?? [])]);
-    const eventos = eventosEfeitoNaTx(db as Tx, encontro.id);
+    const eventos = eventosEfeitoNaTx(db, encontro.id);
     const estado = projetarEfeitosXp(eventos, encontro.rodada);
     if (estado.invalidos.length) return erro(res, 409, "historico_efeitos_invalido");
     res.json({
@@ -1576,6 +1577,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           ? estado.ativos.find((item) => item.effectId === d.effectId)
           : catalogo.find((item) => item.efeitoKey === d.efeitoKey && item.poderKey === poderKey);
         if (!efeito) fail(422, "efeito_nao_definido_no_ruleset");
+        const efeitoKeyNormalizada = "efeitoKey" in efeito ? efeito.efeitoKey : efeito.effectKey;
         if (acaoCategoria !== efeito.categoria) fail(422, "categoria_efeito_divergente");
         if (acao.poderKey !== efeito.poderKey) fail(422, "poder_efeito_divergente");
 
@@ -1612,7 +1614,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
             || !acao.alvosEfeitoConfirmado.includes(alvoId!)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
           if (d.operacao === "aplicar") {
             if (acao.outcomeMestre !== "acerto" && acao.outcomeMestre !== "acerto_critico") fail(422, "aplicacao_exige_sucesso_d10");
-            const existentes = estado.ativos.filter((item) => item.effectKey === efeito.efeitoKey && item.targetActorId === target.atorId);
+            const existentes = estado.ativos.filter((item) => item.effectKey === efeitoKeyNormalizada && item.targetActorId === target.atorId);
             if (efeito.politicaAcumulo === "rejeitar" && existentes.length) fail(409, "efeito_ja_ativo_politica_rejeitar");
             if (efeito.politicaAcumulo === "renovar") {
               if (existentes.length > 1) fail(409, "efeitos_renovacao_ambiguos");
@@ -1634,7 +1636,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               } else {
                 const effectId = randomUUID();
                 novas.push(serializarEvento("aplicado", {
-                  effectId, effectKey: efeito.efeitoKey, poderKey: efeito.poderKey,
+                  effectId, effectKey: efeitoKeyNormalizada, poderKey: efeito.poderKey,
                   poderNome: efeito.poderNome, categoria: efeito.categoria,
                   magnitude: efeito.magnitude, unidade: efeito.unidade,
                   duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
@@ -1646,7 +1648,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               if (efeito.politicaAcumulo === "acumular" && existentes.length >= efeito.maxStacks) fail(409, "efeito_limite_stacks");
               if (efeito.politicaAcumulo === "substituir") {
                 for (const ativo of existentes) {
-                  novas.push(serializarEvento("removido", ativo, "substituir:" + ativo.effectId, ativo.actionRequestId));
+                  const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+                  novas.push(serializarEvento("removido", dadosAtivos, "substituir:" + ativo.effectId, ativo.actionRequestId));
                 }
               }
               const effectId = randomUUID();
@@ -1685,7 +1688,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
       return { encontro: atualizado, eventos: novas, replay: false };
     });
     res.json({ ok: true, replay: out.replay, eventos: out.eventos, ativos: projetarEfeitosXp(
-      [...eventosEfeitoNaTx(db as Tx, out.encontro.id)],
+      [...eventosEfeitoNaTx(db, out.encontro.id)],
       out.encontro.rodada,
     ).ativos });
   } catch (e) {
