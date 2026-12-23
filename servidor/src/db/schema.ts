@@ -674,6 +674,45 @@ export const chatMessages = sqliteTable("chat_messages", {
   index("chat_messages_campaign_session_created_idx").on(t.campaignId, t.sessionId, t.createdAt, t.id),
 ]);
 
+// Configuração explícita do narrador autônomo por sessão. Ausência de linha
+// mantém a autonomia desligada; o consentimento externo fica auditável.
+export const iaMestreSessionConfigs = sqliteTable("ia_mestre_session_configs", {
+  sessionId: text("session_id").primaryKey().references(() => sessions.id, { onDelete: "cascade" }),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("ativa"),
+  universe: text("universe").notNull(),
+  edition: text("edition").notNull(),
+  externalConsentAt: integer("external_consent_at", { mode: "timestamp_ms" }).notNull(),
+  externalConsentBy: text("external_consent_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("ia_mestre_session_configs_campaign_status_idx").on(t.campaignId, t.status),
+]);
+
+// Fila durável: uma mensagem de origem só pode gerar um job por sessão.
+export const iaMestreTurnJobs = sqliteTable("ia_mestre_turn_jobs", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+  sourceMessageId: text("source_message_id").notNull().references(() => chatMessages.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pendente"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  availableAt: integer("available_at", { mode: "timestamp_ms" }).notNull(),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: integer("lease_expires_at", { mode: "timestamp_ms" }),
+  resultJson: text("result_json", { mode: "json" }),
+  errorCode: text("error_code"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+}, (t) => [
+  uniqueIndex("ia_mestre_turn_jobs_session_source_idx").on(t.sessionId, t.sourceMessageId),
+  index("ia_mestre_turn_jobs_claim_idx").on(t.status, t.availableAt, t.createdAt),
+  index("ia_mestre_turn_jobs_session_status_idx").on(t.sessionId, t.status, t.createdAt),
+]);
+
+
 // Rolagens de dados (spec §12) — resultado gravado no servidor, imutável para o jogador
 export const rolls = sqliteTable("rolls", {
   id: id(),
