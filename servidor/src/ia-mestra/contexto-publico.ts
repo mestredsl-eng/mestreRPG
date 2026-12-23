@@ -172,7 +172,7 @@ export async function montarContextoPublicoTurnoMestreIA(
     const usuarioConsentiuId = configPersistida.usuarioConsentiuId;
     const mestresAtivos = membrosAtivos.filter((membro) => membro.role === "mestre");
     if (!usuarioConsentiuId || !mestresAtivos.some((mestre) => mestre.userId === usuarioConsentiuId)) {
-      throw new ErroContextoPublicoTurnoMestreIA(403, "consentimento_reservado_revogado", "O Mestre que autorizou o contexto reservado não está mais ativo na campanha.");
+      throw new ErroContextoPublicoMestreIA(403, "consentimento_reservado_revogado", "O Mestre que autorizou o contexto reservado não está mais ativo na campanha.");
     }
     const idsMestresAtivos = mestresAtivos.map((mestre) => mestre.userId);
     const notas = await db.select({
