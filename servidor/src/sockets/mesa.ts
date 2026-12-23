@@ -2556,7 +2556,7 @@ function socket_handlers(
                   metadadosEfeitoXp = {
                     definicao,
                     poderKey,
-                    ruleSetId: regrasEfeito.ruleSetId,
+                    ruleSetId: ruleSetIdRegistrado,
                     ruleSetFingerprint: fingerprintRegistrada,
                     categoriaAcao: categoriaAcao as "controle" | "suporte",
                     sourceActorId,
