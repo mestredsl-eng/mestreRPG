@@ -718,6 +718,17 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   }
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
+  let fatoresAutomaticosRodada: FatorRodadaXp[] = [];
+  let motivoFatoresAutomaticos: string | null = null;
+  if (avaliacaoXp.ok) {
+    try {
+      fatoresAutomaticosRodada = calcularFatoresAutomaticosXpRodada(avaliacaoXp.snapshots);
+    } catch (e) {
+      motivoFatoresAutomaticos = e instanceof Error ? e.message : "avaliacao_xp_rodada_indisponivel";
+    }
+  } else {
+    motivoFatoresAutomaticos = avaliacaoXp.motivo;
+  }
   const resolucoes = resolucoesEncontroNoDb(encontro);
   const acoesPersistidas = acoesEncontroNoDb(encontro);
   const acoes = acoesPersistidas.combinadas;
@@ -802,6 +813,9 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       snapshotsEsperados: encontro.rodada,
     },
     snapshotsAvaliacaoXp: avaliacaoXp.snapshots,
+    fatoresAutomaticosRodada,
+    fatoresAutomaticosDisponiveis: fatoresAutomaticosRodada.length === encontro.rodada,
+    motivoFatoresAutomaticos,
     evidencia: {
       completa: resumo.completa,
       motivoIncompleto: resumo.motivoIncompleto,
