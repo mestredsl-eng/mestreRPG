@@ -225,6 +225,10 @@ export default function XpRecompensas({ campaignId }: Props) {
       setErro("Os snapshots automáticos por rodada estão ausentes ou inconsistentes; o servidor bloqueia a proposta.");
       return;
     }
+    if (!evidencia.fatoresAutomaticosDisponiveis) {
+      setErro("Não foi possível calcular dificuldade e risco com os snapshots: " + (evidencia.motivoFatoresAutomaticos ?? "fator indisponível"));
+      return;
+    }
     setSalvando(true);
     setErro(null);
     setMensagem(null);
@@ -430,6 +434,17 @@ export default function XpRecompensas({ campaignId }: Props) {
             </label>
             <h3>Dificuldade e risco automáticos por rodada</h3>
             <p className="meta">O servidor calcula cada rodada pelos retratos congelados: quantidade de NPCs/jogadores, tier e progressão, HP, esquiva e proteção, pools e armas equipadas, poderes, imunidades/fraquezas, desgaste de HP e reserva de Sangue. Compara as médias NPC/jogador, combina as razões geometricamente e quantiza na escala 0,50–2,00 já usada pelo motor. Nenhum fator é digitado pelo navegador; os valores calculados ficam congelados e auditáveis na proposta.</p>
+            {evidencia.fatoresAutomaticosDisponiveis ? (
+              <div className="lista-meta">
+                {evidencia.fatoresAutomaticosRodada.map((fator) => (
+                  <p className="meta" key={fator.rodada}>
+                    <strong>Rodada {fator.rodada}:</strong> dificuldade {fator.dificuldade.toFixed(2)} · risco {fator.risco.toFixed(2)}.
+                  </p>
+                ))}
+              </div>
+            ) : (
+              <p className="erro">Não foi possível calcular fatores automáticos: {evidencia.motivoFatoresAutomaticos ?? "dados insuficientes"}.</p>
+            )}
             <div className="lista-meta">
               {evidencia.evidenciaPorRodada.map((r) => (
                 <p className="meta" key={r.rodada}>
@@ -440,7 +455,7 @@ export default function XpRecompensas({ campaignId }: Props) {
             </div>
 
             <h3>Contribuição por personagem</h3>
-            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos usa automaticamente avanços e conclusões registrados em ações D10 bem-sucedidas. Momento crítico usa as marcações explícitas do Mestre em ações D10 ou ações livres justificadas; ambas as contagens são normalizadas em relação ao maior total do encontro e não inferem complexidade ou gravidade. Controle e Suporte agora são critérios automáticos separados: cada alvo afetado/beneficiado confirmado pelo Mestre em ação bem-sucedida conta uma ocorrência, normalizada em relação ao maior total do encontro. Os pesos são configuráveis por campanha (configurações antigas recebem peso zero até o Mestre configurar); não inferimos intensidade, duração ou magnitude do efeito. Resultado coletivo continua exigindo avaliação justificada.</p>
+            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos usa automaticamente avanços e conclusões registrados em ações D10 bem-sucedidas. Momento crítico usa as marcações explícitas do Mestre em ações D10 ou ações livres justificadas; ambas as contagens são normalizadas em relação ao maior total do encontro e não inferem complexidade ou gravidade. Controle e Suporte agora são critérios automáticos separados: cada alvo afetado/beneficiado confirmado pelo Mestre em ação bem-sucedida conta uma ocorrência, normalizada em relação ao maior total do encontro. Os pesos são configuráveis por campanha (configurações antigas recebem peso zero até o Mestre configurar); não inferimos intensidade, duração ou magnitude dos efeitos. Resultado coletivo é automaticamente 10 quando a derrota definitiva do desafio comprova a vitória do encontro.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
@@ -450,8 +465,8 @@ export default function XpRecompensas({ campaignId }: Props) {
                 <p className="meta">Poderes identificados no encontro: {Object.entries(p.metricasObservadas.poderesPorKey).map(([key, quantidade]) => key + " × " + quantidade).join(" · ") || "nenhum uso de Poder comprovado"}.</p>
                 <p className="meta">Categorias D10 tentadas: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(p.metricasObservadas.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</p>
                 <p className="meta">Ações D10 da categoria Objetivo com decisão de sucesso: {p.metricasObservadas.acoesObjetivoD10ComSucesso}. Avanços confirmados pelo Mestre: {p.metricasObservadas.objetivosAvancados ?? 0}; objetivos concluídos: {p.metricasObservadas.objetivosConcluidos ?? 0}. Esses eventos alimentam o critério Objetivos automaticamente. Momentos críticos marcados com justificativa: {p.metricasObservadas.momentosCriticosConfirmados ?? 0}. A contagem não presume complexidade do objetivo nem gravidade do momento.</p>
-                <p className="meta">Contribuição mínima observável: oportunidades consumidas — ação principal {p.metricasObservadas.evidenciaContribuicaoMinima.acaoPrincipal}, reação/defesa {p.metricasObservadas.evidenciaContribuicaoMinima.reacao}, movimento {p.metricasObservadas.evidenciaContribuicaoMinima.movimento}; recursos gastos — Sangue {p.metricasObservadas.evidenciaContribuicaoMinima.sangueConsumido}, munição {p.metricasObservadas.evidenciaContribuicaoMinima.municaoConsumida}, Poderes {p.metricasObservadas.evidenciaContribuicaoMinima.poderesUsados} ({Object.entries(p.metricasObservadas.municoesPorTipo).map(([tipo, quantidade]) => tipo + " " + quantidade).join(" · ") || "sem tipo registrado"}). Ações legítimas sem efeito permanecem comprovadas, sem criar coeficiente fictício.</p>
-                <p className="meta">Resultado coletivo é calculado automaticamente: 10 quando a derrota definitiva do desafio valida a vitória conjunta do encontro. Os seis indicadores de contribuição são calculados pelo servidor; nenhuma nota de critério é enviada pelo navegador.</p>
+                <p className="meta">Contribuição mínima observável: oportunidades consumidas — ação principal {p.metricasObservadas.evidenciaContribuicaoMinima.acaoPrincipal}, reação/defesa {p.metricasObservadas.evidenciaContribuicaoMinima.reacao}, movimento {p.metricasObservadas.evidenciaContribuicaoMinima.movimento}; recursos gastos — Sangue {p.metricasObservadas.evidenciaContribuicaoMinima.sangueConsumido}, munição {p.metricasObservadas.evidenciaContribuicaoMinima.municaoConsumida}, Poderes {p.metricasObservadas.evidenciaContribuicaoMinima.poderesUsados} ({Object.entries(p.metricasObservadas.municoesPorTipo).map(([tipo, quantidade]) => tipo + " " + quantidade).join(" · ") || "sem tipo registrado"}). Ações legítimas sem efeito permanecem comprovadas. Cada participante com ao menos uma ação/operação legítima recebe o piso indivisível de 1 XP; o restante é distribuído proporcionalmente e nunca ultrapassa o total do encontro.</p>
+                <p className="meta">Resultado coletivo é calculado automaticamente como 10 após a derrota definitiva do desafio. Todos os sete critérios são calculados no servidor; o navegador envia somente a justificativa contextual do Mestre.</p>
                 <label>Justificativa da avaliação
                   <input type="text" maxLength={1000} required value={contribuicoes[p.characterId]?.justificativa ?? ""}
                     onChange={(e) => setContribuicoes((at) => ({
@@ -461,7 +476,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                 </label>
               </article>
             ))}
-            <button type="submit" disabled={salvando || !configuracao || !evidencia.evidencia.completa || !evidencia.avaliacaoXp.snapshotsCompletos || evidencia.participantes.length === 0}>
+            <button type="submit" disabled={salvando || !configuracao || !evidencia.evidencia.completa || !evidencia.avaliacaoXp.snapshotsCompletos || !evidencia.fatoresAutomaticosDisponiveis || evidencia.participantes.length === 0}>
               {salvando ? "Calculando…" : "Calcular e apresentar proposta ao Mestre"}
             </button>
           </form>
