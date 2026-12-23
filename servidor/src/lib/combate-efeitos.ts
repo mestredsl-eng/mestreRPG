@@ -44,6 +44,7 @@ export interface DefinicaoEfeitoCombate {
 
 interface EventoEfeitoBase {
   tipo: string;
+  encounterId: string;
   requestId: string;
   sequence: number;
   rodada: number;
@@ -199,7 +200,7 @@ export function validarParametrosAplicacaoEfeito(input: {
 }
 
 function validarBaseEvento(evento: EventoEfeitoCombate): void {
-  if (!textoValido(evento.requestId, 120)
+  if (!textoValido(evento.encounterId) || !textoValido(evento.requestId, 120)
     || !inteiroPositivo(evento.sequence)
     || !inteiroPositivo(evento.rodada)
     || !textoValido(evento.effectId, 120)) {
@@ -327,6 +328,7 @@ export function reconstruirEfeitosCombate(
 
     const estado = estados.get(evento.effectId);
     if (!estado || estado.estado !== "ativo") falhar("efeito_nao_ativo");
+    if (evento.encounterId !== estado.encounterId) falhar("encontro_efeito_divergente");
     if (evento.rodada < estado.aplicadoNaRodada) falhar("evento_efeito_fora_de_ordem");
     if (evento.rodada > rodadaReferencia) falhar("evento_efeito_no_futuro");
 
