@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
-import { api, type ConfiguracaoRecompensaXp, type EncontroRecompensaXp, type EvidenciaEncontroXp, type PropostaRecompensaXp, type XpCriterioComplementar, type XpCriterioRecompensa } from "../api";
+import { api, type ConfiguracaoRecompensaXp, type EncontroRecompensaXp, type EvidenciaEncontroXp, type PropostaRecompensaXp, type XpCriterioRecompensa } from "../api";
 
 type Props = { campaignId: string };
 type FormConfig = {
@@ -8,11 +8,7 @@ type FormConfig = {
   multiplicadores: { dificuldade: string; risco: string };
   arredondamentoTotal: "" | "floor" | "ceil" | "round";
 };
-type FormContribuicao = {
-  valores: Record<XpCriterioComplementar, string>;
-  justificativa: string;
-};
-type FatorForm = { rodada: number; dificuldade: string; risco: string };
+type FormContribuicao = { justificativa: string };
 
 const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
   { id: "quantidade", label: "Quantidade de ações e tentativas legítimas" },
@@ -24,10 +20,6 @@ const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
   { id: "resultadoColetivo", label: "Resultado coletivo" },
 ];
 
-const CRITERIOS_COMPLEMENTARES: { id: XpCriterioComplementar; label: string }[] = [
-  { id: "resultadoColetivo", label: "Resultado coletivo" },
-];
-
 const formularioVazio = (): FormConfig => ({
   pesos: { quantidade: "", impactoTatico: "", objetivos: "", momentoCritico: "", controle: "", suporte: "", resultadoColetivo: "" },
   bases: { boss: "", mvp: "", deus: "" },
@@ -35,9 +27,7 @@ const formularioVazio = (): FormConfig => ({
   arredondamentoTotal: "",
 });
 
-const valoresVazios = (): Record<XpCriterioComplementar, string> => ({
-  resultadoColetivo: "",
-});
+const contribuicaoVazia = (): FormContribuicao => ({ justificativa: "" });
 
 function numero(value: string): number {
   return value.trim() === "" ? Number.NaN : Number(value);
@@ -80,7 +70,6 @@ export default function XpRecompensas({ campaignId }: Props) {
   const [encontroId, setEncontroId] = useState("");
   const [evidencia, setEvidencia] = useState<EvidenciaEncontroXp | null>(null);
   const [desafioId, setDesafioId] = useState("");
-  const [fatores, setFatores] = useState<FatorForm[]>([]);
   const [contribuicoes, setContribuicoes] = useState<Record<string, FormContribuicao>>({});
   const [ajustes, setAjustes] = useState<Record<string, Record<string, string>>>({});
   const [motivosAjuste, setMotivosAjuste] = useState<Record<string, string>>({});
@@ -208,33 +197,18 @@ export default function XpRecompensas({ campaignId }: Props) {
     setEncontroId(novoId);
     setEvidencia(null);
     setDesafioId("");
-    setFatores([]);
     setContribuicoes({});
     if (!novoId) return;
     setErro(null);
     try {
       const resp = await api.obterEvidenciaEncontroXp(campaignId, novoId);
       setEvidencia(resp);
-      setFatores(resp.rodadasNecessarias.map((rodada) => ({ rodada, dificuldade: "1", risco: "1" })));
-      setContribuicoes(Object.fromEntries(resp.participantes.map((p) => [p.characterId, {
-        valores: valoresVazios(),
-        justificativa: "",
-      }])));
+      setContribuicoes(Object.fromEntries(resp.participantes.map((p) => [p.characterId, contribuicaoVazia()])));
       const primeiroDesafioDerrotado = resp.desafios.find((d) => d.derrotadoDefinitivamente);
       setDesafioId(primeiroDesafioDerrotado?.characterId ?? "");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível carregar evidências do encontro");
     }
-  };
-
-  const alterarContribuicao = (characterId: string, criterio: XpCriterioComplementar, value: string) => {
-    setContribuicoes((atuais) => ({
-      ...atuais,
-      [characterId]: {
-        ...(atuais[characterId] ?? { valores: valoresVazios(), justificativa: "" }),
-        valores: { ...(atuais[characterId]?.valores ?? valoresVazios()), [criterio]: value },
-      },
-    }));
   };
 
   const gerarProposta = async (event: FormEvent) => {
@@ -259,27 +233,15 @@ export default function XpRecompensas({ campaignId }: Props) {
         requestId: crypto.randomUUID(),
         encontroId,
         desafioCharacterId: desafioId,
-        fatoresRodada: fatores.map((f) => ({
-          rodada: f.rodada,
-          dificuldade: numero(f.dificuldade),
-          risco: numero(f.risco),
+        contribuicoes: evidencia.participantes.map((p) => ({
+          characterId: p.characterId,
+          justificativa: contribuicoes[p.characterId]?.justificativa ?? "",
         })),
-        contribuicoes: evidencia.participantes.map((p) => {
-          const form = contribuicoes[p.characterId];
-          return {
-            characterId: p.characterId,
-            valores: {
-              resultadoColetivo: numero(form?.valores.resultadoColetivo ?? ""),
-            },
-            justificativa: form?.justificativa ?? "",
-          };
-        }),
       };
       await api.criarPropostaRecompensaXp(campaignId, body);
       setMensagem("Proposta calculada e apresentada na lista para revisão do Mestre. Nenhum XP foi concedido.");
       setEncontroId("");
       setEvidencia(null);
-      setFatores([]);
       setContribuicoes({});
       await recarregar();
     } catch (e) {
@@ -466,8 +428,8 @@ export default function XpRecompensas({ campaignId }: Props) {
                 ))}
               </select>
             </label>
-            <h3>Dificuldade e risco por rodada — escala calibrada do Mestre</h3>
-            <p className="meta">Avalie cada rodada na escala de 0,50 a 2,00, em passos de 0,25. Referência 1,00 = desafio/risco esperado; abaixo de 1 reduz o fator e acima de 1 aumenta. 0,50 representa muito baixo; 0,75 baixo; 1,25 elevado; 1,50 alto; 1,75 muito alto; 2,00 extremo. Use os retratos e eventos observados acima como evidência. O fator continua sendo julgamento explícito do Mestre, não uma inferência automática do sistema.</p>
+            <h3>Dificuldade e risco automáticos por rodada</h3>
+            <p className="meta">O servidor calcula cada rodada pelos retratos congelados: quantidade de NPCs/jogadores, tier e progressão, HP, esquiva e proteção, pools e armas equipadas, poderes, imunidades/fraquezas, desgaste de HP e reserva de Sangue. Compara as médias NPC/jogador, combina as razões geometricamente e quantiza na escala 0,50–2,00 já usada pelo motor. Nenhum fator é digitado pelo navegador; os valores calculados ficam congelados e auditáveis na proposta.</p>
             <div className="lista-meta">
               {evidencia.evidenciaPorRodada.map((r) => (
                 <p className="meta" key={r.rodada}>
@@ -476,19 +438,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                 </p>
               ))}
             </div>
-            {fatores.map((fator, index) => (
-              <div key={fator.rodada} style={{ display: "grid", gridTemplateColumns: "90px 1fr 1fr", gap: 10, alignItems: "end" }}>
-                <strong>Rodada {fator.rodada}</strong>
-                <label>Dificuldade
-                  <input type="number" min="0.5" max="2" step="0.25" required value={fator.dificuldade}
-                    onChange={(e) => setFatores((at) => at.map((x, i) => i === index ? { ...x, dificuldade: e.target.value } : x))} />
-                </label>
-                <label>Risco
-                  <input type="number" min="0.5" max="2" step="0.25" required value={fator.risco}
-                    onChange={(e) => setFatores((at) => at.map((x, i) => i === index ? { ...x, risco: e.target.value } : x))} />
-                </label>
-              </div>
-            ))}
+
             <h3>Contribuição por personagem</h3>
             <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos usa automaticamente avanços e conclusões registrados em ações D10 bem-sucedidas. Momento crítico usa as marcações explícitas do Mestre em ações D10 ou ações livres justificadas; ambas as contagens são normalizadas em relação ao maior total do encontro e não inferem complexidade ou gravidade. Controle e Suporte agora são critérios automáticos separados: cada alvo afetado/beneficiado confirmado pelo Mestre em ação bem-sucedida conta uma ocorrência, normalizada em relação ao maior total do encontro. Os pesos são configuráveis por campanha (configurações antigas recebem peso zero até o Mestre configurar); não inferimos intensidade, duração ou magnitude do efeito. Resultado coletivo continua exigindo avaliação justificada.</p>
             {evidencia.participantes.map((p) => (
@@ -501,20 +451,12 @@ export default function XpRecompensas({ campaignId }: Props) {
                 <p className="meta">Categorias D10 tentadas: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(p.metricasObservadas.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</p>
                 <p className="meta">Ações D10 da categoria Objetivo com decisão de sucesso: {p.metricasObservadas.acoesObjetivoD10ComSucesso}. Avanços confirmados pelo Mestre: {p.metricasObservadas.objetivosAvancados ?? 0}; objetivos concluídos: {p.metricasObservadas.objetivosConcluidos ?? 0}. Esses eventos alimentam o critério Objetivos automaticamente. Momentos críticos marcados com justificativa: {p.metricasObservadas.momentosCriticosConfirmados ?? 0}. A contagem não presume complexidade do objetivo nem gravidade do momento.</p>
                 <p className="meta">Contribuição mínima observável: oportunidades consumidas — ação principal {p.metricasObservadas.evidenciaContribuicaoMinima.acaoPrincipal}, reação/defesa {p.metricasObservadas.evidenciaContribuicaoMinima.reacao}, movimento {p.metricasObservadas.evidenciaContribuicaoMinima.movimento}; recursos gastos — Sangue {p.metricasObservadas.evidenciaContribuicaoMinima.sangueConsumido}, munição {p.metricasObservadas.evidenciaContribuicaoMinima.municaoConsumida}, Poderes {p.metricasObservadas.evidenciaContribuicaoMinima.poderesUsados} ({Object.entries(p.metricasObservadas.municoesPorTipo).map(([tipo, quantidade]) => tipo + " " + quantidade).join(" · ") || "sem tipo registrado"}). Ações legítimas sem efeito permanecem comprovadas, sem criar coeficiente fictício.</p>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 10 }}>
-                  {CRITERIOS_COMPLEMENTARES.map((criterio) => (
-                    <label key={criterio.id}>{criterio.label}
-                      <input type="number" min="0" max="10" step="0.5" required
-                        value={contribuicoes[p.characterId]?.valores[criterio.id] ?? ""}
-                        onChange={(e) => alterarContribuicao(p.characterId, criterio.id, e.target.value)} />
-                    </label>
-                  ))}
-                </div>
+                <p className="meta">Resultado coletivo é calculado automaticamente: 10 quando a derrota definitiva do desafio valida a vitória conjunta do encontro. Os seis indicadores de contribuição são calculados pelo servidor; nenhuma nota de critério é enviada pelo navegador.</p>
                 <label>Justificativa da avaliação
                   <input type="text" maxLength={1000} required value={contribuicoes[p.characterId]?.justificativa ?? ""}
                     onChange={(e) => setContribuicoes((at) => ({
                       ...at,
-                      [p.characterId]: { ...(at[p.characterId] ?? { valores: valoresVazios(), justificativa: "" }), justificativa: e.target.value },
+                      [p.characterId]: { ...(at[p.characterId] ?? contribuicaoVazia()), justificativa: e.target.value },
                     }))} />
                 </label>
               </article>
