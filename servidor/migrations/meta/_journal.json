@@ -778,6 +778,13 @@
       "when": 1797962100000,
       "tag": "0112_account_identity_links",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1797962400000,
+      "tag": "0113_combat_encounter_effect_events",
+      "breakpoints": true
     }
   ]
 }

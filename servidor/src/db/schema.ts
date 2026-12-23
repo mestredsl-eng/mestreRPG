@@ -3238,6 +3238,27 @@ export const combatEncounterActions = sqliteTable("combat_encounter_actions", {
   uniqueIndex("combat_encounter_actions_encounter_request_uq").on(t.encounterId, t.requestId),
 ]);
 
+/**
+ * Linha temporal imutável dos efeitos mecânicos aplicados em combate.
+ * Cada evento aplica/renova/remove/expira/registra resistência de uma
+ * instância; o estado ativo é sempre reconstruído pelo replay ordenado.
+ */
+export const combatEncounterEffectEvents = sqliteTable("combat_encounter_effect_events", {
+  encounterId: text("encounter_id").notNull().references(() => combatEncounters.id, { onDelete: "cascade" }),
+  sequence: integer("sequence").notNull(),
+  requestId: text("request_id").notNull(),
+  payloadHash: text("payload_hash").notNull(),
+  payload: text("payload", { mode: "json" }).notNull(),
+  createdAt: createdAt(),
+}, (t) => [
+  primaryKey({
+    columns: [t.encounterId, t.sequence],
+    name: "combat_encounter_effect_events_encounter_id_sequence_pk",
+  }),
+  index("combat_encounter_effect_events_encounter_sequence_idx").on(t.encounterId, t.sequence),
+  uniqueIndex("combat_encounter_effect_events_encounter_request_uq").on(t.encounterId, t.requestId),
+]);
+
 // ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------
 // Ocorrência canônica por morte confirmada — criada NA MESMA TX do epoch
 // __morte (avaliarMorte). Dedup por UNIQUE(campaignId, victim, morteEm):

@@ -20,7 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, combatEncounterResolutions, combatEncounterActions, deathOccurrences, worldRoutes, mapMarkers,
+  combatEncounters, combatEncounterResolutions, combatEncounterActions, combatEncounterEffectEvents, deathOccurrences, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
   experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
@@ -1985,6 +1985,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // Decisões D10 normalizadas seguem o encontro pai; pacotes antigos que não
   // declaram a tabela continuam válidos com os eventos legados em data.acoes.
   inserir(tx, combatEncounterActions, dados.combatEncounterActions);
+  // Eventos de efeito são preservados na mesma ordem/hash do ledger; em
+  // restauração externa, o encontro já recebeu o marcador de evidência XP
+  // não verificável, portanto histórico permanece consultável mas não pontua.
+  inserir(tx, combatEncounterEffectEvents, dados.combatEncounterEffectEvents);
   return rel;
 }
 
