@@ -1043,7 +1043,6 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         characterId: candidato.metrica.characterId,
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
-          ...entrada.valores,
           // Todos os critérios são server-owned. Vitória coletiva vale 10
           // porque a proposta só existe após derrota definitiva do desafio.
           ...indicadores,
