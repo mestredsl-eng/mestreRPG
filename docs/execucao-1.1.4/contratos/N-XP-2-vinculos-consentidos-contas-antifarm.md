@@ -30,14 +30,14 @@ Os vínculos ativos formam componentes transitivos: A–B e B–C pertencem ao m
 ## Privacidade e minimização de dados
 
 - Finalidade exclusiva nesta entrega: aplicar o limite de recompensa anti-farm de XP. O vínculo não concede acesso a campanhas, personagens, mensagens, e-mails, sessões ou dados privados da outra conta.
-- O convite localiza a conta pelo username informado. A listagem autenticada retorna somente registros em que a conta atual é participante e um resumo da outra conta (username e nome de exibição); não retorna e-mail, segredo do convite ou hash do token.
+- O convite localiza a conta pelo username informado. A listagem autenticada retorna somente registros em que a conta atual é participante e os campos de resumo permitidos da outra conta (id interno, username e nome de exibição); não retorna e-mail, segredo do convite ou hash do token.
 - O código de convite só aparece na resposta de criação e na interface da conta remetente até ser ocultado. O servidor guarda apenas o hash SHA-256 do código.
 - A tabela mantém IDs internos das duas contas, autoria do convite, destinatário, estado, validade e timestamps de aceite/revogação. A auditoria guarda o autor, a ação e referências internas necessárias à trilha; não guarda o código em claro.
 - Nas propostas XP são persistidos hashes estáveis do grupo e do titular de membership, vinculados às fichas avaliadas; os IDs de usuário não são gravados em claro nesse retrato.
 - A consulta é autenticada e restrita às duas pontas. Terceiros recebem lista vazia e não conseguem revogar o registro. Não há endpoint público para enumerar relações.
 - O alcance global deve ser informado antes da criação: aceitar o vínculo compartilha o limite de uma ficha nas propostas novas de XP em todas as campanhas em que ambas as contas participem. A associação não compartilha conteúdo entre campanhas.
 - A revogação encerra o efeito para propostas novas, mas não apaga auditoria nem altera propostas já congeladas/aprovadas. Isso é necessário para preservar a explicabilidade do rateio histórico.
-- Exclusão de uma conta aplica as FKs ON DELETE CASCADE aos vínculos; os registros de auditoria independentes permanecem sujeitos à política geral de retenção/auditoria da aplicação. Uma exportação/backup deve preceder qualquer operação administrativa de exclusão de conta.
+- Exclusão de uma conta remove vínculos pela FK ON DELETE CASCADE, mas audit_logs.actor_id possui FK própria com comportamento NO ACTION. Portanto, não presumir que os eventos de auditoria sejam apagados ou anonimizados junto com o vínculo; a exclusão de conta continua sujeita às regras e restrições gerais de retenção da aplicação. Uma exportação/backup deve preceder qualquer operação administrativa.
 
 ## Esquema e compatibilidade
 

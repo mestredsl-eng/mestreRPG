@@ -14,6 +14,8 @@ import {
 const MESTRE_ID = "usr-xp-mestre";
 const JOGADOR_ID = "usr-xp-jogador";
 const JOGADOR_B_ID = "usr-xp-jogador-b";
+const USUARIO_PONTE_ID = "usr-xp-ponte-externa";
+const CAMPANHA_PONTE_ID = "cmp-xp-ponte-externa";
 const MEM_JOGADOR_B = "mem-xp-jogador-b";
 const PERSONAGEM_JOGADOR_C = "char-xp-jogador-c";
 const ATOR_ANTI_FARM_A = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR);
@@ -328,11 +330,22 @@ before(async () => {
       id: JOGADOR_B_ID, username: "jogador-xp-http-b", email: "jogador-xp-b@example.test",
       displayName: "Jogador XP B", passwordHash: "hash", createdAt: agora, updatedAt: agora,
     },
+    {
+      id: USUARIO_PONTE_ID, username: "conta-ponte-externa", email: "ponte@example.test",
+      displayName: "Conta Ponte (outra campanha)", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
   ]).run();
 
   db.insert(schema.campaigns).values({
     id: CAMPANHA_ID,
     name: "Campanha XP HTTP",
+    ownerId: MESTRE_ID,
+    createdAt: agora,
+    updatedAt: agora,
+  }).run();
+  db.insert(schema.campaigns).values({
+    id: CAMPANHA_PONTE_ID,
+    name: "Outra campanha — conta intermediária",
     ownerId: MESTRE_ID,
     createdAt: agora,
     updatedAt: agora,
@@ -350,6 +363,11 @@ before(async () => {
     {
       id: MEM_JOGADOR_B, campaignId: CAMPANHA_ID, userId: JOGADOR_B_ID, role: "jogador",
       status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: "mem-xp-ponte-outra-campanha", campaignId: CAMPANHA_PONTE_ID,
+      userId: USUARIO_PONTE_ID, role: "jogador", status: "ativo",
+      permissions: {}, createdAt: agora, updatedAt: agora,
     },
   ]).run();
 
@@ -2042,10 +2060,24 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     db.insert(schema.accountIdentityLinks).values({
       id: linkId,
       userAId: JOGADOR_ID,
-      userBId: JOGADOR_B_ID,
+      userBId: USUARIO_PONTE_ID,
       invitedByUserId: JOGADOR_ID,
+      recipientUserId: USUARIO_PONTE_ID,
+      tokenHash: "sha256-test-token-antifarm-a-ponte",
+      status: "ativo",
+      expiresAt: new Date("2026-12-21T09:00:00.000Z"),
+      acceptedAt: agora,
+      revokedAt: null,
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+    db.insert(schema.accountIdentityLinks).values({
+      id: "link-xp-antifarm-ponte-b",
+      userAId: JOGADOR_B_ID,
+      userBId: USUARIO_PONTE_ID,
+      invitedByUserId: USUARIO_PONTE_ID,
       recipientUserId: JOGADOR_B_ID,
-      tokenHash: "sha256-test-token-antifarm-xp",
+      tokenHash: "sha256-test-token-antifarm-ponte-b",
       status: "ativo",
       expiresAt: new Date("2026-12-21T09:00:00.000Z"),
       acceptedAt: agora,
@@ -2148,15 +2180,15 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(Object.keys(propostaAtiva.proposta.avaliacao.identidadesAntiFarmPorFicha ?? {}).length, 2,
       "a proposta deve congelar as duas identidades de conta");
     assert.equal(propostaAtiva.proposta.calculo.parcelas.length, 1,
-      "duas contas vinculadas não podem gerar duas parcelas");
+      "duas contas ligadas transitivamente por uma membership externa não podem gerar duas parcelas");
     assert.equal(propostaAtiva.proposta.calculo.parcelas[0]?.characterId, PERSONAGEM_JOGADOR,
       "a ficha com maior contribuição observável deve vencer o grupo anti-farm");
     assert.equal(propostaAtiva.proposta.calculo.personagensDescartadosPorMembership.length, 1);
     assert.equal(propostaAtiva.proposta.calculo.personagensDescartadosPorMembership[0]?.characterId, PERSONAGEM_JOGADOR_C);
 
-    // A revogação é feita pela própria conta B via rota autenticada. A proposta
-    // existente mantém o retrato congelado e continua concedendo apenas uma ficha.
-    const revogacao = await requisicao("DELETE", "/api/account-links/" + linkId, undefined, TOKEN_JOGADOR_B);
+    // A conta A revoga a primeira aresta. A conta intermediária continua ligada
+    // a B, mas não participa deste encontro nem tem membership nesta campanha.
+    const revogacao = await requisicao("DELETE", "/api/account-links/" + linkId, undefined, TOKEN_JOGADOR);
     assert.equal(revogacao.status, 200, await revogacao.clone().text());
     assert.equal((await revogacao.json() as { status: string }).status, "revogado");
 

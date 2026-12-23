@@ -210,8 +210,11 @@ export default function Conta() {
         <h2>Contas vinculadas — proteção anti-farm de XP</h2>
         <p className="dica">
           Vincule outra conta somente quando as duas forem suas ou houver consentimento da outra pessoa.
-          O aceite precisa ser feito entrando na segunda conta. As contas vinculadas compartilham o limite
-          de uma ficha premiada por grupo de identidade nas propostas novas de XP.
+          O aceite precisa ser feito entrando na segunda conta. O vínculo é global à conta: vale para propostas
+          novas de XP em todas as campanhas em que ambas participem e compartilha somente o limite de uma ficha
+          premiada por grupo. Ele não libera acesso às campanhas, personagens ou dados privados da outra conta.
+          Convites podem ser recusados/cancelados e vínculos ativos podem ser revogados; propostas já congeladas
+          não são alteradas.
         </p>
         <form className="formulario" onSubmit={(e) => void criarConviteVinculo(e)}>
           <label>
@@ -301,7 +304,9 @@ export default function Conta() {
                       onClick={() => void revogarVinculo(vinculo)}
                     >
                       {revogandoVinculo === vinculo.id
-                        ? vinculo.status === "pendente" && vinculo.souDestinatario ? "Recusando…" : "Cancelando…"
+                        ? vinculo.status === "pendente"
+                          ? vinculo.souDestinatario ? "Recusando…" : "Cancelando…"
+                          : "Revogando…"
                         : vinculo.status === "pendente"
                           ? vinculo.souDestinatario ? "Recusar convite" : "Cancelar convite"
                           : "Revogar vínculo"}

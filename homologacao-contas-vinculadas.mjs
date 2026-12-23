@@ -106,6 +106,22 @@ try {
   t("revogação é refletida para a conta de origem", await cardA.getByText("Revogado", { exact: true }).isVisible());
   await shot(pageA, "vinculo-revogado");
 
+  sec("A conta destinatária pode recusar um novo convite");
+  await boxA.getByLabel("Username da outra conta").fill(cenario.jogadores.b.username);
+  await boxA.getByRole("button", { name: "Criar convite de vínculo" }).click();
+  await pageA.getByText("Convite de vínculo criado. Envie o código à outra conta para ela aceitar.").waitFor({ timeout: 10000 });
+  await boxB.getByRole("button", { name: "Atualizar vínculos" }).click();
+  const convitePendenteB = boxB.locator(".registro-cartao")
+    .filter({ hasText: "Aguardando aceite" }).first();
+  await convitePendenteB.getByRole("button", { name: "Recusar convite" }).waitFor({ timeout: 10000 });
+  await convitePendenteB.getByRole("button", { name: "Recusar convite" }).click();
+  await convitePendenteB.getByText("Revogado", { exact: true }).waitFor({ timeout: 10000 });
+  await pageB.getByText("Convite recusado. As contas continuam separadas.").waitFor({ timeout: 10000 });
+  t("destinatário identifica e recusa convite pendente", await convitePendenteB.isVisible());
+  await boxA.getByRole("button", { name: "Atualizar vínculos" }).click();
+  const conviteRecusadoA = boxA.locator(".registro-cartao").filter({ hasText: "Revogado" }).first();
+  t("a conta remetente recebe o estado revogado após a recusa", await conviteRecusadoA.isVisible());
+
   sec("Mobile — controles de vínculo acessíveis");
   const ctxM = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const pageM = await ctxM.newPage();
