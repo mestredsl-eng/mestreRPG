@@ -889,16 +889,20 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   }
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
+  const avaliacaoEfeitos = validarSnapshotsEfeitosEncontro(db, encontro.id, data, encontro.rodada);
+  const snapshotsCompletos = avaliacaoXp.ok && avaliacaoEfeitos.ok;
   let fatoresAutomaticosRodada: FatorRodadaXp[] = [];
   let motivoFatoresAutomaticos: string | null = null;
-  if (avaliacaoXp.ok) {
+  if (snapshotsCompletos) {
     try {
       fatoresAutomaticosRodada = calcularFatoresAutomaticosXpRodada(avaliacaoXp.snapshots);
     } catch (e) {
       motivoFatoresAutomaticos = e instanceof Error ? e.message : "avaliacao_xp_rodada_indisponivel";
     }
   } else {
-    motivoFatoresAutomaticos = avaliacaoXp.motivo;
+    motivoFatoresAutomaticos = !avaliacaoXp.ok
+      ? avaliacaoXp.motivo
+      : avaliacaoEfeitos.motivo;
   }
   const resolucoes = resolucoesEncontroNoDb(encontro);
   const acoesPersistidas = acoesEncontroNoDb(encontro);
@@ -978,11 +982,13 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   return res.json({
     encontro: { id: encontro.id, nome: encontro.nome ?? "Encontro sem nome", estado: encontro.estado, rodada: encontro.rodada },
     avaliacaoXp: {
-      snapshotsCompletos: avaliacaoXp.ok,
-      motivo: avaliacaoXp.motivo,
+      snapshotsCompletos,
+      motivo: !avaliacaoXp.ok ? avaliacaoXp.motivo : avaliacaoEfeitos.motivo,
       snapshotsEncontrados: avaliacaoXp.encontrados,
       snapshotsInvalidos: avaliacaoXp.invalidos,
       snapshotsEsperados: encontro.rodada,
+      snapshotsEfeitosCompletos: avaliacaoEfeitos.ok,
+      snapshotsEfeitosEncontrados: avaliacaoEfeitos.encontrados,
     },
     snapshotsAvaliacaoXp: avaliacaoXp.snapshots,
     fatoresAutomaticosRodada,
@@ -1128,6 +1134,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const avaliacaoXp = avaliarSnapshotsXpEncontro(dataEncontro, snapshot, encontro.rodada);
+    const avaliacaoEfeitos = validarSnapshotsEfeitosEncontro(tx, encontro.id, dataEncontro, encontro.rodada);
     const existente = propostaDoEncontro(dataEncontro);
     if (existente) {
       if (existente.requestId === dados.requestId && existente.payloadHash === payloadHash) {
@@ -1139,6 +1146,13 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       return {
         erro: "Os snapshots automáticos por rodada estão ausentes, incompletos ou divergentes; não é seguro criar proposta XP",
         codigo: avaliacaoXp.motivo ?? "snapshots_xp_invalidos",
+        status: 409,
+      } as const;
+    }
+    if (!avaliacaoEfeitos.ok) {
+      return {
+        erro: "Os snapshots do ciclo de efeitos estão ausentes, incompletos ou divergentes da trilha append-only; não é seguro criar proposta XP",
+        codigo: avaliacaoEfeitos.motivo ?? "snapshots_efeitos_invalidos",
         status: 409,
       } as const;
     }
@@ -1506,10 +1520,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     const snapshotAtual = avaliarSnapshotsXpEncontro(
       data, participantesDoSnapshot(encontro.participantes), encontro.rodada,
     );
+    const snapshotsEfeitosAtuais = validarSnapshotsEfeitosEncontro(tx, encontro.id, data, encontro.rodada);
     const hashesSnapshotAtual = snapshotAtual.snapshots.map((snapshot) => ({
       rodada: snapshot.rodada, hash: snapshot.hash,
     }));
     if (!snapshotAtual.ok
+      || !snapshotsEfeitosAtuais.ok
       || !Array.isArray(proposta.avaliacao?.snapshotsRodada)
       || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
       return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
