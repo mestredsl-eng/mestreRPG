@@ -1210,7 +1210,59 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.ok(encontroAntesCalculoAdulterado);
     const dadosAntesCalculoAdulterado = encontroAntesCalculoAdulterado.data as Record<string, unknown>;
     const propostaPersistidaOriginal = dadosAntesCalculoAdulterado.xpRecompensa as Record<string, unknown>;
+    const avaliacaoPersistidaOriginal = propostaPersistidaOriginal.avaliacao as Record<string, unknown>;
+    const fatoresPersistidosOriginais = avaliacaoPersistidaOriginal.fatoresRodada as { rodada: number; dificuldade: number; risco: number }[];
+    const indicadoresPersistidosOriginais = avaliacaoPersistidaOriginal.indicadoresAutomaticos as Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number }>;
     const calculoPersistidoOriginal = propostaPersistidaOriginal.calculo as Record<string, unknown>;
+
+    const propostaComFatorAdulterado = {
+      ...propostaPersistidaOriginal,
+      avaliacao: {
+        ...avaliacaoPersistidaOriginal,
+        fatoresRodada: fatoresPersistidosOriginais.map((fator) => ({
+          ...fator,
+          dificuldade: fator.dificuldade === 0.5 ? 0.75 : 0.5,
+        })),
+      },
+    };
+    db.update(schema.combatEncounters).set({
+      data: { ...dadosAntesCalculoAdulterado, xpRecompensa: propostaComFatorAdulterado },
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const aprovacaoFatorAdulterado = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-fator-adulterado" },
+    );
+    assert.equal(aprovacaoFatorAdulterado.status, 409);
+    assert.equal((await aprovacaoFatorAdulterado.json() as { codigo: string }).codigo, "fatores_rodada_divergentes");
+    db.update(schema.combatEncounters).set({ data: dadosAntesCalculoAdulterado })
+      .where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+
+    const indicadoresJogadorOriginal = indicadoresPersistidosOriginais[PERSONAGEM_JOGADOR];
+    const propostaComIndicadorAdulterado = {
+      ...propostaPersistidaOriginal,
+      avaliacao: {
+        ...avaliacaoPersistidaOriginal,
+        indicadoresAutomaticos: {
+          ...indicadoresPersistidosOriginais,
+          [PERSONAGEM_JOGADOR]: {
+            ...indicadoresJogadorOriginal,
+            quantidade: indicadoresJogadorOriginal.quantidade + 1,
+          },
+        },
+      },
+    };
+    db.update(schema.combatEncounters).set({
+      data: { ...dadosAntesCalculoAdulterado, xpRecompensa: propostaComIndicadorAdulterado },
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const aprovacaoIndicadorAdulterado = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-indicador-adulterado" },
+    );
+    assert.equal(aprovacaoIndicadorAdulterado.status, 409);
+    assert.equal((await aprovacaoIndicadorAdulterado.json() as { codigo: string }).codigo, "indicadores_xp_divergentes");
+    db.update(schema.combatEncounters).set({ data: dadosAntesCalculoAdulterado })
+      .where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+
     db.update(schema.combatEncounters).set({
       data: {
         ...dadosAntesCalculoAdulterado,
