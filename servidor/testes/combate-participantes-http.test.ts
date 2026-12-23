@@ -478,10 +478,27 @@ describe("combate — várias fichas de uma membership", () => {
     const replay = await requisicao("POST", pathEfeitos, aplicar);
     assert.equal(replay.status, 200, await replay.clone().text());
     assert.equal((await replay.json() as { replay: boolean }).replay, true);
+    const replayDivergente = await requisicao("POST", pathEfeitos, {
+      ...aplicar, motivo: "Tentativa de alterar o motivo usando o mesmo requestId.",
+    });
+    assert.equal(replayDivergente.status, 409, await replayDivergente.clone().text());
     assert.equal(db.select().from(schema.combatEncounterActions).all()
       .filter((linha) => linha.encounterId === encontroId
         && (linha.payload as Record<string, unknown>).tipo === "efeito_evento").length, 1,
-    "replay idêntico não duplica evento");
+    "replay idêntico não duplica e replay divergente é rejeitado");
+
+    const acaoAlvoInvalido = adicionarAcaoD10({
+      id: "efeito-alvo-fora", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_OUTRO],
+    });
+    const alvoForaDoEncontro = await requisicao("POST", pathEfeitos, {
+      ...aplicar,
+      requestId: "efeito-http-alvo-invalido-0001",
+      actionRequestId: acaoAlvoInvalido,
+      targetCharacterId: CHAR_OUTRO,
+    });
+    assert.equal(alvoForaDoEncontro.status, 422, await alvoForaDoEncontro.clone().text(),
+      "um alvo da campanha que não participa do encontro não pode receber o efeito");
 
     const acaoResistida = adicionarAcaoD10({
       id: "efeito-resistencia", categoria: "controle", poderKey: "atordoar",
@@ -512,13 +529,24 @@ describe("combate — várias fichas de uma membership", () => {
       id: "efeito-expirar-suporte", categoria: "suporte", poderKey: "proteger",
       outcome: "acerto", alvos: [CHAR_B],
     });
-    const suporte = await requisicao("POST", pathEfeitos, {
+    const corpoSuporte = {
       operacao: "aplicar", requestId: "efeito-http-expirar-0001",
       actionRequestId: acaoSuporte, efeitoKey: "proteger.abrigo",
       targetCharacterId: CHAR_B, motivo: "O Mestre confirmou o benefício por uma rodada.",
-    });
+    };
+    const [suporte, suporteConcorrente] = await Promise.all([
+      requisicao("POST", pathEfeitos, corpoSuporte),
+      requisicao("POST", pathEfeitos, corpoSuporte),
+    ]);
     assert.equal(suporte.status, 200, await suporte.clone().text());
-    assert.equal((await suporte.json() as { ativos: unknown[] }).ativos.length, 1);
+    assert.equal(suporteConcorrente.status, 200, await suporteConcorrente.clone().text());
+    const respostasConcorrentes = [
+      await suporte.json() as { replay: boolean; ativos: unknown[] },
+      await suporteConcorrente.json() as { replay: boolean; ativos: unknown[] },
+    ];
+    assert.equal(respostasConcorrentes.filter((x) => !x.replay).length, 1);
+    assert.equal(respostasConcorrentes.filter((x) => x.replay).length, 1);
+    assert.equal(respostasConcorrentes[0]!.ativos.length, 1);
 
     const encontroPersistido = db.select().from(schema.combatEncounters)
       .where(eq(schema.combatEncounters.id, encontroId)).get();
