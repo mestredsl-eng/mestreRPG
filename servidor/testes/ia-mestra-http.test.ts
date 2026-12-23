@@ -1392,6 +1392,36 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.equal(terceiraRequisicao.includes("SEGREDO_CAMPANHA_MESTRE"), false,
       "a revogação deve retirar as anotações reservadas dos próximos turnos");
     assert.equal(terceiraRequisicao.includes("SEGREDO_COMPARTILHADO_MESTRES"), false);
+
+    // Eventos de iniciativa/turno são persistidos como entradas públicas
+    // mínimas na mesma transação e podem ser consumidos sem dados táticos.
+    await parar?.();
+    parar = null;
+    const { enfileirarEventoCombatePublicoParaMestreIATx } = await import("../src/routes/combate.js");
+    const eventoIniciativaId = db.transaction((tx) =>
+      enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+        campaignId: CAMPAIGN, sessionId, authorId: MASTER,
+        conteudo: "EVENTO_PUBLICO_COMBATE: ordem de iniciativa definida: Ariadne → Helena.",
+      }),
+    );
+    const eventoTurnoId = db.transaction((tx) =>
+      enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+        campaignId: CAMPAIGN, sessionId, authorId: MASTER,
+        conteudo: "EVENTO_PUBLICO_COMBATE: rodada 2; participante da vez: Ariadne.",
+      }),
+    );
+    assert.ok(eventoIniciativaId);
+    assert.ok(eventoTurnoId);
+    const eventosCombate = await db.select().from(schema.chatMessages)
+      .where(eq(schema.chatMessages.id, eventoIniciativaId!));
+    assert.equal(eventosCombate.length, 1);
+    assert.equal(eventosCombate[0]?.kind, "rolagem");
+    assert.equal(eventosCombate[0]?.visibility, "publica");
+    assert.equal(eventosCombate[0]?.content.includes("SEGREDO_CAMPANHA_MESTRE"), false);
+    const jobsCombate = await db.select().from(schema.iaMestreTurnJobs)
+      .where(eq(schema.iaMestreTurnJobs.sourceMessageId, eventoTurnoId!));
+    assert.equal(jobsCombate.length, 1);
+    assert.equal(jobsCombate[0]?.status, "pendente");
   } finally {
     if (parar) await parar();
     globalThis.fetch = fetchOriginal;
