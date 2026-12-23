@@ -1,6 +1,6 @@
 import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { and, eq, gt, inArray, isNotNull, isNull, or, sql, getTableColumns } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, sheetTemplates, files,
@@ -611,7 +611,6 @@ export async function solicitarTesteMestreIA(
         .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
         .where(and(
           eq(sheetVersions.id, personagem.templateVersionId),
-          isNotNull(sheetVersions.publishedAt),
           or(isNull(sheetTemplates.campaignId), eq(sheetTemplates.campaignId, input.campaignId)),
         )).get();
       const estrutura = versao ? estruturaFichaSchema.safeParse(versao.structure) : null;
