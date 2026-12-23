@@ -1217,6 +1217,297 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
   }
 });
 
+
+const aplicarEfeitoSchema = z.object({
+  requestId: z.string().trim().min(8).max(60),
+  acaoRequestId: z.string().trim().min(8).max(160),
+  effectKey: z.string().trim().min(1).max(80).regex(/^[a-z0-9_]+$/),
+  targetCharacterId: z.string().trim().min(1).max(100),
+  magnitude: z.number().finite(),
+  durationRounds: z.number().int().min(1).max(100),
+  justificativa: z.string().trim().min(8).max(2000),
+}).strict();
+
+const encerrarEfeitoSchema = z.object({
+  requestId: z.string().trim().min(8).max(60),
+  tipoEvento: z.enum(["removido", "resistido"]),
+  acaoRequestId: z.string().trim().min(8).max(160).optional(),
+  justificativa: z.string().trim().min(8).max(2000),
+}).strict();
+
+/** Leitura do Mestre: eventos íntegros e efeitos ainda ativos. */
+combateRouter.get("/:encontroId/efeitos", requirePapel("mestre"), (req, res) => {
+  const encontro = db.select().from(combatEncounters).where(and(
+    eq(combatEncounters.id, req.params.encontroId),
+    eq(combatEncounters.campaignId, cid(req)),
+  )).get();
+  if (!encontro) return erro(res, 404, "encontro_nao_encontrado");
+  const replay = reproduzirLinhaTemporalEfeitos(
+    db.select({
+      sequence: combatEncounterEffectEvents.sequence,
+      requestId: combatEncounterEffectEvents.requestId,
+      payloadHash: combatEncounterEffectEvents.payloadHash,
+      payload: combatEncounterEffectEvents.payload,
+    }).from(combatEncounterEffectEvents)
+      .where(eq(combatEncounterEffectEvents.encounterId, encontro.id))
+      .orderBy(asc(combatEncounterEffectEvents.sequence))
+      .all(),
+    encontro.id,
+  );
+  if (!replay.completo) return erro(res, 409, replay.motivo ?? "trilha_efeitos_invalida");
+  res.json({
+    encontroId: encontro.id,
+    rodada: encontro.rodada,
+    ativos: replay.ativos,
+    eventosProcessados: replay.eventosProcessados,
+  });
+});
+
+/**
+ * Aplica efeito somente a partir de ação D10 já decidida com sucesso,
+ * Poder canônico do ruleset ativo e alvo participante do mesmo encontro.
+ * A definição do Poder fornece categoria, unidade, escala de magnitude,
+ * duração máxima e política de acumulação.
+ */
+combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const body = aplicarEfeitoSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  const d = body.data;
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const data = objetoEfeito(encontro.data) ?? {};
+      if (data.__xpEvidenciaImportadaNaoVerificada === true) fail(409, "evidencia_importada_nao_verificada");
+
+      const action = tx.select().from(combatEncounterActions).where(and(
+        eq(combatEncounterActions.encounterId, encontro.id),
+        eq(combatEncounterActions.requestId, d.acaoRequestId),
+      )).get();
+      if (!action) fail(404, "acao_d10_nao_encontrada");
+      const acao = objetoEfeito(action.payload);
+      const hashAcao = acao
+        ? createHash("sha256").update(JSON.stringify(acao)).digest("hex")
+        : null;
+      if (!acao || hashAcao !== action.payloadHash || acao.requestId !== action.requestId) {
+        fail(409, "acao_d10_com_hash_invalido");
+      }
+      if (acao.estado !== "decidida" || !["acerto", "acerto_critico"].includes(String(acao.outcomeMestre))
+        || typeof acao.poderKey !== "string" || !acao.poderKey
+        || !["controle", "suporte"].includes(String(acao.categoria))) {
+        fail(409, "efeito_exige_poder_d10_bem_sucedido_e_decidido");
+      }
+
+      const participantes = Array.isArray(encontro.participantes)
+        ? encontro.participantes.map(objetoEfeito).filter((valor): valor is Record<string, unknown> => !!valor)
+        : [];
+      const identidades = objetoEfeito(data.__xpPersonagens) ?? {};
+      const sourceActorId = typeof acao.atorId === "string" ? acao.atorId : "";
+      const sourceCharacterId = typeof acao.characterId === "string" ? acao.characterId : "";
+      const origemNoEncontro = participantes.some((participante) =>
+        participante.atorId === sourceActorId
+        && (participante.tipo === "npc"
+          ? sourceCharacterId === participante.refId && sourceActorId === "npc:" + sourceCharacterId
+          : participante.tipo === "jogador" && identidades[sourceActorId] === sourceCharacterId),
+      );
+      if (!origemNoEncontro || !sourceActorId || !sourceCharacterId) fail(409, "origem_nao_participa_do_encontro");
+
+      const [alvo] = tx.select({
+        id: characters.id,
+        membershipId: characters.membershipId,
+        isNpc: characters.isNpc,
+      }).from(characters).where(and(
+        eq(characters.id, d.targetCharacterId),
+        eq(characters.campaignId, campaignId),
+      )).limit(1).all();
+      if (!alvo) fail(404, "alvo_nao_encontrado");
+      const alvoNoEncontro = participantes.some((participante) =>
+        alvo.isNpc
+          ? participante.tipo === "npc" && participante.refId === alvo.id && participante.atorId === "npc:" + alvo.id
+          : participante.tipo === "jogador" && participante.refId === alvo.membershipId
+            && (participante.characterId === alvo.id
+              || (typeof participante.atorId === "string" && identidades[participante.atorId] === alvo.id)),
+      );
+      if (!alvoNoEncontro) fail(422, "alvo_nao_participa_do_encontro");
+
+      const regrasAtivas = tx.select().from(ruleSets).where(and(
+        eq(ruleSets.campaignId, campaignId),
+        eq(ruleSets.isActive, true),
+      )).all();
+      if (regrasAtivas.length !== 1) fail(409, "ruleset_ativo_ausente_ou_ambiguo");
+      const [definicaoPoder] = tx.select().from(ruleDefinitions).where(and(
+        eq(ruleDefinitions.ruleSetId, regrasAtivas[0]!.id),
+        eq(ruleDefinitions.kind, "poder"),
+        eq(ruleDefinitions.key, String(acao.poderKey)),
+      )).limit(1).all();
+      if (!definicaoPoder) fail(409, "poder_nao_encontrado_no_ruleset_ativo");
+      const definicaoValidada = definicaoElementoSchema.safeParse(definicaoPoder.definition);
+      if (!definicaoValidada.success) fail(409, "definicao_do_poder_invalida");
+      const template = definicaoValidada.data.efeitos.find((efeito) => efeito.chave === d.effectKey);
+      if (!template) fail(409, "efeito_nao_definido_no_poder");
+      if (template.categoria !== acao.categoria) fail(409, "categoria_do_efeito_divergente");
+      if (d.magnitude < template.magnitudeMin || d.magnitude > template.magnitudeMax) {
+        fail(422, "magnitude_fora_da_escala_do_ruleset");
+      }
+      if (d.durationRounds > template.duracaoMaxRodadas) fail(422, "duracao_excede_limite_do_ruleset");
+
+      const replay = reproduzirEfeitosNaTx(tx, encontro.id);
+      if (!replay.completo) fail(409, replay.motivo ?? "trilha_efeitos_invalida");
+      const requestIdAplicacao = "efeito:aplicar:" + d.requestId;
+      const jaAplicado = replay.ativos.find((efeito) => efeito.requestId === requestIdAplicacao);
+      const linhas = linhasEfeitosNaTx(tx, encontro.id);
+      const eventoAnterior = linhas.find((linha) => linha.requestId === requestIdAplicacao);
+      if (eventoAnterior) {
+        const anterior = objetoEfeito(eventoAnterior.payload);
+        if (!anterior || anterior.tipoEvento !== "aplicado"
+          || anterior.effectKey !== d.effectKey
+          || anterior.targetCharacterId !== d.targetCharacterId
+          || anterior.sourceActionRequestId !== d.acaoRequestId
+          || anterior.magnitude !== d.magnitude
+          || anterior.expiresAtRound !== encontro.rodada + d.durationRounds) {
+          fail(409, "request_id_efeito_divergente");
+        }
+        return { replay: true, efeitoId: anterior.effectId, eventosNovos: 0 };
+      }
+
+      const existentes = replay.ativos.filter((efeito) =>
+        efeito.effectKey === d.effectKey && efeito.targetCharacterId === d.targetCharacterId,
+      );
+      if (template.politicaAcumulacao === "rejeitar" && existentes.length > 0) {
+        fail(409, "efeito_ja_ativo");
+      }
+      const encerrar = template.politicaAcumulacao === "substituir"
+        ? existentes
+        : template.politicaAcumulacao === "renovar"
+          ? existentes.filter((efeito) => efeito.sourceCharacterId === sourceCharacterId)
+          : [];
+      const agora = new Date();
+      for (const efeito of encerrar) {
+        anexarEventoEfeitoNaTx(tx, encontro.id, {
+          tipoEvento: "removido",
+          requestId: "efeito:substituir:" + d.requestId + ":" + efeito.effectId,
+          effectId: efeito.effectId,
+          rodada: encontro.rodada,
+          justificativa: template.politicaAcumulacao === "renovar"
+            ? "Efeito renovado por nova aplicação validada no mesmo alvo."
+            : "Efeito substituído por nova aplicação validada no mesmo alvo.",
+        }, agora);
+      }
+
+      const effectId = randomUUID();
+      const evento: EventoEfeitoCombate = {
+        tipoEvento: "aplicado",
+        requestId: requestIdAplicacao,
+        effectId,
+        effectKey: template.chave,
+        categoria: template.categoria,
+        unidade: template.unidade,
+        magnitude: d.magnitude,
+        magnitudeReferenciaXp: template.magnitudeReferenciaXp,
+        encontroId: encontro.id,
+        sourceActorId,
+        sourceCharacterId,
+        sourceActionRequestId: d.acaoRequestId,
+        sourceRuleKey: String(acao.poderKey),
+        targetCharacterId: d.targetCharacterId,
+        rodada: encontro.rodada,
+        expiresAtRound: encontro.rodada + d.durationRounds,
+        politicaAcumulacao: template.politicaAcumulacao,
+        justificativa: d.justificativa,
+      };
+      anexarEventoEfeitoNaTx(tx, encontro.id, evento, agora);
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeito.aplicado", {
+        encontroId: encontro.id,
+        effectId,
+        effectKey: template.chave,
+        categoria: template.categoria,
+        sourceCharacterId,
+        sourceActionRequestId: d.acaoRequestId,
+        targetCharacterId: d.targetCharacterId,
+        magnitude: d.magnitude,
+        unidade: template.unidade,
+        rodada: encontro.rodada,
+        expiresAtRound: evento.expiresAtRound,
+        politicaAcumulacao: template.politicaAcumulacao,
+        requestId: d.requestId,
+      });
+      return { replay: false, efeitoId, eventosNovos: encerrar.length + 1 };
+    });
+    res.status(out.replay ? 200 : 201).json({ ok: true, ...out });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
+  }
+});
+
+/** Remove efeito ativo ou registra resistência confirmada por D10 do alvo. */
+combateRouter.post("/:encontroId/efeitos/:effectId/encerrar", requirePapel("mestre"), (req, res) => {
+  const campaignId = cid(req);
+  const body = encerrarEfeitoSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  const d = body.data;
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const replay = reproduzirEfeitosNaTx(tx, encontro.id);
+      if (!replay.completo) fail(409, replay.motivo ?? "trilha_efeitos_invalida");
+      const requestIdEvento = "efeito:encerrar:" + d.requestId;
+      const existente = linhasEfeitosNaTx(tx, encontro.id).find((linha) => linha.requestId === requestIdEvento);
+      if (existente) {
+        const eventoAnterior = objetoEfeito(existente.payload);
+        if (!eventoAnterior || eventoAnterior.effectId !== req.params.effectId
+          || eventoAnterior.tipoEvento !== d.tipoEvento) fail(409, "request_id_efeito_divergente");
+        return { replay: true };
+      }
+      const ativo = replay.ativos.find((efeito) => efeito.effectId === req.params.effectId);
+      if (!ativo) fail(404, "efeito_ativo_nao_encontrado");
+
+      if (d.tipoEvento === "resistido") {
+        if (!d.acaoRequestId) fail(422, "resistencia_exige_acao_d10_do_alvo");
+        const acao = tx.select().from(combatEncounterActions).where(and(
+          eq(combatEncounterActions.encounterId, encontro.id),
+          eq(combatEncounterActions.requestId, d.acaoRequestId),
+        )).get();
+        const payload = acao ? objetoEfeito(acao.payload) : null;
+        const hash = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : null;
+        if (!acao || !payload || hash !== acao.payloadHash || payload.estado !== "decidida"
+          || !["acerto", "acerto_critico"].includes(String(payload.outcomeMestre))
+          || payload.characterId !== ativo.targetCharacterId) {
+          fail(409, "resistencia_sem_sucesso_d10_valido_do_alvo");
+        }
+      }
+
+      const agora = new Date();
+      const evento: EventoEfeitoCombate = {
+        tipoEvento: d.tipoEvento,
+        requestId: requestIdEvento,
+        effectId: ativo.effectId,
+        rodada: encontro.rodada,
+        justificativa: d.justificativa,
+      };
+      anexarEventoEfeitoNaTx(tx, encontro.id, evento, agora);
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeito." + d.tipoEvento, {
+        encontroId: encontro.id,
+        effectId: ativo.effectId,
+        targetCharacterId: ativo.targetCharacterId,
+        sourceCharacterId: ativo.sourceCharacterId,
+        acaoRequestId: d.acaoRequestId ?? null,
+        rodada: encontro.rodada,
+        requestId: d.requestId,
+      });
+      return { replay: false };
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
+  }
+});
+
 // Encerramento — mestre-only; encontro encerrado não recebe turno nem
 // re-rolagem (histórico preservado).
 combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, res) => {
