@@ -19,6 +19,8 @@ const CRITERIOS: { id: XpCriterioRecompensa; label: string }[] = [
   { id: "impactoTatico", label: "Impacto tático mensurável" },
   { id: "objetivos", label: "Avanço e conclusão dos objetivos" },
   { id: "momentoCritico", label: "Momento crítico" },
+  { id: "controle", label: "Controle/debuff — alvos confirmados" },
+  { id: "suporte", label: "Suporte — alvos beneficiados confirmados" },
   { id: "resultadoColetivo", label: "Resultado coletivo" },
 ];
 
@@ -27,7 +29,7 @@ const CRITERIOS_COMPLEMENTARES: { id: XpCriterioComplementar; label: string }[] 
 ];
 
 const formularioVazio = (): FormConfig => ({
-  pesos: { quantidade: "", impactoTatico: "", objetivos: "", momentoCritico: "", resultadoColetivo: "" },
+  pesos: { quantidade: "", impactoTatico: "", objetivos: "", momentoCritico: "", controle: "", suporte: "", resultadoColetivo: "" },
   bases: { boss: "", mvp: "", deus: "" },
   multiplicadores: { dificuldade: "", risco: "" },
   arredondamentoTotal: "",
@@ -49,6 +51,8 @@ function configParaFormulario(config: ConfiguracaoRecompensaXp | null): FormConf
       impactoTatico: String(config.pesos.impactoTatico),
       objetivos: String(config.pesos.objetivos),
       momentoCritico: String(config.pesos.momentoCritico),
+      controle: String(config.pesos.controle ?? 0),
+      suporte: String(config.pesos.suporte ?? 0),
       resultadoColetivo: String(config.pesos.resultadoColetivo),
     },
     bases: { boss: String(config.bases.boss), mvp: String(config.bases.mvp), deus: String(config.bases.deus) },
@@ -173,6 +177,8 @@ export default function XpRecompensas({ campaignId }: Props) {
           impactoTatico: numero(formConfig.pesos.impactoTatico),
           objetivos: numero(formConfig.pesos.objetivos),
           momentoCritico: numero(formConfig.pesos.momentoCritico),
+          controle: numero(formConfig.pesos.controle),
+          suporte: numero(formConfig.pesos.suporte),
           resultadoColetivo: numero(formConfig.pesos.resultadoColetivo),
         },
         bases: {
@@ -484,12 +490,12 @@ export default function XpRecompensas({ campaignId }: Props) {
               </div>
             ))}
             <h3>Contribuição por personagem</h3>
-            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos usa automaticamente avanços e conclusões registrados em ações D10 bem-sucedidas. Momento crítico usa as marcações explícitas do Mestre em ações D10 ou ações livres justificadas; ambas as contagens são normalizadas em relação ao maior total do encontro e não inferem complexidade ou gravidade. Para Controle e Suporte, os alvos confirmados seguem como evidência contextual; ainda não representam magnitude ou duração do efeito. Resultado coletivo continua exigindo avaliação justificada.</p>
+            <p className="meta">A quantidade conta tentativas legítimas registradas: ataques tentados, defesas com teste, movimentos efetivados, testes D10 vinculados e decididos e ações táticas livres confirmadas pelo Mestre. Uma tentativa legítima conta mesmo quando falha ou não produz efeito; isso não significa que tenha impacto tático. O impacto automático soma apenas HP realmente removido, dano absorvido e cura efetiva. O critério Objetivos usa automaticamente avanços e conclusões registrados em ações D10 bem-sucedidas. Momento crítico usa as marcações explícitas do Mestre em ações D10 ou ações livres justificadas; ambas as contagens são normalizadas em relação ao maior total do encontro e não inferem complexidade ou gravidade. Controle e Suporte agora são critérios automáticos separados: cada alvo afetado/beneficiado confirmado pelo Mestre em ação bem-sucedida conta uma ocorrência, normalizada em relação ao maior total do encontro. Os pesos são configuráveis por campanha (configurações antigas recebem peso zero até o Mestre configurar); não inferimos intensidade, duração ou magnitude do efeito. Resultado coletivo continua exigindo avaliação justificada.</p>
             {evidencia.participantes.map((p) => (
               <article key={p.characterId} style={{ border: "1px solid var(--borda, #8885)", borderRadius: 8, padding: 12, marginBottom: 12 }}>
                 <strong>{p.nome}</strong>
                 <p className="meta">Membership {p.membershipId} · Ficha {p.characterId} · Primeira ação {p.primeiraParticipacaoEm ?? "não identificada"}</p>
-                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s), {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável e {p.indicadoresAutomaticos.objetivos} avanço(s)/conclusão(ões) de objetivo confirmado(s) e {p.indicadoresAutomaticos.momentoCritico} momento(s) crítico(s) marcados pelo Mestre.</p>
+                <p className="meta">Calculado automaticamente pelo servidor: {p.indicadoresAutomaticos.quantidade} ação(ões) válida(s), {p.indicadoresAutomaticos.impactoTatico} HP de impacto observável e {p.indicadoresAutomaticos.objetivos} avanço(s)/conclusão(ões) de objetivo confirmado(s) e {p.indicadoresAutomaticos.momentoCritico} momento(s) crítico(s), {p.indicadoresAutomaticos.controle} alvo(s) de Controle e {p.indicadoresAutomaticos.suporte} alvo(s) de Suporte confirmados.</p>
                 <p className="meta">Evidência bruta: {p.metricasObservadas.ataquesRegistrados ?? 0} ataque(s), {p.metricasObservadas.defesasTentadas ?? 0} defesa(s), {p.metricasObservadas.movimentos ?? 0} movimento(s), {p.metricasObservadas.acoesLivres ?? 0} ação(ões) livre(s) confirmada(s) pelo Mestre, {p.metricasObservadas.testesAcao ?? 0} ação(ões) D10 vinculada(s), {p.metricasObservadas.testesAcaoBemSucedidos ?? 0} êxito(s), {p.metricasObservadas.poderesUsados ?? 0} Poder(es), {p.metricasObservadas.sangueGasto ?? 0} Sangue gasto, {p.metricasObservadas.danoAplicado ?? 0} HP removido, {p.metricasObservadas.danoAbsorvido ?? 0} absorvido e {p.metricasObservadas.curaAplicada ?? 0} recuperado; {p.metricasObservadas.alvosControleConfirmados ?? 0} alvo(s) de Controle confirmado(s) e {p.metricasObservadas.alvosSuporteConfirmados ?? 0} alvo(s) de Suporte confirmado(s).</p>
                 <p className="meta">Poderes identificados no encontro: {Object.entries(p.metricasObservadas.poderesPorKey).map(([key, quantidade]) => key + " × " + quantidade).join(" · ") || "nenhum uso de Poder comprovado"}.</p>
                 <p className="meta">Categorias D10 tentadas: {Object.entries(p.metricasObservadas.acoesPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhuma"} · êxitos confirmados: {Object.entries(p.metricasObservadas.sucessosPorCategoria).map(([categoria, quantidade]) => `${categoria} ${quantidade}`).join(" · ") || "nenhum"}.</p>
