@@ -163,8 +163,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       || ativo.targetActorId !== evento.targetActorId
       || ativo.targetCharacterId !== evento.targetCharacterId
       || ativo.sourceActorId !== evento.sourceActorId
-      || ativo.sourceCharacterId !== evento.sourceCharacterId
-      || ativo.actionRequestId !== evento.actionRequestId) {
+      || ativo.sourceCharacterId !== evento.sourceCharacterId) {
       invalidos.push("transicao_efeito_sem_estado_ativo");
       continue;
     }
