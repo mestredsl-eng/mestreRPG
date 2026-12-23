@@ -17,6 +17,7 @@ import {
   reconstruirEfeitosCombate,
   validarDefinicaoEfeitoCombate,
   validarParametrosAplicacaoEfeito,
+  type CategoriaAcaoEfeito,
   type DefinicaoEfeitoCombate,
   type EventoEfeitoCombate,
 } from "../lib/combate-efeitos.js";
@@ -2547,7 +2548,7 @@ function socket_handlers(
               poderKey: string;
               ruleSetId: string;
               ruleSetFingerprint: string;
-              categoriaAcao: "controle" | "suporte";
+              categoriaAcao: CategoriaAcaoEfeito;
               sourceActorId: string;
               sourceCharacterId: string;
               alvos: Array<{ characterId: string; actorId: string; resistido: boolean }>;
@@ -2565,9 +2566,16 @@ function socket_handlers(
               )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
               if (alvosEfeitoTodos.length > 0) {
                 const categoriaAcao = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
-                if (!["controle", "suporte"].includes(categoriaAcao)
-                  || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
-                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
+                const categoriaAcaoValida = [
+                  "conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho",
+                  "social", "exploracao", "combate", "outro", "cura", "controle", "suporte",
+                  "objetivo", "interacao",
+                ].includes(categoriaAcao);
+                if (!categoriaAcaoValida || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
+                  throw new Error("alvos_efeito_exigem_categoria_d10_valida_e_sucesso");
+                }
+                if (!parametrosEfeito && !["controle", "suporte"].includes(categoriaAcao)) {
+                  throw new Error("alvos_legados_exigem_controle_ou_suporte");
                 }
                 const ids = tx.select({
                   id: characters.id,
@@ -2636,7 +2644,7 @@ function socket_handlers(
                     definicao,
                     effectKey: poderKey,
                     categoria: definicao.categoria,
-                    categoriaAcao: categoriaAcao as "controle" | "suporte",
+                    categoriaAcao: categoriaAcao as CategoriaAcaoEfeito,
                     unidade: definicao.unidade,
                     magnitude: parametrosEfeito.magnitude,
                     duracaoRodadas: parametrosEfeito.duracaoRodadas,
