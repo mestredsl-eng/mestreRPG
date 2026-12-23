@@ -84,9 +84,12 @@ function calcularModificadorEfeitosD10NaTx(
     const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
       ? linha.payload as Record<string, unknown> : null;
     if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
-    const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    const payloadHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    const { hash: hashLogico, ...baseEvento } = payload;
+    const hashLogicoEsperado = createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex");
     if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
-      || hash !== linha.payloadHash) {
+      || hashLogico !== hashLogicoEsperado
+      || payloadHash !== linha.payloadHash) {
       throw new Error("ledger_de_efeitos_corrompido");
     }
     eventos.push(payload as unknown as EventoEfeitoCombate);
@@ -2721,8 +2724,10 @@ function socket_handlers(
                   ? linha.payload as Record<string, unknown> : null;
                 if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
                 const hashPersistido = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+                const { hash: hashLogico, ...baseEvento } = payload;
+                const hashLogicoEsperado = createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex");
                 if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
-                  || linha.payloadHash !== hashPersistido) {
+                  || hashLogico !== hashLogicoEsperado || linha.payloadHash !== hashPersistido) {
                   throw new Error("ledger_de_efeitos_corrompido");
                 }
                 eventosEfeito.push(payload as unknown as EventoEfeitoCombate);
