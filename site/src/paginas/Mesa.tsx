@@ -250,6 +250,28 @@ function PainelEncontrosCombate({
   const [operacaoEncontro, setOperacaoEncontro] = useState<string | null>(null);
   const [motivosRemocaoEfeito, setMotivosRemocaoEfeito] = useState<Record<string, string>>({});
 
+  useEffect(() => {
+    let socket: ReturnType<typeof getSocket>;
+    try {
+      socket = getSocket();
+    } catch {
+      return;
+    }
+    const efeitosAtualizados = (evento: { campaignId?: string; encounterId?: string }) => {
+      if (evento?.campaignId !== campaignId || !evento.encounterId) return;
+      void api.listarEncontrosCombate(campaignId)
+        .then((resposta) => {
+          const atualizado = resposta.encontros.find((item) => item.id === evento.encounterId);
+          if (atualizado) aoAtualizado(atualizado);
+        })
+        .catch(() => undefined);
+    };
+    socket.on("mesa:efeitos:atualizados", efeitosAtualizados);
+    return () => {
+      socket.off("mesa:efeitos:atualizados", efeitosAtualizados);
+    };
+  }, [campaignId, aoAtualizado]);
+
   const elegiveis = personagens.filter((p) =>
     p.status === "aprovada"
     && (p.isNpc ? p.npcRevelado === true : typeof p.membershipId === "string" && p.membershipId.length > 0),
