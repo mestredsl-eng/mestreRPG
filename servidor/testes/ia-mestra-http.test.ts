@@ -1277,7 +1277,7 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     // Uma rolagem pública ou resumo de combate também pode gerar uma nova
     // solicitação D10; a origem rolagem precisa continuar elegível na
     // revalidação transacional do desafio, sem abrir resultados privados.
-    const terceiraOrigemId = "00000000-0000-4000-8000-000000000099";
+    const idEventoRolagem = "00000000-0000-4000-8000-000000000100";
     await registrarChat(io, {
       campaignId: CAMPAIGN,
       sessionId,
@@ -1285,17 +1285,17 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
       kind: "rolagem",
       content: "RESULTADO_PUBLICO_COMBATE: o motor confirmou um sucesso.",
       visibility: "publica",
-      clientId: terceiraOrigemId,
+      clientId: idEventoRolagem,
     });
-    const terceiroPrazo = Date.now() + 15_000;
-    let terceiroJob: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
-    while (Date.now() < terceiroPrazo) {
-      terceiroJob = await db.select().from(schema.iaMestreTurnJobs)
-        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, terceiraOrigemId)).get();
-      if (terceiroJob?.status === "concluido" || terceiroJob?.status === "falhou" || terceiroJob?.status === "cancelado") break;
+    const prazoEventoRolagem = Date.now() + 15_000;
+    let jobEventoRolagem: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    while (Date.now() < prazoEventoRolagem) {
+      jobEventoRolagem = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, idEventoRolagem)).get();
+      if (jobEventoRolagem?.status === "concluido" || jobEventoRolagem?.status === "falhou" || jobEventoRolagem?.status === "cancelado") break;
       await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     }
-    assert.equal(terceiroJob?.status, "concluido",
+    assert.equal(jobEventoRolagem?.status, "concluido",
       "uma rolagem pública do Mestre deve poder gerar narração e novo desafio D10");
     assert.equal(chamadasModelo, 3);
     const testesAposRolagem = await db.select().from(schema.tests)
@@ -1345,8 +1345,8 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
       await new Promise((resolveWait) => setTimeout(resolveWait, 100));
     }
     assert.equal(terceiroJob?.status, "concluido");
-    assert.equal(chamadasModelo, 3);
-    const terceiraRequisicao = JSON.stringify(corposModelo[2]);
+    assert.equal(chamadasModelo, 4);
+    const terceiraRequisicao = JSON.stringify(corposModelo[3]);
     assert.equal(terceiraRequisicao.includes("SEGREDO_CAMPANHA_MESTRE"), false,
       "a revogação deve retirar as anotações reservadas dos próximos turnos");
     assert.equal(terceiraRequisicao.includes("SEGREDO_COMPARTILHADO_MESTRES"), false);
