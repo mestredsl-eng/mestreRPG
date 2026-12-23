@@ -1275,6 +1275,87 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.acoesContadas, 0);
   });
 
+  it("identifica marcos de objetivo e impede avanço duplicado ou ação após conclusão", () => {
+    const avancos = resumirContribuicaoCombate(participantes, [], [
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:acesso",
+        hash: "hash-objetivo-acesso",
+        categoria: "objetivo",
+        alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "avanco",
+        objetivoId: "reator-central",
+        marcoId: "abrir-acesso",
+        justificativaMestre: "A equipe abriu o acesso físico ao reator.",
+      }),
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:desarme",
+        hash: "hash-objetivo-desarme",
+        categoria: "objetivo",
+        alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "conclusao",
+        objetivoId: "reator-central",
+        marcoId: "desarmar-nucleo",
+        justificativaMestre: "O núcleo foi desarmado e o objetivo concluído.",
+      }),
+    ], contextoEncontroXp);
+    const jogador = avancos.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(avancos.completa, true);
+    assert.equal(jogador?.objetivosAvancados, 1);
+    assert.equal(jogador?.objetivosConcluidos, 1);
+
+    const marcoDuplicado = resumirContribuicaoCombate(participantes, [], [
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:marco-1",
+        hash: "hash-objetivo-marco-1",
+        categoria: "objetivo", alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "avanco", objetivoId: "resgatar-refens",
+        marcoId: "retirar-refens", justificativaMestre: "As pessoas foram retiradas da área.",
+      }),
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:marco-2",
+        hash: "hash-objetivo-marco-2",
+        categoria: "objetivo", alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "avanco", objetivoId: "resgatar-refens",
+        marcoId: "retirar-refens", justificativaMestre: "Tentativa repetida de registrar o mesmo marco.",
+      }),
+    ], contextoEncontroXp);
+    assert.equal(marcoDuplicado.completa, false);
+    assert.equal(marcoDuplicado.motivoIncompleto, "acoes_invalidas");
+    assert.equal(marcoDuplicado.acoesInvalidas, 1);
+    assert.equal(marcoDuplicado.participantes.find((p) => p.characterId === "char-j1")?.objetivosAvancados, 1);
+
+    const aposConclusao = resumirContribuicaoCombate(participantes, [], [
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:conclusao",
+        hash: "hash-objetivo-conclusao-unica",
+        categoria: "objetivo", alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "conclusao", objetivoId: "fechar-portal",
+        marcoId: "selar-portal", justificativaMestre: "O portal foi selado.",
+      }),
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:depois-conclusao",
+        hash: "hash-objetivo-depois-conclusao",
+        categoria: "objetivo", alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "avanco", objetivoId: "fechar-portal",
+        marcoId: "verificar-selo", justificativaMestre: "Não deve haver avanço após conclusão.",
+      }),
+    ], contextoEncontroXp);
+    assert.equal(aposConclusao.completa, false);
+    assert.equal(aposConclusao.acoesInvalidas, 1);
+
+    const idParcial = resumirContribuicaoCombate(participantes, [], [
+      acaoTesteComAlvos({
+        requestId: "teste:objetivo:id-parcial",
+        hash: "hash-objetivo-id-parcial",
+        categoria: "objetivo", alvosEfeitoConfirmado: undefined,
+        resultadoObjetivo: "avanco", objetivoId: "objetivo-sem-marco",
+        justificativaMestre: "Falta o identificador estável do marco.",
+      }),
+    ], contextoEncontroXp);
+    assert.equal(idParcial.completa, false);
+    assert.equal(idParcial.acoesInvalidas, 1);
+  });
+
   it("rejeita ataque anterior ou posterior à janela real do encontro", () => {
     for (const em of [
       "2026-12-14T11:58:59.999Z",
