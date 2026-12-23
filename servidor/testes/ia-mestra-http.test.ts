@@ -664,6 +664,121 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
   }
 });
 
+test("resultados D10 públicos de jogadores e Mestres retornam à IA; rolagens privadas não entram na fila", async () => {
+  const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
+  const { iniciarConsumidorTurnosMestreIA } = await import("../src/ia-mestra/consumidor-turnos.js");
+  const { eq } = await import("drizzle-orm");
+  const sessionId = "ses-ia-roll-followup";
+  const rollPlayerId = "00000000-0000-4000-8000-000000000110";
+  const rollMasterId = "00000000-0000-4000-8000-000000000111";
+  const rollPrivateId = "00000000-0000-4000-8000-000000000112";
+  const now = new Date();
+
+  db.insert(schema.sessions).values({
+    id: sessionId, campaignId: CAMPAIGN, number: 3, name: "Retorno dos resultados",
+    summary: null, status: "ativa", createdAt: now, updatedAt: now,
+  }).run();
+
+  const activated = await request("POST", base + "/autonomia/" + sessionId, {
+    acao: "ativar",
+    universo: "vampire_the_masquerade",
+    edicao: "V20",
+    consentimentoEnvioExterno: true,
+  });
+  assert.equal(activated.status, 200, await activated.text());
+
+  const eventos: { evento: string; payload: unknown }[] = [];
+  const io = {
+    to: (_room: string) => ({
+      emit: (evento: string, payload: unknown) => eventos.push({ evento, payload }),
+    }),
+  } as unknown as import("socket.io").Server;
+
+  const playerRollText = "RESULTADO_PUBLICO_JOGADOR: Ariadne obteve três sucessos na investigação.";
+  const masterRollText = "RESULTADO_PUBLICO_MESTRE: o teste confirmou que a fechadura estava adulterada.";
+  const privateRollText = "RESULTADO_PRIVADO_ROLAGEM: o personagem falhou em um teste secreto.";
+  await registrarChat(io, {
+    campaignId: CAMPAIGN, sessionId, authorId: PLAYER, kind: "rolagem",
+    content: playerRollText, visibility: "publica", clientId: rollPlayerId,
+  });
+  await registrarChat(io, {
+    campaignId: CAMPAIGN, sessionId, authorId: MASTER, kind: "rolagem",
+    content: masterRollText, visibility: "publica", clientId: rollMasterId,
+  });
+  await registrarChat(io, {
+    campaignId: CAMPAIGN, sessionId, authorId: PLAYER, kind: "rolagem",
+    content: privateRollText, visibility: "privada", recipients: [MASTER],
+    clientId: rollPrivateId,
+  });
+
+  const jobs = await db.select().from(schema.iaMestreTurnJobs)
+    .where(eq(schema.iaMestreTurnJobs.sessionId, sessionId));
+  assert.equal(jobs.length, 2, "somente rolagens públicas devem gerar jobs");
+  assert.ok(jobs.some((job) => job.sourceMessageId === rollPlayerId));
+  assert.ok(jobs.some((job) => job.sourceMessageId === rollMasterId));
+  assert.equal(jobs.some((job) => job.sourceMessageId === rollPrivateId), false);
+
+  const contextoMestre = await montarContextoPublicoTurnoMestreIA(
+    CAMPAIGN, sessionId, rollMasterId,
+    { universo: "vampire_the_maskerade" as never, edicao: "V20" },
+  );
+  assert.equal(contextoMestre.entrada.mensagemJogador.tipo, "rolagem");
+  assert.equal(contextoMestre.entrada.mensagemJogador.autorId, "mestre");
+  assert.equal(contextoMestre.entrada.mensagemJogador.emissor, "Mestre");
+  assert.ok(contextoMestre.entrada.mensagemJogador.conteudo.includes("RESULTADO_PUBLICO_MESTRE"));
+
+  const resposta = {
+    mensagensPublicas: [{
+      tipo: "narracao",
+      npcId: null,
+      conteudo: "A fechadura adulterada revela uma passagem recém-utilizada.",
+    }],
+    perguntaAosJogadores: null,
+    solicitacoesDeTeste: [],
+    notaPrivadaMestre: null,
+    resumoContinuidade: "A investigação confirmou a adulteração da fechadura.",
+  };
+  const fetchOriginal = globalThis.fetch;
+  let chamadasModelo = 0;
+  const corpos: Record<string, unknown>[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    chamadasModelo += 1;
+    corpos.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response(JSON.stringify({
+      model: "mock-roll-followup-model",
+      choices: [{ message: { content: JSON.stringify(resposta) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 51, completion_tokens: 39 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  let parar: (() => Promise<void>) | null = null;
+  try {
+    parar = iniciarConsumidorTurnosMestreIA(io, { intervaloMs: 250 });
+    const prazo = Date.now() + 15_000;
+    let concluidos = 0;
+    while (Date.now() < prazo) {
+      const atuais = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sessionId, sessionId));
+      concluidos = atuais.filter((job) => job.status === "concluido").length;
+      if (concluidos === 2 || atuais.some((job) => job.status === "falhou" || job.status === "cancelado")) break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    assert.equal(concluidos, 2, "os dois eventos de resultado devem ser processados em ordem");
+    assert.equal(chamadasModelo, 2);
+    const primeiraEntrada = JSON.stringify(corpos[0]);
+    const segundaEntrada = JSON.stringify(corpos[1]);
+    assert.ok(primeiraEntrada.includes(playerRollText) || segundaEntrada.includes(playerRollText));
+    assert.ok(primeiraEntrada.includes(masterRollText) || segundaEntrada.includes(masterRollText));
+    assert.equal(primeiraEntrada.includes(privateRollText), false);
+    assert.equal(segundaEntrada.includes(privateRollText), false);
+    assert.ok(eventos.some((item) => item.evento === "mesa:mensagem" &&
+      JSON.stringify(item.payload).includes("A fechadura adulterada revela uma passagem recém-utilizada.")));
+  } finally {
+    if (parar) await parar();
+    globalThis.fetch = fetchOriginal;
+  }
+});
+
 test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e histórico até a origem", async () => {
   const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
   const futura = "MENSAGEM_POSTERIOR_A_ORIGEM_NAO_PODE_ENTRAR";
