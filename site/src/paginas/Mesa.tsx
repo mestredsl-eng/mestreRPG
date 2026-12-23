@@ -4,7 +4,7 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type EfeitosDisponiveisAcao, type EfeitoMecanicoDisponivel, type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -1832,7 +1832,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         <section className="cartao">
           <h3>Decisões recentes</h3>
           <table className="tabela">
-            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th><th>Recuperação</th></tr></thead>
+            <thead><tr><th>Personagem</th><th>Resultado</th><th>Ação</th><th>Obs.</th><th>Recuperação</th><th>Efeitos</th></tr></thead>
             <tbody>
               {testesRecentes.map((t) => {
                 const encontro = t.encontroId ? encontrosCombate.find((e) => e.id === t.encontroId) : undefined;
@@ -1852,6 +1852,16 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                         personagens={personagens}
                         aoErro={reportarErro}
                         aoAplicar={() => { recarregarFiltrado(); recarregarPersonagens(); }}
+                      />
+                    ) : "—"}</td>
+                    <td>{ehMestreAtual && encontro && t.status === "decidido"
+                      && (t.outcome === "acerto" || t.outcome === "acerto_critico")
+                      && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") ? (
+                      <AplicarEfeitoTeste
+                        teste={t}
+                        encontro={encontro}
+                        campaignId={campaignId}
+                        aoErro={reportarErro}
                       />
                     ) : "—"}</td>
                   </tr>
@@ -2246,6 +2256,160 @@ function AplicarCuraTeste({ teste, encontro, personagens, aoErro, aoAplicar }: {
         onChange={(e) => setQuantidade(e.target.value)} placeholder="HP" required />
       <button type="submit" disabled={salvando || !alvoId}>{salvando ? "Aplicando…" : "Aplicar cura"}</button>
     </form>
+  );
+}
+
+/** Aplicação mecânica de Controle/Suporte só depois de D10 bem-sucedido.
+ * A lista de efeitos, unidades, escala e duração vem do Poder no ruleset;
+ * a Mesa não envia parâmetros que não estejam declarados na regra. */
+function AplicarEfeitoTeste({ teste, encontro, campaignId, aoErro }: {
+  teste: TesteMesa;
+  encontro: EncontroCombateMesa;
+  campaignId: string;
+  aoErro: (e: string | null) => void;
+}) {
+  const [aberto, setAberto] = useState(false);
+  const [opcoes, setOpcoes] = useState<EfeitosDisponiveisAcao | null>(null);
+  const [carregando, setCarregando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const [effectKey, setEffectKey] = useState("");
+  const [targetCharacterId, setTargetCharacterId] = useState("");
+  const [magnitude, setMagnitude] = useState("");
+  const [durationRounds, setDurationRounds] = useState("1");
+  const [justificativa, setJustificativa] = useState("");
+  const [confirmado, setConfirmado] = useState<string | null>(null);
+
+  const acaoRequestId = "teste:" + encontro.id + ":" + teste.id;
+  const efeitoSelecionado = opcoes?.efeitos.find((efeito) => efeito.chave === effectKey);
+
+  const carregarOpcoes = async () => {
+    setCarregando(true);
+    aoErro(null);
+    try {
+      const resposta = await api.listarEfeitosDisponiveisAcao(campaignId, encontro.id, acaoRequestId);
+      setOpcoes(resposta);
+      setEffectKey((atual) => resposta.efeitos.some((efeito) => efeito.chave === atual)
+        ? atual : resposta.efeitos[0]?.chave ?? "");
+      setTargetCharacterId((atual) => resposta.alvos.some((alvo) => alvo.id === atual)
+        ? atual : resposta.alvos.find((alvo) => alvo.id !== teste.characterId)?.id
+          ?? resposta.alvos[0]?.id ?? "");
+      setMagnitude((atual) => atual !== "" ? atual : String(resposta.efeitos[0]?.magnitudeMin ?? ""));
+      setDurationRounds("1");
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível carregar os efeitos do Poder.");
+    } finally {
+      setCarregando(false);
+    }
+  };
+
+  const alternar = () => {
+    const proximo = !aberto;
+    setAberto(proximo);
+    setConfirmado(null);
+    if (proximo && !opcoes) void carregarOpcoes();
+  };
+
+  const selecionarEfeito = (chave: string) => {
+    setEffectKey(chave);
+    const efeito = opcoes?.efeitos.find((item) => item.chave === chave);
+    if (efeito) {
+      setMagnitude(String(efeito.magnitudeMin));
+      setDurationRounds(String(Math.min(1, efeito.duracaoMaxRodadas)));
+    }
+  };
+
+  const aplicar = async (event: FormEvent) => {
+    event.preventDefault();
+    const valorMagnitude = magnitude.trim() === "" ? NaN : Number(magnitude);
+    const duracao = durationRounds.trim() === "" ? NaN : Number(durationRounds);
+    if (!efeitoSelecionado || !targetCharacterId
+      || !Number.isFinite(valorMagnitude)
+      || valorMagnitude < efeitoSelecionado.magnitudeMin
+      || valorMagnitude > efeitoSelecionado.magnitudeMax
+      || !Number.isInteger(duracao) || duracao < 1
+      || duracao > efeitoSelecionado.duracaoMaxRodadas
+      || justificativa.trim().length < 8) {
+      aoErro("Confira o efeito, alvo, magnitude, duração e justificativa conforme o ruleset.");
+      return;
+    }
+    setEnviando(true);
+    aoErro(null);
+    try {
+      const resposta = await api.aplicarEfeitoCombate(campaignId, encontro.id, {
+        requestId: crypto.randomUUID(),
+        acaoRequestId,
+        effectKey,
+        targetCharacterId,
+        magnitude: valorMagnitude,
+        durationRounds: duracao,
+        justificativa: justificativa.trim(),
+      });
+      const rotulo = opcoes?.alvos.find((alvo) => alvo.id === targetCharacterId)?.name ?? "alvo";
+      setConfirmado(efeitoSelecionado.chave + " aplicado em " + rotulo + " até a rodada " + (encontro.rodada + duracao) + ".");
+      setJustificativa("");
+      aoErro(null);
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível aplicar o efeito.");
+    } finally {
+      setEnviando(false);
+    }
+  };
+
+  return (
+    <div className="formulario">
+      <button type="button" className="secundario" onClick={alternar}>
+        {aberto ? "Fechar efeitos" : "Aplicar efeito"}
+      </button>
+      {confirmado && <span className="meta">{confirmado}</span>}
+      {aberto && (
+        carregando ? <span className="meta">Lendo Poder e ruleset…</span>
+        : opcoes && opcoes.efeitos.length > 0 ? (
+          <form className="formulario" onSubmit={(event) => void aplicar(event)}>
+            <label>
+              Efeito definido no Poder
+              <select value={effectKey} onChange={(event) => selecionarEfeito(event.target.value)} required>
+                {opcoes.efeitos.map((efeito) => <option key={efeito.chave} value={efeito.chave}>
+                  {efeito.chave} — {efeito.unidade} ({efeito.politicaAcumulacao})
+                </option>)}
+              </select>
+            </label>
+            <label>
+              Alvo participante
+              <select value={targetCharacterId} onChange={(event) => setTargetCharacterId(event.target.value)} required>
+                {opcoes.alvos.map((alvo) => <option key={alvo.id} value={alvo.id}>
+                  {alvo.name}{alvo.isNpc ? " (NPC)" : ""}
+                </option>)}
+              </select>
+            </label>
+            {efeitoSelecionado && (
+              <div className="grade-2">
+                <label>
+                  Magnitude ({efeitoSelecionado.unidade})
+                  <input type="number" step="any" min={efeitoSelecionado.magnitudeMin}
+                    max={efeitoSelecionado.magnitudeMax} value={magnitude}
+                    onChange={(event) => setMagnitude(event.target.value)} required />
+                </label>
+                <label>
+                  Duração (rodadas)
+                  <input type="number" step="1" min="1" max={efeitoSelecionado.duracaoMaxRodadas}
+                    value={durationRounds} onChange={(event) => setDurationRounds(event.target.value)} required />
+                </label>
+              </div>
+            )}
+            <label>
+              Justificativa do efeito aplicado
+              <input value={justificativa} onChange={(event) => setJustificativa(event.target.value)}
+                minLength={8} maxLength={2000} required />
+            </label>
+            <button type="submit" disabled={enviando || !efeitoSelecionado || !targetCharacterId}>
+              {enviando ? "Aplicando…" : "Registrar efeito mecânico"}
+            </button>
+          </form>
+        ) : (
+          <span className="meta">Este Poder não tem efeito mecânico tipado para esta categoria no ruleset ativo.</span>
+        )
+      )}
+    </div>
   );
 }
 
