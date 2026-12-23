@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   campaigns, sessions, chatMessages, memberships, characters,
@@ -123,6 +123,7 @@ export async function montarContextoPublicoTurnoMestreIA(
     content: chatMessages.content,
     visibility: chatMessages.visibility,
     speakerCharacterId: chatMessages.speakerCharacterId,
+    createdAt: chatMessages.createdAt,
   }).from(chatMessages).where(and(
     eq(chatMessages.id, sourceMessageId),
     eq(chatMessages.campaignId, campaignId),
@@ -236,6 +237,7 @@ export async function montarContextoPublicoTurnoMestreIA(
     eq(chatMessages.campaignId, campaignId),
     eq(chatMessages.sessionId, sessionId),
     inArray(chatMessages.visibility, ["publica", "sistema"]),
+    lte(chatMessages.createdAt, mensagemOrigem.createdAt),
   )).orderBy(desc(chatMessages.createdAt), desc(chatMessages.id)).limit(32);
 
   const rolePorAutor = new Map(membrosAtivos.map((membro) => [membro.userId, membro.role] as const));

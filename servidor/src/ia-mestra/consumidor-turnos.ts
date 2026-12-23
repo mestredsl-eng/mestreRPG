@@ -12,7 +12,7 @@ import { ErroProvedorIA, lerConfigProvedor } from "./provedor.js";
 import {
   adiarTurnoMestreIA, cancelarTurnoMestreIA, concluirTurnoMestreIA,
   ErroTurnoMestreIAObsoleto,
-  falharTurnoMestreIA, persistirSaidaTurnoMestreIA, renovarLeaseTurnoMestreIA,
+  falharTurnoMestreIA, persistirSaidaTurnoMestreIA, resetarSaidaTurnoMestreIA, renovarLeaseTurnoMestreIA,
   reivindicarProximoTurnoMestreIA,
   type JobTurnoMestreIA, type ResultadoPersistidoTurnoMestreIA,
 } from "./fila-turnos.js";
@@ -33,6 +33,15 @@ function idDeterministicoMensagem(jobId: string, indice: number): string {
 
 function atrasoRetry(tentativa: number): number {
   return Math.min(60_000, 2_000 * 2 ** Math.max(0, tentativa - 1));
+}
+
+function fingerprintContexto(contexto: {
+  entrada: unknown;
+  identificadores: unknown;
+}): string {
+  return createHash("sha256")
+    .update(JSON.stringify({ entrada: contexto.entrada, identificadores: contexto.identificadores }))
+    .digest("hex");
 }
 
 async function buscarConfiguracao(job: JobTurnoMestreIA) {
@@ -59,6 +68,9 @@ async function lerResultado(job: JobTurnoMestreIA): Promise<ResultadoPersistidoT
   if (!stored.identificadores?.npcIdPorAlias) {
     throw new ErroProvedorIA("resposta_invalida", "O turno não contém o mapa de NPCs validado.");
   }
+  if (typeof stored.contextFingerprint !== "string" || !/^[a-f0-9]{64}$/.test(stored.contextFingerprint)) {
+    throw new ErroProvedorIA("resposta_invalida", "O turno não contém a impressão digital do contexto.");
+  }
   return { ...stored, output };
 }
 
@@ -72,18 +84,51 @@ async function gerarResultado(job: JobTurnoMestreIA, workerId: string): Promise<
     adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "autonomia_pausada", atrasoMs: 5_000 });
     return null;
   }
+
+  // O contexto é o snapshot lógico do instante da mensagem de origem. A
+  // chamada externa ocorre sem lease de campanha para não bloquear restore.
   const contexto = await montarContextoPublicoTurnoMestreIA(
     job.campaignId, job.sessionId, job.sourceMessageId, configDeContexto(config),
   );
+  const contextFingerprint = fingerprintContexto(contexto);
   const gerado = await gerarDecisaoTurnoMestreIA(contexto.entrada);
-  const resultado: ResultadoPersistidoTurnoMestreIA = {
-    output: gerado.output,
-    identificadores: contexto.identificadores,
-    model: gerado.model,
-    promptTokens: gerado.promptTokens,
-    completionTokens: gerado.completionTokens,
-  };
-  return persistirSaidaTurnoMestreIA({ jobId: job.id, workerId, resultado }) ? resultado : null;
+
+  // Depois do provedor, uma lease curta protege a revalidação e a persistência.
+  const liberar = adquirirOperacaoCampanha(job.campaignId);
+  if (!liberar) {
+    adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "campanha_em_restauracao", atrasoMs: 5_000 });
+    return null;
+  }
+  try {
+    const configAtual = await buscarConfiguracao(job);
+    if (!configAtual || configAtual.status === "encerrada") {
+      cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: "autonomia_encerrada" });
+      return null;
+    }
+    if (configAtual.status !== "ativa") {
+      adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "autonomia_pausada", atrasoMs: 5_000 });
+      return null;
+    }
+    const contextoAtual = await montarContextoPublicoTurnoMestreIA(
+      job.campaignId, job.sessionId, job.sourceMessageId, configDeContexto(configAtual),
+    );
+    if (fingerprintContexto(contextoAtual) !== contextFingerprint) {
+      adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "contexto_alterado", atrasoMs: 1_000 });
+      return null;
+    }
+
+    const resultado: ResultadoPersistidoTurnoMestreIA = {
+      contextFingerprint,
+      output: gerado.output,
+      identificadores: contexto.identificadores,
+      model: gerado.model,
+      promptTokens: gerado.promptTokens,
+      completionTokens: gerado.completionTokens,
+    };
+    return persistirSaidaTurnoMestreIA({ jobId: job.id, workerId, resultado }) ? resultado : null;
+  } finally {
+    liberar();
+  }
 }
 
 async function publicarResultado(
@@ -111,6 +156,15 @@ async function publicarResultado(
     const contextoAtual = await montarContextoPublicoTurnoMestreIA(
       job.campaignId, job.sessionId, job.sourceMessageId, configDeContexto(config),
     );
+    if (fingerprintContexto(contextoAtual) !== resultado.contextFingerprint) {
+      resetarSaidaTurnoMestreIA({
+        jobId: job.id,
+        workerId,
+        codigo: "contexto_alterado_antes_da_publicacao",
+        atrasoMs: 1_000,
+      });
+      return false;
+    }
     const npcsPermitidos = new Set(Object.values(contextoAtual.identificadores.npcIdPorAlias));
     const mensagens = [...resultado.output.mensagensPublicas];
     if (resultado.output.perguntaAosJogadores) {

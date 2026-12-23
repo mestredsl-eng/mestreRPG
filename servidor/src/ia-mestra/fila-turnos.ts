@@ -11,6 +11,7 @@ export class ErroTurnoMestreIAObsoleto extends Error {
 
 export type StatusJobTurnoMestreIA = "pendente" | "processando" | "concluido" | "falhou" | "cancelado";
 export type ResultadoPersistidoTurnoMestreIA = {
+  contextFingerprint: string;
   output: {
     mensagensPublicas: { tipo: "narracao" | "dialogo_npc"; npcId: string | null; conteudo: string }[];
     perguntaAosJogadores: string | null;
@@ -168,6 +169,33 @@ export function persistirSaidaTurnoMestreIA(input: {
     eq(iaMestreTurnJobs.leaseOwner, input.workerId),
     gt(iaMestreTurnJobs.leaseExpiresAt, agora),
     isNull(iaMestreTurnJobs.resultJson),
+  )).run();
+  return changed.changes === 1;
+}
+
+export function resetarSaidaTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  codigo: string;
+  agora?: Date;
+  atrasoMs?: number;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const atrasoMs = Math.min(60_000, Math.max(0, Math.trunc(input.atrasoMs ?? 0)));
+  const changed = db.update(iaMestreTurnJobs).set({
+    status: "pendente",
+    availableAt: new Date(agora.getTime() + atrasoMs),
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    resultJson: null,
+    errorCode: input.codigo.slice(0, 80),
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+    isNotNull(iaMestreTurnJobs.resultJson),
   )).run();
   return changed.changes === 1;
 }

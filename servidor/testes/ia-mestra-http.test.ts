@@ -511,6 +511,7 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     assert.equal(bloqueada, undefined);
 
     const resultadoPersistido = {
+      contextFingerprint: "a".repeat(64),
       output: { mensagensPublicas: [{ tipo: "narracao", npcId: null, conteudo: "A resposta estável." }] },
       npcIdPorAlias: {},
     };
