@@ -1084,6 +1084,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
+    const identidadesAntiFarmPorFicha = mapearIdentidadesAntiFarm(tx, campaignId, candidatos);
+    if (!identidadesAntiFarmPorFicha
+      || Object.keys(identidadesAntiFarmPorFicha).length !== candidatos.length) {
+      return {
+        erro: "Não foi possível congelar a relação membership→conta para aplicar o anti-farm com segurança.",
+        codigo: "identidade_antifarm_indisponivel",
+        status: 409,
+      } as const;
+    }
+    const hashIdentidadesAntiFarm = hashPayload(identidadesAntiFarmPorFicha);
     const idsEsperados = new Set(candidatos.map((p) => p.metrica.characterId));
     const idsRecebidos = new Set(dados.contribuicoes.map((p) => p.characterId));
     if (idsRecebidos.size !== dados.contribuicoes.length
@@ -1116,6 +1126,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       contribuicoes.push({
         membershipId: candidato.membershipId,
         characterId: candidato.metrica.characterId,
+        grupoAntiFarmId: identidadesAntiFarmPorFicha[candidato.metrica.characterId],
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
           // Todos os critérios são server-owned. Vitória coletiva vale 10
@@ -1167,6 +1178,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         acoesObjetivoComSucesso,
         janelaEvidencia,
         hashEvidenciaCombate,
+        identidadesAntiFarmPorFicha,
+        hashIdentidadesAntiFarm,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
           hash: snapshot.hash,
@@ -1188,6 +1201,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       configuracaoRevisao: estadoConfig.revisao,
       origemAvaliacao: proposta.avaliacao.origem,
       hashEvidenciaCombate,
+      hashIdentidadesAntiFarm,
       indicadoresAutomaticos,
       acoesObjetivoComSucesso,
     }, agora);
