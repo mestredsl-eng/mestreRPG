@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import {
   acoesRodadaXpVazias,
+  calcularFatoresAutomaticosXpRodada,
   combinarAcoesXpNormalizadas,
   criarSnapshotAvaliacaoXpRodada,
   resumirAcoesPersonagemXp,
@@ -89,6 +90,61 @@ describe("N-XP-1 — snapshots factuais e históricos por rodada", () => {
       return pa.tipo.localeCompare(pb.tipo) || pa.nome.localeCompare(pb.nome) || pa.characterId.localeCompare(pb.characterId);
     }));
     assert.equal(validarSnapshotAvaliacaoXpRodada(primeiro), true);
+  });
+
+  it("calcula fatores de dificuldade e risco automaticamente e mantém a escala permitida", () => {
+    const fatores = calcularFatoresAutomaticosXpRodada([snapshot()]);
+    assert.deepEqual(fatores.map((f) => f.rodada), [1]);
+    for (const fator of fatores) {
+      assert.ok([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(fator.dificuldade));
+      assert.ok([0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].includes(fator.risco));
+    }
+
+    const jogador = { ...participantes[0], sobrevivencia: { ...participantes[0].sobrevivencia, hpAtual: 20 } };
+    const boss = {
+      ...participantes[1],
+      tier: "deus" as const,
+      progressao: { ...participantes[1].progressao, tier: "deus" as const, estatisticas: [
+        { campoId: "forca", rotulo: "Força", semantico: "atributo", categoria: "fisico", regraKind: "atributo", regraKey: "forca", elementoKey: null, valor: 8 },
+        { campoId: "destreza", rotulo: "Destreza", semantico: "atributo", categoria: "fisico", regraKind: "atributo", regraKey: "destreza", elementoKey: null, valor: 8 },
+      ] },
+      ofensiva: {
+        pools: { destreza: 8, armas_fogo: 8, forca: 8 },
+        armas: [{ ...participantes[1].ofensiva.armas[0], danoMaximo: 80 }],
+        poderes: [{ campoId: "poder", rotulo: "Poder", semantico: "poder", categoria: "poder", regraKind: "poder", regraKey: "poder", elementoKey: null, valor: 8 }],
+      },
+      capacidadesEspeciais: {
+        ...participantes[1].capacidadesEspeciais,
+        imunidadesConhecidas: ["fogo", "armas_comuns"],
+        poderesAtivos: [{ campoId: "poder", rotulo: "Poder", semantico: "poder", categoria: "poder", regraKind: "poder", regraKey: "poder", elementoKey: null, valor: 8 }],
+      },
+    };
+    const rodadaDois = criarSnapshotAvaliacaoXpRodada({
+      rodada: 2,
+      capturadaEm: "2026-12-20T10:10:00.000Z",
+      origem: "inicio_rodada",
+      participantes: [jogador, boss],
+    });
+    const fatoresDuasRodadas = calcularFatoresAutomaticosXpRodada([snapshot(), rodadaDois]);
+    assert.equal(fatoresDuasRodadas.length, 2);
+    assert.ok(fatoresDuasRodadas[1].dificuldade >= fatores[0].dificuldade);
+    assert.ok(fatoresDuasRodadas[1].risco >= fatores[0].risco);
+  });
+
+  it("bloqueia fatores automáticos quando falta grupo ou HP verificável", () => {
+    const semNpcs = criarSnapshotAvaliacaoXpRodada({
+      rodada: 1, capturadaEm: "2026-12-20T10:00:00.000Z", origem: "inicio_encontro",
+      participantes: [participantes[0]],
+    });
+    assert.throws(() => calcularFatoresAutomaticosXpRodada([semNpcs]), /snapshot_xp_grupos_combate_ausentes/);
+    const semHp = criarSnapshotAvaliacaoXpRodada({
+      rodada: 1, capturadaEm: "2026-12-20T10:00:00.000Z", origem: "inicio_encontro",
+      participantes: [
+        { ...participantes[0], sobrevivencia: { ...participantes[0].sobrevivencia, hpAtual: null } },
+        participantes[1],
+      ],
+    });
+    assert.throws(() => calcularFatoresAutomaticosXpRodada([semHp]), /snapshot_xp_hp_indisponivel_para_risco/);
   });
 
   it("falha fechada se qualquer estado de ficha do snapshot for adulterado", () => {
