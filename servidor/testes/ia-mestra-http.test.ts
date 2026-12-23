@@ -814,6 +814,14 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.equal(job.attemptCount, 1);
     assert.ok(job.resultJson);
     assert.equal((job.resultJson as { model?: string }).model, "mock-e2e-narrative-model");
+    const primeiraRequisicao = JSON.stringify(corposModelo[0]);
+    assert.ok(primeiraRequisicao.includes("SEGREDO_CAMPANHA_MESTRE"),
+      "as notas reservadas autorizadas devem integrar o contexto do modelo");
+    assert.ok(primeiraRequisicao.includes("SEGREDO_COMPARTILHADO_MESTRES"));
+    assert.equal(primeiraRequisicao.includes("SEGREDO_PRIVADO_OUTRO_MESTRE"), false,
+      "não incluir notas privadas de outro Mestre");
+    assert.equal(primeiraRequisicao.includes("PLANO_PRIVADO_JOGADOR"), false,
+      "nunca incluir notas privadas de jogadores");
 
     const mensagensPublicadas = eventos.filter((item) => item.evento === "mesa:mensagem");
     const conteudos = mensagensPublicadas.map((item) => JSON.stringify(item.payload)).join("\n");
@@ -855,7 +863,18 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.ok(segundaRequisicao.includes(respostaModelo.resumoContinuidade),
       "o contexto do segundo turno deve carregar o resumo público do primeiro");
     assert.equal(segundaRequisicao.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR"), false,
-      "a continuidade não pode transportar a nota privada do Mestre");
+      "a continuidade não pode transportar a nota privada da IA");
+    assert.ok(segundaRequisicao.includes("SEGREDO_CAMPANHA_MESTRE"),
+      "o contexto reservado autorizado deve continuar disponível no segundo turno");
+    assert.equal(segundaRequisicao.includes("SEGREDO_PRIVADO_OUTRO_MESTRE"), false);
+
+    const notasResponse = await request("GET", base + "/autonomia/" + sessionId + "/notas");
+    assert.equal(notasResponse.status, 200);
+    const notasResponseJson = await notasResponse.json() as { notasPrivadas: { nota: string }[] };
+    assert.equal(notasResponseJson.notasPrivadas.length, 2);
+    assert.ok(notasResponseJson.notasPrivadas.every((item) => item.nota === respostaModelo.notaPrivadaMestre));
+    const notasDoJogador = await request("GET", base + "/autonomia/" + sessionId + "/notas", undefined, TOKEN_PLAYER);
+    assert.equal(notasDoJogador.status, 403, "jogadores não podem consultar notas privadas do Mestre IA");
   } finally {
     if (parar) await parar();
     globalThis.fetch = fetchOriginal;
