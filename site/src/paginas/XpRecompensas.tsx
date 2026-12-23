@@ -508,7 +508,7 @@ export default function XpRecompensas({ campaignId }: Props) {
                 </p>
               )}
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)} · fórmula {proposta.avaliacao.versaoFormulaRodada ? "v" + proposta.avaliacao.versaoFormulaRodada : "histórica"}</p>
-              <p className="meta">Fatores congelados por rodada: {proposta.avaliacao.fatoresRodada.map((f) => "R" + f.rodada + " dificuldade " + f.dificuldade.toFixed(2) + " / risco " + f.risco.toFixed(2)).join(" · ") || "não disponíveis em proposta histórica"}.</p>
+              <p className="meta">Fatores congelados por rodada: {proposta.avaliacao.fatoresRodada?.map((f) => "R" + f.rodada + " dificuldade " + f.dificuldade.toFixed(2) + " / risco " + f.risco.toFixed(2)).join(" · ") || "não disponíveis em proposta histórica"}.</p>
               {proposta.avaliacao.origem === "automatica_parcial" ? (
                 <p className="meta">Cálculo automático a partir de eventos e snapshots imutáveis: sete critérios de contribuição, dificuldade e risco por rodada. O Mestre ainda pode ajustar as parcelas, justificar e aprovar/rejeitar; nenhum XP é concedido antes da aprovação.</p>
               ) : (
