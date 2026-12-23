@@ -57,7 +57,7 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
       movimentos: 5, danoAplicado: 6, danoAbsorvido: 7, curaAplicada: 8,
       objetivosAvancados: 2, objetivosConcluidos: 1, momentosCriticosConfirmados: 2,
       alvosControleConfirmados: 3, alvosSuporteConfirmados: 4,
-    }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2, controle: 3, suporte: 4 });
+    }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2, controle: 3, suporte: 4, resultadoColetivo: 0 });
   });
 
   it("usa apenas avanços/conclusões explicitamente confirmados para o critério Objetivos", () => {
@@ -65,14 +65,14 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 2, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
       objetivosAvancados: 1, objetivosConcluidos: 2,
-    }), { quantidade: 2, impactoTatico: 0, objetivos: 3, momentoCritico: 0, controle: 0, suporte: 0 });
+    }), { quantidade: 2, impactoTatico: 0, objetivos: 3, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 });
   });
 
   it("mantém compatibilidade com métricas históricas sem contador de ações livres", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1,
       movimentos: 1, danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
-    }), { quantidade: 3, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 });
+    }), { quantidade: 3, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 });
   });
 });
 
@@ -184,7 +184,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
       momentosCriticosConfirmados: 2,
-    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 2, controle: 0, suporte: 0 });
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 2, controle: 0, suporte: 0, resultadoColetivo: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 0, movimentos: 0,
       danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
@@ -220,7 +220,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       danoAplicado: 0,
       danoAbsorvido: 0,
       curaAplicada: 0,
-    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 });
+    }), { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 });
     assert.throws(() => calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0.5,
       defesasTentadas: 0,
@@ -298,40 +298,42 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(lida.pesos.suporte, 0);
   });
 
-  it("bloqueia rateio quando participante com ação legítima ficaria com pontuação zero", () => {
-    assert.throws(
-      () => calcularRecompensaXp({
-        tier: "boss",
-        configuracao: {
-          ...configuracao,
-          pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
-        },
-        fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
-        contribuicoes: [
-          contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z"),
-          {
-            membershipId: "m2",
-            characterId: "c2",
-            primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-            valores: {
-              quantidade: 0,
-              impactoTatico: 2,
-              objetivos: 0,
-              momentoCritico: 0,
-              controle: 0,
-              suporte: 0,
-              resultadoColetivo: 0,
-            },
+  it("garante 1 XP a toda ação legítima mesmo quando a pontuação ponderada é zero", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao: {
+        ...configuracao,
+        pesos: { quantidade: 0, impactoTatico: 1, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
+      },
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        contribuicao("m1", "c1", 1, "2026-12-19T10:00:00.000Z"),
+        {
+          membershipId: "m2",
+          characterId: "c2",
+          primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
+          valores: {
+            quantidade: 1,
+            impactoTatico: 2,
+            objetivos: 0,
+            momentoCritico: 0,
+            controle: 0,
+            suporte: 0,
+            resultadoColetivo: 0,
           },
-        ],
-      }),
-      (e) => e instanceof ErroCalculoXpRecompensa
-        && e.codigo === "contribuicao_minima_pendente_parametros",
-      "não pode remover do rateio um participante só porque a escala do mínimo não foi definida",
-    );
+        },
+      ],
+    });
+    const c1 = resultado.parcelas.find((p) => p.characterId === "c1")!;
+    const c2 = resultado.parcelas.find((p) => p.characterId === "c2")!;
+    assert.equal(c1.quantidade, 1);
+    assert.equal(c1.contribuicaoMinimaGarantida, true);
+    assert.equal(c2.quantidade, 99);
+    assert.equal(c2.contribuicaoMinimaGarantida, false);
+    assert.equal(resultado.parcelas.reduce((soma, p) => soma + p.quantidade, 0), resultado.totalXp);
   });
 
-  it("bloqueia rateio cujo maior resto deixaria participante com XP zero", () => {
+  it("bloqueia somente quando o total de XP não comporta a unidade mínima de todos", () => {
     assert.throws(
       () => calcularRecompensaXp({
         tier: "boss",
@@ -346,8 +348,8 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
         ],
       }),
       (e) => e instanceof ErroCalculoXpRecompensa
-        && e.codigo === "contribuicao_minima_pendente_parametros",
-      "não pode descartar silenciosamente um participante com contribuição",
+        && e.codigo === "total_insuficiente_contribuicao_minima",
+      "não pode criar XP nem excluir contribuição quando o total é menor que um por pessoa",
     );
   });
 
@@ -482,8 +484,8 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
         ],
       }),
       (e) => e instanceof ErroCalculoXpRecompensa
-        && e.codigo === "contribuicao_minima_pendente_parametros",
-      "não pode retirar silenciosamente do rateio uma participação com contribuição positiva",
+        && e.codigo === "total_insuficiente_contribuicao_minima",
+      "não pode criar XP nem excluir contribuição quando o total é menor que um por pessoa",
     );
   });
 
