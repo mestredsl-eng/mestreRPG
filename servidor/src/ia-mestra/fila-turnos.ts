@@ -22,6 +22,7 @@ export type ResultadoPersistidoTurnoMestreIA = {
   identificadores?: {
     personagemIdPorAlias?: Record<string, string>;
     npcIdPorAlias?: Record<string, string>;
+    campoIdPorAlias?: Record<string, Record<string, string>>;
   };
   model?: string;
   promptTokens?: number | null;
