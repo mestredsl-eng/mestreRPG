@@ -869,7 +869,8 @@ export function resumirContribuicaoCombate(
 
         const fonte = porAtor.get(estado.sourceActorId);
         const alvo = porAtor.get(estado.targetActorId);
-        if (!identidadeCorresponde(fonte, estado.sourceActorId, estado.sourceCharacterId)
+        if (!fonte || !alvo
+          || !identidadeCorresponde(fonte, estado.sourceActorId, estado.sourceCharacterId)
           || !identidadeCorresponde(alvo, estado.targetActorId, estado.targetCharacterId)) {
           throw new Error("identidade_efeito_fora_do_snapshot");
         }
