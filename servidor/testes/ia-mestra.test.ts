@@ -460,7 +460,7 @@ test("saída pública bloqueia reprodução literal de anotações reservadas", 
     solicitacoesDeTeste: [{
       ...saidaTurnoTeste.solicitacoesDeTeste[0]!,
       motivo: "A guardiã protege a passagem sob o teatro antigo.",
-      visibilidade: "privada" as const,
+      visibilidade: "publica" as const,
     }],
   };
   assert.throws(
