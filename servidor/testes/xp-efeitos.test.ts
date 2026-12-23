@@ -128,7 +128,7 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(estado.ativos[0]?.expiresAtRoundExclusive, 5);
 
     const resumo = resumirContribuicaoEfeitosXp([aplicado, renovado], 4);
-    assert.deepEqual(resumo.get("char2"), { controle: 8, suporte: 0 });
+    assert.deepEqual(resumo.get("char1"), { controle: 8, suporte: 0 });
   });
 
   it("conta somente rodadas ativas até remoção; resistência não gera contribuição", () => {
@@ -142,7 +142,7 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       motivo: "O Mestre removeu o efeito antes do fim natural.",
     });
     const resumoRemovido = resumirContribuicaoEfeitosXp([aplicado, removido], 4);
-    assert.deepEqual(resumoRemovido.get("char2"), { controle: 4, suporte: 0 });
+    assert.deepEqual(resumoRemovido.get("char1"), { controle: 4, suporte: 0 });
 
     const resistido = baseEvento({
       evento: "resistido",
