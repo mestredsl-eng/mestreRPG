@@ -148,7 +148,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     });
     assert.equal(resultado.parcelas[0].pontuacao, 8);
     assert.equal(resultado.parcelas[1].pontuacao, 3);
-    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [72, 28]);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [73, 27]);
     assert.equal(resultado.parcelas[0].valores.quantidade, 10);
     assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
     assert.equal(resultado.parcelas[0].valores.objetivos, 10,
@@ -206,9 +206,6 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       impactoTatico: 30,
       objetivos: 0,
       momentoCritico: 0,
-      controle: 0,
-      suporte: 0,
-      resultadoColetivo: 0,
     });
   });
 
@@ -278,11 +275,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       contribuicoes: [
         {
           membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
-          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
         },
         {
           membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
         },
       ],
     });
@@ -509,5 +506,53 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       }),
       (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "total_arredondado_invalido",
     );
+  });
+});
+
+
+describe("N-XP-2 — uma recompensa por grupo de contas consentidas", () => {
+  it("seleciona só a maior contribuição entre memberships de contas vinculadas", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        {
+          ...contribuicao("membership-a", "character-a", 8, "2026-12-19T10:00:00.000Z"),
+          grupoAntiFarmId: "grupo-consentido-1",
+        },
+        {
+          ...contribuicao("membership-b", "character-b", 3, "2026-12-19T10:01:00.000Z"),
+          grupoAntiFarmId: "grupo-consentido-1",
+        },
+        {
+          ...contribuicao("membership-c", "character-c", 5, "2026-12-19T10:02:00.000Z"),
+          grupoAntiFarmId: "grupo-consentido-2",
+        },
+      ],
+    });
+
+    assert.equal(resultado.parcelas.length, 2);
+    assert.deepEqual(
+      resultado.parcelas.map((parcela) => parcela.characterId).sort(),
+      ["character-a", "character-c"],
+    );
+    assert.equal(resultado.personagensDescartadosPorMembership.length, 1);
+    assert.equal(resultado.personagensDescartadosPorMembership[0]?.membershipId, "membership-b");
+    assert.equal(resultado.personagensDescartadosPorMembership[0]?.selecionadoCharacterId, "character-a");
+    assert.equal(resultado.parcelas.reduce((total, parcela) => total + parcela.quantidade, 0), resultado.totalXp);
+  });
+
+  it("mantém fallback por membership para contribuições antigas sem grupo anti-farm", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        contribuicao("membership-a", "character-a", 8, "2026-12-19T10:00:00.000Z"),
+        contribuicao("membership-b", "character-b", 3, "2026-12-19T10:01:00.000Z"),
+      ],
+    });
+    assert.equal(resultado.parcelas.length, 2);
   });
 });

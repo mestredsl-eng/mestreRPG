@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useAuth } from "../auth";
 import { useNotificar } from "../Notificacoes";
-import { api, type SessaoConta } from "../api";
+import { api, type SessaoConta, type VinculoConta } from "../api";
 import PreferenciasVisuais from "./PreferenciasVisuais";
 
 function descreverNavegador(userAgent: string | null): string {
@@ -32,6 +32,15 @@ export default function Conta() {
   const [sessoes, setSessoes] = useState<SessaoConta[] | null>(null);
   const [erroSessoes, setErroSessoes] = useState<string | null>(null);
   const [revogando, setRevogando] = useState<string | null>(null);
+  const [vinculos, setVinculos] = useState<VinculoConta[] | null>(null);
+  const [usernameVinculo, setUsernameVinculo] = useState("");
+  const [codigoVinculo, setCodigoVinculo] = useState("");
+  const [conviteVinculoCriado, setConviteVinculoCriado] = useState<{ codigo: string; expiraEm: string; username: string } | null>(null);
+  const [carregandoVinculos, setCarregandoVinculos] = useState(false);
+  const [criandoVinculo, setCriandoVinculo] = useState(false);
+  const [aceitandoVinculo, setAceitandoVinculo] = useState(false);
+  const [revogandoVinculo, setRevogandoVinculo] = useState<string | null>(null);
+  const [erroVinculo, setErroVinculo] = useState<string | null>(null);
   const { notificar } = useNotificar();
 
   const carregarSessoes = useCallback(async () => {
@@ -44,9 +53,86 @@ export default function Conta() {
     }
   }, []);
 
+  const carregarVinculos = useCallback(async () => {
+    setCarregandoVinculos(true);
+    try {
+      const r = await api.listarVinculosContas();
+      setVinculos(r.vinculos);
+      setErroVinculo(null);
+    } catch (err) {
+      setErroVinculo(err instanceof Error ? err.message : "Não foi possível carregar os vínculos.");
+    } finally {
+      setCarregandoVinculos(false);
+    }
+  }, []);
+
   useEffect(() => {
     void carregarSessoes();
-  }, [carregarSessoes]);
+    void carregarVinculos();
+  }, [carregarSessoes, carregarVinculos]);
+
+  const criarConviteVinculo = async (e: FormEvent) => {
+    e.preventDefault();
+    setErroVinculo(null);
+    setCriandoVinculo(true);
+    try {
+      const r = await api.criarConviteVinculoConta(usernameVinculo.trim());
+      setConviteVinculoCriado({
+        codigo: r.convite.codigo,
+        expiraEm: r.convite.expiraEm,
+        username: r.convite.destinatario.username,
+      });
+      setUsernameVinculo("");
+      notificar("Convite de vínculo criado. Envie o código à outra conta para ela aceitar.", "sucesso");
+      await carregarVinculos();
+    } catch (err) {
+      setErroVinculo(err instanceof Error ? err.message : "Não foi possível criar o convite.");
+    } finally {
+      setCriandoVinculo(false);
+    }
+  };
+
+  const aceitarConviteVinculo = async (e: FormEvent) => {
+    e.preventDefault();
+    setErroVinculo(null);
+    setAceitandoVinculo(true);
+    try {
+      await api.aceitarVinculoConta(codigoVinculo.trim());
+      setCodigoVinculo("");
+      setConviteVinculoCriado(null);
+      notificar("Contas vinculadas. As propostas novas de XP aplicarão o limite compartilhado.", "sucesso");
+      await carregarVinculos();
+    } catch (err) {
+      setErroVinculo(err instanceof Error ? err.message : "Não foi possível aceitar o convite.");
+    } finally {
+      setAceitandoVinculo(false);
+    }
+  };
+
+  const revogarVinculo = async (vinculo: VinculoConta) => {
+    if (!window.confirm(`Revogar o vínculo com ${vinculo.outraConta?.username ?? "a outra conta"}? Propostas de XP já congeladas não serão alteradas; o vínculo deixará de valer para novas propostas.`)) return;
+    setRevogandoVinculo(vinculo.id);
+    setErroVinculo(null);
+    try {
+      await api.revogarVinculoConta(vinculo.id);
+      notificar("Vínculo revogado. Novas propostas usarão as contas separadamente.", "sucesso");
+      await carregarVinculos();
+    } catch (err) {
+      setErroVinculo(err instanceof Error ? err.message : "Não foi possível revogar o vínculo.");
+    } finally {
+      setRevogandoVinculo(null);
+    }
+  };
+
+  const copiarCodigoVinculo = async () => {
+    if (!conviteVinculoCriado) return;
+    try {
+      await navigator.clipboard.writeText(conviteVinculoCriado.codigo);
+      notificar("Código copiado.", "sucesso");
+    } catch {
+      notificar("Não foi possível copiar automaticamente. Selecione e copie o código exibido.", "aviso");
+    }
+  };
 
   const trocarSenha = async (e: FormEvent) => {
     e.preventDefault();
@@ -104,6 +190,113 @@ export default function Conta() {
         <div className="linha">
           <button className="secundario" onClick={() => void recarregar()}>Atualizar</button>
           <button className="perigo" onClick={() => void sair()}>Sair</button>
+        </div>
+      </section>
+
+      <section className="cartao">
+        <h2>Contas vinculadas — proteção anti-farm de XP</h2>
+        <p className="dica">
+          Vincule outra conta somente quando as duas forem suas ou houver consentimento da outra pessoa.
+          O aceite precisa ser feito entrando na segunda conta. As contas vinculadas compartilham o limite
+          de uma ficha premiada por grupo de identidade nas propostas novas de XP.
+        </p>
+        <form className="formulario" onSubmit={(e) => void criarConviteVinculo(e)}>
+          <label>
+            Username da outra conta
+            <input
+              value={usernameVinculo}
+              onChange={(e) => setUsernameVinculo(e.target.value)}
+              minLength={3}
+              maxLength={40}
+              autoComplete="off"
+              placeholder="username"
+              required
+            />
+          </label>
+          <button type="submit" disabled={criandoVinculo || !usernameVinculo.trim()}>
+            {criandoVinculo ? "Criando convite…" : "Criar convite de vínculo"}
+          </button>
+        </form>
+
+        {conviteVinculoCriado && (
+          <div className="registro-cartao">
+            <strong>Convite criado para {conviteVinculoCriado.username}</strong>
+            <p className="dica">
+              Este código aparece apenas agora. Copie e envie à outra conta; ela deve entrar e aceitá-lo
+              na própria página Conta. Expira em {new Date(conviteVinculoCriado.expiraEm).toLocaleString("pt-BR")}.
+            </p>
+            <label>
+              Código de uso único
+              <textarea readOnly rows={3} value={conviteVinculoCriado.codigo} />
+            </label>
+            <div className="linha">
+              <button type="button" className="secundario" onClick={() => void copiarCodigoVinculo()}>Copiar código</button>
+              <button type="button" className="secundario" onClick={() => setConviteVinculoCriado(null)}>Ocultar código</button>
+            </div>
+          </div>
+        )}
+
+        <form className="formulario" onSubmit={(e) => void aceitarConviteVinculo(e)}>
+          <label>
+            Código recebido da outra conta
+            <input
+              value={codigoVinculo}
+              onChange={(e) => setCodigoVinculo(e.target.value)}
+              minLength={32}
+              maxLength={100}
+              autoComplete="off"
+              placeholder="Cole aqui o código de convite"
+              required
+            />
+          </label>
+          <button type="submit" className="secundario" disabled={aceitandoVinculo || codigoVinculo.trim().length < 32}>
+            {aceitandoVinculo ? "Aceitando…" : "Aceitar convite nesta conta"}
+          </button>
+        </form>
+
+        {erroVinculo && <p className="erro">{erroVinculo}</p>}
+        {carregandoVinculos && <p className="dica">Carregando vínculos…</p>}
+        {vinculos !== null && vinculos.length === 0 && !carregandoVinculos && (
+          <p className="dica">Nenhum vínculo entre contas.</p>
+        )}
+        {vinculos !== null && vinculos.length > 0 && (
+          <div className="cartoes-registro">
+            {vinculos.map((vinculo) => (
+              <div className="registro-cartao" key={vinculo.id}>
+                <div className="registro-campo">
+                  <span className="registro-rotulo">Conta vinculada</span>
+                  <strong>{vinculo.outraConta?.displayName || vinculo.outraConta?.username || "Conta"}</strong>
+                  {vinculo.outraConta?.displayName && <span className="dica">@{vinculo.outraConta.username}</span>}
+                </div>
+                <div className="registro-campo">
+                  <span className="registro-rotulo">Estado</span>
+                  <span>{vinculo.status === "ativo" ? "Ativo" : vinculo.status === "pendente" ? "Aguardando aceite" : vinculo.status === "expirado" ? "Expirado" : "Revogado"}</span>
+                </div>
+                <div className="registro-campo">
+                  <span className="registro-rotulo">Expira em</span>
+                  <span>{new Date(vinculo.expiraEm).toLocaleString("pt-BR")}</span>
+                </div>
+                {vinculo.status === "pendente" && (
+                  <p className="dica">{vinculo.souDestinatario ? "Aceite este convite usando o código recebido." : "O convite foi enviado; a outra conta precisa aceitar."}</p>
+                )}
+                {(vinculo.status === "ativo" || vinculo.status === "pendente") && (
+                  <div className="registro-acoes">
+                    <button
+                      type="button"
+                      className="mini secundario"
+                      disabled={revogandoVinculo === vinculo.id}
+                      onClick={() => void revogarVinculo(vinculo)}
+                    >
+                      {revogandoVinculo === vinculo.id ? "Revogando…" : "Revogar vínculo"}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+        <div className="linha">
+          <button type="button" className="secundario" onClick={() => void carregarVinculos()}>Atualizar vínculos</button>
         </div>
       </section>
 

@@ -125,7 +125,7 @@ describe("N-XP-3 — simulações determinísticas de distribuição", () => {
         ...CALIBRACAO_INICIAL_XP_RECOMPENSA,
         bases: { boss: 1, mvp: 2, deus: 3 },
       },
-      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      fatoresRodada: [{ rodada: 1, dificuldade: 0.5, risco: 0.5 }],
       contribuicoes: [
         contribuicao("membership-a", "character-a", 0),
         contribuicao("membership-b", "character-b", 1),
