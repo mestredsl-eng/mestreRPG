@@ -4,7 +4,11 @@
 
 Projetar e implementar uma IA capaz de atuar como Mestre de RPG: preparar campanhas, criar enredos, conduzir cenas, interpretar NPCs, reagir às decisões dos jogadores e construir consequências e desfechos coerentes com o histórico da campanha.
 
-A IA deve ampliar a atuação do mestre humano, não retirar o controle da mesa nem substituir as regras determinísticas do jogo.
+A implementação possui dois modos operacionais distintos:
+- **Ajudante de Mestre:** copiloto privado; o Mestre humano revisa/aprova as propostas.
+- **Mestre Mestre IA:** conduz autonomamente a narrativa da sessão, com eventos públicos, continuidade, NPCs autorizados e solicitações mecânicas validadas.
+
+A IA não controla personagens dos jogadores nem substitui os motores determinísticos do jogo. A autonomia é narrativa; o servidor continua sendo a autoridade mecânica.
 
 ## Princípios obrigatórios
 
@@ -63,8 +67,9 @@ Cada registro deverá ter campanha, origem, autor, data, visibilidade e estado d
 - **Adaptador de modelo:** interface independente do provedor de LLM, com configuração por ambiente e sem credenciais no frontend.
 - **Montador de contexto:** recupera somente informações necessárias e autorizadas da campanha, sessão, personagens e memória.
 - **Planejador narrativo:** propõe cenas, arcos, ramificações e consequências estruturadas.
-- **Executor de ferramentas:** solicita operações aos serviços existentes; validação e autorização permanecem no backend.
-- **Memória narrativa:** persistência estruturada, versionada e vinculada à campanha.
+- **Executor de ferramentas:** solicita operações aos serviços existentes; validação e autorização permanecem no backend. A ponte atual cria testes D10 públicos pendentes por allowlist de capacidades da ficha, mas não resolve rolagens nem executa ataques de combate.
+- **Memória narrativa:** persistência estruturada, versionada e vinculada à campanha; o resumo público do último turno concluído alimenta o próximo sem se tornar fato canônico.
+- **Fila/autonomia:** jobs duráveis por sessão, lease renovável, retry/backoff, saída persistida antes da publicação e IDs determinísticos.
 - **Auditoria:** registra solicitações, propostas, aprovações, rejeições, modelo/configuração e operações autorizadas, sem armazenar segredos ou credenciais.
 
 A implementação deve respeitar a arquitetura atual do monorepo (Node.js/TypeScript, Express, Socket.IO, SQLite/Drizzle e React). Antes de criar módulos ou tabelas, auditar os serviços, eventos, modelos e contratos existentes para identificar pontos de integração e evitar duplicidade.
@@ -77,14 +82,18 @@ A implementação deve respeitar a arquitetura atual do monorepo (Node.js/TypeSc
 4. Solicitar à IA uma resposta narrativa ou uma proposta estruturada de ação.
 5. Validar formato, limites, referências e permissões da proposta.
 6. Exibir a narração aos destinatários autorizados.
-7. Se houver efeito no estado do jogo, solicitar aprovação do mestre quando aplicável e executar exclusivamente pelo serviço de domínio existente.
-8. Persistir fatos e consequências somente após confirmação do evento de domínio.
-9. Atualizar a memória narrativa e sincronizar os clientes pelos eventos existentes.
+7. Se houver efeito mecânico permitido, o servidor valida a allowlist, a ficha atual e as permissões; o runtime de testes cria somente um desafio D10 público pendente. A rolagem continua no fluxo oficial da Mesa.
+8. Reingere o resultado da rolagem pública como novo evento narrativo; resultados privados/secretos ficam fora do provedor nesta versão.
+9. Persistir a saída e atualizar continuidade pública; sincronizar clientes pelo chat/Socket.IO existentes.
 
 ## Privacidade e controle de acesso
 
 - Jogadores nunca recebem segredos, instruções privadas ou memória reservada do mestre.
+- O uso de notas privadas do Mestre exige opt-in separado do consentimento de envio externo. Somente notas do tipo mestre pertencentes ao próprio Mestre que consentiu entram no contexto; notas de outros Mestres e diários de jogadores são excluídos.
+- O contexto reservado pode ser revogado sem encerrar a autonomia. Notas privadas geradas são consultadas apenas por Mestres ativos por endpoint auditado.
 - A separação entre contexto público e privado ocorre no servidor, antes de montar a requisição ao modelo.
+- Uma guarda lexical impede reprodução de sequências literais de quatro termos relevantes em narração, pergunta, continuidade e solicitações mecânicas; não garante detectar toda paráfrase semântica.
+- A IA só solicita testes públicos até existir consentimento específico para reingestão de resultados privados.
 - Toda ferramenta verifica novamente usuário, campanha, papel e permissão no momento da execução.
 - Nenhuma resposta do modelo é considerada autorização.
 - Segredos, chaves de API, tokens e dados de autenticação não entram em prompts, logs ou respostas.
@@ -152,7 +161,7 @@ A implementação deve respeitar a arquitetura atual do monorepo (Node.js/TypeSc
 
 ## Status
 
-Esta documentação estabelece o contrato inicial e o plano de integração da PR 667. Ela não declara as capacidades acima como implementadas. A implementação deverá ocorrer em etapas verificáveis, com testes e revisão antes do merge.
+Esta documentação começou como contrato/plano; o estado real da implementação está atualizado na seção abaixo. Não considerar a PR pronta para merge até CI verde no HEAD final, revisão independente formal, smoke test do provedor real e homologação com jogadores.
 
 
 ---
@@ -178,3 +187,36 @@ No modo `npc`, o montador de contexto remove histórico de chat, resumos de camp
 A revisão pós-CI adicionou mais três proteções: (1) o modo NPC não transmite nome/sistema da campanha, título/número/resumo da sessão nem identificadores internos do personagem/fontes; recebe identidade mínima, canais de proveniência e fatos explicitamente conhecidos; (2) a resposta HTTP do provedor é lida em streaming com limite rígido de 128 KiB e redirects desabilitados; (3) a chamada externa não mantém lease durante a espera, mas a persistência adquire lease curto da campanha, impedindo escrita durante restauração e permitindo que a restauração aguarde uma escrita já iniciada.
 
 Essas alterações exigem nova execução de CI no novo HEAD; a execução integral anterior aprovada corresponde ao SHA anterior e não deve ser usada como evidência da nova revisão.
+
+
+## Estado real da implementação — 23/12/2026
+
+| Componente | Situação |
+|---|---|
+| Modo Ajudante de Mestre | Implementado na Fase 1 |
+| Runtime Mestre IA e Structured Outputs | Implementado |
+| Fila durável, lease, retry e serialização por sessão | Implementado |
+| Intake e publicação pelo chat/Socket.IO existente | Implementado |
+| Contexto público isolado por campanha/sessão/edição | Implementado |
+| Contexto reservado de notas do Mestre | Implementado com opt-in independente e revogação |
+| Endpoint Mestre-only para notas privadas geradas | Implementado e auditado |
+| Continuidade pública entre turnos | Implementada como memória derivada, não canônica |
+| Teste D10 público via allowlist da ficha | Implementado: cria desafio pendente, sem rolagem automática |
+| Reingestão de resultados públicos D10 | Implementada para jogador e Mestre |
+| Resultados mecânicos privados | Não são enfileirados nem enviados ao provedor |
+| Integração de ataque/iniciativa/ações de combate | Pendente; requer ponte com os serviços canônicos do motor de combate |
+| Smoke test do provedor real | Pendente; depende de credencial/ambiente privado |
+| Revisão independente formal do HEAD final | Pendente do mantenedor |
+| Homologação de sessão completa com jogadores | Pendente |
+
+### Evidência automatizada adicionada
+
+- Teste do consumidor real com SQLite temporário e provedor mockado: mensagem pública → job durável → geração → persistência → publicação.
+- Testes de continuidade no segundo turno e de revogação do contexto reservado.
+- Testes de isolamento de notas por proprietário, ACL Mestre-only do endpoint de notas e bloqueio lexical de vazamento também em ações/motivos de testes.
+- Teste de criação de desafio D10 pendente com pool derivado da ficha atual, dificuldade nula e sem rolagem automática.
+- Teste de retorno de resultados D10 públicos de jogadores e Mestres à fila narrativa, com exclusão de resultados privados.
+
+**Limites de segurança:** a guarda lexical detecta trechos literais, não paráfrases semânticas. O provedor recebe apenas conteúdo público e notas próprias do Mestre que concedeu consentimento; resultados privados não são enviados. A CI deve ser validada no SHA final, e nenhuma execução cancelada ou de HEAD anterior vale como prova do HEAD atual.
+
+**Decisão:** manter a PR aberta, sem merge. A autonomia cobre o loop narrativo público e os testes D10 públicos, mas ainda não cobre combate nem resultados privados.
