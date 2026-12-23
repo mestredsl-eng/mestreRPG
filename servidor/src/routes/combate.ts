@@ -396,11 +396,6 @@ function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
 }
 
 /**
- * Enfileira um resumo público e mínimo do ataque para a sessão explicitamente
- * vinculada ao encontro. O motor de combate continua sendo a fonte autoritativa;
- * não copiamos cena, pools ou detalhes privados para o contexto narrativo.
- */
-/**
  * Enfileira um evento mecânico público mínimo do encontro para o Mestre IA.
  * A gravação do evento e do job ocorre na mesma transação do motor de combate.
  * Nunca recebe cena tática, pools, posições privadas ou dados brutos.
@@ -471,6 +466,11 @@ export function enfileirarEventoCombatePublicoParaMestreIATx(
   return sourceMessageId;
 }
 
+/**
+ * Enfileira um resumo público e mínimo do ataque para a sessão explicitamente
+ * vinculada ao encontro. O motor de combate continua sendo a fonte autoritativa;
+ * não copiamos cena, pools ou detalhes privados para o contexto narrativo.
+ */
 export function enfileirarResultadoCombateParaMestreIATx(
   tx: Tx,
   input: {
