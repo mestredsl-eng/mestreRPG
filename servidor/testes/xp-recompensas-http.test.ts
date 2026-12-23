@@ -1186,8 +1186,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       momentoCritico: 1,
       controle: 0,
       suporte: 0,
-      resultadoColetivo: 0,
+      resultadoColetivo: 10,
     });
+    assert.equal(criada.proposta.calculo.parcelas[0].valores.resultadoColetivo, 10,
+      "vitória coletiva é calculada e congelada na proposta após derrota definitiva");
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
     const fatorAutomatico = criada.proposta.avaliacao.fatoresRodada[0];
     assert.deepEqual(criada.proposta.avaliacao.fatoresRodada, evidencia.fatoresAutomaticosRodada,
