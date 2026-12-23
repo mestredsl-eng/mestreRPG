@@ -299,6 +299,7 @@ function capturarAvaliacaoXpRodadaNaTx(
   const historicoResolucao = resolucoesPersistidasNaTx(tx, encontroId, dadosEncontro);
   const resolucoes = Array.isArray(historicoResolucao) ? historicoResolucao : [];
   const acoesNormalizadas = tx.select({
+    sequence: combatEncounterActions.sequence,
     requestId: combatEncounterActions.requestId,
     payloadHash: combatEncounterActions.payloadHash,
     payload: combatEncounterActions.payload,
@@ -621,6 +622,7 @@ type AcoesEncontroHidratadas = { acoes: unknown; invalidas: boolean };
 function acoesPersistidasNoDb(encontro: CombatEncounterRow): AcoesEncontroHidratadas {
   const dados = (encontro.data ?? {}) as Record<string, unknown>;
   const linhas = db.select({
+    sequence: combatEncounterActions.sequence,
     requestId: combatEncounterActions.requestId,
     payloadHash: combatEncounterActions.payloadHash,
     payload: combatEncounterActions.payload,
@@ -635,6 +637,7 @@ function acoesPersistidasNoDb(encontro: CombatEncounterRow): AcoesEncontroHidrat
 function acoesDosEncontrosNoDb(encontros: readonly CombatEncounterRow[]): Map<string, AcoesEncontroHidratadas> {
   const ids = encontros.map((encontro) => encontro.id);
   const porEncontro = new Map<string, Array<{
+    sequence: number;
     requestId: string | null;
     payloadHash: string | null;
     payload: unknown;
@@ -654,6 +657,7 @@ function acoesDosEncontrosNoDb(encontros: readonly CombatEncounterRow[]): Map<st
     for (const linha of linhas) {
       const lista = porEncontro.get(linha.encounterId) ?? [];
       lista.push({
+        sequence: linha.sequence,
         requestId: linha.requestId,
         payloadHash: linha.payloadHash,
         payload: linha.payload,
