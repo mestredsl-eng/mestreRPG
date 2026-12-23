@@ -25,6 +25,7 @@ const aplicado = (
   const d = definicao();
   return {
     tipo: "efeito_aplicado",
+    testId: "test-1",
     requestId: "efeito-request-0001",
     sequence: 1,
     rodada: 1,
@@ -152,6 +153,7 @@ test("remoção encerra a contagem sem apagar o histórico", () => {
 test("resistência registra tentativa mas não cria duração nem XP", () => {
   const resistente: EventoEfeitoCombate = {
     tipo: "efeito_resistido",
+    testId: "test-1",
     requestId: "efeito-request-0001",
     sequence: 1,
     rodada: 1,
