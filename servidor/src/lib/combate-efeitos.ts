@@ -183,6 +183,7 @@ export function validarParametrosAplicacaoEfeito(input: {
   definicao: DefinicaoEfeitoCombate;
   effectKey: string;
   categoria: CategoriaEfeitoCombate;
+  categoriaAcao: CategoriaAcaoEfeito;
   unidade: string;
   magnitude: number;
   duracaoRodadas: number;
@@ -192,6 +193,9 @@ export function validarParametrosAplicacaoEfeito(input: {
   }
   if (input.effectKey !== input.definicao.key) falhar("chave_efeito_divergente");
   if (input.categoria !== input.definicao.categoria) falhar("categoria_efeito_divergente");
+  if (!["controle", "suporte"].includes(input.categoriaAcao)) {
+    falhar("categoria_acao_efeito_invalida");
+  }
   if (input.unidade !== input.definicao.unidade) falhar("unidade_efeito_divergente");
   if (!numeroFinito(input.magnitude)
     || !input.definicao.magnitudesPermitidas.includes(input.magnitude)) {
@@ -285,6 +289,7 @@ export function reconstruirEfeitosCombate(
         ruleSetId: evento.ruleSetId,
         ruleSetFingerprint: evento.ruleSetFingerprint,
         categoria: evento.categoria,
+        categoriaAcao: evento.categoriaAcao,
         unidade: evento.unidade,
         magnitude: evento.magnitude,
         politicaEmpilhamento: evento.definicao.politicaEmpilhamento,
