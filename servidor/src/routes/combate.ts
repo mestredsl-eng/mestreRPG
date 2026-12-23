@@ -575,6 +575,13 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
           return { encontro: ex, replay: true };
         }
       }
+      if (d.sessionId) {
+        const sessao = tx.select({ id: sessions.id, status: sessions.status }).from(sessions).where(and(
+          eq(sessions.id, d.sessionId),
+          eq(sessions.campaignId, campaignId),
+        )).get();
+        if (!sessao || sessao.status !== "ativa") fail(409, "sessao_combate_invalida");
+      }
       const participantes = resolverParticipantesNaTx(tx, campaignId, d.participantes);
       if (req.membership!.role === "jogador") {
         const meuAtor = req.membership!.id;
@@ -586,6 +593,7 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       const ordem = iniciativa.map((r) => r.atorId);
       const [row] = tx.insert(combatEncounters).values({
         id: crypto.randomUUID(), campaignId,
+        sessionId: d.sessionId ?? null,
         nome: d.nome ?? null, estado: "ativo", rodada: 1,
         iniciativa, ordem, atual: ordem.length ? 0 : null,
         participantes, local: d.local ?? null,
@@ -1102,6 +1110,14 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         },
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
+      if (e.sessionId) {
+        enfileirarResultadoCombateParaMestreIATx(tx, {
+          campaignId,
+          sessionId: e.sessionId,
+          authorId: req.usuario!.id,
+          resolucao,
+        });
+      }
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.ataque", {
         encontroId: e.id, requestId: d.requestId ?? null,
         atacante: atorId, alvo: alvoP.atorId,
