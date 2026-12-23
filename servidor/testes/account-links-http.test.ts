@@ -213,6 +213,15 @@ describe("vínculo consentido entre contas — N-XP-2", () => {
       registro.action === "conta.vinculo.convite_criado"
       && (registro.detail as { linkId?: string } | null)?.linkId === convite.id);
     assert.equal(auditorias.length, 1);
+
+    const cancelado = await requisicao("DELETE", "/api/account-links/" + convite.id, undefined, TOKEN_A);
+    assert.equal(cancelado.status, 200);
+    assert.equal((await cancelado.json() as { status: string }).status, "revogado");
+    const auditoriaCancelamento = db.select().from(schema.auditLogs).all().filter((registro) =>
+      registro.action === "conta.vinculo.convite_cancelado"
+      && (registro.detail as { linkId?: string } | null)?.linkId === convite.id);
+    assert.equal(auditoriaCancelamento.length, 1,
+      "a conta remetente deve cancelar o convite pendente com evento próprio");
   });
 
   it("serializa dois aceites concorrentes sem duplicar trilha de aceite", async () => {
