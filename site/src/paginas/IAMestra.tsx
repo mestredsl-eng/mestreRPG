@@ -248,15 +248,18 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
                   </>}
             </div>}
             {autonomia?.reservedContextEnabled && <p className="meta">Contexto reservado do Mestre habilitado nesta sessão. A autorização foi registrada separadamente do consentimento externo.</p>}
-            {notasPrivadas.length > 0 && <div>
+            {(autonomia?.status === "ativa" || autonomia?.status === "pausada") && <div>
               <h4>Notas privadas produzidas pelo Mestre IA</h4>
               <p className="meta">Visíveis somente a Mestres ativos. Nunca são publicadas para jogadores.</p>
-              <ul>{notasPrivadas.map((item) => (
-                <li key={item.turnoId}>
-                  <p>{item.nota}</p>
-                  <span className="meta">{item.criadaEm ? new Date(item.criadaEm).toLocaleString("pt-BR") : "Turno concluído"}</span>
-                </li>
-              ))}</ul>
+              <button type="button" className="secundario" onClick={() => void carregarNotasPrivadas()}>Atualizar notas privadas</button>
+              {notasPrivadas.length > 0
+                ? <ul>{notasPrivadas.map((item) => (
+                    <li key={item.turnoId}>
+                      <p>{item.nota}</p>
+                      <span className="meta">{item.criadaEm ? new Date(item.criadaEm).toLocaleString("pt-BR") : "Turno concluído"}</span>
+                    </li>
+                  ))}</ul>
+                : <p className="meta">Nenhuma nota privada foi produzida nesta sessão até o momento.</p>}
             </div>}
           </>
         )}
