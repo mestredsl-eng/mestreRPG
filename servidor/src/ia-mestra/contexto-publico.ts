@@ -5,7 +5,7 @@ import {
   campaignRuleBooks, ruleBooks, iaMestreTurnJobs, sheetVersions,
 } from "../db/schema.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
-import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste } from "../lib/ficha.js";
+import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoVisivelPara } from "../lib/ficha.js";
 import { edicoesNarrativas, universosNarrativos } from "./contratos.js";
 import { recuperarConhecimentoAcervo } from "./conhecimento.js";
 import { mapearReferenciasAcervo, type EntradaTurnoMestreIA } from "./runtime.js";
@@ -230,6 +230,7 @@ export async function montarContextoPublicoTurnoMestreIA(
     nome: characters.name,
     templateVersionId: characters.templateVersionId,
     data: characters.data,
+    overrides: characters.overrides,
   }).from(characters).where(and(
     eq(characters.campaignId, campaignId),
     eq(characters.isNpc, false),
@@ -279,7 +280,12 @@ export async function montarContextoPublicoTurnoMestreIA(
       ? personagem.data as Record<string, unknown>
       : {};
     const campos = estrutura ? [...mapaCampos(estrutura).values()] : [];
+    const overrides = personagem.overrides && typeof personagem.overrides === "object" && !Array.isArray(personagem.overrides)
+      ? personagem.overrides as Record<string, { visibilidade?: "todos" | "dono_mestre" | "mestre" | "selecionados"; destinatarios?: string[] }>
+      : {};
+    const dono = jogadoresAtivos.find((membro) => membro.id === personagem.membershipId);
     const camposPermitidos = campos.filter((campo) => {
+      if (!dono || !campoVisivelPara(campo, overrides[campo.id], false, true, dono.userId, dono.id)) return false;
       if (!campoElegivelParaTeste(campo)) return false;
       if (campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder") return false;
       const valor = dados[campo.id];
