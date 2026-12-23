@@ -947,6 +947,43 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.ok(notasResponseJson.notasPrivadas.every((item) => item.nota === respostaModelo.notaPrivadaMestre));
     const notasDoJogador = await request("GET", base + "/autonomia/" + sessionId + "/notas", undefined, TOKEN_PLAYER);
     assert.equal(notasDoJogador.status, 403, "jogadores não podem consultar notas privadas do Mestre IA");
+
+    const revogacao = await request("POST", base + "/autonomia/" + sessionId, {
+      acao: "revogar_contexto_reservado",
+    });
+    assert.equal(revogacao.status, 200, await revogacao.text());
+    const autonomiaAposRevogacao = await request("GET", base + "/autonomia/" + sessionId);
+    const configAposRevogacao = await autonomiaAposRevogacao.json() as {
+      configuracao: { reservedContextEnabled: boolean; reservedContextConsentAt: string | null; reservedContextConsentBy: string | null };
+    };
+    assert.equal(configAposRevogacao.configuracao.reservedContextEnabled, false);
+    assert.equal(configAposRevogacao.configuracao.reservedContextConsentAt, null);
+    assert.equal(configAposRevogacao.configuracao.reservedContextConsentBy, null);
+
+    const terceiraOrigemId = "00000000-0000-4000-8000-000000000099";
+    await registrarChat(io, {
+      campaignId: CAMPAIGN,
+      sessionId,
+      authorId: PLAYER,
+      kind: "texto",
+      content: "Depois da revogação, pergunto novamente sobre a fotografia.",
+      visibility: "publica",
+      clientId: terceiraOrigemId,
+    });
+    const terceiroPrazo = Date.now() + 15_000;
+    let terceiroJob: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    while (Date.now() < terceiroPrazo) {
+      terceiroJob = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, terceiraOrigemId)).get();
+      if (terceiroJob?.status === "concluido" || terceiroJob?.status === "falhou" || terceiroJob?.status === "cancelado") break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    assert.equal(terceiroJob?.status, "concluido");
+    assert.equal(chamadasModelo, 3);
+    const terceiraRequisicao = JSON.stringify(corposModelo[2]);
+    assert.equal(terceiraRequisicao.includes("SEGREDO_CAMPANHA_MESTRE"), false,
+      "a revogação deve retirar as anotações reservadas dos próximos turnos");
+    assert.equal(terceiraRequisicao.includes("SEGREDO_COMPARTILHADO_MESTRES"), false);
   } finally {
     if (parar) await parar();
     globalThis.fetch = fetchOriginal;
