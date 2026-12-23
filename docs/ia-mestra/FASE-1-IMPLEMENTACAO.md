@@ -83,7 +83,7 @@ Base: `/api/campaigns/:campaignId/ia-mestra`
 
 A CI agora inclui o teste `test:ia-mestra`, além do build/TypeScript e das verificações oficiais de migrations. O resultado do pipeline desta atualização precisa ser consultado antes de declarar a PR pronta.
 
-A implementação oferece uma primeira fatia funcional e privada. Não equivale à IA Mestra completa prevista nas fases avançadas; credenciais/modelo e homologação real do provedor ainda precisam existir no ambiente de execução. Revisão independente também permanece necessária antes de retirar o Draft ou fazer merge.
+Este documento descreve somente o modo Ajudante de Mestre (Fase 1). A PR #636 implementou separadamente parte do modo Mestre IA autônomo: fila/consumidor duráveis, publicação pelo chat existente, continuidade pública, contexto reservado consentido, testes D10 públicos pendentes e reingestão de resultados públicos. Isso não transforma a Fase 1 em modo autônomo nem significa que todo o escopo esteja concluído. A integração de combate, resultados privados/secretos, smoke test do provedor real, homologação com jogadores e revisão independente continuam pendentes.
 
 
 ## Isolamento de conhecimento no modo NPC
