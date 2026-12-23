@@ -380,6 +380,9 @@ export function resumirAcoesPersonagemXp(
  * O cálculo falha fechado quando falta grupo, HP ou ficha necessária; não
  * transforma dado ausente em dificuldade neutra.
  */
+/** Incrementada quando a fórmula quantitativa por rodada mudar. */
+export const VERSAO_FORMULA_FATORES_XP = 1 as const;
+
 const FATORES_AUTOMATICOS_XP = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 function somaSegura(valores: number[]): number {
