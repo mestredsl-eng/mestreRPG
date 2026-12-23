@@ -1,7 +1,7 @@
-import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  campaigns, sessions, chatMessages, memberships, characters,
+  campaigns, sessions, chatMessages, memberships, characters, notes,
   campaignRuleBooks, ruleBooks, iaMestreTurnJobs,
 } from "../db/schema.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
@@ -15,6 +15,8 @@ type EdicaoMestreIA = (typeof edicoesNarrativas)[number];
 export interface ConfiguracaoPersistidaMestreIA {
   universo: UniversoMestreIA;
   edicao: EdicaoMestreIA;
+  incluirContextoReservado?: boolean;
+  usuarioConsentiuId?: string | null;
 }
 
 export interface ContextoPublicoTurnoMestreIA {
@@ -162,6 +164,48 @@ export async function montarContextoPublicoTurnoMestreIA(
     eq(memberships.campaignId, campaignId),
     eq(memberships.status, "ativo"),
   )).orderBy(asc(memberships.id));
+
+  let notasReservadasMestre: { titulo: string; conteudo: string; categoria: string | null }[] = [];
+  if (configPersistida.incluirContextoReservado === true) {
+    const usuarioConsentiuId = configPersistida.usuarioConsentiuId;
+    const mestresAtivos = membrosAtivos.filter((membro) => membro.role === "mestre");
+    if (!usuarioConsentiuId || !mestresAtivos.some((mestre) => mestre.userId === usuarioConsentiuId)) {
+      throw new ErroContextoPublicoTurnoMestreIA(403, "consentimento_reservado_revogado", "O Mestre que autorizou o contexto reservado não está mais ativo na campanha.");
+    }
+    const idsMestresAtivos = mestresAtivos.map((mestre) => mestre.userId);
+    const notas = await db.select({
+      ownerId: notes.ownerId,
+      visibility: notes.visibility,
+      titulo: notes.title,
+      conteudo: notes.content,
+      categoria: notes.category,
+      important: notes.important,
+      updatedAt: notes.updatedAt,
+    }).from(notes).where(and(
+      eq(notes.campaignId, campaignId),
+      eq(notes.kind, "mestre"),
+      or(
+        and(
+          eq(notes.ownerId, usuarioConsentiuId),
+          inArray(notes.visibility, ["mestre", "privada"]),
+        ),
+        and(
+          eq(notes.visibility, "mestre"),
+          inArray(notes.ownerId, idsMestresAtivos),
+        ),
+      ),
+    )).orderBy(desc(notes.important), desc(notes.updatedAt)).limit(40);
+
+    let restante = 10_000;
+    notasReservadasMestre = notas.flatMap((nota) => {
+      if (restante <= 0) return [];
+      const titulo = limitarTexto(nota.titulo, 200);
+      const conteudo = limitarTexto(nota.conteudo, Math.min(1200, restante));
+      if (!titulo || !conteudo) return [];
+      restante -= titulo.length + conteudo.length;
+      return [{ titulo, conteudo, categoria: limitarTexto(nota.categoria, 120) || null }];
+    }).slice(0, 20);
+  }
 
   const membroAutor = membrosAtivos.find((membro) => membro.userId === mensagemOrigem.authorId);
   if (!membroAutor || membroAutor.role !== "jogador") {
@@ -359,6 +403,9 @@ export async function montarContextoPublicoTurnoMestreIA(
       personagensJogadores,
       npcsDisponiveis,
       referenciasRegras: mapearReferenciasAcervo(conhecimento),
+    },
+    contextoReservado: {
+      notasMestre: notasReservadasMestre,
     },
   } satisfies EntradaTurnoMestreIA;
 
