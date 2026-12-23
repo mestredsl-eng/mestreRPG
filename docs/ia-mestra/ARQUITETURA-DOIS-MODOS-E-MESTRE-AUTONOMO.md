@@ -1,7 +1,7 @@
 # IA Mestra — contrato dos dois modos e arquitetura de autonomia
 
 **PR:** #636 — `feat/pr-667-ia-mestra-narrativa`  
-**Estado:** especificação de implementação; não declarar o modo autônomo como entregue até a homologação ponta a ponta.
+**Estado:** runtime autônomo integrado na PR #636; homologação final, integração de combate, provedor real e revisão independente ainda pendentes.
 
 ## 1. Separar modo de operação de tipo de geração
 
@@ -48,9 +48,10 @@ Falhas recuperáveis devem possuir estado próprio e permitir retomada segura. A
 Reutilizar o chat existente e seu evento Socket.IO `mesa:mensagem`. Não criar chat paralelo.
 
 O intake deve:
-- observar somente mensagens de jogadores da campanha/sessão cuja visibilidade seja pública;
-- considerar texto e declaração de ação, respeitando o contrato atual;
-- ignorar mensagens privadas, secretas, do Mestre, de espectadores sem permissão, do próprio narrador IA e mensagens de outras sessões;
+- observar texto/ação pública de jogadores ativos;
+- observar resultados públicos de rolagem publicados pelo motor oficial, tanto por jogador quanto por Mestre;
+- não enfileirar resultados privados/secretos, mensagens privadas entre jogadores, falas comuns do Mestre, espectadores, mensagens da própria IA ou mensagens de outras sessões;
+- validar a origem novamente antes de gerar e antes de publicar;
 - preservar a ordenação de eventos e deduplicar pelo ID da mensagem de origem;
 - armazenar um evento pendente antes de confirmar que será processado.
 
@@ -87,7 +88,9 @@ A primeira fundação desse contrato já existe em `servidor/src/ia-mestra/runti
 - geração por Structured Outputs, usando um schema separado do Ajudante de Mestre;
 - mapeamento das referências recuperadas do Acervo, incluindo universo, edição solicitada e versão aplicada do snapshot.
 
-Essa fundação **ainda não publica mensagens nem executa testes**. A resposta é apenas uma decisão validada que deverá ser consumida por uma fila e por uma ponte de domínio.
+O consumidor `consumidor-turnos.ts` já reivindica jobs da fila, mantém lease renovável, monta e revalida o contexto, gera a decisão estruturada, persiste a saída antes da publicação e usa `registrarChat`/`mesa:mensagem` com IDs determinísticos. A fila é inicializada e drenada no ciclo de vida do servidor. A retomada reusa a saída persistida em vez de chamar o modelo novamente.
+
+A ponte existente cria apenas um teste D10 **pendente**. Ela não executa a rolagem: a resolução continua sendo feita pelo fluxo oficial da Mesa. O resultado público de rolagem retorna como novo evento narrativo; resultados privados não são encaminhados ao provedor nesta versão.
 
 O contrato de saída distingue:
 - narração/fala destinada aos jogadores;
@@ -102,7 +105,7 @@ Texto privado do Mestre nunca é misturado à mensagem pública. O consumidor de
 
 O LLM não recebe SQL, acesso livre ao banco, shell, fetch arbitrário nem ferramentas genéricas. A ponte expõe ações tipadas, allowlisted e idempotentes.
 
-- **Rolagens e testes:** reutilizar resolvedores D10 e serviços oficiais. O modelo pode solicitar teste com ator/ação/referência; o servidor valida ficha, capacidade, dificuldade, visibilidade, sessão e regras antes de resolver.
+- **Rolagens e testes:** o contexto fornece aliases opacos para capacidades numéricas elegíveis e visíveis ao dono da ficha. A IA só pode solicitar um teste público usando `personagemId`/`campoId` da allowlist. O servidor remapeia os aliases, revalida ficha, ownership, ACL, valor atual e regras, e cria um desafio D10 pendente na tabela `tests`. O pool é derivado no servidor; o modelo não informa dados, dificuldade, bônus ou resultado. A rolagem e sua resolução permanecem no fluxo oficial da Mesa. Resultados públicos retornam à fila da IA; testes privados e seus resultados não são suportados pelo loop autônomo nesta versão.
 - **Combate:** usar o motor de combate existente para iniciativa, turnos, ações e dano.
 - **Vampiro:** reutilizar os serviços de Sangue, estado vampírico, geração, caixão/torpor e demais regras implementadas. Nenhum valor mecânico é inferido ou escrito diretamente pela IA.
 - **Fichas, HP, inventário, XP e economia:** somente por serviços de domínio com validação e trilha de auditoria.
@@ -126,12 +129,15 @@ O primeiro recuperador lexical foi implementado em `servidor/src/ia-mestra/conhe
 Limites conhecidos:
 - A recuperação é lexical e estruturada; não é busca semântica vetorial.
 - O runtime ainda recebe referências já recuperadas e não constrói sozinho o contexto de campanha.
-- O runtime atual aceita somente contexto público. Antes de conduzir uma campanha completa, precisa de um contexto reservado do Mestre, alimentado exclusivamente por fontes autorizadas (memórias aprovadas, segredos e planos do Mestre), separado de mensagens privadas entre jogadores e audit logs. A publicação pública deve ser feita em uma etapa/projeção que só receba fatos autorizados para revelação.
+- O runtime separa `contextoPublico` de `contextoReservado`. O uso de notas privadas do Mestre exige um segundo opt-in independente do consentimento de envio externo. O contexto reservado contém somente notas `kind=mestre` pertencentes ao próprio Mestre que consentiu; notas privadas de outros Mestres, diários de jogadores, mensagens privadas e audit logs ficam fora. A autorização pode ser revogada sem encerrar a autonomia.
+- As saídas públicas, perguntas, resumos de continuidade e texto de solicitações mecânicas passam por uma guarda lexical que rejeita sequências literais de quatro termos relevantes extraídas das notas. Isso não detecta todas as paráfrases semânticas; a instrução de sistema e a revisão pelo Mestre continuam necessárias. A UI informa essa limitação.
 - Isso não indexa texto integral de PDFs nem transforma o Acervo estruturado em cópia completa dos livros. Qualquer RAG documental futuro exige procedência/licença, metadados por seção/página, escopo de acesso e política de retenção.
 
 Nunca afirmar que a IA conhece conteúdo que não esteja efetivamente armazenado e recuperado.
 
 ## 5. Memória e continuidade
+
+O runtime recupera o `resumoContinuidade` do último turno concluído da mesma sessão como memória derivada não canônica. O resumo é instruído e validado como conteúdo público; a nota privada do Mestre não entra nesse campo. A origem e os eventos do chat continuam sendo a fonte autoritativa. Não tratar o resumo como substituto da timeline, do diário ou do estado mecânico.
 
 Manter separadas:
 1. fatos canônicos confirmados, derivados de fontes autoritativas;
@@ -149,7 +155,10 @@ A memória do narrador pode resumir e referenciar fatos, mas não substitui time
 - O modo autônomo é ativado explicitamente pelo Mestre e permanece desligado por padrão.
 - A chamada externa exige configuração segura do servidor e consentimento explícito conforme política da campanha/sessão.
 - Mensagens privadas entre jogadores não entram no contexto do narrador.
-- Segredos do Mestre podem orientar a narração, mas nunca podem vazar por uma resposta pública ou memória de jogador.
+- O contexto reservado só é montado após opt-in separado, pertence exclusivamente ao Mestre consentidor e pode ser revogado.
+- Notas privadas geradas pela IA são consultadas por endpoint autenticado Mestre-only e nunca entram em eventos públicos.
+- A guarda lexical cobre narração, pergunta, continuidade e os campos de ação/motivo/perícia de solicitações de teste, mas não garante bloqueio de paráfrases semânticas.
+- Testes mecânicos automatizados pelo runtime são públicos nesta versão; eventos de rolagem privados/secretos permanecem fora do prompt.
 - Toda saída do modelo é dado não confiável; validar Zod, limites, IDs, campanha, sessão e estado antes de publicar ou executar.
 - Proteger contra prompt injection em mensagens e material recuperado.
 - Limitar tokens, custo, frequência, concorrência, tempo de execução e tamanho de contexto; tornar o orçamento visível ao Mestre.
@@ -174,14 +183,14 @@ A memória do narrador pode resumir e referenciar fatos, mas não substitui time
 
 ## 8. Sequência de implementação e dependências
 
-1. **Concluído nesta evolução:** recuperar snapshots aplicados do Acervo por campanha/universo/edição e mapear as referências para o turno, preservando versão aplicada.
-2. **Concluído como fundação:** contratos de entrada/saída do Mestre IA, validação de NPC/PC e Structured Outputs específicos. Ainda não é um runtime operacional.
-3. **Resolvido por empilhamento:** a PR #636 usa como base a branch `feat/exp2-evidencias-independencia` da PR #635. A #635 preserva `0110_exp2_dossies_evidencias`; a IA Mestra usa `0111_ia_narrativa`, com `prevId` apontando para o snapshot 0110 da #635. Novas tabelas do runtime devem seguir como 0112. Não alterar nem mesclar a PR #635 nesta PR.
-4. Construir contexto completo do Mestre com fontes públicas e reservadas compartimentadas, política de revelação e isolamento de mensagens privadas entre jogadores.
-5. Criar persistência própria de execução autônoma e fila durável idempotente.
-6. Implementar controlador de sessão e intake Socket.IO serial, usando o evento e o registro de chat existentes.
-7. Construir a ponte de domínio allowlisted para testes, rolagens, combate e mecânicas vampíricas, sempre revalidando estado e ACL.
-8. Integrar publicação pública/privada, memória de continuidade, recuperação após reinício e testes HTTP/SQLite/Socket.IO/restore/privacidade.
-9. Homologar provedor real e experiência ponta a ponta com jogadores.
+1. **Concluído:** recuperação lexical de snapshots aplicados por campanha/universo/edição.
+2. **Concluído:** contratos do runtime autônomo e Structured Outputs específicos.
+3. **Concluído:** base empilhada na PR #635 sem alterar sua branch; migrations 0111/0112 encadeadas.
+4. **Concluído com limites:** contexto público + contexto reservado com opt-in individual, isolamento de notas e revogação.
+5. **Concluído:** fila durável, leases, backoff, controlador de sessão, intake idempotente e consumidor persistente.
+6. **Concluído:** publicação narrativa no chat existente, continuidade pública e reingestão de resultados de rolagens públicas.
+7. **Parcial:** ponte allowlisted cria testes D10 públicos pendentes; a rolagem usa o motor oficial. Integração de combate, efeitos de domínio e resultados privados ainda não está disponível.
+8. **Concluído em testes automatizados:** SQLite/HTTP, consumidor real com provedor mockado, retomada por lease, idempotência, notas reservadas, revogação, teste D10 pendente e retorno de rolagens públicas. A CI do HEAD final ainda precisa terminar.
+9. **Pendente externo:** smoke test do provedor real com credencial privada, sessão funcional completa com jogadores e revisão independente formal do mantenedor.
 
-Até concluir as etapas 2–8, o modo Ajudante de Mestre é o único modo operacional. O modo Mestre Mestre IA está especificado, mas não deve ser apresentado como funcional antes da homologação dos critérios acima.
+**Decisão atual:** não considerar a PR pronta para merge até CI verde no HEAD final, revisão independente aprovada, smoke test real e fechamento explícito das limitações de combate/resultados privados. O modo Ajudante continua disponível; a autonomia de sessão já funciona para o fluxo público coberto pelos testes, mas ainda não equivale a todos os recursos de um Mestre humano.
