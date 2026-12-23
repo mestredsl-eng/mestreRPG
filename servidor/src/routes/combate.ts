@@ -1244,6 +1244,77 @@ const encerrarEfeitoSchema = z.object({
   justificativa: z.string().trim().min(8).max(2000),
 }).strict();
 
+/**
+ * Lista os efeitos declarados pelo Poder realmente usado em uma ação D10
+ * decidida. A Mesa não escolhe unidade, escala ou duração: o ruleset fornece.
+ */
+combateRouter.get("/:encontroId/acoes/:acaoRequestId/efeitos-disponiveis", requirePapel("mestre"), (req, res) => {
+  const encontro = db.select().from(combatEncounters).where(and(
+    eq(combatEncounters.id, req.params.encontroId),
+    eq(combatEncounters.campaignId, cid(req)),
+  )).get();
+  if (!encontro) return erro(res, 404, "encontro_nao_encontrado");
+  if (encontro.estado !== "ativo") return erro(res, 409, "encontro_nao_ativo");
+
+  const acao = db.select().from(combatEncounterActions).where(and(
+    eq(combatEncounterActions.encounterId, encontro.id),
+    eq(combatEncounterActions.requestId, req.params.acaoRequestId),
+  )).get();
+  if (!acao) return erro(res, 404, "acao_d10_nao_encontrada");
+  const payload = objetoEfeito(acao.payload);
+  const payloadHash = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : null;
+  if (!payload || payloadHash !== acao.payloadHash || payload.requestId !== acao.requestId) {
+    return erro(res, 409, "acao_d10_com_hash_invalido");
+  }
+  if (payload.estado !== "decidida"
+    || !["acerto", "acerto_critico"].includes(String(payload.outcomeMestre))
+    || !["controle", "suporte"].includes(String(payload.categoria))
+    || typeof payload.poderKey !== "string" || !payload.poderKey) {
+    return erro(res, 409, "acao_sem_efeito_mecanico_disponivel");
+  }
+
+  const regrasAtivas = db.select().from(ruleSets).where(and(
+    eq(ruleSets.campaignId, cid(req)),
+    eq(ruleSets.isActive, true),
+  )).all();
+  if (regrasAtivas.length !== 1) return erro(res, 409, "ruleset_ativo_ausente_ou_ambiguo");
+  const definicao = db.select().from(ruleDefinitions).where(and(
+    eq(ruleDefinitions.ruleSetId, regrasAtivas[0]!.id),
+    eq(ruleDefinitions.kind, "poder"),
+    eq(ruleDefinitions.key, String(payload.poderKey)),
+  )).get();
+  if (!definicao) return erro(res, 409, "poder_nao_encontrado_no_ruleset_ativo");
+  const validada = definicaoElementoSchema.safeParse(definicao.definition);
+  if (!validada.success) return erro(res, 409, "definicao_do_poder_invalida");
+
+  const participantes = Array.isArray(encontro.participantes)
+    ? encontro.participantes.map(objetoEfeito).filter((valor): valor is Record<string, unknown> => !!valor)
+    : [];
+  const alvos = participantes.flatMap((participante) => {
+    const refId = typeof participante.refId === "string" ? participante.refId : null;
+    const tipo = participante.tipo;
+    if (!refId || (tipo !== "jogador" && tipo !== "npc")) return [];
+    const personagem = db.select({
+      id: characters.id, name: characters.name, isNpc: characters.isNpc,
+    }).from(characters).where(and(
+      eq(characters.id, refId),
+      eq(characters.campaignId, cid(req)),
+    )).get();
+    if (!personagem || personagem.isNpc !== (tipo === "npc")) return [];
+    return [{ id: personagem.id, name: personagem.name, isNpc: personagem.isNpc }];
+  });
+
+  const efeitos = validada.data.efeitos.filter((efeito) => efeito.categoria === payload.categoria);
+  res.json({
+    encontroId: encontro.id,
+    acaoRequestId: acao.requestId,
+    poderKey: payload.poderKey,
+    categoria: payload.categoria,
+    efeitos,
+    alvos,
+  });
+});
+
 /** Leitura do Mestre: eventos íntegros e efeitos ainda ativos. */
 combateRouter.get("/:encontroId/efeitos", requirePapel("mestre"), (req, res) => {
   const encontro = db.select().from(combatEncounters).where(and(
