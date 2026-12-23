@@ -128,6 +128,9 @@ const acaoLivreSchema = z.object({
     "interacao", "outro",
   ]),
   descricao: z.string().trim().min(3).max(500),
+  // Ação gratuita só entra na contribuição XP quando o Mestre confirma
+  // que houve impacto tático real; não cria dano/cura automaticamente.
+  impactoTaticoConfirmado: z.literal(true),
   momentoCriticoConfirmado: z.boolean().optional(),
 }).strict();
 
@@ -1191,6 +1194,7 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
   const requestHash = hashRequest(req.membership!.id, {
     encontroId: req.params.encontroId, characterId: d.characterId,
     categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+    impactoTaticoConfirmado: d.impactoTaticoConfirmado,
     momentoCriticoConfirmado: d.momentoCriticoConfirmado ?? false,
   });
   try {
@@ -1239,6 +1243,7 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
         requestId: actionRequestId, hash: requestHash, atorId: participante.atorId,
         characterId: d.characterId, tipo: "acao_livre", categoria: d.categoria,
         descricao: d.descricao, justificativaMestre: d.descricao, estado: "decidida",
+        impactoTaticoConfirmado: d.impactoTaticoConfirmado,
         ...(d.momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
         rodada: encontro.rodada, em: agora.toISOString(),
       };
@@ -1254,7 +1259,9 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
         .where(eq(combatEncounters.id, encontro.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.acao_livre_mestre", {
         encontroId: encontro.id, atorId: participante.atorId, characterId: d.characterId,
-        categoria: d.categoria, momentoCriticoConfirmado: d.momentoCriticoConfirmado === true,
+        categoria: d.categoria,
+        impactoTaticoConfirmado: d.impactoTaticoConfirmado,
+        momentoCriticoConfirmado: d.momentoCriticoConfirmado === true,
         rodada: encontro.rodada, requestId: actionRequestId,
       });
       return { encontro: atualizado, replay: false };
