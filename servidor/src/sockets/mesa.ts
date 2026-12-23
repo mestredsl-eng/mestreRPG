@@ -2536,6 +2536,7 @@ function socket_handlers(
                     definicao,
                     effectKey: poderKey,
                     categoria: definicao.categoria,
+                    categoriaAcao: categoriaAcao as "controle" | "suporte",
                     unidade: definicao.unidade,
                     magnitude: parametrosEfeito.magnitude,
                     duracaoRodadas: parametrosEfeito.duracaoRodadas,
