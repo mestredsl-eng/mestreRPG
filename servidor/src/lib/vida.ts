@@ -76,7 +76,9 @@ export function campoHp(estrutura: EstruturaFicha, cfg: ConfigRegras["hp"]) {
 
 /** HP máximo = base + valor do atributo × porNivel. null se desabilitado. */
 export function hpMaximo(cfg: ConfigRegras["hp"], estrutura: EstruturaFicha, dados: Record<string, unknown>): number | null {
-  if (!cfg?.habilitado) return null;
+  // Cain sempre conserva um máximo acima de 500, mesmo que a campanha
+  // desative a regra genérica de HP. O bônus é derivado do marcador reservado.
+  if (!cfg?.habilitado) return ehCain(dados) ? HP_MINIMO_CAIN : null;
   const campo = campoHp(estrutura, cfg);
   const nivel = campo ? Math.max(0, num(dados[campo.id]) ?? 0) : 0;
   const calculado = cfg.base + nivel * cfg.porNivel;
