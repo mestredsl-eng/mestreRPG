@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { after, before, describe, it } from "node:test";
 import { createServer, type Server } from "node:http";
 import { eq } from "drizzle-orm";
+import Database from "better-sqlite3";
 import type { AddressInfo } from "node:net";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
 
@@ -429,6 +430,28 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal((await replay.json() as { replay: boolean }).replay, true);
     assert.equal(db.select().from(schema.combatEncounterActions)
       .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all().length, 2);
+
+    const arquivoBackup = join(tmpdir(), `mestreRPG-efeitos-${randomUUID()}.sqlite`);
+    let restaurado: InstanceType<typeof Database> | null = null;
+    try {
+      await db.$client.backup(arquivoBackup);
+      restaurado = new Database(arquivoBackup, { readonly: true });
+      const eventosRestaurados = restaurado.prepare(
+        "SELECT sequence, request_id, payload_hash, payload FROM combat_encounter_actions WHERE encounter_id = ? ORDER BY sequence",
+      ).all(encontro.id) as Array<{
+        sequence: number; request_id: string; payload_hash: string; payload: unknown;
+      }>;
+      assert.equal(eventosRestaurados.length, 2);
+      assert.equal(eventosRestaurados[0]?.sequence, 1);
+      assert.equal(eventosRestaurados[1]?.sequence, 2);
+      for (const linha of eventosRestaurados) {
+        assert.equal(linha.payload_hash,
+          createHash("sha256").update(JSON.stringify(linha.payload)).digest("hex"));
+      }
+    } finally {
+      restaurado?.close();
+      rmSync(arquivoBackup, { force: true });
+    }
 
     const divergente = await requisicao("POST", pathRemover, {
       ...dados, motivo: "Outro motivo para o mesmo requestId.",
