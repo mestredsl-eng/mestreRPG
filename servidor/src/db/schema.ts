@@ -244,6 +244,22 @@ export const characters = sqliteTable("characters", {
   updatedAt: updatedAt(),
 }, (t) => [index("characters_campaign_idx").on(t.campaignId)]);
 
+/**
+ * Identidade singleton de Cain por campanha. A PK campaignId impede duas
+ * identidades na mesma campanha; UNIQUE(characterId) impede reutilizar a
+ * mesma ficha como Cain em campanhas diferentes.
+ */
+export const campaignCainIdentities = sqliteTable("campaign_cain_identities", {
+  campaignId: text("campaign_id").primaryKey().references(() => campaigns.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "restrict" }),
+  createdBy: text("created_by").notNull().references(() => users.id, { onDelete: "restrict" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("campaign_cain_identities_character_idx").on(t.characterId),
+  index("campaign_cain_identities_creator_idx").on(t.createdBy),
+]);
+
 // Campos calculados/valores avulsos de personagem (inventário, dinheiro etc. podem
 // viver aqui ou nas tabelas dedicadas abaixo — o mestre decide via template)
 export const characterFields = sqliteTable("character_fields", {
