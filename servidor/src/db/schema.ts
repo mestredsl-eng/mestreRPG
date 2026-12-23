@@ -52,6 +52,37 @@ export const authSessions = sqliteTable("auth_sessions", {
   createdAt: createdAt(),
 }, (t) => [uniqueIndex("auth_sessions_token_idx").on(t.tokenHash), index("auth_sessions_user_idx").on(t.userId)]);
 
+/**
+ * Vínculo voluntário entre duas contas para identidade anti-farm.
+ * O código de convite nunca fica em claro; tokenHash é SHA-256.
+ * userAId/userBId são sempre ordenados lexicograficamente. A relação é
+ * uma aresta independente de campanha; grupos de identidade são derivados
+ * pelo fecho transitivo das arestas ativas, nunca por nome/e-mail.
+ */
+export const accountIdentityLinks = sqliteTable("account_identity_links", {
+  id: id(),
+  userAId: text("user_a_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  userBId: text("user_b_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  invitedByUserId: text("invited_by_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  recipientUserId: text("recipient_user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  tokenHash: text("token_hash").notNull(),
+  // pendente|ativo|revogado
+  status: text("status").notNull().default("pendente"),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  acceptedAt: integer("accepted_at", { mode: "timestamp_ms" }),
+  revokedAt: integer("revoked_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  check("account_identity_links_pair_check", sql`${t.userAId} < ${t.userBId}`),
+  check("account_identity_links_participants_check", sql`(${t.invitedByUserId} = ${t.userAId} AND ${t.recipientUserId} = ${t.userBId}) OR (${t.invitedByUserId} = ${t.userBId} AND ${t.recipientUserId} = ${t.userAId})`),
+  check("account_identity_links_status_check", sql`${t.status} IN ('pendente', 'ativo', 'revogado')`),
+  uniqueIndex("account_identity_links_token_idx").on(t.tokenHash),
+  uniqueIndex("account_identity_links_open_pair_idx").on(t.userAId, t.userBId).where(sql`status IN ('pendente', 'ativo')`),
+  index("account_identity_links_user_a_idx").on(t.userAId, t.status),
+  index("account_identity_links_user_b_idx").on(t.userBId, t.status),
+]);
+
 // ---------- Guildas e GUILD MASTER (Issue #65) ----------
 // Escopo intermediário entre conta e campanha: o GM administra membros,
 // convites internos e associação de campanhas DA(S) SUA(S) GUILDA(S).

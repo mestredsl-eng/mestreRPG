@@ -166,6 +166,8 @@ export interface FatorRodadaXp {
 export interface ContribuicaoXpPersonagem {
   membershipId: string;
   characterId: string;
+  /** Identidade cross-account derivada de vínculos ativos e consentidos; ausente em dados legados. */
+  grupoAntiFarmId?: string;
   primeiraParticipacaoEm: string;
   valores: Record<CriterioXpRecompensa, number>;
 }
@@ -275,7 +277,7 @@ function selecionarUmPorMembership(
         ? entrada.valores.suporte / maximosAutomaticos.suporte * 10 : 0,
     },
   }));
-  const porMembership = new Map<string, Array<{
+  const porGrupoIdentidade = new Map<string, Array<{
     entrada: ContribuicaoXpPersonagem;
     pontuacao: number;
     primeiraParticipacaoMs: number;
@@ -287,12 +289,15 @@ function selecionarUmPorMembership(
     }
     const primeiraParticipacaoMs = exigirDataCanonica(entrada.primeiraParticipacaoEm);
     const pontuacao = pontuar(entrada.valores, pesos);
-    const lista = porMembership.get(entrada.membershipId) ?? [];
+    const chaveGrupo = entrada.grupoAntiFarmId?.trim()
+      ? "identidade:" + entrada.grupoAntiFarmId.trim()
+      : "membership:" + entrada.membershipId;
+    const lista = porGrupoIdentidade.get(chaveGrupo) ?? [];
     if (lista.some((item) => item.entrada.characterId === entrada.characterId)) {
       throw new ErroCalculoXpRecompensa("personagem_duplicado", "A mesma ficha foi informada mais de uma vez");
     }
     lista.push({ entrada, pontuacao, primeiraParticipacaoMs });
-    porMembership.set(entrada.membershipId, lista);
+    porGrupoIdentidade.set(chaveGrupo, lista);
   }
 
   const selecionados: Array<{
@@ -302,7 +307,7 @@ function selecionarUmPorMembership(
   }> = [];
   const descartados: ResultadoCalculoXpRecompensa["personagensDescartadosPorMembership"] = [];
 
-  for (const [membershipId, lista] of porMembership) {
+  for (const [_grupoIdentidadeId, lista] of porGrupoIdentidade) {
     lista.sort((a, b) =>
       b.pontuacao - a.pontuacao
       || a.primeiraParticipacaoMs - b.primeiraParticipacaoMs
@@ -312,7 +317,7 @@ function selecionarUmPorMembership(
     selecionados.push(vencedor);
     for (const perdedor of lista.slice(1)) {
       descartados.push({
-        membershipId,
+        membershipId: perdedor.entrada.membershipId,
         characterId: perdedor.entrada.characterId,
         selecionadoCharacterId: vencedor.entrada.characterId,
         motivo: perdedor.pontuacao < vencedor.pontuacao

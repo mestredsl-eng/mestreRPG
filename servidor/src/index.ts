@@ -27,6 +27,7 @@ import { campanhaIORouter } from "./routes/campanha-io.js";
 import { novidadesRouter, novidadesAdminRouter } from "./routes/novidades.js";
 import { guildasRouter } from "./routes/guildas.js";
 import { convitesGuildaAdminRouter, convitesGuildaRouter } from "./routes/convites-guilda.js";
+import { accountIdentityRouter } from "./routes/account-links.js";
 import { servidorRouter } from "./routes/admin-servidor.js";
 import { internetRouter } from "./routes/internet.js";
 import { internetPublicaRouter } from "./routes/internet-publica.js";
@@ -137,7 +138,7 @@ const routers: Router[] = [
   defeitosRouter,
   sessoesRouter, anotacoesRouter, snapshotsRouter, arquivosRouter, bibliotecaRouter,
   novidadesRouter, novidadesAdminRouter, guildasRouter,
-  convitesGuildaAdminRouter, convitesGuildaRouter, internetRouter, internetPublicaRouter, internetEscritaRouter,
+  convitesGuildaAdminRouter, convitesGuildaRouter, accountIdentityRouter, internetRouter, internetPublicaRouter, internetEscritaRouter,
   faccoesRouter,
   instalacoesExperimentaisRouter,
 ];
@@ -258,6 +259,7 @@ app.use("/api/admin/novidades", novidadesAdminRouter);
 app.use("/api/guildas", guildasRouter);
 app.use("/api/guildas", convitesGuildaAdminRouter);
 app.use("/api/convites-guilda", convitesGuildaRouter);
+app.use("/api/account-links", accountIdentityRouter);
 
 // Rotas de diagnóstico do lease HTTP — SOMENTE NODE_ENV=test.
 // Simulam handlers que enviam a resposta e mantêm trabalho assíncrono
