@@ -852,6 +852,26 @@ export const definicaoElementoSchema = z.object({
   veiculo: z.preprocess(sanitizarVeiculo, veiculoSchema.optional()),
   // Ausente significa regra legada: o Poder pode ser usado narrativamente.
   exigeTeste: z.boolean().optional(),
+  /**
+   * Efeitos mecânicos tipados que este elemento (normalmente um Poder)
+   * pode aplicar. A escala de referência é definida pelo próprio ruleset;
+   * o motor nunca inventa coeficientes globais para unidades diferentes.
+   */
+  efeitos: listaOuVazia(z.array(z.object({
+    chave: z.string().min(1).max(80).regex(/^[a-z0-9_]+$/),
+    categoria: z.enum(["controle", "suporte"]),
+    unidade: z.string().min(1).max(40).regex(/^[a-z0-9_]+$/),
+    magnitudeMin: z.number().finite(),
+    magnitudeMax: z.number().finite(),
+    magnitudeReferenciaXp: z.number().finite().gt(0),
+    duracaoMaxRodadas: z.number().int().min(1).max(100),
+    politicaAcumulacao: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
+  }).strict().refine(
+    (efeito) => efeito.magnitudeMin <= efeito.magnitudeMax
+      && efeito.magnitudeReferenciaXp >= Math.abs(efeito.magnitudeMin)
+      && efeito.magnitudeReferenciaXp >= Math.abs(efeito.magnitudeMax),
+    { message: "A referência de magnitude deve cobrir todo o intervalo permitido" },
+  )).max(20).default([])),
   disponivel: z.boolean().default(true),
   ordem: z.preprocess((v) => (v === null ? undefined : v), z.number().default(0)),
 });
