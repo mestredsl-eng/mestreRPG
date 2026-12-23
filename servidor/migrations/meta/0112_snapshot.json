@@ -21325,6 +21325,21 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "provider_call_count": {
+          "name": "provider_call_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "last_provider_call_at": {
+          "name": "last_provider_call_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -21351,6 +21366,14 @@
             "session_id",
             "status",
             "created_at"
+          ],
+          "isUnique": false
+        },
+        "ia_mestre_turn_jobs_campaign_provider_window_idx": {
+          "name": "ia_mestre_turn_jobs_campaign_provider_window_idx",
+          "columns": [
+            "campaign_id",
+            "last_provider_call_at"
           ],
           "isUnique": false
         }
