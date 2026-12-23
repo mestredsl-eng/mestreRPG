@@ -2543,7 +2543,7 @@ function socket_handlers(
               ? encontroXp.data as Record<string, unknown> : {};
             const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
             let acaoFinalXp: Record<string, unknown> | null = null;
-            let metadadosEfeitoXp: {
+            type MetadadosEfeitoXp = {
               definicao: DefinicaoEfeitoCombate;
               poderKey: string;
               ruleSetId: string;
@@ -2552,7 +2552,10 @@ function socket_handlers(
               sourceActorId: string;
               sourceCharacterId: string;
               alvos: Array<{ characterId: string; actorId: string; resistido: boolean }>;
-            } | null = null;
+            };
+            // O map é síncrono, mas o TypeScript não acompanha atribuições
+            // feitas dentro do callback. O holder preserva o tipo após o map.
+            const metadadosEfeitoXpRef: { current: MetadadosEfeitoXp | null } = { current: null };
             const acoesAtualizadasXp = acoesXp.map((valor) => {
               if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
               const acaoXp = valor as Record<string, unknown>;
@@ -2662,12 +2665,12 @@ function socket_handlers(
                   if (!sourceActorId || !sourceCharacterId || !fonteNoSnapshot) {
                     throw new Error("origem_efeito_fora_do_snapshot");
                   }
-                  metadadosEfeitoXp = {
+                  metadadosEfeitoXpRef.current = {
                     definicao,
                     poderKey,
                     ruleSetId: ruleSetIdRegistrado,
                     ruleSetFingerprint: fingerprintRegistrada,
-                    categoriaAcao: categoriaAcao as "controle" | "suporte",
+                    categoriaAcao: categoriaAcao as CategoriaAcaoEfeito,
                     sourceActorId,
                     sourceCharacterId,
                     alvos: alvosEfeitoTodos.map((characterId) => ({
@@ -2683,7 +2686,7 @@ function socket_handlers(
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
                 ...(alvosEfeitoResistido.length > 0 ? { alvosEfeitoResistido } : {}),
-                ...(metadadosEfeitoXp ? {
+                ...(metadadosEfeitoXpRef.current ? {
                   efeitoLifecycleVersion: 1,
                   encounterId: encontroXp.id,
                   testId: atual.id,
@@ -2695,6 +2698,7 @@ function socket_handlers(
               };
               return acaoFinalXp;
             });
+            const metadadosEfeitoXp = metadadosEfeitoXpRef.current;
             if (!acaoFinalXp) throw new Error("evidencia_teste_vinculada_ausente");
 
             // A decisão é o evento final de contribuição: persiste em tabela
@@ -2744,15 +2748,19 @@ function socket_handlers(
               const rodadaAtual = encontroXp.rodada;
               let estadosEfeito = reconstruirEfeitosCombate(eventosEfeito, rodadaAtual);
               const gravarEventoEfeito = (base: Record<string, unknown>) => {
-                const evento = {
+                const evento: Record<string, unknown> = {
                   ...base,
                   hash: createHash("sha256").update(JSON.stringify(base)).digest("hex"),
                 };
+                const requestIdEvento = evento.requestId;
+                if (typeof requestIdEvento !== "string" || !requestIdEvento.trim()) {
+                  throw new Error("request_id_efeito_invalido");
+                }
                 const payloadHash = createHash("sha256").update(JSON.stringify(evento)).digest("hex");
                 tx.insert(combatEncounterActions).values({
                   encounterId: encontroXp.id,
                   sequence: sequenceXp++,
-                  requestId: String(evento.requestId),
+                  requestId: requestIdEvento,
                   payloadHash,
                   payload: evento,
                   createdAt: agora,
