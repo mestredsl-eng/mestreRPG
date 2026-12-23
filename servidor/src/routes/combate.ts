@@ -1245,7 +1245,9 @@ combateRouter.post("/:encontroId/efeitos/:effectId/remover", requirePapel("mestr
         const payload = replay.payload && typeof replay.payload === "object" && !Array.isArray(replay.payload)
           ? replay.payload as Record<string, unknown> : null;
         const esperado = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : "";
-        if (!payload || payload.effectId !== effectId || payload.motivo !== d.motivo
+        if (!payload || payload.requestId !== requestId
+          || payload.sequence !== replay.sequence
+          || payload.effectId !== effectId || payload.motivo !== d.motivo
           || replay.payloadHash !== esperado) {
           fail(409, "request_id_efeito_divergente");
         }
