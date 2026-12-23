@@ -13,7 +13,7 @@ import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
-import { calcularExposicaoEfeitos, reproduzirLinhaTemporalEfeitos } from "../lib/xp-efeitos.js";
+import { calcularExposicaoEfeitos, reproduzirLinhaTemporalEfeitos, type LinhaEventoEfeitoPersistida } from "../lib/xp-efeitos.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -1149,6 +1149,14 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
+    const resumoEfeitosXp = resumirEfeitosXpNaTx(tx, encontro);
+    if (!resumoEfeitosXp) {
+      return {
+        erro: "A trilha append-only de efeitos está inconsistente; nenhuma proposta de XP pode usar essa evidência.",
+        codigo: "trilha_efeitos_invalida",
+        status: 409,
+      } as const;
+    }
     const snapshotIdentidadeAntiFarm = mapearIdentidadesAntiFarm(tx, campaignId, candidatos);
     if (!snapshotIdentidadeAntiFarm
       || Object.keys(snapshotIdentidadeAntiFarm.gruposPorFicha).length !== candidatos.length
@@ -1184,7 +1192,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
-      const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+      const indicadores = calcularIndicadoresComEfeitosXp(candidato.metrica, resumoEfeitosXp, candidato.metrica.characterId);
       indicadoresAutomaticos[entrada.characterId] = indicadores;
       const sucessosCategoria = sucessosPorCategoriaXp(acoes, {
         characterId: candidato.metrica.characterId,
@@ -1250,6 +1258,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         identidadesAntiFarmPorFicha,
         hashIdentidadesAntiFarm,
         titularesMembershipPorFicha,
+        hashTrilhaEfeitos: resumoEfeitosXp.hash,
+        possuiEfeitosCanonicos: resumoEfeitosXp.possuiEventosCanonicos,
         hashTitularesMembership,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
@@ -1274,6 +1284,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       hashEvidenciaCombate,
       hashIdentidadesAntiFarm,
       hashTitularesMembership,
+      hashTrilhaEfeitos: resumoEfeitosXp.hash,
+      possuiEfeitosCanonicos: resumoEfeitosXp.possuiEventosCanonicos,
       indicadoresAutomaticos,
       acoesObjetivoComSucesso,
     }, agora);
