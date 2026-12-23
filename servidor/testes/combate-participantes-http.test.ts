@@ -362,4 +362,199 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(resposta.status, 422, await resposta.clone().text());
     assert.equal((await resposta.json() as { erro: string }).erro, "participante_duplicado");
   });
+  it("aplica, reproduz, resiste, remove e expira efeitos com identidade e trilha append-only", async () => {
+    const agora = new Date();
+    const ruleSetId = "rules-combate-efeitos-http";
+    db.insert(schema.ruleSets).values({
+      id: ruleSetId, campaignId: CAMPANHA_ID, name: "Regras de efeitos HTTP",
+      version: 1, isActive: true, config: {}, createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.ruleDefinitions).values([
+      {
+        id: "rule-poder-atordoar-http", ruleSetId, kind: "poder", key: "atordoar",
+        name: "Atordoar", category: "Controle", parentKey: null,
+        definition: { efeitos: [{
+          key: "impacto", categoria: "controle", magnitude: 2, unidade: "dados_d10",
+          duracaoRodadas: 2, politicaAcumulo: "renovar", maxStacks: 1,
+        }] }, createdAt: agora, updatedAt: agora,
+      },
+      {
+        id: "rule-poder-proteger-http", ruleSetId, kind: "poder", key: "proteger",
+        name: "Proteger", category: "Suporte", parentKey: null,
+        definition: { efeitos: [{
+          key: "abrigo", categoria: "suporte", magnitude: 3, unidade: "pontos_atributo",
+          duracaoRodadas: 1, politicaAcumulo: "acumular", maxStacks: 2,
+        }] }, createdAt: agora, updatedAt: agora,
+      },
+    ]).run();
+
+    const criado = await requisicao("POST", base, {
+      requestId: "combate-efeitos-http-criar-0001",
+      nome: "Ciclo de efeitos",
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_B },
+      ],
+    });
+    assert.equal(criado.status, 201, await criado.clone().text());
+    const corpoCriado = await criado.json() as {
+      encontro: {
+        id: string;
+        ordem: string[];
+        participantes: { atorId: string; refId: string; characterId?: string }[];
+      };
+    };
+    const encontroId = corpoCriado.encontro.id;
+    const atorOrigem = corpoCriado.encontro.participantes.find((p) => p.characterId === CHAR_A)?.atorId
+      ?? corpoCriado.encontro.participantes.find((p) => p.refId === MEM_JOGADOR)?.atorId;
+    assert.ok(atorOrigem, "o encontro deve congelar a identidade do ator de origem");
+    const acaoRequestId = (id: string) => "teste:" + encontroId + ":" + id;
+
+    const adicionarAcaoD10 = (opcoes: {
+      id: string;
+      categoria: "controle" | "suporte";
+      poderKey: string;
+      outcome: "acerto" | "erro";
+      alvos: string[];
+    }) => {
+      const requestId = acaoRequestId(opcoes.id);
+      const payload: Record<string, unknown> = {
+        requestId,
+        hash: "hash-" + opcoes.id,
+        testId: opcoes.id,
+        atorId: atorOrigem,
+        characterId: CHAR_A,
+        tipo: "teste",
+        categoria: opcoes.categoria,
+        poderKey: opcoes.poderKey,
+        outcomeMestre: opcoes.outcome,
+        estado: "decidida",
+        justificativaMestre: "Decisão confirmada pelo Mestre no teste HTTP.",
+        rodada: 1,
+        em: new Date().toISOString(),
+        ...(opcoes.outcome === "acerto" ? { alvosEfeitoConfirmado: opcoes.alvos } : {}),
+        ...(opcoes.outcome === "erro" ? { alvosEfeitoResistido: opcoes.alvos } : {}),
+      };
+      const existentes = db.select().from(schema.combatEncounterActions).all()
+        .filter((linha) => linha.encounterId === encontroId);
+      const payloadHash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+      db.insert(schema.combatEncounterActions).values({
+        encounterId: encontroId,
+        sequence: existentes.length,
+        requestId,
+        payloadHash,
+        payload,
+        createdAt: new Date(),
+      }).run();
+      return requestId;
+    };
+
+    const pathEfeitos = base + "/" + encontroId + "/efeitos";
+    const leituraJogador = await requisicao("GET", pathEfeitos, undefined, TOKEN_JOGADOR);
+    assert.equal(leituraJogador.status, 403, "catálogo e alvos internos são exclusivos do Mestre");
+
+    const acaoControle = adicionarAcaoD10({
+      id: "efeito-aplicar-controle", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const aplicar = {
+      operacao: "aplicar", requestId: "efeito-http-aplicar-0001",
+      actionRequestId: acaoControle, efeitoKey: "atordoar.impacto",
+      targetCharacterId: CHAR_B, motivo: "O Mestre confirmou o atordoamento após o sucesso D10.",
+    };
+    const respostaAplicar = await requisicao("POST", pathEfeitos, aplicar);
+    assert.equal(respostaAplicar.status, 200, await respostaAplicar.clone().text());
+    const aplicado = await respostaAplicar.json() as {
+      replay: boolean; eventos: { evento: string; effectId: string }[];
+      ativos: { effectId: string; targetCharacterId: string; expiresAtRoundExclusive: number }[];
+    };
+    assert.equal(aplicado.replay, false);
+    assert.equal(aplicado.eventos.length, 1);
+    assert.equal(aplicado.eventos[0]?.evento, "aplicado");
+    assert.equal(aplicado.ativos.length, 1);
+    assert.equal(aplicado.ativos[0]?.targetCharacterId, CHAR_B);
+    assert.equal(aplicado.ativos[0]?.expiresAtRoundExclusive, 3);
+
+    const replay = await requisicao("POST", pathEfeitos, aplicar);
+    assert.equal(replay.status, 200, await replay.clone().text());
+    assert.equal((await replay.json() as { replay: boolean }).replay, true);
+    assert.equal(db.select().from(schema.combatEncounterActions).all()
+      .filter((linha) => linha.encounterId === encontroId
+        && (linha.payload as Record<string, unknown>).tipo === "efeito_evento").length, 1,
+    "replay idêntico não duplica evento");
+
+    const acaoResistida = adicionarAcaoD10({
+      id: "efeito-resistencia", categoria: "controle", poderKey: "atordoar",
+      outcome: "erro", alvos: [CHAR_B],
+    });
+    const resistir = await requisicao("POST", pathEfeitos, {
+      operacao: "resistir", requestId: "efeito-http-resistir-0001",
+      actionRequestId: acaoResistida, efeitoKey: "atordoar.impacto",
+      targetCharacterId: CHAR_B, motivo: "O alvo resistiu à tentativa de controle.",
+    });
+    assert.equal(resistir.status, 200, await resistir.clone().text());
+    const corpoResistir = await resistir.json() as {
+      eventos: { evento: string }[]; ativos: { effectId: string }[];
+    };
+    assert.equal(corpoResistir.eventos[0]?.evento, "resistido");
+    assert.equal(corpoResistir.ativos.length, 1,
+      "resistência não remove nem acrescenta duração ao efeito já aplicado");
+
+    const efeitoId = aplicado.eventos[0]!.effectId;
+    const remover = await requisicao("POST", pathEfeitos, {
+      operacao: "remover", requestId: "efeito-http-remover-0001",
+      effectId: efeitoId, motivo: "O Mestre encerrou o efeito antes da expiração natural.",
+    });
+    assert.equal(remover.status, 200, await remover.clone().text());
+    assert.equal((await remover.json() as { ativos: unknown[] }).ativos.length, 0);
+
+    const acaoSuporte = adicionarAcaoD10({
+      id: "efeito-expirar-suporte", categoria: "suporte", poderKey: "proteger",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const suporte = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-expirar-0001",
+      actionRequestId: acaoSuporte, efeitoKey: "proteger.abrigo",
+      targetCharacterId: CHAR_B, motivo: "O Mestre confirmou o benefício por uma rodada.",
+    });
+    assert.equal(suporte.status, 200, await suporte.clone().text());
+    assert.equal((await suporte.json() as { ativos: unknown[] }).ativos.length, 1);
+
+    const encontroPersistido = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(encontroPersistido);
+    const ordem = encontroPersistido.ordem as string[];
+    db.update(schema.combatEncounters).set({ atual: ordem.length - 1 })
+      .where(eq(schema.combatEncounters.id, encontroId)).run();
+    const avancar = await requisicao("POST", base + "/" + encontroId + "/turno", { acao: "avancar" });
+    assert.equal(avancar.status, 200, await avancar.clone().text());
+    const aposRodada = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(aposRodada);
+    assert.equal(aposRodada.rodada, 2);
+    const dadosRodada = aposRodada.data as Record<string, unknown>;
+    const snapshotsEfeitos = dadosRodada.__xpEfeitosRodadas as {
+      rodada: number; eventHash: string; ativos: unknown[];
+    }[];
+    assert.deepEqual(snapshotsEfeitos.map((s) => s.rodada), [1, 2]);
+    assert.ok(snapshotsEfeitos[1]?.eventHash);
+    assert.equal(snapshotsEfeitos[1]?.ativos.length, 0,
+      "efeito de uma rodada expira antes do snapshot da rodada seguinte");
+    const eventosFinal = db.select().from(schema.combatEncounterActions).all()
+      .filter((linha) => linha.encounterId === encontroId)
+      .map((linha) => linha.payload as Record<string, unknown>)
+      .filter((payload) => payload.tipo === "efeito_evento");
+    const expirados = eventosFinal.filter((payload) => payload.evento === "expirado");
+    assert.equal(expirados.length, 1);
+    assert.equal(expirados[0]?.rodada, 2);
+    assert.ok(eventosFinal.every((payload) =>
+      typeof payload.requestId === "string"
+      && db.select().from(schema.combatEncounterActions).all().some((linha) =>
+        linha.encounterId === encontroId
+        && linha.requestId === payload.requestId
+        && linha.payloadHash === createHash("sha256").update(JSON.stringify(linha.payload)).digest("hex")),
+    ), "cada evento de efeito mantém payloadHash verificável");
+  });
+
+
 });
