@@ -79,15 +79,24 @@ Cada evento executa um ciclo tipado:
 9. persistir estado, memória e cursor do evento na mesma operação lógica;
 10. emitir atualização da mesa e finalizar o evento idempotentemente.
 
-A resposta estruturada deve distinguir pelo menos:
+A primeira fundação desse contrato já existe em `servidor/src/ia-mestra/runtime.ts`:
+- modo operacional `mestre_ia`, separado do tipo de geração;
+- entrada tipada com campanha, sessão, mensagem pública do jogador, PCs, NPCs e referências de regras;
+- saída estruturada com narração/diálogo de NPC, pergunta aos jogadores, solicitação declarativa de teste, nota privada do Mestre e resumo de continuidade;
+- validação de IDs de NPCs e personagens contra o contexto da sessão;
+- geração por Structured Outputs, usando um schema separado do Ajudante de Mestre;
+- mapeamento das referências recuperadas do Acervo, incluindo universo, edição solicitada e versão aplicada do snapshot.
+
+Essa fundação **ainda não publica mensagens nem executa testes**. A resposta é apenas uma decisão validada que deverá ser consumida por uma fila e por uma ponte de domínio.
+
+O contrato de saída distingue:
 - narração/fala destinada aos jogadores;
 - texto privado reservado ao Mestre;
 - pergunta ou escolha solicitada aos jogadores;
 - solicitação de teste/rolagem com referências mecânicas declarativas;
-- comando de domínio permitido, sujeito à validação do servidor;
-- estado narrativo atualizado e fatos ainda desconhecidos.
+- resumo de continuidade.
 
-Texto privado do Mestre nunca é misturado à mensagem pública. O modelo não escolhe o destinatário por texto livre: o servidor determina a projeção conforme a classe de saída.
+Texto privado do Mestre nunca é misturado à mensagem pública. O consumidor deve publicar exclusivamente os campos públicos pelo registro de chat existente e guardar a nota privada em armazenamento com ACL de Mestre. O modelo não escolhe o destinatário por texto livre: o servidor determina a projeção conforme a classe de saída.
 
 ## 3. Ponte de domínio — sem motores duplicados
 
@@ -112,9 +121,15 @@ A fonte prioritária é o acervo já cadastrado e efetivamente aplicado à campa
 - `rule_book_items` representa o conteúdo estruturado do Acervo;
 - `rule_sets` e `rule_definitions` continuam sendo as regras/configurações efetivas da campanha.
 
-O primeiro recuperador lexical foi implementado em `servidor/src/ia-mestra/conhecimento.ts`: lê snapshots legados e formato 2, filtra universo/edição, prioriza termos do pedido e limita quantidade/caracteres. O contexto também informa cobertura e procedência dos itens recuperados.
+O primeiro recuperador lexical foi implementado em `servidor/src/ia-mestra/conhecimento.ts`: lê snapshots legados e formato 2, filtra universo/edição, prioriza termos do pedido e limita quantidade/caracteres. O contexto do Ajudante e o mapeador `mapearReferenciasAcervo` do runtime usam a edição solicitada e preservam a versão efetivamente aplicada. O contrato do turno rejeita referências de outro universo ou edição.
 
-Limite conhecido: isso não indexa texto integral de PDFs nem transforma o Acervo estruturado em cópia completa dos livros. Qualquer RAG documental futuro exige procedência/licença, metadados por seção/página, escopo de acesso e política de retenção. Nunca afirmar que a IA conhece conteúdo que não esteja efetivamente armazenado e recuperado.
+Limites conhecidos:
+- A recuperação é lexical e estruturada; não é busca semântica vetorial.
+- O runtime ainda recebe referências já recuperadas e não constrói sozinho o contexto de campanha.
+- O runtime atual aceita somente contexto público. Antes de conduzir uma campanha completa, precisa de um contexto reservado do Mestre, alimentado exclusivamente por fontes autorizadas (memórias aprovadas, segredos e planos do Mestre), separado de mensagens privadas entre jogadores e audit logs. A publicação pública deve ser feita em uma etapa/projeção que só receba fatos autorizados para revelação.
+- Isso não indexa texto integral de PDFs nem transforma o Acervo estruturado em cópia completa dos livros. Qualquer RAG documental futuro exige procedência/licença, metadados por seção/página, escopo de acesso e política de retenção.
+
+Nunca afirmar que a IA conhece conteúdo que não esteja efetivamente armazenado e recuperado.
 
 ## 5. Memória e continuidade
 
@@ -159,13 +174,14 @@ A memória do narrador pode resumir e referenciar fatos, mas não substitui time
 
 ## 8. Sequência de implementação e dependências
 
-1. **Concluído nesta evolução:** recuperar snapshots aplicados do Acervo por campanha/universo/edição, com testes unitários.
-2. **Antes de adicionar novas tabelas:** resolver a colisão de migration da PR #635 com a #636. As duas branches alteram `0110_*.sql`, `0110_snapshot.json` e `_journal.json`. Preservar #635 em 0110 e renumerar a migration de IA para 0111 somente após a integração/rebase ordenada; novas tabelas do runtime devem seguir como 0112.
-3. Criar persistência própria de execução autônoma e fila idempotente.
-4. Implementar controlador de sessão e consumo de eventos da mesa.
-5. Implementar o contrato de saída estruturada e a ponte de domínio allowlisted.
-6. Integrar publicação pública/privada e continuidade de memória.
-7. Cobrir testes unitários, HTTP/SQLite, Socket.IO concorrente, recuperação após reinício, restore e privacidade.
-8. Homologar provedor real e experiência ponta a ponta.
+1. **Concluído nesta evolução:** recuperar snapshots aplicados do Acervo por campanha/universo/edição e mapear as referências para o turno, preservando versão aplicada.
+2. **Concluído como fundação:** contratos de entrada/saída do Mestre IA, validação de NPC/PC e Structured Outputs específicos. Ainda não é um runtime operacional.
+3. **Antes de adicionar novas tabelas:** resolver a colisão de migration da PR #635 com a #636. As duas branches alteram `0110_*.sql`, `0110_snapshot.json` e `_journal.json`. Preservar #635 em 0110 e renumerar a migration de IA para 0111 somente após a integração/rebase ordenada; novas tabelas do runtime devem seguir como 0112.
+4. Construir contexto completo do Mestre com fontes públicas e reservadas compartimentadas, política de revelação e isolamento de mensagens privadas entre jogadores.
+5. Criar persistência própria de execução autônoma e fila durável idempotente.
+6. Implementar controlador de sessão e intake Socket.IO serial, usando o evento e o registro de chat existentes.
+7. Construir a ponte de domínio allowlisted para testes, rolagens, combate e mecânicas vampíricas, sempre revalidando estado e ACL.
+8. Integrar publicação pública/privada, memória de continuidade, recuperação após reinício e testes HTTP/SQLite/Socket.IO/restore/privacidade.
+9. Homologar provedor real e experiência ponta a ponta com jogadores.
 
 Até concluir as etapas 2–8, o modo Ajudante de Mestre é o único modo operacional. O modo Mestre Mestre IA está especificado, mas não deve ser apresentado como funcional antes da homologação dos critérios acima.
