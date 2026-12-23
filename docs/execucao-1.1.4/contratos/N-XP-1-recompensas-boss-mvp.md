@@ -183,8 +183,8 @@ A fórmula de fatores é versionada em `VERSAO_FORMULA_FATORES_XP = 1` e os fato
 ### Proteção de contribuição mínima e anti-farm por desafio definitivo
 
 - A configuração segue o ruling original: cada um dos sete pesos é não negativo e a soma precisa ser positiva; nenhum peso individual é forçado a ser maior que zero.
-- O cálculo normaliza os pesos, mas não descarta silenciosamente uma ficha com evidência legítima: se sua pontuação resultar em zero, bloqueia a proposta com `contribuicao_minima_pendente_parametros`.
-- Depois do método dos maiores restos, se alguma parcela inteira ficar em zero apesar de contribuição positiva, o motor também bloqueia com `contribuicao_minima_pendente_parametros`. O sistema não inventa um piso de XP nem altera o total para acomodar participantes; é preciso adjudicar a escala mínima antes de distribuir.
+- O cálculo normaliza os pesos e reserva 1 XP para cada ficha selecionada com ação legítima, mesmo quando sua pontuação ponderada é zero. O excedente é distribuído proporcionalmente.
+- Depois de reservar o piso, o método dos maiores restos distribui o total restante e fecha exatamente o total disponível. Se o XP total for menor que o número de fichas elegíveis, bloqueia com `total_insuficiente_contribuicao_minima`; não cria XP nem remove participante silenciosamente.
 - Na aprovação, o NPC derrotado recebe o marcador `__xpRecompensaDefinitiva` na mesma transação do lote e dos saldos dos jogadores. Proposta e aprovação verificam o marcador, bloqueando recompensa de novo encontro para o mesmo Boss/MVP/DEUS na mesma campanha. O selo, a concessão de XP e o lote são atômicos.
 - Resoluções entre dois personagens jogadores permanecem no histórico factual e no resumo da rodada. Tentativas legítimas de ataque/defesa e recursos realmente consumidos continuam compondo a quantidade; dano causado, recebido e absorvido em PvP não entra no impacto individual de XP, evitando farm por ataques combinados entre aliados.
 - A homologação HTTP cria outro encontro com ID diferente para o mesmo Boss já premiado e comprova que a proposta é recusada; o fluxo de rejeição usa outro NPC, preservando o teste de rejeição.
