@@ -54,6 +54,9 @@ const participanteSchema = z.discriminatedUnion("tipo", [
 const criarSchema = z.object({
   nome: z.string().trim().min(1).max(200).optional(),
   local: z.string().trim().min(1).max(300).optional(),
+  // Opcional para preservar encontros independentes; quando informado,
+  // permite enviar resultados públicos ao Mestre IA da sessão vinculada.
+  sessionId: z.string().trim().min(1).max(200).optional(),
   dados: z.number().int().min(1).max(10).optional(),
   participantes: z.array(participanteSchema).min(1).max(50),
   data: z.record(z.string(), z.unknown()).optional(),
@@ -391,6 +394,92 @@ function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
     copia.motivo = "ataque_bloqueado";
   }
   return copia;
+}
+
+/**
+ * Enfileira um resumo público e mínimo do ataque para a sessão explicitamente
+ * vinculada ao encontro. O motor de combate continua sendo a fonte autoritativa;
+ * não copiamos cena, pools ou detalhes privados para o contexto narrativo.
+ */
+export function enfileirarResultadoCombateParaMestreIATx(
+  tx: Tx,
+  input: {
+    campaignId: string;
+    sessionId: string;
+    authorId: string;
+    resolucao: ResolucaoGravada;
+  },
+): string | null {
+  const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+    eq(sessions.id, input.sessionId),
+    eq(sessions.campaignId, input.campaignId),
+  )).get();
+  if (!sessao || sessao.status !== "ativa") return null;
+
+  const config = tx.select({ status: iaMestreSessionConfigs.status })
+    .from(iaMestreSessionConfigs).where(and(
+      eq(iaMestreSessionConfigs.sessionId, input.sessionId),
+      eq(iaMestreSessionConfigs.campaignId, input.campaignId),
+    )).get();
+  if (config?.status !== "ativa") return null;
+
+  const autor = tx.select({ role: memberships.role, status: memberships.status })
+    .from(memberships).where(and(
+      eq(memberships.campaignId, input.campaignId),
+      eq(memberships.userId, input.authorId),
+    )).get();
+  if (!autor || autor.status !== "ativo" || (autor.role !== "mestre" && autor.role !== "jogador")) return null;
+
+  const publico = resolucaoPublica(input.resolucao, false) as ResolucaoGravada;
+  const resultado = publico.resultado && typeof publico.resultado === "object"
+    ? publico.resultado as { sucesso?: unknown; dano?: { final?: unknown } | null }
+    : {};
+  const sucesso = resultado.sucesso === true;
+  const danoFinal = typeof resultado.dano?.final === "number" && Number.isFinite(resultado.dano.final)
+    ? Math.max(0, resultado.dano.final)
+    : 0;
+  const arma = publico.arma.rotulo ?? publico.arma.tipo;
+  const conteudo = [
+    "RESULTADO_PUBLICO_COMBATE:",
+    publico.atacante.nome + " atacou " + publico.alvo.nome + " usando " + arma + ".",
+    sucesso ? "O motor oficial registrou sucesso no ataque." : "O motor oficial registrou que o ataque não teve sucesso.",
+    danoFinal > 0 ? "Dano final aplicado: " + danoFinal + "." : "Nenhum dano final foi aplicado.",
+  ].join(" ");
+
+  const agora = new Date();
+  const sourceMessageId = crypto.randomUUID();
+  const [mensagem] = tx.insert(chatMessages).values({
+    id: sourceMessageId,
+    campaignId: input.campaignId,
+    sessionId: input.sessionId,
+    authorId: input.authorId,
+    kind: "rolagem",
+    content: conteudo,
+    visibility: "publica",
+    createdAt: agora,
+  }).returning({ id: chatMessages.id }).all();
+  if (!mensagem) return null;
+
+  tx.insert(iaMestreTurnJobs).values({
+    id: crypto.randomUUID(),
+    campaignId: input.campaignId,
+    sessionId: input.sessionId,
+    sourceMessageId: mensagem.id,
+    status: "pendente",
+    attemptCount: 0,
+    providerCallCount: 0,
+    lastProviderCallAt: null,
+    availableAt: agora,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    resultJson: null,
+    errorCode: null,
+    createdAt: agora,
+    updatedAt: agora,
+    completedAt: null,
+  }).onConflictDoNothing().run();
+
+  return mensagem.id;
 }
 
 /** Ator da vez = ordem[atual]. Jogador só age quando a vez é dele. */
