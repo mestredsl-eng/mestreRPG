@@ -1148,8 +1148,10 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
             ? linha.payload as Record<string, unknown> : null;
           if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
           const hashPayload = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+          const { hash: hashLogico, ...baseEvento } = payload;
+          const hashLogicoEsperado = createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex");
           if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
-            || hashPayload !== linha.payloadHash) {
+            || hashLogico !== hashLogicoEsperado || hashPayload !== linha.payloadHash) {
             fail(409, "ledger_de_efeitos_corrompido");
           }
           eventos.push(payload as unknown as EventoEfeitoCombate);
