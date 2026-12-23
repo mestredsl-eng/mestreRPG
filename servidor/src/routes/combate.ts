@@ -36,9 +36,9 @@ import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import {
-  catalogarEfeitosXp, eventoEfeitoXpSchema, eventosExpiracaoEfeitosXp,
+  capturarSnapshotsEfeitosXp, catalogarEfeitosXp, eventoEfeitoXpSchema, eventosExpiracaoEfeitosXp,
   hashEventoEfeitoXp, projetarEfeitosXp,
-  type EfeitoCatalogoXp, type EventoEfeitoXp,
+  type EfeitoCatalogoXp, type EventoEfeitoXp, type LinhaEventoEfeitoXp,
 } from "../lib/xp-efeitos.js";
 import { combinarAcoesXpNormalizadas, criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
 import {
@@ -937,6 +937,19 @@ function eventosEfeitoNaTx(tx: LeitorEfeito, encounterId: string): EventoEfeitoX
   return eventos;
 }
 
+function linhasEfeitoSequenciadasNaTx(tx: LeitorEfeito, encounterId: string): LinhaEventoEfeitoXp[] {
+  return tx.select({
+    sequence: combatEncounterActions.sequence,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encounterId))
+    .orderBy(asc(combatEncounterActions.sequence))
+    .all()
+    .flatMap((linha) => objetoXp(linha.payload)?.tipo === "efeito_evento"
+      ? [{ sequence: linha.sequence, payload: linha.payload }]
+      : []);
+}
+
 function anexarEventoEfeitoNaTx(
   tx: Tx,
   encounterId: string,
@@ -1137,14 +1150,9 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         tx, campaignId, encontroId, participantes, dataComIdentidades, 1, "inicio_encontro",
       );
       const capturaInicialEfeitos = new Date().toISOString();
-      const snapshotInicialEfeitos = {
-        versao: 1,
-        rodada: 1,
-        capturadaEm: capturaInicialEfeitos,
-        ultimaSequencia: -1,
-        eventHash: hashEventoEfeitoXp([]),
-        ativos: [],
-      };
+      const snapshotInicialEfeitos = capturarSnapshotsEfeitosXp(
+        [], 1, [], capturaInicialEfeitos,
+      )[0]!;
       const [row] = tx.insert(combatEncounters).values({
         id: encontroId, campaignId,
         nome: d.nome ?? null, estado: "ativo", rodada: 1,
@@ -1267,17 +1275,17 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
         if (estadoAntes.invalidos.length) fail(409, "historico_efeitos_invalido");
         const expiracoes = eventosExpiracaoEfeitosXp(estadoAntes.ativos, rodada, agora.toISOString());
         for (const evento of expiracoes) anexarEventoEfeitoNaTx(tx, e.id, evento, agora);
-        const eventosDepois = [...eventosAntes, ...expiracoes];
-        const estadoNovaRodada = projetarEfeitosXp(eventosDepois, rodada);
-        if (estadoNovaRodada.invalidos.length) fail(409, "historico_efeitos_invalido");
-
+        const linhasEfeito = linhasEfeitoSequenciadasNaTx(tx, e.id);
+        // Recalcula a nova rodada e preenche retratos históricos ausentes de
+        // encontros legados, sem presumir efeitos antes da primeira gravação.
+        const snapshotsEfeitos = capturarSnapshotsEfeitosXp(
+          linhasEfeito,
+          rodada,
+          Array.isArray(dataAtual.__xpEfeitosRodadas) ? dataAtual.__xpEfeitosRodadas : [],
+          agora.toISOString(),
+        );
         const snapshotsAtuais = Array.isArray(dataAtual.__xpRodadas) ? dataAtual.__xpRodadas : [];
         const snapshotDaRodada = snapshotsAtuais.some((valor) =>
-          objetoXp(valor)?.rodada === rodada,
-        );
-        const snapshotsEfeitos = Array.isArray(dataAtual.__xpEfeitosRodadas)
-          ? dataAtual.__xpEfeitosRodadas : [];
-        const snapshotEfeitoDaRodada = snapshotsEfeitos.some((valor) =>
           objetoXp(valor)?.rodada === rodada,
         );
         dataAtualizada = {
@@ -1291,21 +1299,7 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
               ),
             ],
           }),
-          ...(snapshotEfeitoDaRodada ? {} : {
-            __xpEfeitosRodadas: [
-              ...snapshotsEfeitos,
-              {
-                versao: 1,
-                rodada,
-                capturadaEm: agora.toISOString(),
-                ultimaSequencia: tx.select({ sequence: combatEncounterActions.sequence })
-                  .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, e.id))
-                  .orderBy(desc(combatEncounterActions.sequence)).limit(1).get()?.sequence ?? -1,
-                eventHash: hashEventoEfeitoXp(eventosDepois),
-                ativos: estadoNovaRodada.ativos,
-              },
-            ],
-          }),
+          __xpEfeitosRodadas: snapshotsEfeitos,
         };
       }
       const [row] = tx.update(combatEncounters).set({
@@ -1687,27 +1681,15 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
 
       for (const evento of novas) anexarEventoEfeitoNaTx(tx, encontro.id, evento, agora);
       const eventosAtualizados = eventosEfeitoNaTx(tx, encontro.id);
-      const estadoAtualizado = projetarEfeitosXp(eventosAtualizados, encontro.rodada);
-      if (estadoAtualizado.invalidos.length) fail(409, "historico_efeitos_invalido");
-      const snapshotsEfeitosAtuais = Array.isArray(dados.__xpEfeitosRodadas)
-        ? dados.__xpEfeitosRodadas.map(objetoXp).filter((item): item is Record<string, unknown> => !!item) : [];
-      const snapshotsSemRodadaAtual = snapshotsEfeitosAtuais.filter((item) => item.rodada !== encontro.rodada);
-      const ultimaSequenciaEfeitos = tx.select({ sequence: combatEncounterActions.sequence })
-        .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, encontro.id))
-        .orderBy(desc(combatEncounterActions.sequence)).limit(1).get()?.sequence ?? -1;
+      const snapshotsEfeitos = capturarSnapshotsEfeitosXp(
+        linhasEfeitoSequenciadasNaTx(tx, encontro.id),
+        encontro.rodada,
+        Array.isArray(dados.__xpEfeitosRodadas) ? dados.__xpEfeitosRodadas : [],
+        agora.toISOString(),
+      );
       const dadosAtualizados = {
         ...dados,
-        __xpEfeitosRodadas: [
-          ...snapshotsSemRodadaAtual,
-          {
-            versao: 1,
-            rodada: encontro.rodada,
-            capturadaEm: agora.toISOString(),
-            ultimaSequencia: ultimaSequenciaEfeitos,
-            eventHash: hashEventoEfeitoXp(eventosAtualizados),
-            ativos: estadoAtualizado.ativos,
-          },
-        ].sort((a, b) => Number(a.rodada ?? 0) - Number(b.rodada ?? 0)),
+        __xpEfeitosRodadas: snapshotsEfeitos,
       };
       const [atualizado] = tx.update(combatEncounters).set({ data: dadosAtualizados, updatedAt: agora })
         .where(eq(combatEncounters.id, encontro.id)).returning().all();
