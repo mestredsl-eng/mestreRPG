@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { entradaGeracaoSchema, saidaNarrativaSchema, validarSaidaNarrativa } from "../src/ia-mestra/contratos.js";
 import { ErroProvedorIA, gerarComModelo, lerConfigProvedor } from "../src/ia-mestra/provedor.js";
 import { lerItensSnapshotAcervo, recuperarConhecimentoAcervo } from "../src/ia-mestra/conhecimento.js";
+import { entradaTurnoMestreIASchema, saidaTurnoMestreIASchema, validarSaidaTurnoMestreIA, gerarDecisaoTurnoMestreIA } from "../src/ia-mestra/runtime.js";
 
 const pedido = {
   mode: "enredo",
@@ -309,4 +310,126 @@ test("metadados incompletos usam título para identificar universo e edição se
 
   assert.equal(resultado.livrosCompativeis.length, 1);
   assert.equal(resultado.livrosCompativeis[0]?.titulo, "Vampiro: A Máscara — V20 Livro Básico");
+});
+
+
+const entradaTurnoTeste = {
+  modoOperacional: "mestre_ia" as const,
+  campanha: { id: "cmp-runtime", nome: "Noite Eterna", sistema: "Vampire: The Masquerade", resumo: "Uma disputa entre clãs ameaça a cidade." },
+  sessao: { id: "ses-runtime", numero: 1, nome: "A primeira noite", resumo: "Os personagens chegam à cidade." },
+  mensagemJogador: {
+    id: "msg-runtime", autorId: "usr-jogador", personagemId: "char-jogador",
+    emissor: "Jogador", tipo: "acao" as const,
+    conteudo: "Examino a carta e procuro sinais de falsificação.",
+  },
+  contextoPublico: {
+    estadoNarrativo: "Os personagens estão em um arquivo antigo.",
+    historico: [{ tipo: "sistema" as const, emissor: "Narrador", conteudo: "A chuva cai sobre a cidade." }],
+    personagensJogadores: [{ id: "char-jogador", nome: "Ariadne", jogador: "Jogador" }],
+    npcsDisponiveis: [{ id: "npc-arquivista", nome: "Helena", resumoPublico: "Arquivista que trabalha no prédio." }],
+    referenciasRegras: [{
+      livro: "Vampire V20", sistema: "Vampire: The Masquerade", edicao: "V20",
+      versaoAplicada: 2, tipo: "habilidade", chave: "investigacao",
+      nome: "Investigação", definicao: "Conhecimento aplicado à pesquisa de pistas.",
+    }],
+  },
+};
+
+const saidaTurnoTeste = {
+  mensagensPublicas: [
+    { tipo: "narracao" as const, npcId: null, conteudo: "O papel apresenta uma marca recente perto da assinatura." },
+    { tipo: "dialogo_npc" as const, npcId: "npc-arquivista", conteudo: "Essa carta passou pelas minhas mãos ontem." },
+  ],
+  perguntaAosJogadores: "Você compara a marca com os registros do arquivo?",
+  solicitacoesDeTeste: [{
+    personagemId: "char-jogador",
+    acao: "Identificar a origem da marca no papel.",
+    motivo: "A origem não é evidente pela inspeção inicial.",
+    periciaSugerida: "Investigação",
+    visibilidade: "publica" as const,
+  }],
+  notaPrivadaMestre: "A marca foi feita após o registro original.",
+  resumoContinuidade: "O grupo investiga uma carta com uma marca possivelmente recente.",
+};
+
+test("contrato do runtime separa modo operacional do tipo de geração narrativa", () => {
+  assert.equal(entradaTurnoMestreIASchema.parse(entradaTurnoTeste).modoOperacional, "mestre_ia");
+  assert.equal(entradaTurnoMestreIASchema.safeParse({
+    ...entradaTurnoTeste, modoOperacional: "cena",
+  }).success, false);
+  assert.equal(saidaTurnoMestreIASchema.safeParse(saidaTurnoTeste).success, true);
+});
+
+test("runtime rejeita diálogos de NPCs fora da sessão e testes para PCs não participantes", () => {
+  assert.throws(() => validarSaidaTurnoMestreIA({
+    ...saidaTurnoTeste,
+    mensagensPublicas: [{ tipo: "dialogo_npc", npcId: "npc-fora-da-campanha", conteudo: "Olá." }],
+  }, entradaTurnoTeste), /NPC que não pertence/);
+
+  assert.throws(() => validarSaidaTurnoMestreIA({
+    ...saidaTurnoTeste,
+    solicitacoesDeTeste: [{
+      personagemId: "npc-arquivista", acao: "Atacar", motivo: "Combate",
+      periciaSugerida: null, visibilidade: "publica",
+    }],
+  }, entradaTurnoTeste), /personagem que não pertence/);
+});
+
+test("entrada do runtime rejeita personagem de jogador estranho e IDs duplicados", () => {
+  assert.equal(entradaTurnoMestreIASchema.safeParse({
+    ...entradaTurnoTeste,
+    mensagemJogador: { ...entradaTurnoTeste.mensagemJogador, personagemId: "char-fora" },
+  }).success, false);
+  assert.equal(entradaTurnoMestreIASchema.safeParse({
+    ...entradaTurnoTeste,
+    contextoPublico: {
+      ...entradaTurnoTeste.contextoPublico,
+      npcsDisponiveis: [
+        ...entradaTurnoTeste.contextoPublico.npcsDisponiveis,
+        ...entradaTurnoTeste.contextoPublico.npcsDisponiveis,
+      ],
+    },
+  }).success, false);
+});
+
+test("geração de turno usa Structured Outputs específico sem alterar o contrato legado", async () => {
+  const names = [
+    "IA_MESTRA_HABILITADA", "IA_MESTRA_PERMITIR_ENVIO_EXTERNO",
+    "IA_MESTRA_API_KEY", "IA_MESTRA_MODEL", "IA_MESTRA_BASE_URL",
+    "IA_MESTRA_MAX_TOKENS",
+  ] as const;
+  const previous = new Map(names.map((name) => [name, process.env[name]]));
+  const originalFetch = globalThis.fetch;
+  process.env.IA_MESTRA_HABILITADA = "true";
+  process.env.IA_MESTRA_PERMITIR_ENVIO_EXTERNO = "true";
+  process.env.IA_MESTRA_API_KEY = "fake-runtime-key";
+  process.env.IA_MESTRA_BASE_URL = "https://api.openai.com/v1";
+  process.env.IA_MESTRA_MODEL = "mock-turn-model";
+  process.env.IA_MESTRA_MAX_TOKENS = "1800";
+
+  let requestBody: Record<string, unknown> | null = null;
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return new Response(JSON.stringify({
+      model: "mock-turn-model",
+      choices: [{ message: { content: JSON.stringify(saidaTurnoTeste) }, finish_reason: "stop" }],
+      usage: { prompt_tokens: 77, completion_tokens: 123 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  try {
+    const result = await gerarDecisaoTurnoMestreIA(entradaTurnoTeste);
+    assert.equal(result.model, "mock-turn-model");
+    assert.equal(result.output.mensagensPublicas.length, 2);
+    const format = requestBody?.response_format as { json_schema?: { name?: string; strict?: boolean } };
+    assert.equal(format.json_schema?.name, "ia_mestra_turno");
+    assert.equal(format.json_schema?.strict, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const name of names) {
+      const value = previous.get(name);
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });

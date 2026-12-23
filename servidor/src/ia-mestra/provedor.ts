@@ -80,7 +80,23 @@ export function lerConfigProvedor(env: NodeJS.ProcessEnv = process.env): ConfigP
   const maxTokens = Math.min(4000, Math.max(400, Number(env.IA_MESTRA_MAX_TOKENS) || 1800));
   return { apiKey, baseUrl, model, timeoutMs, maxTokens };
 }
-export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<ResultadoModelo> {
+export interface FormatoJSONEstruturado {
+  name: string;
+  schema: Record<string, unknown>;
+}
+
+const FORMATO_NARRATIVA_PADRAO: FormatoJSONEstruturado = {
+  name: "ia_mestra_narrativa",
+  schema: saidaNarrativaJsonSchema,
+};
+
+export async function gerarComModelo(
+  mensagens: MensagemModelo[],
+  formato: FormatoJSONEstruturado = FORMATO_NARRATIVA_PADRAO,
+): Promise<ResultadoModelo> {
+  if (!/^[a-z][a-z0-9_]{1,63}$/.test(formato.name)) {
+    throw new ErroProvedorIA("nao_configurado", "Nome do contrato estruturado inválido.");
+  }
   const config = lerConfigProvedor();
   if (!config) {
     throw new ErroProvedorIA(
@@ -102,9 +118,9 @@ export async function gerarComModelo(mensagens: MensagemModelo[]): Promise<Resul
         response_format: {
           type: "json_schema",
           json_schema: {
-            name: "ia_mestra_narrativa",
+            name: formato.name,
             strict: true,
-            schema: saidaNarrativaJsonSchema,
+            schema: formato.schema,
           },
         },
       }),
