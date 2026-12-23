@@ -60,6 +60,7 @@ export interface EventoEfeitoAplicado extends EventoEfeitoBase {
   tipo: "efeito_aplicado";
   testId: string;
   encounterId: string;
+  sequenceAplicacao: number;
   sourceActorId: string;
   sourceCharacterId: string;
   targetActorId: string;
@@ -291,6 +292,7 @@ export function reconstruirEfeitosCombate(
         effectId: evento.effectId,
         testId: evento.testId,
         encounterId: evento.encounterId,
+        sequenceAplicacao: evento.sequence,
         sourceActorId: evento.sourceActorId,
         sourceCharacterId: evento.sourceCharacterId,
         targetActorId: evento.targetActorId,
@@ -398,7 +400,7 @@ export function reconstruirEfeitosCombate(
       ...estado,
       duracaoEfetivaRodadas: rodadasEfeito(estado, rodadaReferencia),
     }))
-    .sort((a, b) => a.aplicadoNaRodada - b.aplicadoNaRodada
+    .sort((a, b) => a.sequenceAplicacao - b.sequenceAplicacao
       || a.effectId.localeCompare(b.effectId));
 }
 
