@@ -192,6 +192,9 @@ interface PropostaXpPersistida {
     /** Mapa congelado de ficha para grupo de contas consentidas na criação da proposta. */
     identidadesAntiFarmPorFicha?: Record<string, string>;
     hashIdentidadesAntiFarm?: string;
+    /** Hashes dos titulares históricos das memberships, para detectar transferência de membership após a proposta. */
+    titularesMembershipPorFicha?: Record<string, string>;
+    hashTitularesMembership?: string;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -544,13 +547,18 @@ function participantesComEvidencia(
  * hashes derivados do representante do componente, evitando expor IDs de
  * conta no retrato de XP. Retorna null se faltar membership histórica.
  */
+interface SnapshotIdentidadeAntiFarm {
+  gruposPorFicha: Record<string, string>;
+  titularesPorFicha: Record<string, string>;
+}
+
 function mapearIdentidadesAntiFarm(
   tx: Tx,
   campaignId: string,
   candidatos: Array<{ membershipId: string; metrica: { characterId: string } }>,
-): Record<string, string> | null {
+): SnapshotIdentidadeAntiFarm | null {
   const membershipIds = [...new Set(candidatos.map((candidato) => candidato.membershipId))];
-  if (membershipIds.length === 0) return {};
+  if (membershipIds.length === 0) return { gruposPorFicha: {}, titularesPorFicha: {} };
   const linhasMembership = tx.select({
     id: memberships.id,
     userId: memberships.userId,
@@ -570,18 +578,22 @@ function mapearIdentidadesAntiFarm(
     linhasMembership.map((linha) => linha.userId),
     vinculosAtivos,
   );
-  const grupoPorMembership = new Map(linhasMembership.map((linha) => [
-    linha.id,
-    gruposPorUsuario.get(linha.userId),
-  ]));
-
-  const resultado: Record<string, string> = {};
+  const porMembership = new Map(linhasMembership.map((linha) => [linha.id, linha]));
+  const grupos: Record<string, string> = {};
+  const titulares: Record<string, string> = {};
   for (const candidato of candidatos) {
-    const grupo = grupoPorMembership.get(candidato.membershipId);
-    if (!grupo) return null;
-    resultado[candidato.metrica.characterId] = hashPayload({ identidadeConta: grupo });
+    const membership = porMembership.get(candidato.membershipId);
+    const grupo = membership ? gruposPorUsuario.get(membership.userId) : undefined;
+    if (!membership || !grupo) return null;
+    grupos[candidato.metrica.characterId] = hashPayload({ identidadeConta: grupo });
+    // Não armazena ID de conta em claro na proposta: só o hash estável
+    // necessário para invalidar a aprovação se a membership mudar de dono.
+    titulares[candidato.metrica.characterId] = hashPayload({ titularMembership: membership.userId });
   }
-  return Object.fromEntries(Object.entries(resultado).sort(([a], [b]) => a.localeCompare(b)));
+  return {
+    gruposPorFicha: Object.fromEntries(Object.entries(grupos).sort(([a], [b]) => a.localeCompare(b))),
+    titularesPorFicha: Object.fromEntries(Object.entries(titulares).sort(([a], [b]) => a.localeCompare(b))),
+  };
 }
 
 function sucessosPorCategoriaXp(
@@ -1084,16 +1096,20 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
-    const identidadesAntiFarmPorFicha = mapearIdentidadesAntiFarm(tx, campaignId, candidatos);
-    if (!identidadesAntiFarmPorFicha
-      || Object.keys(identidadesAntiFarmPorFicha).length !== candidatos.length) {
+    const snapshotIdentidadeAntiFarm = mapearIdentidadesAntiFarm(tx, campaignId, candidatos);
+    if (!snapshotIdentidadeAntiFarm
+      || Object.keys(snapshotIdentidadeAntiFarm.gruposPorFicha).length !== candidatos.length
+      || Object.keys(snapshotIdentidadeAntiFarm.titularesPorFicha).length !== candidatos.length) {
       return {
         erro: "Não foi possível congelar a relação membership→conta para aplicar o anti-farm com segurança.",
         codigo: "identidade_antifarm_indisponivel",
         status: 409,
       } as const;
     }
+    const identidadesAntiFarmPorFicha = snapshotIdentidadeAntiFarm.gruposPorFicha;
+    const titularesMembershipPorFicha = snapshotIdentidadeAntiFarm.titularesPorFicha;
     const hashIdentidadesAntiFarm = hashPayload(identidadesAntiFarmPorFicha);
+    const hashTitularesMembership = hashPayload(titularesMembershipPorFicha);
     const idsEsperados = new Set(candidatos.map((p) => p.metrica.characterId));
     const idsRecebidos = new Set(dados.contribuicoes.map((p) => p.characterId));
     if (idsRecebidos.size !== dados.contribuicoes.length
@@ -1180,6 +1196,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         hashEvidenciaCombate,
         identidadesAntiFarmPorFicha,
         hashIdentidadesAntiFarm,
+        titularesMembershipPorFicha,
+        hashTitularesMembership,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
           hash: snapshot.hash,
@@ -1202,6 +1220,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       origemAvaliacao: proposta.avaliacao.origem,
       hashEvidenciaCombate,
       hashIdentidadesAntiFarm,
+      hashTitularesMembership,
       indicadoresAutomaticos,
       acoesObjetivoComSucesso,
     }, agora);
@@ -1464,14 +1483,17 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       participantesDoSnapshot(encontro.participantes),
       evidenciaCombateAtual.participantes,
     );
-    const identidadesAtuais = mapearIdentidadesAntiFarm(tx, campaignId, candidatosIdentidadeAtuais);
-    if (!identidadesAtuais
-      || Object.keys(identidadesAtuais).length !== candidatosIdentidadeAtuais.length) {
+    const snapshotIdentidadeAtual = mapearIdentidadesAntiFarm(tx, campaignId, candidatosIdentidadeAtuais);
+    if (!snapshotIdentidadeAtual
+      || Object.keys(snapshotIdentidadeAtual.gruposPorFicha).length !== candidatosIdentidadeAtuais.length
+      || Object.keys(snapshotIdentidadeAtual.titularesPorFicha).length !== candidatosIdentidadeAtuais.length) {
       return {
         tipo: "falha", status: 409, codigo: "identidade_antifarm_indisponivel",
         erro: "Não foi possível revalidar as contas das memberships; aprovação bloqueada.",
       } as const;
     }
+    const identidadesAtuais = snapshotIdentidadeAtual.gruposPorFicha;
+    const titularesAtuais = snapshotIdentidadeAtual.titularesPorFicha;
 
     let identidadesAntiFarmPorFichaAtivas = identidadesAtuais;
     const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
@@ -1493,7 +1515,24 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           erro: "O retrato congelado de identidade anti-farm perdeu integridade; aprovação bloqueada.",
         } as const;
       }
+      const titularesPersistidos = objeto(proposta.avaliacao.titularesMembershipPorFicha);
+      const idsTitularesEsperados = candidatosIdentidadeAtuais
+        .map((candidato) => candidato.metrica.characterId).sort();
+      if (!titularesPersistidos
+        || Object.keys(titularesPersistidos).sort().join("\u0000") !== idsTitularesEsperados.join("\u0000")
+        || typeof proposta.avaliacao.hashTitularesMembership !== "string"
+        || hashPayload(Object.fromEntries(Object.entries(titularesPersistidos).sort(([a], [b]) => a.localeCompare(b))))
+          !== proposta.avaliacao.hashTitularesMembership
+        || hashPayload(Object.fromEntries(Object.entries(titularesAtuais).sort(([a], [b]) => a.localeCompare(b))))
+          !== proposta.avaliacao.hashTitularesMembership) {
+        return {
+          tipo: "falha", status: 409, codigo: "titular_membership_divergente",
+          erro: "A conta proprietária de uma membership mudou desde a proposta; gere uma nova proposta de XP.",
+        } as const;
+      }
       identidadesAntiFarmPorFichaAtivas = mapaCanonico as Record<string, string>;
+    } else {
+      identidadesAntiFarmPorFichaAtivas = identidadesAtuais;
     }
 
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
