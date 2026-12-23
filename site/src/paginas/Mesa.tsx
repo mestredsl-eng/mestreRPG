@@ -90,7 +90,11 @@ function efeitosAtivosDoEncontro(encontro: EncontroCombateMesa): {
   efeitos: EstadoEfeitoCombate[];
   erro: boolean;
 } {
-  const acoes = encontro.data && Array.isArray(encontro.data.acoes) ? encontro.data.acoes : [];
+  const dataEncontro = encontro.data ?? {};
+  if (dataEncontro.__xpAcoesNormalizadasInvalidas === true) {
+    return { efeitos: [], erro: true };
+  }
+  const acoes = Array.isArray(dataEncontro.acoes) ? dataEncontro.acoes : [];
   const eventos = acoes
     .filter((acao): acao is Record<string, unknown> =>
       !!acao && typeof acao === "object" && !Array.isArray(acao)
