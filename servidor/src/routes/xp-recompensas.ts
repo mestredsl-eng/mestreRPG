@@ -1070,7 +1070,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       desafio: { characterId: desafio.personagem.id, nome: desafio.personagem.name, tier: desafio.tier },
       avaliacao: {
         origem: "automatica_parcial",
-        fatoresRodada: dados.fatoresRodada,
+        fatoresRodada,
         justificativas,
         indicadoresAutomaticos,
         acoesObjetivoComSucesso,
