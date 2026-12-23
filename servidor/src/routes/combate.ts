@@ -1610,8 +1610,12 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           const target = participanteEfeitoPorFicha(participantes, identidades, alvoId!);
           if (!target) fail(422, "alvo_efeito_fora_do_encontro");
           validarIdentidadeEfeitoNaTx(tx, campaignId, target, alvoId!);
-          if (Array.isArray(acao.alvosEfeitoConfirmado) === false
-            || !acao.alvosEfeitoConfirmado.includes(alvoId!)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
+          const alvosAutorizados = d.operacao === "resistir"
+            ? acao.alvosEfeitoResistido
+            : acao.alvosEfeitoConfirmado;
+          if (!Array.isArray(alvosAutorizados) || !alvosAutorizados.includes(alvoId!)) {
+            fail(422, d.operacao === "resistir" ? "alvo_efeito_resistido_na_acao" : "alvo_efeito_nao_confirmado_na_acao");
+          }
           if (d.operacao === "aplicar") {
             if (acao.outcomeMestre !== "acerto" && acao.outcomeMestre !== "acerto_critico") fail(422, "aplicacao_exige_sucesso_d10");
             const existentes = estado.ativos.filter((item) => item.effectKey === efeitoKeyNormalizada && item.targetActorId === target.atorId);
