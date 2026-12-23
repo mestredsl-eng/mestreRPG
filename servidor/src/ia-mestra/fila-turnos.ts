@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
+import type { SaidaTurnoMestreIA } from "./runtime.js";
 
 export class ErroTurnoMestreIAObsoleto extends Error {
   constructor(public readonly codigo: string) {
@@ -15,7 +16,7 @@ export type ResultadoPersistidoTurnoMestreIA = {
   output: {
     mensagensPublicas: { tipo: "narracao" | "dialogo_npc"; npcId: string | null; conteudo: string }[];
     perguntaAosJogadores: string | null;
-    solicitacoesDeTeste: unknown[];
+    solicitacoesDeTeste: SaidaTurnoMestreIA["solicitacoesDeTeste"];
     notaPrivadaMestre: string | null;
     resumoContinuidade: string;
   };
