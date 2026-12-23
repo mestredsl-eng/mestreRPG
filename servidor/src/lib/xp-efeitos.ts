@@ -1,0 +1,267 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+
+/**
+ * Contrato canônico de efeitos por Poder. Os valores são definidos no ruleset
+ * da campanha; o cliente nunca envia magnitude, unidade, duração ou política.
+ * A unidade precisa ser homogênea dentro de cada categoria para que o XP
+ * possa comparar magnitudes sem misturar grandezas incompatíveis.
+ */
+export const definicaoEfeitoXpSchema = z.object({
+  key: z.string().trim().min(1).max(80).regex(/^[a-z0-9_]+$/),
+  categoria: z.enum(["controle", "suporte"]),
+  magnitude: z.number().int().min(1).max(10000),
+  unidade: z.enum(["pontos_hp", "dados_d10", "pontos_atributo", "nivel_condicao"]),
+  duracaoRodadas: z.number().int().min(1).max(1000),
+  politicaAcumulo: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
+  maxStacks: z.number().int().min(1).max(20).default(1),
+}).strict();
+
+export type DefinicaoEfeitoXp = z.infer<typeof definicaoEfeitoXpSchema>;
+
+export interface ElementoEfeitoXp {
+  kind: string;
+  key: string;
+  name: string;
+  definition: unknown;
+}
+
+export interface EfeitoCatalogoXp extends DefinicaoEfeitoXp {
+  efeitoKey: string;
+  poderKey: string;
+  poderNome: string;
+  unidade: DefinicaoEfeitoXp["unidade"];
+}
+
+export function catalogarEfeitosXp(elementos: readonly ElementoEfeitoXp[]): EfeitoCatalogoXp[] {
+  const catalogo: EfeitoCatalogoXp[] = [];
+  const chaves = new Set<string>();
+  const unidadesPorCategoria = new Map<string, string>();
+  for (const elemento of elementos) {
+    if (elemento.kind !== "poder") continue;
+    const definition = elemento.definition && typeof elemento.definition === "object" && !Array.isArray(elemento.definition)
+      ? elemento.definition as Record<string, unknown> : {};
+    if (definition.efeitos === undefined) continue;
+    if (!Array.isArray(definition.efeitos) || definition.efeitos.length > 20) {
+      throw new Error("catalogo_efeitos_ruleset_invalido");
+    }
+    for (const bruto of definition.efeitos) {
+      const parsed = definicaoEfeitoXpSchema.safeParse(bruto);
+      if (!parsed.success) throw new Error("catalogo_efeitos_ruleset_invalido");
+      const efeitoKey = elemento.key + "." + parsed.data.key;
+      if (chaves.has(efeitoKey)) throw new Error("catalogo_efeitos_chave_duplicada");
+      chaves.add(efeitoKey);
+      const unidadeAnterior = unidadesPorCategoria.get(parsed.data.categoria);
+      if (unidadeAnterior && unidadeAnterior !== parsed.data.unidade) {
+        throw new Error("catalogo_efeitos_unidade_incompativel");
+      }
+      unidadesPorCategoria.set(parsed.data.categoria, parsed.data.unidade);
+      catalogo.push({
+        ...parsed.data,
+        efeitoKey,
+        poderKey: elemento.key,
+        poderNome: elemento.name,
+      });
+    }
+  }
+  return catalogo.sort((a, b) => a.efeitoKey.localeCompare(b.efeitoKey));
+}
+
+export const eventoEfeitoXpSchema = z.object({
+  tipo: z.literal("efeito_evento"),
+  evento: z.enum(["aplicado", "renovado", "removido", "expirado", "resistido"]),
+  requestId: z.string().trim().min(8).max(160),
+  effectId: z.string().uuid(),
+  effectKey: z.string().min(1).max(120),
+  poderKey: z.string().min(1).max(80),
+  poderNome: z.string().min(1).max(160),
+  categoria: z.enum(["controle", "suporte"]),
+  magnitude: z.number().int().min(1).max(10000),
+  unidade: z.enum(["pontos_hp", "dados_d10", "pontos_atributo", "nivel_condicao"]),
+  duracaoRodadas: z.number().int().min(1).max(1000),
+  politicaAcumulo: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
+  maxStacks: z.number().int().min(1).max(20),
+  sourceActorId: z.string().min(1).max(300),
+  sourceCharacterId: z.string().min(1).max(200),
+  targetActorId: z.string().min(1).max(300),
+  targetCharacterId: z.string().min(1).max(200),
+  actionRequestId: z.string().min(1).max(160),
+  rodada: z.number().int().min(1).max(1000),
+  expiresAtRoundExclusive: z.number().int().min(2).max(2001),
+  em: z.string().datetime({ offset: true }),
+  motivo: z.string().trim().min(3).max(500),
+}).strict().superRefine((evento, ctx) => {
+  if (evento.expiresAtRoundExclusive <= evento.rodada) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "A expiração precisa ocorrer depois da rodada de aplicação" });
+  }
+  if (evento.evento === "resistido" && evento.expiresAtRoundExclusive <= evento.rodada) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "Evento de resistência deve preservar a duração original do efeito" });
+  }
+});
+
+export type EventoEfeitoXp = z.infer<typeof eventoEfeitoXpSchema>;
+
+export interface EfeitoAtivoXp extends EventoEfeitoXp {
+  evento: "aplicado" | "renovado";
+  inicioRodada: number;
+}
+
+export interface EstadoEfeitosXp {
+  ativos: EfeitoAtivoXp[];
+  invalidos: string[];
+}
+
+function objeto(valor: unknown): Record<string, unknown> | null {
+  return valor && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Record<string, unknown> : null;
+}
+
+/** Reproduz o estado dos efeitos exclusivamente pela ordem append-only. */
+export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: number): EstadoEfeitosXp {
+  if (!Number.isSafeInteger(rodadaAtual) || rodadaAtual < 1) {
+    throw new Error("efeitos_rodada_invalida");
+  }
+  const ativos = new Map<string, EfeitoAtivoXp>();
+  const requests = new Set<string>();
+  const invalidos: string[] = [];
+  for (const bruto of eventos) {
+    const parsed = eventoEfeitoXpSchema.safeParse(bruto);
+    if (!parsed.success) {
+      invalidos.push("evento_efeito_invalido");
+      continue;
+    }
+    const evento = parsed.data;
+    if (requests.has(evento.requestId)) {
+      invalidos.push("evento_efeito_request_duplicado");
+      continue;
+    }
+    requests.add(evento.requestId);
+    const ativo = ativos.get(evento.effectId);
+    if (evento.evento === "aplicado") {
+      if (ativo) { invalidos.push("efeito_ja_ativo"); continue; }
+      ativos.set(evento.effectId, { ...evento, evento: "aplicado", inicioRodada: evento.rodada });
+      continue;
+    }
+    if (evento.evento === "resistido") {
+      if (ativo) invalidos.push("efeito_resistido_ja_ativo");
+      continue;
+    }
+    if (!ativo || ativo.effectKey !== evento.effectKey
+      || ativo.targetActorId !== evento.targetActorId
+      || ativo.sourceActorId !== evento.sourceActorId) {
+      invalidos.push("transicao_efeito_sem_estado_ativo");
+      continue;
+    }
+    if (evento.evento === "renovado") {
+      if (evento.rodada < ativo.rodada || evento.expiresAtRoundExclusive <= ativo.expiresAtRoundExclusive) {
+        invalidos.push("renovacao_efeito_invalida");
+        continue;
+      }
+      ativos.set(evento.effectId, { ...evento, evento: "renovado", inicioRodada: ativo.inicioRodada });
+      continue;
+    }
+    if (evento.evento === "removido" || evento.evento === "expirado") {
+      if (evento.evento === "expirado" && evento.rodada < ativo.expiresAtRoundExclusive) {
+        invalidos.push("expiracao_efeito_antecipada");
+        continue;
+      }
+      ativos.delete(evento.effectId);
+    }
+  }
+  return {
+    ativos: [...ativos.values()]
+      .filter((efeito) => efeito.expiresAtRoundExclusive > rodadaAtual)
+      .sort((a, b) => a.effectId.localeCompare(b.effectId)),
+    invalidos,
+  };
+}
+
+/**
+ * Emite eventos de expiração determinísticos no início de uma rodada.
+ * O requestId é estável por efeito/rodada, tornando o append idempotente.
+ */
+export function eventosExpiracaoEfeitosXp(
+  ativos: readonly EfeitoAtivoXp[],
+  novaRodada: number,
+  em: string,
+): EventoEfeitoXp[] {
+  if (!Number.isSafeInteger(novaRodada) || novaRodada < 1) throw new Error("efeitos_rodada_invalida");
+  const instante = new Date(em);
+  if (!Number.isFinite(instante.getTime()) || instante.toISOString() !== em) throw new Error("efeitos_instante_invalido");
+  return ativos
+    .filter((efeito) => efeito.expiresAtRoundExclusive <= novaRodada)
+    .map((efeito) => eventoEfeitoXpSchema.parse({
+      ...efeito,
+      evento: "expirado",
+      requestId: "efeito-expira:" + efeito.effectId + ":" + novaRodada,
+      rodada: novaRodada,
+      em,
+      motivo: "Duração definida no ruleset encerrada no início da rodada.",
+    }));
+}
+
+/**
+ * Soma magnitude × rodadas efetivamente alcançadas no encontro. Unidades são
+ * homogêneas por categoria (validado no catálogo); resistido nunca pontua.
+ */
+export function resumirContribuicaoEfeitosXp(
+  eventos: readonly unknown[],
+  rodadaFinal: number,
+): Map<string, { controle: number; suporte: number }> {
+  if (!Number.isSafeInteger(rodadaFinal) || rodadaFinal < 1) throw new Error("efeitos_rodada_invalida");
+  const porId = new Map<string, EventoEfeitoXp>();
+  const encerrados = new Map<string, { rodada: number; evento: "removido" | "expirado" }>();
+  const aplicacoes: EventoEfeitoXp[] = [];
+  const seenRequests = new Set<string>();
+  for (const bruto of eventos) {
+    const parsed = eventoEfeitoXpSchema.safeParse(bruto);
+    if (!parsed.success) throw new Error("evento_efeito_invalido");
+    const evento = parsed.data;
+    if (seenRequests.has(evento.requestId)) throw new Error("evento_efeito_request_duplicado");
+    seenRequests.add(evento.requestId);
+    if (evento.evento === "resistido") continue;
+    if (evento.evento === "aplicado") {
+      if (porId.has(evento.effectId)) throw new Error("efeito_ja_ativo");
+      porId.set(evento.effectId, evento);
+      aplicacoes.push(evento);
+    } else if (evento.evento === "renovado") {
+      if (!porId.has(evento.effectId)) throw new Error("transicao_efeito_sem_estado_ativo");
+      porId.set(evento.effectId, evento);
+    } else {
+      if (!porId.has(evento.effectId)) throw new Error("transicao_efeito_sem_estado_ativo");
+      encerrados.set(evento.effectId, { rodada: evento.rodada, evento: evento.evento });
+      porId.delete(evento.effectId);
+    }
+  }
+  const porPersonagem = new Map<string, { controle: number; suporte: number }>();
+  const acumuladoPorChaveRodada = new Map<string, number>();
+  for (const evento of aplicacoes) {
+    const ultimo = porId.get(evento.effectId);
+    const fim = encerrados.get(evento.effectId);
+    const expiresAt = ultimo?.expiresAtRoundExclusive ?? evento.expiresAtRoundExclusive;
+    const fimExclusivo = fim
+      ? (fim.evento === "expirado" ? fim.rodada : fim.rodada + 1)
+      : Math.min(rodadaFinal + 1, expiresAt);
+    const rodadasAtivas = Math.max(0, Math.min(rodadaFinal + 1, fimExclusivo) - evento.rodada);
+    if (rodadasAtivas === 0) continue;
+    const chave = [evento.targetCharacterId, evento.categoria, evento.effectKey].join("|");
+    const valor = evento.magnitude * rodadasAtivas;
+    const anterior = acumuladoPorChaveRodada.get(chave) ?? 0;
+    // Para políticas não acumulativas, refresh/replace nunca duplica XP.
+    acumuladoPorChaveRodada.set(chave,
+      evento.politicaAcumulo === "acumular" ? anterior + valor : Math.max(anterior, valor),
+    );
+  }
+  for (const [chave, valor] of acumuladoPorChaveRodada) {
+    const [characterId, categoria] = chave.split("|");
+    const metrica = porPersonagem.get(characterId!) ?? { controle: 0, suporte: 0 };
+    metrica[categoria as "controle" | "suporte"] += valor;
+    porPersonagem.set(characterId!, metrica);
+  }
+  return porPersonagem;
+}
+
+/** Hash canônico de payload para eventos gravados em combat_encounter_actions. */
+export function hashEventoEfeitoXp(payload: unknown): string {
+  return createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+}
