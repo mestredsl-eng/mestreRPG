@@ -961,6 +961,8 @@ test("encontro de combate vinculado à sessão envia somente resumo público do 
   ).limit(1);
   assert.equal(job?.status, "pendente");
   assert.equal(job?.sessionId, sessionId);
+  db.delete(schema.iaMestreTurnJobs).where(eq(schema.iaMestreTurnJobs.id, job!.id)).run();
+  db.delete(schema.chatMessages).where(eq(schema.chatMessages.id, messageId!)).run();
 
   const semAutonomia = db.transaction((tx) => enfileirarResultadoCombateParaMestreIATx(tx, {
     campaignId: CAMPAIGN,
@@ -1152,6 +1154,15 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
 
   let parar: (() => Promise<void>) | null = null;
   try {
+    // Isola o consumidor deste cenário de jobs pendentes criados por testes anteriores.
+    db.update(schema.iaMestreTurnJobs).set({
+      status: "cancelado",
+      leaseOwner: null,
+      leaseExpiresAt: null,
+      errorCode: "isolamento_de_teste",
+      updatedAt: new Date(),
+    }).where(eq(schema.iaMestreTurnJobs.status, "pendente")).run();
+
     const origem = await registrarChat(io, {
       campaignId: CAMPAIGN,
       sessionId,
