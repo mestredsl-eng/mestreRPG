@@ -4,9 +4,9 @@ import { createHash } from "node:crypto";
  * Snapshot factual da avaliação XP de um encontro.
  *
  * Registra, no início de cada rodada, os seis grupos de dados aprovados
- * pelo Dono. Este módulo NÃO converte esses fatos em multiplicadores:
- * não existe escala/normalização numérica adjudicada para dificuldade e
- * risco. A captura é versionada, imutável e fail-closed.
+ * pelo Dono. A função calcularFatoresAutomaticosXpRodada aplica a fórmula
+ * determinística versionada abaixo aos retratos íntegros; não recebe números
+ * do cliente. A captura é imutável e falha fechada quando faltam fatos essenciais.
  */
 
 export const GRUPOS_AVALIACAO_XP = [
@@ -383,6 +383,10 @@ export function resumirAcoesPersonagemXp(
 /** Incrementada quando a fórmula quantitativa por rodada mudar. */
 export const VERSAO_FORMULA_FATORES_XP = 1 as const;
 
+/** Valor esperado de um d10 justo (1..10), usado para pools/defesa. */
+const VALOR_ESPERADO_D10_XP = 5.5;
+const ORDEM_TIER_XP = { comum: 1, boss: 2, mvp: 3, deus: 4 } as const;
+
 const FATORES_AUTOMATICOS_XP = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
 
 function somaSegura(valores: number[]): number {
@@ -426,7 +430,7 @@ function pontuacaoProgressaoXp(perfil: PerfilPersonagemXpRodada): number {
     .filter((item) => item.regraKind !== "defeito" && item.semantico !== "defeito")
     .reduce((soma, item) => soma + item.valor, 0);
   const geracao = perfil.geracao === null ? 0 : 1 / perfil.geracao;
-  const tier = ({ comum: 1, boss: 2, mvp: 3, deus: 4 } as const)[perfil.tier];
+  const tier = ORDEM_TIER_XP[perfil.tier];
   const valor = estatisticas + geracao + tier;
   if (!Number.isFinite(valor) || valor <= 0) throw new Error("snapshot_xp_progressao_indisponivel");
   return valor;
@@ -446,7 +450,7 @@ function pontuacaoSobrevivenciaXp(perfil: PerfilPersonagemXpRodada, usarHpAtual:
     ...perfil.sobrevivencia.protecaoNatural,
   ]);
   const valor = Math.max(1, hp)
-    + perfil.sobrevivencia.poolEsquiva * 5.5
+    + perfil.sobrevivencia.poolEsquiva * VALOR_ESPERADO_D10_XP
     + protecao;
   if (!Number.isFinite(valor) || valor <= 0) throw new Error("snapshot_xp_sobrevivencia_indisponivel");
   return valor;
@@ -458,7 +462,7 @@ function pontuacaoOfensivaXp(perfil: PerfilPersonagemXpRodada): number {
     .filter((arma) => arma.equipada)
     .reduce((soma, arma) => soma + (arma.danoMaximo ?? 0) * arma.quantidade, 0);
   const poderes = perfil.ofensiva.poderes.reduce((soma, poder) => soma + poder.valor, 0);
-  const valor = pools * 5.5 + armas + poderes;
+  const valor = pools * VALOR_ESPERADO_D10_XP + armas + poderes;
   if (!Number.isFinite(valor) || valor < 0) {
     throw new Error("snapshot_xp_ofensiva_indisponivel");
   }
