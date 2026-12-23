@@ -48,10 +48,14 @@ interface EventoEfeitoBase {
   sequence: number;
   rodada: number;
   effectId: string;
+  /** Hash lógico do pedido; payloadHash externo protege o registro completo. */
+  hash?: string;
+  em?: string;
 }
 
 export interface EventoEfeitoAplicado extends EventoEfeitoBase {
   tipo: "efeito_aplicado";
+  testId: string;
   encounterId: string;
   sourceActorId: string;
   sourceCharacterId: string;
@@ -85,6 +89,7 @@ export interface EventoEfeitoExpirado extends EventoEfeitoBase {
 
 export interface EventoEfeitoResistido extends EventoEfeitoBase {
   tipo: "efeito_resistido";
+  testId: string;
   encounterId: string;
   sourceActorId: string;
   sourceCharacterId: string;
@@ -106,6 +111,7 @@ export type EventoEfeitoCombate =
 
 export interface EstadoEfeitoCombate {
   effectId: string;
+  testId: string;
   encounterId: string;
   sourceActorId: string;
   sourceCharacterId: string;
@@ -232,7 +238,7 @@ export function reconstruirEfeitosCombate(
 
     if (evento.tipo === "efeito_aplicado") {
       if (estados.has(evento.effectId)) falhar("effect_id_duplicado");
-      if (!textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
+      if (!textoValido(evento.testId) || !textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
         || !textoValido(evento.sourceCharacterId) || !textoValido(evento.targetActorId)
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.ruleSetId)
         || !textoValido(evento.ruleSetFingerprint, 128)) {
@@ -262,6 +268,7 @@ export function reconstruirEfeitosCombate(
 
       estados.set(evento.effectId, {
         effectId: evento.effectId,
+        testId: evento.testId,
         encounterId: evento.encounterId,
         sourceActorId: evento.sourceActorId,
         sourceCharacterId: evento.sourceCharacterId,
@@ -286,7 +293,7 @@ export function reconstruirEfeitosCombate(
     if (evento.tipo === "efeito_resistido") {
       if (evento.rodada > rodadaReferencia) falhar("evento_efeito_no_futuro");
       if (estados.has(evento.effectId)) falhar("effect_id_duplicado");
-      if (!textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
+      if (!textoValido(evento.testId) || !textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
         || !textoValido(evento.sourceCharacterId) || !textoValido(evento.targetActorId)
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.effectKey)
         || !textoValido(evento.ruleSetId) || !inteiroPositivo(evento.ruleSetFingerprint)
@@ -296,6 +303,7 @@ export function reconstruirEfeitosCombate(
       }
       estados.set(evento.effectId, {
         effectId: evento.effectId,
+        testId: evento.testId,
         encounterId: evento.encounterId,
         sourceActorId: evento.sourceActorId,
         sourceCharacterId: evento.sourceCharacterId,
