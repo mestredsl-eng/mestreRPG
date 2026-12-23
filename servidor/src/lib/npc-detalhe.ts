@@ -14,6 +14,7 @@
 // lista hardcoded. Conteúdo livre de nível 'relevante' segue a
 // convenção: chaves listadas em CAMPOS_NIVEL_RELEVANTE ficam ocultas
 // em 'comum'.
+import { retirarCainDaProjecao } from "./npc-cain.js";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
@@ -127,7 +128,7 @@ export function npcDetalheJson(
     nivelDetalhe: nivel,
     tier: tierNpcDe(data),
     currentPlaceId: p.currentPlaceId,
-    data: retirarTierNpcDaProjecao(projetarDataNpcPorNivel(data, nivel, camposIds)),
+    data: retirarTierNpcDaProjecao(retirarCainDaProjecao(projetarDataNpcPorNivel(data, nivel, camposIds))),
   };
 }
 
