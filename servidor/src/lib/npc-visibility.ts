@@ -1,3 +1,5 @@
+import { ehCain } from "./npc-cain.js";
+
 export const CHAVE_NPC_VISIVEL = "__npcVisivel";
 
 export function npcFichaVisivel(data: unknown): boolean {
@@ -17,5 +19,6 @@ export function npcFichaVisivel(data: unknown): boolean {
 export function npcExpostoPublicamente(personagem: { isNpc?: boolean | null; status?: string | null; data: unknown }): boolean {
   return personagem.isNpc === true
     && (personagem.status === "aprovada" || personagem.status === "reaberta")
+    && !ehCain(personagem.data)
     && npcFichaVisivel(personagem.data);
 }
