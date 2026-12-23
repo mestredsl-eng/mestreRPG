@@ -15,6 +15,7 @@ import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
+  VERSAO_FORMULA_FATORES_XP,
   combinarAcoesXpNormalizadas,
   validarSnapshotAvaliacaoXpRodada,
   type SnapshotAvaliacaoXpRodada,
@@ -179,6 +180,7 @@ interface PropostaXpPersistida {
   desafio: { characterId: string; nome: string; tier: TierXp };
   avaliacao: {
     origem: "complemento_mestre" | "automatica_parcial";
+    versaoFormulaRodada?: number;
     fatoresRodada: FatorRodadaXp[];
     justificativas: Record<string, string>;
     indicadoresAutomaticos?: Record<string, IndicadoresAutomaticosXp>;
@@ -1084,6 +1086,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       desafio: { characterId: desafio.personagem.id, nome: desafio.personagem.name, tier: desafio.tier },
       avaliacao: {
         origem: "automatica_parcial",
+        versaoFormulaRodada: VERSAO_FORMULA_FATORES_XP,
         fatoresRodada,
         justificativas,
         indicadoresAutomaticos,
