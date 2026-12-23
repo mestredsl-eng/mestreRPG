@@ -1515,6 +1515,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
     // íntegros. Ajustes manuais de parcelas não alteram a base; fatores,
     // indicadores e cálculo persistidos adulterados não podem chegar ao ledger.
+    let identidadesAntiFarmPorFichaAtivasParaRateio: Record<string, string> = {};
     if (proposta.avaliacao.origem === "automatica_parcial") {
       const configuracaoAtual = configuracaoXpRecompensaSchema.safeParse(estadoConfig.configuracao);
       if (!configuracaoAtual.success
@@ -1557,6 +1558,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         } as const;
       }
       const identidadesAntiFarmPorFichaAtivas = snapshotIdentidadeAtual.gruposPorFicha;
+      identidadesAntiFarmPorFichaAtivasParaRateio = identidadesAntiFarmPorFichaAtivas;
       const titularesAtuais = snapshotIdentidadeAtual.titularesPorFicha;
       const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
       const titularesPersistidos = objeto(proposta.avaliacao.titularesMembershipPorFicha);
@@ -1646,7 +1648,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       return { tipo: "falha", status: 409, erro: "Rateio ajustado inválido ou com mais de uma ficha por jogador" } as const;
     }
 
-    const gruposRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivas[parcela.characterId]);
+    const gruposRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivasParaRateio[parcela.characterId]);
     if (gruposRateados.some((grupo) => typeof grupo !== "string" || !grupo)
       || new Set(gruposRateados).size !== gruposRateados.length) {
       return {
