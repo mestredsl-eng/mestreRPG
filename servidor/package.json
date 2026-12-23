@@ -24,7 +24,8 @@
     "db:verify-generate": "node scripts/validar-geracao-migrations.mjs",
     "test:db-migrations": "node --test testes/migrations-integrity.test.mjs testes/drizzle-snapshot-bridge.test.mjs",
     "test:ia-mestra": "tsx --test testes/ia-mestra.test.ts testes/ia-mestra-http.test.ts",
-    "test:ia-mestra-provedor-real": "tsx scripts/testar-provedor-ia-mestra.ts"
+    "test:ia-mestra-provedor-real": "tsx scripts/testar-provedor-ia-mestra.ts",
+    "test:ia-mestra-fila": "tsx --test testes/ia-mestra-http.test.ts"
   },
   "dependencies": {
     "better-sqlite3": "12.9.0",

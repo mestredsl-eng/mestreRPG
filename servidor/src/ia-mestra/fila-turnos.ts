@@ -1,0 +1,236 @@
+import { and, asc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { getDb } from "../db/index.js";
+import { iaMestreSessionConfigs, iaMestreTurnJobs } from "../db/schema.js";
+
+export type StatusJobTurnoMestreIA = "pendente" | "processando" | "concluido" | "falhou" | "cancelado";
+export type ResultadoPersistidoTurnoMestreIA = {
+  output: {
+    mensagensPublicas: { tipo: "narracao" | "dialogo_npc"; npcId: string | null; conteudo: string }[];
+    perguntaAosJogadores: string | null;
+    solicitacoesDeTeste: unknown[];
+    notaPrivadaMestre: string | null;
+    resumoContinuidade: string;
+  };
+  identificadores?: {
+    personagemIdPorAlias?: Record<string, string>;
+    npcIdPorAlias?: Record<string, string>;
+  };
+  model?: string;
+  promptTokens?: number | null;
+  completionTokens?: number | null;
+};
+export type JobTurnoMestreIA = typeof iaMestreTurnJobs.$inferSelect;
+
+const db = getDb();
+
+function normalizarAgora(value?: Date): Date {
+  const now = value ?? new Date();
+  if (!Number.isFinite(now.getTime())) throw new TypeError("Data inválida para a fila da IA Mestra.");
+  return now;
+}
+
+/**
+ * Claim serial por sessão. A transação SQLite é curta e nunca contém I/O
+ * externo. Jobs anteriores em backoff bloqueiam os posteriores da mesma sessão.
+ */
+export function reivindicarProximoTurnoMestreIA(input: {
+  workerId: string;
+  agora?: Date;
+  leaseMs: number;
+}): JobTurnoMestreIA | null {
+  const workerId = input.workerId.trim();
+  if (!workerId || workerId.length > 120) throw new TypeError("workerId inválido.");
+  const agora = normalizarAgora(input.agora);
+  const leaseMs = Math.min(5 * 60_000, Math.max(5_000, Math.trunc(input.leaseMs)));
+  return db.transaction((tx) => {
+    const candidatos = tx.select().from(iaMestreTurnJobs).where(and(
+      lte(iaMestreTurnJobs.availableAt, agora),
+      or(
+        eq(iaMestreTurnJobs.status, "pendente"),
+        and(
+          eq(iaMestreTurnJobs.status, "processando"),
+          or(isNull(iaMestreTurnJobs.leaseExpiresAt), lte(iaMestreTurnJobs.leaseExpiresAt, agora)),
+        ),
+      ),
+    )).orderBy(asc(iaMestreTurnJobs.createdAt), asc(iaMestreTurnJobs.id)).all();
+
+    for (const candidate of candidatos) {
+      const config = tx.select({ status: iaMestreSessionConfigs.status })
+        .from(iaMestreSessionConfigs)
+        .where(eq(iaMestreSessionConfigs.sessionId, candidate.sessionId))
+        .get();
+      if (!config || config.status !== "ativa") {
+        tx.update(iaMestreTurnJobs).set({
+          status: "cancelado",
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          errorCode: "autonomia_inativa",
+          updatedAt: agora,
+        }).where(and(
+          eq(iaMestreTurnJobs.id, candidate.id),
+          inArray(iaMestreTurnJobs.status, ["pendente", "processando"]),
+        )).run();
+        continue;
+      }
+
+      const anteriores = tx.select({
+        id: iaMestreTurnJobs.id,
+        createdAt: iaMestreTurnJobs.createdAt,
+      }).from(iaMestreTurnJobs).where(and(
+        eq(iaMestreTurnJobs.sessionId, candidate.sessionId),
+        inArray(iaMestreTurnJobs.status, ["pendente", "processando"]),
+      )).orderBy(asc(iaMestreTurnJobs.createdAt), asc(iaMestreTurnJobs.id)).all();
+      if (anteriores[0]?.id !== candidate.id) continue;
+
+      const changed = tx.update(iaMestreTurnJobs).set({
+        status: "processando",
+        attemptCount: candidate.attemptCount + 1,
+        leaseOwner: workerId,
+        leaseExpiresAt: new Date(agora.getTime() + leaseMs),
+        updatedAt: agora,
+      }).where(and(
+        eq(iaMestreTurnJobs.id, candidate.id),
+        or(
+          eq(iaMestreTurnJobs.status, "pendente"),
+          and(
+            eq(iaMestreTurnJobs.status, "processando"),
+            or(isNull(iaMestreTurnJobs.leaseExpiresAt), lte(iaMestreTurnJobs.leaseExpiresAt, agora)),
+          ),
+        ),
+      )).run();
+      if (changed.changes !== 1) continue;
+      return tx.select().from(iaMestreTurnJobs).where(eq(iaMestreTurnJobs.id, candidate.id)).get() ?? null;
+    }
+    return null;
+  });
+}
+
+/** Renova somente um lease ainda pertencente ao worker atual. */
+export function renovarLeaseTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  agora?: Date;
+  leaseMs: number;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const leaseMs = Math.min(5 * 60_000, Math.max(5_000, Math.trunc(input.leaseMs)));
+  const changed = db.update(iaMestreTurnJobs).set({
+    leaseExpiresAt: new Date(agora.getTime() + leaseMs),
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+  )).run();
+  return changed.changes === 1;
+}
+
+/**
+ * Persiste a decisão antes de publicar. Se o lease expirou ou foi reivindicado
+ * por outro worker, a gravação é recusada; o próximo worker reutiliza resultJson.
+ */
+export function persistirSaidaTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  resultado: ResultadoPersistidoTurnoMestreIA;
+  agora?: Date;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const changed = db.update(iaMestreTurnJobs).set({
+    resultJson: input.resultado,
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+    isNull(iaMestreTurnJobs.resultJson),
+  )).run();
+  return changed.changes === 1;
+}
+
+export function concluirTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  agora?: Date;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const changed = db.update(iaMestreTurnJobs).set({
+    status: "concluido",
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    errorCode: null,
+    completedAt: agora,
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+    // Não finalizar antes da decisão ser durável.
+    // O resultado nulo é reservado somente a cancelamentos/falhas.
+  )).run();
+  return changed.changes === 1;
+}
+
+export function adiarTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  codigo: string;
+  agora?: Date;
+  atrasoMs: number;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const atrasoMs = Math.min(15 * 60_000, Math.max(1_000, Math.trunc(input.atrasoMs)));
+  const changed = db.update(iaMestreTurnJobs).set({
+    status: "pendente",
+    availableAt: new Date(agora.getTime() + atrasoMs),
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    errorCode: input.codigo.slice(0, 80),
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+  )).run();
+  return changed.changes === 1;
+}
+
+export function falharTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  codigo: string;
+  agora?: Date;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const changed = db.update(iaMestreTurnJobs).set({
+    status: "falhou",
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    errorCode: input.codigo.slice(0, 80),
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+  )).run();
+  return changed.changes === 1;
+}
+
+export function cancelarJobsPendentesMestreIA(sessionId: string, agora = new Date()): number {
+  const changed = db.update(iaMestreTurnJobs).set({
+    status: "cancelado",
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    errorCode: "autonomia_encerrada",
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.sessionId, sessionId),
+    inArray(iaMestreTurnJobs.status, ["pendente", "processando"]),
+  )).run();
+  return changed.changes;
+}
