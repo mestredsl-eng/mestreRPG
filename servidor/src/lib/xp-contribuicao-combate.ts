@@ -598,7 +598,8 @@ export function resumirContribuicaoCombate(
       && acao?.estado === "decidida" && categoriaAcaoLivreValida
       && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
       && texto(acao?.justificativaMestre) === descricaoAcaoLivre
-      && acao?.impactoTaticoConfirmado === true
+      && (acao?.impactoTaticoConfirmado === undefined || typeof acao.impactoTaticoConfirmado === "boolean")
+      && (acao?.momentoCriticoConfirmado !== true || acao.impactoTaticoConfirmado === true)
       && resultadoObjetivoValido
       && momentoCriticoValido;
     const alvosEfeitoBrutos = acao?.alvosEfeitoConfirmado;
@@ -675,6 +676,12 @@ export function resumirContribuicaoCombate(
       continue;
     }
     acoesPorId.set(requestId, hash);
+
+    if (tipo === "acao_livre" && acao?.impactoTaticoConfirmado !== true) {
+      // Eventos legados sem confirmação explícita permanecem no histórico,
+      // mas não pontuam: o registro antigo não prova impacto tático real.
+      continue;
+    }
 
     const metrica = adicionarMapa(metricas, characterId, participante, characterId);
     const rodadaValida = rodada as number;
