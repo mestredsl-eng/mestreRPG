@@ -41,7 +41,7 @@ export function reivindicarProximoTurnoMestreIA(input: {
   const workerId = input.workerId.trim();
   if (!workerId || workerId.length > 120) throw new TypeError("workerId inválido.");
   const agora = normalizarAgora(input.agora);
-  const leaseMs = Math.min(5 * 60_000, Math.max(5_000, Math.trunc(input.leaseMs)));
+  const leaseMs = Math.min(5 * 60_000, Math.max(1_000, Math.trunc(input.leaseMs)));
   return db.transaction((tx) => {
     const candidatos = tx.select().from(iaMestreTurnJobs).where(and(
       lte(iaMestreTurnJobs.availableAt, agora),
@@ -114,7 +114,7 @@ export function renovarLeaseTurnoMestreIA(input: {
   leaseMs: number;
 }): boolean {
   const agora = normalizarAgora(input.agora);
-  const leaseMs = Math.min(5 * 60_000, Math.max(5_000, Math.trunc(input.leaseMs)));
+  const leaseMs = Math.min(5 * 60_000, Math.max(1_000, Math.trunc(input.leaseMs)));
   const changed = db.update(iaMestreTurnJobs).set({
     leaseExpiresAt: new Date(agora.getTime() + leaseMs),
     updatedAt: agora,
@@ -210,6 +210,28 @@ export function falharTurnoMestreIA(input: {
   const agora = normalizarAgora(input.agora);
   const changed = db.update(iaMestreTurnJobs).set({
     status: "falhou",
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    errorCode: input.codigo.slice(0, 80),
+    updatedAt: agora,
+  }).where(and(
+    eq(iaMestreTurnJobs.id, input.jobId),
+    eq(iaMestreTurnJobs.status, "processando"),
+    eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+    gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+  )).run();
+  return changed.changes === 1;
+}
+
+export function cancelarTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  codigo: string;
+  agora?: Date;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const changed = db.update(iaMestreTurnJobs).set({
+    status: "cancelado",
     leaseOwner: null,
     leaseExpiresAt: null,
     errorCode: input.codigo.slice(0, 80),
