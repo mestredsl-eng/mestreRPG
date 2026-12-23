@@ -239,7 +239,7 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
                     </label>
                     <label className="linha">
                       <input type="checkbox" checked={consentimentoContextoReservado} onChange={(event) => setConsentimentoContextoReservado(event.target.checked)} />
-                      Também autorizo o uso das anotações privadas do Mestre desta campanha como contexto reservado da IA nesta sessão.
+                      Também autorizo o uso das minhas anotações do Mestre (privadas ou compartilhadas com Mestres) como contexto reservado da IA nesta sessão. Anotações pertencentes a outros Mestres não serão enviadas pelo meu consentimento.
                     </label>
                     <p className="meta">O contexto reservado é opcional, não é publicado no chat e pode conter segredos de campanha. O sistema bloqueia correspondências literais conhecidas, mas não consegue garantir a detecção de toda paráfrase semântica; revise a condução e as notas privadas.</p>
                     <button type="button" disabled={operandoAutonomia || carregandoAutonomia || !consentimentoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("ativar")}>
