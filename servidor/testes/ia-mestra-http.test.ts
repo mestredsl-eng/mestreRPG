@@ -716,8 +716,10 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
   };
   const fetchOriginal = globalThis.fetch;
   let chamadasModelo = 0;
-  globalThis.fetch = (async (_input: RequestInfo | URL, _init?: RequestInit) => {
+  const corposModelo: Record<string, unknown>[] = [];
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     chamadasModelo += 1;
+    corposModelo.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
     return new Response(JSON.stringify({
       model: "mock-e2e-narrative-model",
       choices: [{
@@ -770,6 +772,35 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.equal(mensagensDb.filter((item) => item.authorId === null).length, 2,
       "narração e pergunta devem ser persistidas no chat existente");
     assert.equal(mensagensDb.some((item) => item.content.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR")), false);
+
+    // O turno seguinte deve receber apenas o resumo público já persistido.
+    const segundaOrigemId = "00000000-0000-4000-8000-000000000098";
+    const segundaOrigem = await registrarChat(io, {
+      campaignId: CAMPAIGN,
+      sessionId,
+      authorId: PLAYER,
+      kind: "texto",
+      content: "Pergunto à testemunha de onde veio a fotografia.",
+      visibility: "publica",
+      clientId: segundaOrigemId,
+    });
+    assert.equal(segundaOrigem?.id, segundaOrigemId);
+
+    const segundoPrazo = Date.now() + 15_000;
+    let segundoJob: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    while (Date.now() < segundoPrazo) {
+      segundoJob = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, segundaOrigemId)).get();
+      if (segundoJob?.status === "concluido" || segundoJob?.status === "falhou" || segundoJob?.status === "cancelado") break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+    assert.equal(segundoJob?.status, "concluido", "o segundo turno deve ser processado após o primeiro");
+    assert.equal(chamadasModelo, 2, "cada mensagem pública elegível gera um turno");
+    const segundaRequisicao = JSON.stringify(corposModelo[1]);
+    assert.ok(segundaRequisicao.includes(respostaModelo.resumoContinuidade),
+      "o contexto do segundo turno deve carregar o resumo público do primeiro");
+    assert.equal(segundaRequisicao.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR"), false,
+      "a continuidade não pode transportar a nota privada do Mestre");
   } finally {
     if (parar) await parar();
     globalThis.fetch = fetchOriginal;
