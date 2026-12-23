@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   campaigns, sessions, chatMessages, memberships, characters, notes,
@@ -254,7 +254,6 @@ export async function montarContextoPublicoTurnoMestreIA(
       .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
       .where(and(
         inArray(sheetVersions.id, versoesDeFicha),
-        isNotNull(sheetVersions.publishedAt),
         or(isNull(sheetTemplates.campaignId), eq(sheetTemplates.campaignId, campaignId)),
       ))
     : [];
