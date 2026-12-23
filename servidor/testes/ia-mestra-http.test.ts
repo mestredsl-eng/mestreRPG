@@ -440,6 +440,22 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     assert.equal(job.sessionId, SESSION);
     assert.equal(job.status, "pendente");
 
+    const paused = await request("POST", base + "/autonomia/" + SESSION, { acao: "pausar" });
+    assert.equal(paused.status, 200);
+    const pausedClaim = filaTurnos.reivindicarProximoTurnoMestreIA({
+      workerId: "worker-paused",
+      agora: new Date("2026-12-22T23:00:00.000Z"),
+      leaseMs: 1_000,
+    });
+    assert.equal(pausedClaim, null, "pausar bloqueia novos claims sem apagar o evento pendente");
+    const [stillPending] = await db.select().from(schema.iaMestreTurnJobs).where(
+      eq(schema.iaMestreTurnJobs.id, job.id),
+    ).limit(1);
+    assert.equal(stillPending.status, "pendente");
+
+    const resumed = await request("POST", base + "/autonomia/" + SESSION, { acao: "retomar" });
+    assert.equal(resumed.status, 200);
+
     const agora = new Date("2026-12-22T23:00:00.000Z");
     const primeiroLease = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-a",
@@ -455,6 +471,11 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
       leaseMs: 1_000,
     });
     assert.equal(segundoWorker, null, "a mesma sessão não pode ter dois leases ativos");
+    assert.equal(filaTurnos.concluirTurnoMestreIA({
+      jobId: job.id,
+      workerId: "worker-a",
+      agora: new Date(agora.getTime() + 150),
+    }), false, "um turno sem resultado persistido não pode ser concluído");
 
     const resultadoPersistido = {
       output: { mensagensPublicas: [{ tipo: "narracao", npcId: null, conteudo: "A resposta estável." }] },
