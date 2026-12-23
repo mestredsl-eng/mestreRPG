@@ -864,7 +864,20 @@ export const definicaoElementoSchema = z.object({
     duracaoMaximaRodadas: z.number().int().min(1).max(100),
     politicaEmpilhamento: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
     modificadorD10: z.enum(["bonus_dados", "penalidade_dados"]).optional(),
-  }).strict().optional()),
+  }).strict().superRefine((efeito, ctx) => {
+    if (!efeito.modificadorD10) return;
+    const categoriaValida = efeito.modificadorD10 === "bonus_dados"
+      ? efeito.categoria === "buff"
+      : efeito.categoria === "debuff";
+    const magnitudesValidas = efeito.magnitudesPermitidas.every((valor) =>
+      Number.isSafeInteger(valor) && valor > 0);
+    if (efeito.unidade !== "dados" || !categoriaValida || !magnitudesValidas) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Modificador D10 exige unidade dados, buff/bonus ou debuff/penalidade e magnitudes inteiras positivas.",
+      });
+    }
+  }).optional()),
   // Ausente significa regra legada: o Poder pode ser usado narrativamente.
   exigeTeste: z.boolean().optional(),
   disponivel: z.boolean().default(true),
