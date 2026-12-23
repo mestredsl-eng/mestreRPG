@@ -2294,7 +2294,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao"; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; alvosEfeitoResistido?: string[]; resultadoObjetivo?: "avanco" | "conclusao"; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       const outcomeDecisao = payload.outcome;
@@ -2336,6 +2336,31 @@ function socket_handlers(
         return;
       }
       const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
+      const alvosEfeitoResistidoBrutos: unknown = payload.alvosEfeitoResistido;
+      if (alvosEfeitoResistidoBrutos !== undefined && (
+        !Array.isArray(alvosEfeitoResistidoBrutos)
+        || alvosEfeitoResistidoBrutos.length > 20
+        || alvosEfeitoResistidoBrutos.some((id) => typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 100)
+        || new Set(alvosEfeitoResistidoBrutos).size !== alvosEfeitoResistidoBrutos.length
+      )) {
+        cb?.({ ok: false, erro: "A lista de alvos que resistiram deve conter até 20 personagens distintos e válidos" });
+        return;
+      }
+      const alvosEfeitoResistido = (alvosEfeitoResistidoBrutos ?? []) as string[];
+      if (alvosEfeitoConfirmado.length && alvosEfeitoResistido.length) {
+        cb?.({ ok: false, erro: "A mesma decisão não pode registrar alvos afetados e alvos que resistiram simultaneamente" });
+        return;
+      }
+      const outcomeSucesso = payload.outcome === "acerto" || payload.outcome === "acerto_critico";
+      if (alvosEfeitoConfirmado.length && !outcomeSucesso) {
+        cb?.({ ok: false, erro: "Alvos afetados exigem sucesso D10; em falha registre resistência" });
+        return;
+      }
+      if (alvosEfeitoResistido.length && outcomeSucesso) {
+        cb?.({ ok: false, erro: "Alvos que resistiram exigem falha D10" });
+        return;
+      }
+      const alvosEfeitoParaValidar = alvosEfeitoConfirmado.length ? alvosEfeitoConfirmado : alvosEfeitoResistido;
       const resultadoObjetivo = payload.resultadoObjetivo;
       const momentoCriticoBruto: unknown = payload.momentoCriticoConfirmado;
       if (momentoCriticoBruto !== undefined && typeof momentoCriticoBruto !== "boolean") {
@@ -2354,8 +2379,8 @@ function socket_handlers(
         cb?.({ ok: false, erro: "Justifique o avanço ou a conclusão do objetivo" });
         return;
       }
-      if (alvosEfeitoConfirmado.length > 0 && !notaDecisao) {
-        cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados pelo efeito" });
+      if (alvosEfeitoParaValidar.length > 0 && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados ou que resistiram ao efeito" });
         return;
       }
       if (teste.outcomeSugerido && teste.outcomeSugerido !== payload.outcome && !notaDecisao) {
@@ -2404,11 +2429,12 @@ function socket_handlers(
                 acaoXp.categoria !== "objetivo"
                 || !["acerto", "acerto_critico"].includes(outcomeDecisao)
               )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
-              if (alvosEfeitoConfirmado.length > 0) {
+              if (alvosEfeitoParaValidar.length > 0) {
                 const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
                 if (!["controle", "suporte"].includes(categoria)
-                  || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
-                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
+                  || (alvosEfeitoConfirmado.length > 0 && !["acerto", "acerto_critico"].includes(outcomeDecisao))
+                  || (alvosEfeitoResistido.length > 0 && !["erro", "erro_critico"].includes(outcomeDecisao))) {
+                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_resultado_compativel");
                 }
                 const ids = tx.select({
                   id: characters.id,
@@ -2416,9 +2442,9 @@ function socket_handlers(
                   isNpc: characters.isNpc,
                 }).from(characters).where(and(
                   eq(characters.campaignId, encontroXp.campaignId),
-                  inArray(characters.id, alvosEfeitoConfirmado),
+                  inArray(characters.id, alvosEfeitoParaValidar),
                 )).all();
-                if (ids.length !== alvosEfeitoConfirmado.length) {
+                if (ids.length !== alvosEfeitoParaValidar.length) {
                   throw new Error("alvo_efeito_fora_da_campanha");
                 }
                 const participantesSnapshot = Array.isArray(encontroXp.participantes)
@@ -2451,6 +2477,7 @@ function socket_handlers(
                 ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                ...(alvosEfeitoResistido.length > 0 ? { alvosEfeitoResistido } : {}),
                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
                 ...(momentoCriticoBruto === true ? { momentoCriticoConfirmado: true } : {}),
               };
@@ -2485,7 +2512,7 @@ function socket_handlers(
             tx.update(combatEncounters).set({
               data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
             }).where(eq(combatEncounters.id, encontroXp.id)).run();
-          } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
+          } else if (alvosEfeitoParaValidar.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
             throw new Error("evidencia_exige_acao_vinculada_ao_encontro");
           }
           return { changes: resultadoUpdate.changes };
