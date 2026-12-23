@@ -15,7 +15,7 @@ import {
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
-  combatEncounters, combatEncounterResolutions, combatEncounterActions, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
+  combatEncounters, combatEncounterResolutions, combatEncounterActions, combatEncounterEffectEvents, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
 } from "../db/schema.js";
 
@@ -61,6 +61,7 @@ export interface EstadoCampanha {
   combatEncounters?: (typeof combatEncounters.$inferSelect)[];
   combatEncounterResolutions?: (typeof combatEncounterResolutions.$inferSelect)[];
   combatEncounterActions?: (typeof combatEncounterActions.$inferSelect)[];
+  combatEncounterEffectEvents?: (typeof combatEncounterEffectEvents.$inferSelect)[];
   // SOC-1: facções ocultas — preservadas na exportação/restauração com
   // ACL e escopo de campanha; replay não duplica estado.
   factions: (typeof factions.$inferSelect)[];
@@ -119,6 +120,16 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
       .orderBy(asc(combatEncounterActions.encounterId), asc(combatEncounterActions.sequence)));
   }
   acoesCombateExportadas.sort((a, b) =>
+    a.encounterId.localeCompare(b.encounterId) || a.sequence - b.sequence,
+  );
+  const efeitosCombateExportados: (typeof combatEncounterEffectEvents.$inferSelect)[] = [];
+  for (let inicio = 0; inicio < idsEncontrosCombate.length; inicio += 900) {
+    const lote = idsEncontrosCombate.slice(inicio, inicio + 900);
+    efeitosCombateExportados.push(...await db.select().from(combatEncounterEffectEvents)
+      .where(inArray(combatEncounterEffectEvents.encounterId, lote))
+      .orderBy(asc(combatEncounterEffectEvents.encounterId), asc(combatEncounterEffectEvents.sequence)));
+  }
+  efeitosCombateExportados.sort((a, b) =>
     a.encounterId.localeCompare(b.encounterId) || a.sequence - b.sequence,
   );
 
@@ -185,6 +196,7 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     combatEncounters: encontrosCombate,
     combatEncounterResolutions: resolucoesCombateExportadas,
     combatEncounterActions: acoesCombateExportadas,
+    combatEncounterEffectEvents: efeitosCombateExportados,
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
