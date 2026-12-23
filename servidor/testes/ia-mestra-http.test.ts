@@ -447,7 +447,7 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     assert.equal(paused.status, 200);
     const pausedClaim = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-paused",
-      agora: new Date("2026-12-22T23:00:00.000Z"),
+      agora: new Date(),
       leaseMs: 15_000,
     });
     assert.equal(pausedClaim, null, "pausar bloqueia novos claims sem apagar o evento pendente");
