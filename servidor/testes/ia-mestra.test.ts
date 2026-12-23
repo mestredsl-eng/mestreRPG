@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { entradaGeracaoSchema, saidaNarrativaSchema, validarSaidaNarrativa } from "../src/ia-mestra/contratos.js";
 import { ErroProvedorIA, gerarComModelo, lerConfigProvedor } from "../src/ia-mestra/provedor.js";
+import { lerItensSnapshotAcervo, recuperarConhecimentoAcervo } from "../src/ia-mestra/conhecimento.js";
 
 const pedido = {
   mode: "enredo",
@@ -222,4 +223,67 @@ test("provedor rejeita HTTP externo", () => {
     IA_MESTRA_MODEL: "modelo",
     IA_MESTRA_BASE_URL: "http://example.com/v1",
   }));
+});
+
+
+test("recuperação do Acervo usa apenas livros aplicados da mesma edição e prioriza itens relevantes", () => {
+  const resultado = recuperarConhecimentoAcervo([
+    {
+      titulo: "Vampiro V20 - Livro Básico",
+      sistema: "Vampiro: A Máscara",
+      edicao: "V20",
+      versaoAplicada: 4,
+      snapshot: [
+        { kind: "disciplina", key: "auspicios", name: "Auspícios", category: "Disciplinas", definition: { niveis: ["Sentidos Aguçados", "Percepção da Aura"] }, ordem: 2 },
+        { kind: "cla", key: "brujah", name: "Brujah", category: "Clãs", definition: { disciplinas: ["Potência", "Rapidez", "Presença"] }, ordem: 1 },
+      ],
+    },
+    {
+      titulo: "Vampiro V5 - Livro Básico",
+      sistema: "Vampiro: A Máscara",
+      edicao: "V5",
+      versaoAplicada: 2,
+      snapshot: [{ kind: "disciplina", key: "fome", name: "Fome", definition: { regra: "V5" } }],
+    },
+    {
+      titulo: "Lobisomem W20",
+      sistema: "Werewolf: The Apocalypse",
+      edicao: "W20",
+      versaoAplicada: 1,
+      snapshot: [{ kind: "renome", key: "gloria", name: "Glória", definition: {} }],
+    },
+  ], "vampire_the_masquerade", "V20", "Quero uma cena envolvendo Brujah e suas disciplinas.");
+
+  assert.equal(resultado.livrosCompativeis.length, 1);
+  assert.equal(resultado.livrosCompativeis[0]?.versaoAplicada, 4);
+  assert.equal(resultado.totalItensDisponiveis, 2);
+  assert.equal(resultado.itens[0]?.chave, "brujah");
+  assert.equal(resultado.itens.every((item) => item.edicao === "V20"), true);
+});
+
+test("recuperação lê snapshots legados e formato 2 sem misturar edições", () => {
+  const legacy = lerItensSnapshotAcervo([
+    { kind: "disciplina", key: "dominate", name: "Dominação", definition: { exemplo: "V20" } },
+  ]);
+  const v2 = lerItensSnapshotAcervo({
+    formato: 2,
+    itens: [{ kind: "regra_combate", key: "iniciativa", name: "Iniciativa", definition: { ordem: "destreza" } }],
+    decisoes: {},
+  });
+
+  assert.equal(legacy.length, 1);
+  assert.equal(v2.length, 1);
+  assert.equal(v2[0]?.kind, "regra_combate");
+
+  const resultado = recuperarConhecimentoAcervo([
+    {
+      titulo: "Vampire V20",
+      sistema: "Vampire: The Masquerade",
+      edicao: "V20 / 20th Anniversary",
+      versaoAplicada: 1,
+      snapshot: legacy,
+    },
+  ], "vampire_the_masquerade", "V5", "Dominação");
+  assert.equal(resultado.livrosCompativeis.length, 0);
+  assert.equal(resultado.itens.length, 0);
 });

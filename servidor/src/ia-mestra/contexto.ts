@@ -2,9 +2,10 @@ import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   campaigns, sessions, chatMessages, ruleSets, ruleDefinitions,
-  characters, npcMemoria, iaNarrativeItems,
+  characters, npcMemoria, iaNarrativeItems, campaignRuleBooks, ruleBooks,
 } from "../db/schema.js";
 import type { EntradaGeracao } from "./contratos.js";
+import { recuperarConhecimentoAcervo } from "./conhecimento.js";
 
 const db = getDb();
 
@@ -116,6 +117,26 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
     eq(ruleSets.isActive, true),
   )).limit(1))[0] ?? null;
 
+  // O contexto da IA usa os snapshots dos livros realmente aplicados à campanha,
+  // não o conteúdo global atual do Acervo. Isso preserva a versão que o Mestre aplicou.
+  const vinculosAcervo = input.mode === "npc" ? [] : await db.select({
+    titulo: ruleBooks.titulo,
+    sistema: ruleBooks.sistema,
+    edicao: ruleBooks.edicao,
+    versaoAplicada: campaignRuleBooks.appliedVersion,
+    snapshot: campaignRuleBooks.snapshot,
+  }).from(campaignRuleBooks)
+    .innerJoin(ruleBooks, eq(campaignRuleBooks.bookId, ruleBooks.id))
+    .where(eq(campaignRuleBooks.campaignId, campaignId));
+
+  const conhecimentoAcervo = recuperarConhecimentoAcervo(
+    vinculosAcervo,
+    input.universe,
+    input.edition,
+    input.prompt,
+    { limiteItens: 24, limiteCaracteres: 5200 },
+  );
+
   const definitions = activeRules
     ? await db.select({
       kind: ruleDefinitions.kind,
@@ -182,6 +203,7 @@ export async function montarContextoMestre(campaignId: string, userId: string, i
     conjuntoRegras: activeRules ? {
       nome: activeRules.name, versao: activeRules.version, definicoes: regrasCompactas,
     } : null,
+    conhecimentoAcervoAplicado: conhecimentoAcervo,
     mensagensPermitidas: mensagensCompactas,
     memoriaNarrativaAprovada: memoriasCompactas,
     politicaDePrivacidade: {
