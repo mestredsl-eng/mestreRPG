@@ -45,7 +45,6 @@ let server: ReturnType<typeof createServer>;
 let baseUrl = "";
 const originalFetch = globalThis.fetch;
 let registrarChat: typeof import("../src/sockets/mesa.js").registrarChat;
-let SocketIOServer: typeof import("socket.io").Server;
 let filaTurnos: typeof import("../src/ia-mestra/fila-turnos.js");
 
 const narrativeOutput = {
@@ -90,7 +89,6 @@ async function bootstrap() {
   router = (await import("../src/routes/ia-mestra.js")).iaMestraRouter;
   filaTurnos = await import("../src/ia-mestra/fila-turnos.js");
   registrarChat = (await import("../src/sockets/mesa.js")).registrarChat;
-  SocketIOServer = (await import("socket.io")).Server;
   hashToken = (await import("../src/lib/password.js")).hashToken;
 }
 
@@ -401,7 +399,12 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
   });
   assert.equal(activated.status, 200, await activated.text());
 
-  const io = new SocketIOServer({ serveClient: false });
+  const eventosEmitidos: unknown[] = [];
+  const io = {
+    to: (_sala: string) => ({
+      emit: (_evento: string, payload: unknown) => { eventosEmitidos.push(payload); },
+    }),
+  } as unknown as import("socket.io").Server;
   const sourceMessageId = "00000000-0000-4000-8000-000000000091";
   const chat = {
     campaignId: CAMPAIGN,
@@ -591,7 +594,7 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     });
     assert.equal(reativacao.status, 409, "autonomia encerrada não pode ser reativada na mesma sessão");
   } finally {
-    await new Promise<void>((resolveClose) => io.close(() => resolveClose()));
+    assert.ok(eventosEmitidos.length > 0, "o transporte falso deve observar a emissão pública de chat");
   }
 });
 
