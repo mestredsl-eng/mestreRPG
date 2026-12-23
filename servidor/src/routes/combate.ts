@@ -1203,7 +1203,9 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       });
       return { encontro: row };
     });
-    res.json(out);
+    res.json({
+      encontro: encontroPublico(out.encontro, true),
+    });
   } catch (e) {
     const s = (e as { status?: number }).status;
     if (s === 404 || s === 409) return erro(res, s, (e as Error).message);
