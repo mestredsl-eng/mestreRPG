@@ -25,6 +25,8 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   const [sessoes, setSessoes] = useState<Sessao[]>([]);
   const [autonomia, setAutonomia] = useState<IAMestraAutonomiaConfig | null>(null);
   const [consentimentoAutonomia, setConsentimentoAutonomia] = useState(false);
+  const [consentimentoContextoReservado, setConsentimentoContextoReservado] = useState(false);
+  const [notasPrivadas, setNotasPrivadas] = useState<{ turnoId: string; nota: string; criadaEm: string | null }[]>([]);
   const [carregandoAutonomia, setCarregandoAutonomia] = useState(false);
   const [operandoAutonomia, setOperandoAutonomia] = useState(false);
   const [erroAutonomia, setErroAutonomia] = useState<string | null>(null);
@@ -92,6 +94,17 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
   }, [campaignId, sessionId]);
   useEffect(() => { void carregarAutonomia(); }, [carregarAutonomia]);
 
+  const carregarNotasPrivadas = useCallback(async () => {
+    if (!sessionId) { setNotasPrivadas([]); return; }
+    try {
+      const resposta = await api.iaMestraListarNotasPrivadas(campaignId, sessionId);
+      setNotasPrivadas(resposta.notasPrivadas);
+    } catch {
+      setNotasPrivadas([]);
+    }
+  }, [campaignId, sessionId]);
+  useEffect(() => { void carregarNotasPrivadas(); }, [carregarNotasPrivadas]);
+
   const executarAutonomia = async (acao: "ativar" | "pausar" | "retomar" | "encerrar") => {
     if (!sessionId || operandoAutonomia) return;
     if (acao === "ativar" && !consentimentoAutonomia) return;
@@ -100,11 +113,17 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
     setNotice(null);
     try {
       const dados = acao === "ativar"
-        ? { acao, universo: universe, edicao: edition, consentimentoEnvioExterno: true as const }
+        ? {
+            acao, universo: universe, edicao: edition,
+            consentimentoEnvioExterno: true as const,
+            consentimentoContextoReservado,
+          }
         : { acao };
       await api.iaMestraAtualizarAutonomia(campaignId, sessionId, dados);
       setConsentimentoAutonomia(false);
+      setConsentimentoContextoReservado(false);
       await carregarAutonomia();
+      await carregarNotasPrivadas();
       await carregarSessoes();
       setNotice(
         acao === "ativar" ? "Mestre IA ativado para esta sessão. Somente mensagens públicas de jogadores ativos entram na fila."
@@ -216,10 +235,26 @@ export default function IAMestra({ campaignId, campaignSystem }: { campaignId: s
                       <input type="checkbox" checked={consentimentoAutonomia} onChange={(event) => setConsentimentoAutonomia(event.target.checked)} />
                       Autorizo explicitamente o envio das mensagens públicas e do contexto permitido desta sessão ao provedor de IA configurado.
                     </label>
+                    <label className="linha">
+                      <input type="checkbox" checked={consentimentoContextoReservado} onChange={(event) => setConsentimentoContextoReservado(event.target.checked)} />
+                      Também autorizo o uso das anotações privadas do Mestre desta campanha como contexto reservado da IA nesta sessão.
+                    </label>
+                    <p className="meta">O contexto reservado é opcional, não é publicado no chat e pode conter segredos de campanha. O sistema bloqueia correspondências literais conhecidas, mas não consegue garantir a detecção de toda paráfrase semântica; revise a condução e as notas privadas.</p>
                     <button type="button" disabled={operandoAutonomia || carregandoAutonomia || !consentimentoAutonomia || sessaoSelecionada?.status !== "ativa"} onClick={() => void executarAutonomia("ativar")}>
                       {operandoAutonomia ? "Ativando..." : "Ativar Mestre IA nesta sessão"}
                     </button>
                   </>}
+            </div>}
+            {autonomia?.reservedContextEnabled && <p className="meta">Contexto reservado do Mestre habilitado nesta sessão. A autorização foi registrada separadamente do consentimento externo.</p>}
+            {notasPrivadas.length > 0 && <div>
+              <h4>Notas privadas produzidas pelo Mestre IA</h4>
+              <p className="meta">Visíveis somente a Mestres ativos. Nunca são publicadas para jogadores.</p>
+              <ul>{notasPrivadas.map((item) => (
+                <li key={item.turnoId}>
+                  <p>{item.nota}</p>
+                  <span className="meta">{item.criadaEm ? new Date(item.criadaEm).toLocaleString("pt-BR") : "Turno concluído"}</span>
+                </li>
+              ))}</ul>
             </div>}
           </>
         )}
