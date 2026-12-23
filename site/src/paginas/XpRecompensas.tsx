@@ -361,7 +361,7 @@ export default function XpRecompensas({ campaignId }: Props) {
         <p className="meta">A configuração é própria desta campanha e versionada. Quando ainda não existe configuração, o formulário recebe uma calibração inicial sugerida; nada é gravado até o Mestre revisar e clicar em “Salvar configuração”.</p>
         <form onSubmit={salvarConfiguracao}>
           <h3>Pesos dos critérios</h3>
-          <p className="meta">Calibração inicial sugerida: quantidade 20%, impacto tático 35%, objetivos 20%, momento crítico 10% e resultado coletivo 15%. As cinco dimensões são comparadas na escala 0–10; quantidade, impacto, objetivos e momentos críticos são normalizados automaticamente em relação ao maior valor observado no encontro. Bases: Boss 100, MVP 150 e DEUS 250 XP. Dificuldade e risco começam neutros (1,0). Revise os valores antes de salvar; todos podem ser alterados por campanha.</p>
+          <p className="meta">Calibração inicial sugerida: quantidade 16%, impacto tático 28%, objetivos 16%, momento crítico 8%, Controle 10%, Suporte 10% e resultado coletivo 12%. As sete dimensões são comparadas na escala 0–10; quantidade, impacto, objetivos, momentos críticos, alvos de Controle e alvos de Suporte são normalizados automaticamente em relação ao maior valor observado no encontro. Bases: Boss 100, MVP 150 e DEUS 250 XP. Dificuldade e risco começam neutros (1,0). Revise os valores antes de salvar; todos podem ser alterados por campanha.</p>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12 }}>
             {CRITERIOS.map((criterio) => (
               <label key={criterio.id}>
@@ -552,7 +552,7 @@ export default function XpRecompensas({ campaignId }: Props) {
               )}
               <p><strong>Total atual:</strong> {moedaXp(total)} · média dificuldade {proposta.calculo.mediaDificuldade.toFixed(2)} · média risco {proposta.calculo.mediaRisco.toFixed(2)}</p>
               {proposta.avaliacao.origem === "automatica_parcial" ? (
-                <p className="meta">Avaliação parcialmente automática: quantidade, impacto tático, objetivos e contagem de momentos críticos vêm de evidências do combate; resultado coletivo e dificuldade/risco continuam sob avaliação do Mestre. A proposta não altera saldo até aprovação.</p>
+                <p className="meta">Avaliação parcialmente automática: quantidade, impacto tático, objetivos, momentos críticos e alvos confirmados de Controle/Suporte vêm de evidências do combate; resultado coletivo e dificuldade/risco continuam sob avaliação do Mestre. A proposta não altera saldo até aprovação.</p>
               ) : (
                 <p className="meta">Avaliação histórica registrada como complemento do Mestre. A proposta não altera saldo até aprovação.</p>
               )}
@@ -564,8 +564,8 @@ export default function XpRecompensas({ campaignId }: Props) {
                     <div key={p.characterId}>
                       <strong>{p.characterId}</strong>
                       <p className="meta">Pontuação calculada: {original?.pontuacao.toFixed(3) ?? "ajustada pelo Mestre"}</p>
-                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} HP de impacto · {automaticos.objetivos === undefined ? "objetivos sem indicador automático (proposta histórica)" : automaticos.objetivos + " evento(s) de objetivo confirmado(s)"} · {automaticos.momentoCritico === undefined ? "momentos críticos sem indicador automático (proposta histórica)" : automaticos.momentoCritico + " momento(s) crítico(s) confirmado(s)"}.</p>}
-                      {original && <p className="meta">Critérios usados no rateio: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
+                      {automaticos && <p className="meta">Evidência automática: {automaticos.quantidade} ação(ões) · {automaticos.impactoTatico} HP de impacto · {automaticos.objetivos === undefined ? "objetivos sem indicador automático (proposta histórica)" : automaticos.objetivos + " evento(s) de objetivo confirmado(s)"} · {automaticos.momentoCritico === undefined ? "momentos críticos sem indicador automático (proposta histórica)" : automaticos.momentoCritico + " momento(s) crítico(s) confirmado(s)"} · {automaticos.controle === undefined ? "Controle sem indicador automático (proposta histórica)" : automaticos.controle + " alvo(s) de Controle confirmado(s)"} · {automaticos.suporte === undefined ? "Suporte sem indicador automático (proposta histórica)" : automaticos.suporte + " alvo(s) de Suporte confirmado(s)"}.</p>}
+                      {original && <p className="meta">Critérios usados no rateio: objetivos {original.valores.objetivos} · momento crítico {original.valores.momentoCritico} · Controle {original.valores.controle ?? "não disponível na proposta histórica"} · Suporte {original.valores.suporte ?? "não disponível na proposta histórica"} · resultado coletivo {original.valores.resultadoColetivo}.</p>}
                       {proposta.status === "pendente" && item.evidenciaVerificavel ? (
                         <label>XP para esta ficha
                           <input type="number" min="1" step="1"
