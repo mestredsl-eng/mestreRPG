@@ -181,6 +181,47 @@ export type ParticipanteEntradaCombate =
   | { tipo: "jogador"; membershipId: string; characterId?: string }
   | { tipo: "npc"; characterId: string };
 
+export interface EfeitoCatalogoCombate {
+  efeitoKey: string;
+  poderKey: string;
+  poderNome: string;
+  key: string;
+  categoria: "controle" | "suporte";
+  magnitude: number;
+  unidade: "pontos_hp" | "dados_d10" | "pontos_atributo" | "nivel_condicao";
+  duracaoRodadas: number;
+  politicaAcumulo: "acumular" | "substituir" | "renovar" | "rejeitar";
+  maxStacks: number;
+}
+export interface EfeitoAtivoCombate extends EfeitoCatalogoCombate {
+  tipo: "efeito_evento";
+  evento: "aplicado" | "renovado";
+  requestId: string;
+  effectId: string;
+  effectKey: string;
+  sourceActorId: string;
+  sourceCharacterId: string;
+  targetActorId: string;
+  targetCharacterId: string;
+  actionRequestId: string;
+  rodada: number;
+  expiresAtRoundExclusive: number;
+  inicioRodada: number;
+  em: string;
+  motivo: string;
+}
+export interface EfeitosEncontroCombate {
+  encontroId: string;
+  rodada: number;
+  catalogo: EfeitoCatalogoCombate[];
+  ativos: EfeitoAtivoCombate[];
+}
+export type OperacaoEfeitoCombate =
+  | { operacao: "aplicar"; requestId: string; actionRequestId: string; efeitoKey: string; targetCharacterId: string; motivo: string }
+  | { operacao: "renovar"; requestId: string; actionRequestId: string; effectId: string; motivo: string }
+  | { operacao: "resistir"; requestId: string; actionRequestId: string; efeitoKey: string; targetCharacterId: string; motivo: string }
+  | { operacao: "remover"; requestId: string; effectId: string; motivo: string };
+
 export interface EncontroCombateMesa {
   id: string;
   nome: string | null;
@@ -886,6 +927,12 @@ export const api = {
   // Sessões / mesa (Etapa 7)
   listarEncontrosCombate: (cid: string) =>
     requisicao<{ encontros: EncontroCombateMesa[] }>(`/campaigns/${cid}/encontros`),
+  listarEfeitosEncontroCombate: (cid: string, encontroId: string) =>
+    requisicao<EfeitosEncontroCombate>(`/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/efeitos`),
+  registrarEfeitoEncontroCombate: (cid: string, encontroId: string, dados: OperacaoEfeitoCombate) =>
+    requisicao<{ ok: boolean; replay: boolean; eventos: unknown[]; ativos: EfeitoAtivoCombate[] }>(
+      `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/efeitos`,
+      { method: "POST", body: JSON.stringify(dados) }),
   criarEncontroCombate: (cid: string, dados: {
     nome?: string; local?: string; dados?: number;
     participantes: ParticipanteEntradaCombate[];
