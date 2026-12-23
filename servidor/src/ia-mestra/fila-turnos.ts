@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { iaMestreSessionConfigs, iaMestreTurnJobs } from "../db/schema.js";
 
@@ -59,12 +59,12 @@ export function reivindicarProximoTurnoMestreIA(input: {
         .from(iaMestreSessionConfigs)
         .where(eq(iaMestreSessionConfigs.sessionId, candidate.sessionId))
         .get();
-      if (!config || config.status !== "ativa") {
+      if (!config || config.status === "encerrada") {
         tx.update(iaMestreTurnJobs).set({
           status: "cancelado",
           leaseOwner: null,
           leaseExpiresAt: null,
-          errorCode: "autonomia_inativa",
+          errorCode: "autonomia_encerrada",
           updatedAt: agora,
         }).where(and(
           eq(iaMestreTurnJobs.id, candidate.id),
@@ -72,6 +72,7 @@ export function reivindicarProximoTurnoMestreIA(input: {
         )).run();
         continue;
       }
+      if (config.status !== "ativa") continue;
 
       const anteriores = tx.select({
         id: iaMestreTurnJobs.id,
@@ -168,6 +169,7 @@ export function concluirTurnoMestreIA(input: {
     eq(iaMestreTurnJobs.status, "processando"),
     eq(iaMestreTurnJobs.leaseOwner, input.workerId),
     gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+    isNotNull(iaMestreTurnJobs.resultJson),
     // Não finalizar antes da decisão ser durável.
     // O resultado nulo é reservado somente a cancelamentos/falhas.
   )).run();

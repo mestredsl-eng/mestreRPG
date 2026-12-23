@@ -146,14 +146,16 @@ iaMestraRouter.post("/autonomia/:sessionId", requirePapelAuth("mestre"), async (
         if (!campanha) return { status: 404 as const, erro: "campanha_nao_encontrada" };
         try { validarConfiguracaoMestreIA(campanha.system, { universo: acao.universo, edicao: acao.edicao }); }
         catch { return { status: 409 as const, erro: "universo_edicao_incompativeis" }; }
-        const valores = {
+        const valoresAtualizacao = {
           campaignId: req.params.campaignId, status: "ativa",
           universe: acao.universo, edition: acao.edicao,
           externalConsentAt: now, externalConsentBy: req.usuario!.id, updatedAt: now,
-          ...(!atual ? { createdAt: now } : {}),
         };
-        tx.insert(iaMestreSessionConfigs).values({ sessionId: sessao.id, ...valores })
-          .onConflictDoUpdate({ target: iaMestreSessionConfigs.sessionId, set: valores }).run();
+        tx.insert(iaMestreSessionConfigs).values({
+          sessionId: sessao.id, ...valoresAtualizacao, createdAt: atual?.createdAt ?? now,
+        }).onConflictDoUpdate({
+          target: iaMestreSessionConfigs.sessionId, set: valoresAtualizacao,
+        }).run();
         return { status: 200 as const, estado: "ativa" as const };
       }
 
