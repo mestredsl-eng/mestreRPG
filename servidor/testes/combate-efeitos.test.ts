@@ -202,6 +202,7 @@ test("magnitude, unidade, categoria e duração precisam respeitar a definição
   }), /magnitude_efeito_fora_do_ruleset/);
   assert.throws(() => validarParametrosAplicacaoEfeito({
     definicao: d, effectKey: d.key, categoria: d.categoria,
+    categoriaAcao: "controle",
     unidade: "pontos", magnitude: 2, duracaoRodadas: 2,
   }), /unidade_efeito_divergente/);
   assert.throws(() => validarParametrosAplicacaoEfeito({
