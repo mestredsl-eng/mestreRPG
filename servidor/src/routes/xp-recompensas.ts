@@ -939,12 +939,12 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/propostas", requirePapel("m
 });
 
 /**
- * As ações de Cura, Controle, Suporte, Objetivo e Interação vinculadas ao
- * encontro têm tentativas, categoria, recursos e resultado final persistidos.
- * A cura efetiva é medida pelo HP realmente aplicado. Ainda não existe uma
- * fonte canônica para a magnitude dos efeitos não-HP, nem escala numérica
- * adjudicada para converter os snapshots de combate em dificuldade/risco;
- * esses complementos permanecem explícitos e justificados pelo Mestre.
+ * A proposta usa evidências canônicas de combate e snapshots imutáveis.
+ * Dificuldade/risco são derivados por rodada pela fórmula versionada; a
+ * aprovação recalcula fatores, indicadores e cálculo original antes do ledger.
+ * Cura mede HP realmente aplicado; Controle/Suporte contam alvos confirmados.
+ * Intensidade e duração dos efeitos não-HP continuam sem evento canônico de
+ * aplicação/expiração e, portanto, não são presumidas pelo cálculo.
  */
 xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("mestre"), (req, res) => {
   const parsed = proporSchema.safeParse(req.body);
