@@ -13,6 +13,15 @@ import {
 
 const MESTRE_ID = "usr-xp-mestre";
 const JOGADOR_ID = "usr-xp-jogador";
+const JOGADOR_B_ID = "usr-xp-jogador-b";
+const MEM_JOGADOR_B = "mem-xp-jogador-b";
+const PERSONAGEM_JOGADOR_C = "char-xp-jogador-c";
+const ATOR_ANTI_FARM_A = atorIdJogador(MEM_JOGADOR, PERSONAGEM_JOGADOR);
+const ATOR_ANTI_FARM_B = atorIdJogador(MEM_JOGADOR_B, PERSONAGEM_JOGADOR_C);
+const NPC_BOSS_ANTI_FARM_ATIVO = "npc-xp-boss-antifarm-ativo";
+const NPC_BOSS_ANTI_FARM_REVOGADO = "npc-xp-boss-antifarm-revogado";
+const ENCONTRO_ANTI_FARM_ATIVO = "enc-xp-antifarm-ativo";
+const ENCONTRO_ANTI_FARM_REVOGADO = "enc-xp-antifarm-revogado";
 const CAMPANHA_ID = "cmp-xp-http";
 const MEM_MESTRE = "mem-xp-mestre";
 const MEM_JOGADOR = "mem-xp-jogador";
@@ -29,6 +38,7 @@ const ENCONTRO_DUPLICADO_ID = "enc-xp-duplicado-http";
 const ENCONTRO_REJEICAO_ID = "enc-xp-rejeicao-http";
 const TOKEN_MESTRE = "token-xp-mestre-secreto";
 const TOKEN_JOGADOR = "token-xp-jogador-secreto";
+const TOKEN_JOGADOR_B = "token-xp-jogador-b-secreto";
 
 let db!: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema!: typeof import("../src/db/schema.js");
@@ -201,6 +211,37 @@ function snapshotXpMultifichasDoEncontro() {
   });
 }
 
+function snapshotXpDoEncontroAntiFarm(npcId: string) {
+  return criarSnapshotAvaliacaoXpRodada({
+    rodada: 1,
+    capturadaEm: "2026-12-20T10:00:00.000Z",
+    origem: "inicio_encontro",
+    participantes: [
+      perfilSnapshotXp({
+        atorId: ATOR_ANTI_FARM_A,
+        characterId: PERSONAGEM_JOGADOR,
+        nome: "Conta vinculada A",
+        tipo: "jogador",
+        tier: "comum",
+      }),
+      perfilSnapshotXp({
+        atorId: ATOR_ANTI_FARM_B,
+        characterId: PERSONAGEM_JOGADOR_C,
+        nome: "Conta vinculada B",
+        tipo: "jogador",
+        tier: "comum",
+      }),
+      perfilSnapshotXp({
+        atorId: "npc:" + npcId,
+        characterId: npcId,
+        nome: "Boss Anti-farm",
+        tipo: "npc",
+        tier: "boss",
+      }),
+    ],
+  });
+}
+
 function resolucaoMultificha(input: {
   atorId: string;
   characterId: string;
@@ -271,6 +312,7 @@ before(async () => {
   const { hashToken } = await import("../src/lib/password.js");
   const tokenHashMestre = await hashToken(TOKEN_MESTRE);
   const tokenHashJogador = await hashToken(TOKEN_JOGADOR);
+  const tokenHashJogadorB = await hashToken(TOKEN_JOGADOR_B);
   const agora = new Date();
 
   db.insert(schema.users).values([
@@ -281,6 +323,10 @@ before(async () => {
     {
       id: JOGADOR_ID, username: "jogador-xp-http", email: "jogador-xp@example.test",
       displayName: "Jogador XP", passwordHash: "hash", createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: JOGADOR_B_ID, username: "jogador-xp-http-b", email: "jogador-xp-b@example.test",
+      displayName: "Jogador XP B", passwordHash: "hash", createdAt: agora, updatedAt: agora,
     },
   ]).run();
 
@@ -301,6 +347,10 @@ before(async () => {
       id: MEM_JOGADOR, campaignId: CAMPANHA_ID, userId: JOGADOR_ID, role: "jogador",
       status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
     },
+    {
+      id: MEM_JOGADOR_B, campaignId: CAMPANHA_ID, userId: JOGADOR_B_ID, role: "jogador",
+      status: "ativo", permissions: {}, createdAt: agora, updatedAt: agora,
+    },
   ]).run();
 
   db.insert(schema.authSessions).values([
@@ -310,6 +360,10 @@ before(async () => {
     },
     {
       id: "sess-xp-jogador", userId: JOGADOR_ID, tokenHash: tokenHashJogador,
+      expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
+    },
+    {
+      id: "sess-xp-jogador-b", userId: JOGADOR_B_ID, tokenHash: tokenHashJogadorB,
       expiresAt: new Date(Date.now() + 60 * 60_000), createdAt: agora,
     },
   ]).run();
@@ -340,6 +394,18 @@ before(async () => {
       createdAt: agora, updatedAt: new Date(agora.getTime() + 1),
     },
     {
+      id: PERSONAGEM_JOGADOR_C, campaignId: CAMPANHA_ID, membershipId: MEM_JOGADOR_B,
+      name: "Personagem Jogador C", status: "aprovada", isNpc: false,
+      data: {
+        __pontos: {
+          bonus: 0,
+          historico: [],
+          selo: { em: "2026-12-20T10:00:00.000Z", autorId: MESTRE_ID, autorNome: "Mestre XP" },
+        },
+      },
+      createdAt: agora, updatedAt: new Date(agora.getTime() + 2),
+    },
+    {
       id: NPC_BOSS, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
       name: "Boss Teste", status: "aprovada", isNpc: true,
       data: {
@@ -365,6 +431,24 @@ before(async () => {
         __morte: [{ em: "2026-12-20T10:21:00.000Z", causa: "Derrotado no cenário multifichas", revertidaEm: null }],
       },
       createdAt: new Date(agora.getTime() + 2), updatedAt: new Date(agora.getTime() + 2),
+    },
+    {
+      id: NPC_BOSS_ANTI_FARM_ATIVO, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Boss Anti-farm ativo", status: "aprovada", isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado no encontro anti-farm", revertidaEm: null }],
+      },
+      createdAt: new Date(agora.getTime() + 3), updatedAt: new Date(agora.getTime() + 3),
+    },
+    {
+      id: NPC_BOSS_ANTI_FARM_REVOGADO, campaignId: CAMPANHA_ID, membershipId: MEM_MESTRE,
+      name: "Boss Anti-farm após revogação", status: "aprovada", isNpc: true,
+      data: {
+        __npcTier: "boss",
+        __morte: [{ em: "2026-12-20T10:30:00.000Z", causa: "Derrotado após revogação", revertidaEm: null }],
+      },
+      createdAt: new Date(agora.getTime() + 4), updatedAt: new Date(agora.getTime() + 4),
     },
   ]).run();
 
@@ -452,7 +536,9 @@ before(async () => {
   const { xpRecompensasRouter } = await import("../src/routes/xp-recompensas.js");
   const app = express();
   app.use(express.json({ limit: "1mb" }));
+  const { accountIdentityRouter } = await import("../src/routes/account-links.js");
   app.use("/api/campaigns", xpRecompensasRouter);
+  app.use("/api/account-links", accountIdentityRouter);
   servidor = createServer(app);
   await new Promise<void>((resolve) => servidor.listen(0, "127.0.0.1", resolve));
   baseUrl = "http://127.0.0.1:" + (servidor.address() as AddressInfo).port;
@@ -1945,4 +2031,171 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       linha.encounterId === id && linha.requestId === "teste-acao-normalizada-restore-0001"),
     "exportação precisa preservar decisões D10 append-only");
   });
+
+  it("integra vínculo consentido à proposta XP, congela o grupo e aplica revogação só às propostas novas", async () => {
+    const baseXp = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
+    const configResp = await requisicao("PUT", baseXp + "/config", configuracao);
+    assert.equal(configResp.status, 200, await configResp.clone().text());
+
+    const linkId = "link-xp-antifarm-consentido";
+    const agora = new Date("2026-12-20T09:00:00.000Z");
+    db.insert(schema.accountIdentityLinks).values({
+      id: linkId,
+      userAId: JOGADOR_ID,
+      userBId: JOGADOR_B_ID,
+      invitedByUserId: JOGADOR_ID,
+      recipientUserId: JOGADOR_B_ID,
+      tokenHash: "sha256-test-token-antifarm-xp",
+      status: "ativo",
+      expiresAt: new Date("2026-12-21T09:00:00.000Z"),
+      acceptedAt: agora,
+      revokedAt: null,
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+
+    const criarEncontro = (encontroId: string, bossId: string, sufixo: string) => {
+      const emAtaque = "2026-12-20T10:30:00.000Z";
+      const ataque = {
+        ...resolucao,
+        requestId: "atk-antifarm-" + sufixo,
+        hash: "hash-atk-antifarm-" + sufixo,
+        atacante: {
+          atorId: ATOR_ANTI_FARM_A,
+          nome: "Personagem da conta A",
+          characterId: PERSONAGEM_JOGADOR,
+        },
+        alvo: {
+          atorId: "npc:" + bossId,
+          nome: "Boss Anti-farm",
+          characterId: bossId,
+        },
+        em: emAtaque,
+        danoHp: { antes: 30, depois: 0, morte: true, morteEm: emAtaque },
+      };
+      const movimentoA = {
+        ...movimento,
+        requestId: "movimento:" + encontroId + ":" + ATOR_ANTI_FARM_A + ":1",
+        hash: "hash-movimento-antifarm-a-" + sufixo,
+        atorId: ATOR_ANTI_FARM_A,
+        characterId: PERSONAGEM_JOGADOR,
+      };
+      const movimentoB = {
+        ...movimento,
+        requestId: "movimento:" + encontroId + ":" + ATOR_ANTI_FARM_B + ":1",
+        hash: "hash-movimento-antifarm-b-" + sufixo,
+        atorId: ATOR_ANTI_FARM_B,
+        characterId: PERSONAGEM_JOGADOR_C,
+      };
+      db.insert(schema.combatEncounters).values({
+        id: encontroId,
+        campaignId: CAMPANHA_ID,
+        nome: "Encontro anti-farm " + sufixo,
+        estado: "encerrado",
+        rodada: 1,
+        iniciativa: [],
+        ordem: [ATOR_ANTI_FARM_A, ATOR_ANTI_FARM_B, "npc:" + bossId],
+        atual: 0,
+        participantes: [
+          { atorId: ATOR_ANTI_FARM_A, nome: "Conta A", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR },
+          { atorId: ATOR_ANTI_FARM_B, nome: "Conta B", tipo: "jogador", refId: MEM_JOGADOR_B, characterId: PERSONAGEM_JOGADOR_C },
+          { atorId: "npc:" + bossId, nome: "Boss Anti-farm", tipo: "npc", refId: bossId },
+        ],
+        data: {
+          resolucoes: [],
+          acoes: [movimentoA, movimentoB],
+          __xpPersonagens: {
+            [ATOR_ANTI_FARM_A]: PERSONAGEM_JOGADOR,
+            [ATOR_ANTI_FARM_B]: PERSONAGEM_JOGADOR_C,
+            ["npc:" + bossId]: bossId,
+          },
+          __xpRodadas: [snapshotXpDoEncontroAntiFarm(bossId)],
+        },
+        createdBy: MESTRE_ID,
+        createdAt: new Date("2026-12-20T10:00:00.000Z"),
+        updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+      }).run();
+      db.insert(schema.combatEncounterResolutions).values({
+        encounterId: encontroId,
+        sequence: 0,
+        requestId: ataque.requestId,
+        payloadHash: ataque.hash,
+        payload: ataque,
+        createdAt: new Date(emAtaque),
+      }).run();
+    };
+
+    criarEncontro(ENCONTRO_ANTI_FARM_ATIVO, NPC_BOSS_ANTI_FARM_ATIVO, "ativo");
+    const propostaAtivaResp = await requisicao("POST", baseXp + "/propostas", {
+      requestId: "proposta-xp-antifarm-ativa",
+      encontroId: ENCONTRO_ANTI_FARM_ATIVO,
+      desafioCharacterId: NPC_BOSS_ANTI_FARM_ATIVO,
+      contribuicoes: [
+        { characterId: PERSONAGEM_JOGADOR, justificativa: "Ataque e participação registrados pela conta A." },
+        { characterId: PERSONAGEM_JOGADOR_C, justificativa: "Movimento legítimo registrado pela conta B." },
+      ],
+    });
+    assert.equal(propostaAtivaResp.status, 201, await propostaAtivaResp.clone().text());
+    const propostaAtiva = await propostaAtivaResp.json() as {
+      proposta: {
+        avaliacao: { identidadesAntiFarmPorFicha?: Record<string, string> };
+        calculo: {
+          parcelas: Array<{ membershipId: string; characterId: string; quantidade: number }>;
+          personagensDescartadosPorMembership: Array<{ characterId: string; selecionadoCharacterId: string }>;
+        };
+      };
+    };
+    assert.equal(Object.keys(propostaAtiva.proposta.avaliacao.identidadesAntiFarmPorFicha ?? {}).length, 2,
+      "a proposta deve congelar as duas identidades de conta");
+    assert.equal(propostaAtiva.proposta.calculo.parcelas.length, 1,
+      "duas contas vinculadas não podem gerar duas parcelas");
+    assert.equal(propostaAtiva.proposta.calculo.parcelas[0]?.characterId, PERSONAGEM_JOGADOR,
+      "a ficha com maior contribuição observável deve vencer o grupo anti-farm");
+    assert.equal(propostaAtiva.proposta.calculo.personagensDescartadosPorMembership.length, 1);
+    assert.equal(propostaAtiva.proposta.calculo.personagensDescartadosPorMembership[0]?.characterId, PERSONAGEM_JOGADOR_C);
+
+    // A revogação é feita pela própria conta B via rota autenticada. A proposta
+    // existente mantém o retrato congelado e continua concedendo apenas uma ficha.
+    const revogacao = await requisicao("DELETE", "/api/account-links/" + linkId, undefined, TOKEN_JOGADOR_B);
+    assert.equal(revogacao.status, 200, await revogacao.clone().text());
+    assert.equal((await revogacao.json() as { status: string }).status, "revogado");
+
+    const aprovacaoAntiga = await requisicao(
+      "POST",
+      baseXp + "/propostas/" + ENCONTRO_ANTI_FARM_ATIVO + "/aprovar",
+      { requestId: "aprovacao-xp-antifarm-proposta-congelada" },
+    );
+    assert.equal(aprovacaoAntiga.status, 200, await aprovacaoAntiga.clone().text());
+    const xpContaA = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const xpContaB = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR_C)).get();
+    assert.ok(Number(((xpContaA?.data as Record<string, unknown>).__xp as { saldo?: number } | undefined)?.saldo ?? 0) > 0);
+    assert.equal((xpContaB?.data as Record<string, unknown>).__xp, undefined,
+      "a revogação posterior não pode reescrever a proposta já congelada");
+
+    // Uma proposta criada depois da revogação deve voltar a considerar as duas
+    // contas separadamente, sem reabrir nem alterar a proposta anterior.
+    criarEncontro(ENCONTRO_ANTI_FARM_REVOGADO, NPC_BOSS_ANTI_FARM_REVOGADO, "revogado");
+    const propostaDepoisRevogacaoResp = await requisicao("POST", baseXp + "/propostas", {
+      requestId: "proposta-xp-antifarm-depois-revogacao",
+      encontroId: ENCONTRO_ANTI_FARM_REVOGADO,
+      desafioCharacterId: NPC_BOSS_ANTI_FARM_REVOGADO,
+      contribuicoes: [
+        { characterId: PERSONAGEM_JOGADOR, justificativa: "Participação independente da conta A." },
+        { characterId: PERSONAGEM_JOGADOR_C, justificativa: "Participação independente da conta B após revogação." },
+      ],
+    });
+    assert.equal(propostaDepoisRevogacaoResp.status, 201, await propostaDepoisRevogacaoResp.clone().text());
+    const propostaDepoisRevogacao = await propostaDepoisRevogacaoResp.json() as {
+      proposta: { calculo: { parcelas: Array<{ characterId: string; quantidade: number }> } };
+    };
+    assert.equal(propostaDepoisRevogacao.proposta.calculo.parcelas.length, 2,
+      "novas propostas usam a topologia depois da revogação");
+    assert.deepEqual(
+      propostaDepoisRevogacao.proposta.calculo.parcelas.map((p) => p.characterId).sort(),
+      [PERSONAGEM_JOGADOR, PERSONAGEM_JOGADOR_C].sort(),
+    );
+  });
+
 });
