@@ -27,6 +27,8 @@ function aplicado(overrides: Partial<Extract<EventoEfeitoCombate, { tipoEvento: 
     encontroId: "encounter-1",
     sourceActorId: "actor-source",
     sourceCharacterId: "character-source",
+    sourceActionRequestId: "action-1",
+    sourceRuleKey: "poder_lento",
     targetCharacterId: "character-target",
     rodada: 1,
     expiresAtRound: 3,
