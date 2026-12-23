@@ -21,7 +21,8 @@ import {
   FAIXAS_RESULTADO_D10, CATEGORIAS_ACAO_D10,
   type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
 } from "../lib/d10.js";
-import { npcFichaVisivel } from "../lib/npc-visibility.js";
+import { npcFichaVisivel, npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { ErroTurnoMestreIAObsoleto } from "../ia-mestra/fila-turnos.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
   lerVtt, nevoaPadrao, tracoRevelarValido, donosDosTokens, hpManualValido,
@@ -335,6 +336,7 @@ async function registrarChat(
     kind?: string; content: string; visibility?: string;
     recipients?: string[]; clientId?: string;
     speakerCharacterId?: string | null; speakerName?: string | null; speakerGender?: "feminina" | "masculina" | null;
+    autonomiaTurno?: { jobId: string; workerId: string };
   }
 ) {
   const id = opts.clientId && /^[0-9a-f-]{36}$/i.test(opts.clientId) ? opts.clientId : randomUUID();
@@ -359,6 +361,84 @@ async function registrarChat(
       // uma mensagem elegível sem evento durável correspondente.
       db.transaction((tx) => {
         const createdAt = new Date();
+        if (opts.autonomiaTurno) {
+          const { jobId, workerId } = opts.autonomiaTurno;
+          if (!opts.sessionId || opts.authorId || (opts.visibility ?? "publica") !== "publica") {
+            throw new ErroTurnoMestreIAObsoleto("publicacao_ia_invalida");
+          }
+
+          const job = tx.select().from(iaMestreTurnJobs).where(and(
+            eq(iaMestreTurnJobs.id, jobId),
+            eq(iaMestreTurnJobs.campaignId, opts.campaignId),
+            eq(iaMestreTurnJobs.sessionId, opts.sessionId),
+            eq(iaMestreTurnJobs.status, "processando"),
+            eq(iaMestreTurnJobs.leaseOwner, workerId),
+            gt(iaMestreTurnJobs.leaseExpiresAt, createdAt),
+          )).get();
+          if (!job) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
+
+          const config = tx.select({ status: iaMestreSessionConfigs.status })
+            .from(iaMestreSessionConfigs).where(and(
+              eq(iaMestreSessionConfigs.sessionId, job.sessionId),
+              eq(iaMestreSessionConfigs.campaignId, job.campaignId),
+            )).get();
+          if (!config || config.status === "encerrada") {
+            throw new ErroTurnoMestreIAObsoleto("autonomia_encerrada");
+          }
+          if (config.status !== "ativa") throw new ErroTurnoMestreIAObsoleto("autonomia_pausada");
+
+          const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+            eq(sessions.id, job.sessionId),
+            eq(sessions.campaignId, job.campaignId),
+          )).get();
+          if (!sessao || sessao.status === "encerrada") {
+            throw new ErroTurnoMestreIAObsoleto("sessao_encerrada");
+          }
+          if (sessao.status !== "ativa") throw new ErroTurnoMestreIAObsoleto("sessao_pausada");
+
+          const origem = tx.select({
+            id: chatMessages.id,
+            authorId: chatMessages.authorId,
+            kind: chatMessages.kind,
+            visibility: chatMessages.visibility,
+          }).from(chatMessages).where(and(
+            eq(chatMessages.id, job.sourceMessageId),
+            eq(chatMessages.campaignId, job.campaignId),
+            eq(chatMessages.sessionId, job.sessionId),
+          )).get();
+          if (!origem || origem.visibility !== "publica" || !origem.authorId ||
+              (origem.kind !== "texto" && origem.kind !== "acao")) {
+            throw new ErroTurnoMestreIAObsoleto("origem_revogada");
+          }
+
+          const membroOrigem = tx.select({
+            role: memberships.role,
+            status: memberships.status,
+          }).from(memberships).where(and(
+            eq(memberships.campaignId, job.campaignId),
+            eq(memberships.userId, origem.authorId),
+          )).get();
+          if (!membroOrigem || membroOrigem.status !== "ativo" || membroOrigem.role !== "jogador") {
+            throw new ErroTurnoMestreIAObsoleto("membership_revogada");
+          }
+
+          if (opts.speakerCharacterId) {
+            const npc = tx.select({
+              id: characters.id,
+              name: characters.name,
+              data: characters.data,
+              isNpc: characters.isNpc,
+              status: characters.status,
+            }).from(characters).where(and(
+              eq(characters.id, opts.speakerCharacterId),
+              eq(characters.campaignId, job.campaignId),
+              eq(characters.isNpc, true),
+            )).get();
+            if (!npc || !npcExpostoPublicamente(npc)) {
+              throw new ErroTurnoMestreIAObsoleto("npc_revogado");
+            }
+          }
+        }
         tx.insert(chatMessages).values({
           id, campaignId: opts.campaignId, sessionId: opts.sessionId ?? null,
           authorId: opts.authorId ?? null, kind: opts.kind ?? "texto",

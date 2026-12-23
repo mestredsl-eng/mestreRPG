@@ -2,6 +2,13 @@ import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-o
 import { getDb } from "../db/index.js";
 import { iaMestreSessionConfigs, iaMestreTurnJobs } from "../db/schema.js";
 
+export class ErroTurnoMestreIAObsoleto extends Error {
+  constructor(public readonly codigo: string) {
+    super(codigo);
+    this.name = "ErroTurnoMestreIAObsoleto";
+  }
+}
+
 export type StatusJobTurnoMestreIA = "pendente" | "processando" | "concluido" | "falhou" | "cancelado";
 export type ResultadoPersistidoTurnoMestreIA = {
   output: {

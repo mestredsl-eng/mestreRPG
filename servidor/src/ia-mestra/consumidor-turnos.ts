@@ -11,6 +11,7 @@ import { gerarDecisaoTurnoMestreIA, saidaTurnoMestreIASchema } from "./runtime.j
 import { ErroProvedorIA, lerConfigProvedor } from "./provedor.js";
 import {
   adiarTurnoMestreIA, cancelarTurnoMestreIA, concluirTurnoMestreIA,
+  ErroTurnoMestreIAObsoleto,
   falharTurnoMestreIA, persistirSaidaTurnoMestreIA, renovarLeaseTurnoMestreIA,
   reivindicarProximoTurnoMestreIA,
   type JobTurnoMestreIA, type ResultadoPersistidoTurnoMestreIA,
@@ -141,6 +142,7 @@ async function publicarResultado(
         campaignId: job.campaignId, sessionId: job.sessionId, authorId: null,
         kind: "texto", content: mensagem.conteudo, visibility: "publica",
         clientId: idDeterministicoMensagem(job.id, indice), speakerCharacterId, speakerName,
+        autonomiaTurno: { jobId: job.id, workerId },
       });
       if (!posted) {
         adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "publicacao_bloqueada", atrasoMs: 5_000 });
@@ -179,6 +181,15 @@ async function processarJob(io: SocketIOServer, job: JobTurnoMestreIA, workerId:
   } catch (error) {
     const atual = db.select().from(iaMestreTurnJobs).where(eq(iaMestreTurnJobs.id, job.id)).get();
     if (!atual || atual.status !== "processando" || atual.leaseOwner !== workerId) return;
+    if (error instanceof ErroTurnoMestreIAObsoleto) {
+      if (error.codigo === "lease_obsoleto") return;
+      if (error.codigo === "autonomia_pausada" || error.codigo === "sessao_pausada") {
+        adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: error.codigo, atrasoMs: 5_000 });
+      } else {
+        cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: error.codigo });
+      }
+      return;
+    }
     if (error instanceof ErroContextoPublicoMestreIA) {
       cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: error.codigo });
       return;

@@ -477,6 +477,24 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
       agora: new Date(agora.getTime() + 150),
     }), false, "um turno sem resultado persistido não pode ser concluído");
 
+    await assert.rejects(
+      () => registrarChat(io, {
+        campaignId: CAMPAIGN,
+        sessionId: SESSION,
+        authorId: null,
+        kind: "texto",
+        content: "Esta publicação não pertence ao worker que detém o lease.",
+        visibility: "publica",
+        clientId: "00000000-0000-4000-8000-000000000094",
+        autonomiaTurno: { jobId: job.id, workerId: "worker-estranho" },
+      }),
+      /lease_obsoleto/,
+    );
+    const [bloqueada] = await db.select().from(schema.chatMessages).where(
+      eq(schema.chatMessages.id, "00000000-0000-4000-8000-000000000094"),
+    ).limit(1);
+    assert.equal(bloqueada, undefined);
+
     const resultadoPersistido = {
       output: { mensagensPublicas: [{ tipo: "narracao", npcId: null, conteudo: "A resposta estável." }] },
       npcIdPorAlias: {},
