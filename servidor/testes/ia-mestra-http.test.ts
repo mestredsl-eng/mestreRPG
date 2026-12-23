@@ -246,7 +246,7 @@ test("contexto carrega snapshot aplicado da campanha e exclui edição e campanh
     edition: "V20",
     consent: true,
   });
-  assert.equal(response.status, 201, await response.text());
+  assert.equal(response.status, 201);
   const body = await response.json() as { item: { id: string } };
   assert.ok(promptEnviado.includes("CONTEUDO_V20_APLICADO"));
   assert.equal(promptEnviado.includes("CONTEUDO_V5_NAO_DEVE_ENTRAR"), false);
