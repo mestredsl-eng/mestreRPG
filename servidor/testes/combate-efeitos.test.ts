@@ -39,6 +39,7 @@ const aplicado = (
     ruleSetId: "ruleset-1",
     ruleSetFingerprint: "sha256:ruleset-v1",
     categoria: d.categoria,
+    categoriaAcao: "controle",
     unidade: d.unidade,
     magnitude: 2,
     duracaoRodadas: 3,
@@ -170,6 +171,7 @@ test("resistência registra tentativa mas não cria duração nem XP", () => {
     ruleSetId: "ruleset-1",
     ruleSetFingerprint: "sha256:ruleset-v1",
     categoria: "controle",
+    categoriaAcao: "controle",
     motivo: "Resistência confirmada pelo Mestre.",
   };
   const estados = reconstruirEfeitosCombate([resistente], 1);
