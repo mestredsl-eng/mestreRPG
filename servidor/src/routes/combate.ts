@@ -1,16 +1,15 @@
-// Combate C1 (#286, contrato TG 7403336502): encontros persistidos
-// próprios — independente de sessão de Mesa/turns (C-INI Q1=B). Ordem
-// de iniciativa gravada no encontro via cálculo canônico de
-// iniciativa.ts. C1 cobre entidade+iniciativa+cursor+encerramento;
-// resolução de ação/defesa/dano é C2–C4. Idempotência requestId+
-// payloadHash na criação; mutações do mestre em audit_logs + eventos
-// civis combate.* sanitizados.
+// Combate C1 (#286): encontros persistidos continuam independentes da Mesa
+// por padrão. O vínculo opcional com sessionId permite que resultados públicos
+// de ataques alimentem a IA Mestra sem duplicar iniciativa, defesa, dano ou
+// qualquer regra do motor C2–C4. Idempotência requestId+payloadHash permanece
+// na criação; eventos civis combate.* continuam sanitizados.
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
+  sessions, memberships, chatMessages, iaMestreSessionConfigs, iaMestreTurnJobs,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
