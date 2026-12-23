@@ -267,6 +267,8 @@ jobs:
         run: npx tsx --test servidor/testes/xp-recompensas.test.ts
       - name: Testes unitários do ciclo de vida de efeitos (N-EFEITOS-1)
         run: npx tsx --test servidor/testes/xp-efeitos.test.ts
+      - name: Homologação HTTP/SQLite dos efeitos em combate (N-EFEITOS-1)
+        run: npx tsx --test servidor/testes/combate-efeitos-http.test.ts
       - name: Testes unitários de identidade cross-account (N-XP-2)
         run: npx tsx --test servidor/testes/identidade-contas.test.ts
       - name: Homologação HTTP/SQLite de vínculos entre contas (N-XP-2)
