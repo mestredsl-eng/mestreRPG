@@ -673,3 +673,105 @@ test("contexto público recusa mensagem privada, mensagem do Mestre e sessão de
     (error: unknown) => error instanceof ErroContextoPublicoMestreIA && error.status === 404,
   );
 });
+
+
+test("consumidor real executa geração, persiste a decisão e publica somente a projeção pública", async () => {
+  const { iniciarConsumidorTurnosMestreIA } = await import("../src/ia-mestra/consumidor-turnos.js");
+  const { eq } = await import("drizzle-orm");
+  const sessionId = "ses-ia-e2e-consumer";
+  const sourceMessageId = "00000000-0000-4000-8000-000000000097";
+  const agora = new Date();
+
+  db.insert(schema.sessions).values({
+    id: sessionId, campaignId: CAMPAIGN, number: 2, name: "Homologação autônoma",
+    summary: "Não deve ser usada como fonte reservada.", status: "ativa",
+    createdAt: agora, updatedAt: agora,
+  }).run();
+
+  const activated = await request("POST", base + "/autonomia/" + sessionId, {
+    acao: "ativar",
+    universo: "vampire_the_masquerade",
+    edicao: "V20",
+    consentimentoEnvioExterno: true,
+  });
+  assert.equal(activated.status, 200, await activated.text());
+
+  const eventos: { evento: string; payload: unknown }[] = [];
+  const io = {
+    to: (_room: string) => ({
+      emit: (evento: string, payload: unknown) => eventos.push({ evento, payload }),
+    }),
+  } as unknown as import("socket.io").Server;
+
+  const respostaModelo = {
+    mensagensPublicas: [{
+      tipo: "narracao",
+      npcId: null,
+      conteudo: "A testemunha aponta para a fotografia recém-encontrada.",
+    }],
+    perguntaAosJogadores: "Quem deseja examinar a fotografia?",
+    solicitacoesDeTeste: [],
+    notaPrivadaMestre: "SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR",
+    resumoContinuidade: "A testemunha entregou uma fotografia; o grupo ainda precisa examiná-la.",
+  };
+  const fetchOriginal = globalThis.fetch;
+  let chamadasModelo = 0;
+  globalThis.fetch = (async (_input: RequestInfo | URL, _init?: RequestInit) => {
+    chamadasModelo += 1;
+    return new Response(JSON.stringify({
+      model: "mock-e2e-narrative-model",
+      choices: [{
+        message: { content: JSON.stringify(respostaModelo) },
+        finish_reason: "stop",
+      }],
+      usage: { prompt_tokens: 101, completion_tokens: 88 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  let parar: (() => Promise<void>) | null = null;
+  try {
+    const origem = await registrarChat(io, {
+      campaignId: CAMPAIGN,
+      sessionId,
+      authorId: PLAYER,
+      kind: "texto",
+      content: "Examino a fotografia e procuro reconhecer o local.",
+      visibility: "publica",
+      clientId: sourceMessageId,
+    });
+    assert.equal(origem?.id, sourceMessageId);
+
+    parar = iniciarConsumidorTurnosMestreIA(io, { intervaloMs: 250 });
+    const deadline = Date.now() + 15_000;
+    let job: typeof schema.iaMestreTurnJobs.$inferSelect | undefined;
+    while (Date.now() < deadline) {
+      job = await db.select().from(schema.iaMestreTurnJobs)
+        .where(eq(schema.iaMestreTurnJobs.sourceMessageId, sourceMessageId)).get();
+      if (job?.status === "concluido" || job?.status === "falhou" || job?.status === "cancelado") break;
+      await new Promise((resolveWait) => setTimeout(resolveWait, 100));
+    }
+
+    assert.ok(job, "o evento público deve criar um job durável");
+    assert.equal(job.status, "concluido", "o consumidor deve concluir o turno sem intervenção manual");
+    assert.equal(chamadasModelo, 1, "o consumidor deve gerar uma única decisão");
+    assert.equal(job.attemptCount, 1);
+    assert.ok(job.resultJson);
+    assert.equal((job.resultJson as { model?: string }).model, "mock-e2e-narrative-model");
+
+    const mensagensPublicadas = eventos.filter((item) => item.evento === "mesa:mensagem");
+    const conteudos = mensagensPublicadas.map((item) => JSON.stringify(item.payload)).join("\n");
+    assert.ok(conteudos.includes("A testemunha aponta para a fotografia recém-encontrada."));
+    assert.ok(conteudos.includes("Quem deseja examinar a fotografia?"));
+    assert.equal(conteudos.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR"), false,
+      "a nota privada persistida nunca pode aparecer nos eventos públicos");
+
+    const mensagensDb = await db.select().from(schema.chatMessages)
+      .where(eq(schema.chatMessages.sessionId, sessionId));
+    assert.equal(mensagensDb.filter((item) => item.authorId === null).length, 2,
+      "narração e pergunta devem ser persistidas no chat existente");
+    assert.equal(mensagensDb.some((item) => item.content.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR")), false);
+  } finally {
+    if (parar) await parar();
+    globalThis.fetch = fetchOriginal;
+  }
+});
