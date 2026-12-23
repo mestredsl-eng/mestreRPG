@@ -3,7 +3,7 @@ import type { Server as SocketIOServer, Socket } from "socket.io";
 import { and, desc, eq, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files, combatEncounters, combatEncounterActions,
+  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files, combatEncounters, combatEncounterActions, campaignCainIdentities,
 } from "../db/schema.js";
 import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
@@ -1389,9 +1389,18 @@ function socket_handlers(
       const bonusEspecie = estruturaNatureza && regrasNatureza && !regrasPedirFalhou
         ? bonusTestesLobisomem(estruturaNatureza, dadosFicha, regrasNatureza.config.sangue)
         : 0;
+      // Cain recebe +2 em todo teste por identidade singleton registrada
+      // pelo Mestre. Não confia em nome, tier enviado pelo cliente ou ficha
+      // editável: somente o vínculo canônico campaign_cain_identities vale.
+      const identidadeCain = db.select({ characterId: campaignCainIdentities.characterId })
+        .from(campaignCainIdentities).where(and(
+          eq(campaignCainIdentities.campaignId, ctx.sessao.campaignId),
+          eq(campaignCainIdentities.characterId, char.id),
+        )).get();
+      const bonusCain = identidadeCain ? 2 : 0;
       // Pool total: bônus de espécie entra uma única vez nos dados positivos.
       // Não persiste identidade/razão do bônus nem expõe metadado sobrenatural.
-      const positivos = Math.round((valorCampo ?? payload.dadosCount ?? 1) + (payload.bonus ?? 0) + bonusEspecie);
+      const positivos = Math.round((valorCampo ?? payload.dadosCount ?? 1) + (payload.bonus ?? 0) + bonusEspecie + bonusCain);
       const negativos = Math.max(0, Math.round(payload.malus ?? 0));
       let count = Math.min(Math.max(0, positivos - negativos), 30);
 
