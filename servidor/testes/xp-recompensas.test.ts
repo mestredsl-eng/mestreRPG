@@ -223,6 +223,9 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       impactoTatico: 30,
       objetivos: 0,
       momentoCritico: 0,
+      controle: 0,
+      suporte: 0,
+      resultadoColetivo: 0,
     });
   });
 
@@ -292,11 +295,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       contribuicoes: [
         {
           membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
-          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
         },
         {
           membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
         },
       ],
     });
