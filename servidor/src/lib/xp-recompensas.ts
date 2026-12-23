@@ -160,6 +160,8 @@ export interface FatorRodadaXp {
 export interface ContribuicaoXpPersonagem {
   membershipId: string;
   characterId: string;
+  /** Identificador congelado do vínculo consentido entre contas; ausente em histórico legado. */
+  grupoAntiFarmId?: string;
   primeiraParticipacaoEm: string;
   valores: Record<CriterioXpRecompensa, number>;
 }
@@ -269,7 +271,7 @@ function selecionarUmPorMembership(
         ? entrada.valores.suporte / maximosAutomaticos.suporte * 10 : 0,
     },
   }));
-  const porMembership = new Map<string, Array<{
+  const porPessoa = new Map<string, Array<{
     entrada: ContribuicaoXpPersonagem;
     pontuacao: number;
     primeiraParticipacaoMs: number;
@@ -279,14 +281,22 @@ function selecionarUmPorMembership(
     if (!entrada.membershipId.trim() || !entrada.characterId.trim()) {
       throw new ErroCalculoXpRecompensa("identidade_ausente", "Membership e personagem são obrigatórios");
     }
+    if (entrada.grupoAntiFarmId !== undefined
+      && (typeof entrada.grupoAntiFarmId !== "string" || !entrada.grupoAntiFarmId.trim()
+        || entrada.grupoAntiFarmId !== entrada.grupoAntiFarmId.trim())) {
+      throw new ErroCalculoXpRecompensa("grupo_antifarm_invalido", "O grupo anti-farm congelado deve ter identificador não vazio e canônico");
+    }
     const primeiraParticipacaoMs = exigirDataCanonica(entrada.primeiraParticipacaoEm);
     const pontuacao = pontuar(entrada.valores, pesos);
-    const lista = porMembership.get(entrada.membershipId) ?? [];
+    const chavePessoa = entrada.grupoAntiFarmId
+      ? "grupo:" + entrada.grupoAntiFarmId
+      : "membership:" + entrada.membershipId;
+    const lista = porPessoa.get(chavePessoa) ?? [];
     if (lista.some((item) => item.entrada.characterId === entrada.characterId)) {
-      throw new ErroCalculoXpRecompensa("personagem_duplicado", "A mesma ficha foi informada mais de uma vez");
+      throw new ErroCalculoXpRecompensa("personagem_duplicado", "A mesma ficha foi informada mais de uma vez dentro do grupo de titularidade");
     }
     lista.push({ entrada, pontuacao, primeiraParticipacaoMs });
-    porMembership.set(entrada.membershipId, lista);
+    porPessoa.set(chavePessoa, lista);
   }
 
   const selecionados: Array<{
@@ -296,7 +306,7 @@ function selecionarUmPorMembership(
   }> = [];
   const descartados: ResultadoCalculoXpRecompensa["personagensDescartadosPorMembership"] = [];
 
-  for (const [membershipId, lista] of porMembership) {
+  for (const [_chavePessoa, lista] of porPessoa) {
     lista.sort((a, b) =>
       b.pontuacao - a.pontuacao
       || a.primeiraParticipacaoMs - b.primeiraParticipacaoMs
@@ -306,7 +316,7 @@ function selecionarUmPorMembership(
     selecionados.push(vencedor);
     for (const perdedor of lista.slice(1)) {
       descartados.push({
-        membershipId,
+        membershipId: perdedor.entrada.membershipId,
         characterId: perdedor.entrada.characterId,
         selecionadoCharacterId: vencedor.entrada.characterId,
         motivo: perdedor.pontuacao < vencedor.pontuacao
