@@ -127,6 +127,40 @@ function seed() {
     { id: "link-other-v20-ia", campaignId: OTHER_CAMPAIGN, bookId: "book-other-v20-ia", appliedVersion: 3, snapshot: [{ kind: "segredo", key: "outra_campanha", name: "Outro segredo", definition: { regra: "OUTRA_CAMPANHA_NAO_DEVE_ENTRAR" } }], appliedAt: now, createdAt: now, updatedAt: now },
   ]).run();
 
+  db.insert(schema.sheetTemplates).values({
+    id: "sheet-template-ia",
+    campaignId: CAMPAIGN,
+    name: "Ficha de homologação da IA",
+    description: null,
+    ownerId: MASTER,
+    isActive: true,
+    isDefault: false,
+    currentVersionId: "sheet-version-ia",
+    createdAt: now,
+    updatedAt: now,
+  }).run();
+  db.insert(schema.sheetVersions).values({
+    id: "sheet-version-ia",
+    templateId: "sheet-template-ia",
+    version: 1,
+    structure: {
+      versao: 1,
+      secoes: [{
+        id: "secao-investigacao",
+        titulo: "Conhecimentos",
+        campos: [{
+          id: "campo-investigacao",
+          label: "Investigação",
+          tipo: "inteiro",
+          semantico: "habilidade",
+        }],
+      }],
+      pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
+    },
+    publishedAt: now,
+    createdAt: now,
+  }).run();
+
   db.insert(schema.characters).values({
     id: NPC, campaignId: CAMPAIGN, membershipId: "mem-ia-master", name: "Helena",
     data: {}, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now,
@@ -135,7 +169,8 @@ function seed() {
   db.insert(schema.characters).values([
     {
       id: "pc-ia-player", campaignId: CAMPAIGN, membershipId: "mem-ia-player",
-      name: "Ariadne", data: {}, overrides: {}, status: "aprovada", isNpc: false,
+      templateVersionId: "sheet-version-ia",
+      name: "Ariadne", data: { "campo-investigacao": 3 }, overrides: {}, status: "aprovada", isNpc: false,
       createdAt: now, updatedAt: now,
     },
     {
@@ -765,7 +800,14 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
       conteudo: "A testemunha aponta para a fotografia recém-encontrada.",
     }],
     perguntaAosJogadores: "Quem deseja examinar a fotografia?",
-    solicitacoesDeTeste: [],
+    solicitacoesDeTeste: [{
+      personagemId: "pc_1",
+      campoId: "cap_1",
+      acao: "Examinar a fotografia em busca de sinais de falsificação.",
+      motivo: "A análise exige uma verificação técnica.",
+      periciaSugerida: "Investigação",
+      visibilidade: "publica",
+    }],
     notaPrivadaMestre: "SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR",
     resumoContinuidade: "A testemunha entregou uma fotografia; o grupo ainda precisa examiná-la.",
   };
@@ -814,7 +856,13 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.equal(job.attemptCount, 1);
     assert.ok(job.resultJson);
     assert.equal((job.resultJson as { model?: string }).model, "mock-e2e-narrative-model");
+    const resultadoDuravel = job.resultJson as {
+      identificadores?: { campoIdPorAlias?: Record<string, Record<string, string>> };
+    };
+    assert.equal(resultadoDuravel.identificadores?.campoIdPorAlias?.pc_1?.cap_1, "campo-investigacao");
     const primeiraRequisicao = JSON.stringify(corposModelo[0]);
+    assert.ok(primeiraRequisicao.includes("Investigação"));
+    assert.ok(primeiraRequisicao.includes("cap_1"));
     assert.ok(primeiraRequisicao.includes("SEGREDO_CAMPANHA_MESTRE"),
       "as notas reservadas autorizadas devem integrar o contexto do modelo");
     assert.ok(primeiraRequisicao.includes("SEGREDO_COMPARTILHADO_MESTRES"));
@@ -830,10 +878,34 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.equal(conteudos.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR"), false,
       "a nota privada persistida nunca pode aparecer nos eventos públicos");
 
+    const eventosDeTeste = eventos.filter((item) => item.evento === "mesa:teste");
+    assert.equal(eventosDeTeste.length, 2,
+      "o teste pendente deve ser comunicado à sala e ao dono pela emissão padrão da Mesa");
+    const payloadTeste = eventosDeTeste[0]?.payload as {
+      characterId: string; dados: { lados: number; count: number }; status: string; alvo?: unknown;
+    };
+    assert.equal(payloadTeste.characterId, "pc-ia-player");
+    assert.equal(payloadTeste.dados.lados, 10);
+    assert.equal(payloadTeste.dados.count, 3, "o pool deve vir do valor atual da ficha, não da resposta da IA");
+    assert.equal(payloadTeste.status, "pendente");
+    assert.equal("alvo" in payloadTeste, false, "dificuldade nunca pode ser escolhida pela IA");
+
+    const testesPendentes = await db.select().from(schema.tests)
+      .where(eq(schema.tests.sessionId, sessionId));
+    assert.equal(testesPendentes.length, 1);
+    assert.equal(testesPendentes[0]?.characterId, "pc-ia-player");
+    assert.equal(testesPendentes[0]?.diceCount, 3);
+    assert.equal(testesPendentes[0]?.diceSides, 10);
+    assert.equal(testesPendentes[0]?.target, null);
+    assert.equal(testesPendentes[0]?.status, "pendente",
+      "a IA cria o desafio pendente, mas não rola os dados nem decide o resultado");
+
     const mensagensDb = await db.select().from(schema.chatMessages)
       .where(eq(schema.chatMessages.sessionId, sessionId));
     assert.equal(mensagensDb.filter((item) => item.authorId === null).length, 2,
       "narração e pergunta devem ser persistidas no chat existente");
+    assert.ok(mensagensDb.some((item) => item.kind === "teste" && item.content.includes("Mestre IA solicitou teste")),
+      "a solicitação mecânica também deve usar o histórico de chat existente");
     assert.equal(mensagensDb.some((item) => item.content.includes("SEGREDO_INTERNO_MESTRE_NAO_PUBLICAR")), false);
 
     // O turno seguinte deve receber apenas o resumo público já persistido.
