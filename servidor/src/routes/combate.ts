@@ -6,12 +6,12 @@
 // payloadHash na criação; mutações do mestre em audit_logs + eventos
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, equipmentEntries, inventoryEntries, sheetVersions,
+  auditLogs, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, combatEncounterEffectEvents, equipmentEntries, inventoryEntries, ruleDefinitions, ruleSets, sheetVersions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -23,7 +23,7 @@ import {
 } from "../lib/combate.js";
 import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../lib/combate-cenas.js";
 import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "../lib/ficha.js";
-import { carregarRegrasSincrono } from "../lib/regras.js";
+import { carregarRegrasSincrono, definicaoElementoSchema } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
@@ -36,6 +36,7 @@ import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
 import { combinarAcoesXpNormalizadas, criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
+import { efeitosQueDevemExpirar, reproduzirLinhaTemporalEfeitos, type EventoEfeitoCombate, type LinhaEventoEfeitoPersistida } from "../lib/xp-efeitos.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
 } from "../lib/assinatura-cena-combate.js";
@@ -47,6 +48,74 @@ const cid = (req: Request) => req.params.campaignId as string;
 const erro = (res: Response, status: number, mensagem: string) => res.status(status).json({ erro: mensagem });
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+function linhasEfeitosNaTx(tx: Tx, encontroId: string): LinhaEventoEfeitoPersistida[] {
+  return tx.select({
+    sequence: combatEncounterEffectEvents.sequence,
+    requestId: combatEncounterEffectEvents.requestId,
+    payloadHash: combatEncounterEffectEvents.payloadHash,
+    payload: combatEncounterEffectEvents.payload,
+  }).from(combatEncounterEffectEvents)
+    .where(eq(combatEncounterEffectEvents.encounterId, encontroId))
+    .orderBy(asc(combatEncounterEffectEvents.sequence))
+    .all();
+}
+
+function anexarEventoEfeitoNaTx(
+  tx: Tx,
+  encontroId: string,
+  evento: EventoEfeitoCombate,
+  agora: Date,
+): { replay: boolean; sequence: number } {
+  const payloadHash = createHash("sha256").update(JSON.stringify(evento)).digest("hex");
+  const existente = tx.select({
+    sequence: combatEncounterEffectEvents.sequence,
+    payloadHash: combatEncounterEffectEvents.payloadHash,
+  }).from(combatEncounterEffectEvents).where(and(
+    eq(combatEncounterEffectEvents.encounterId, encontroId),
+    eq(combatEncounterEffectEvents.requestId, evento.requestId),
+  )).get();
+
+  if (existente) {
+    if (existente.payloadHash !== payloadHash) throw new Error("request_id_efeito_divergente");
+    return { replay: true, sequence: existente.sequence };
+  }
+
+  const ultima = tx.select({ sequence: combatEncounterEffectEvents.sequence })
+    .from(combatEncounterEffectEvents)
+    .where(eq(combatEncounterEffectEvents.encounterId, encontroId))
+    .orderBy(desc(combatEncounterEffectEvents.sequence))
+    .limit(1)
+    .get();
+  const sequence = (ultima?.sequence ?? -1) + 1;
+  tx.insert(combatEncounterEffectEvents).values({
+    encounterId: encontroId,
+    sequence,
+    requestId: evento.requestId,
+    payloadHash,
+    payload: evento,
+    createdAt: agora,
+  }).run();
+  return { replay: false, sequence };
+}
+
+function reproduzirEfeitosNaTx(tx: Tx, encontroId: string) {
+  return reproduzirLinhaTemporalEfeitos(linhasEfeitosNaTx(tx, encontroId), encontroId);
+}
+
+function expirarEfeitosNaTx(tx: Tx, encontroId: string, rodada: number, agora = new Date()): number {
+  const replay = reproduzirEfeitosNaTx(tx, encontroId);
+  if (!replay.completo) throw new Error(replay.motivo ?? "trilha_efeitos_incompleta");
+  const expiracoes = efeitosQueDevemExpirar(replay.ativos, rodada);
+  for (const evento of expiracoes) anexarEventoEfeitoNaTx(tx, encontroId, evento, agora);
+  return expiracoes.length;
+}
+
+function objetoEfeito(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : null;
+}
+
 
 const requestIdCampo = z.string().trim().min(8).max(100).optional();
 
