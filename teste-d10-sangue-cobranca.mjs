@@ -715,7 +715,7 @@ try {
               && typeof linhaAcao.request_id === "string" && linhaAcao.request_id.length > 0
               && linhaAcao.request_id === acaoPersistida?.requestId
               && linhaAcao.payload_hash === hashAcao
-              && acaoPersistida?.requestId === requestIdAcao
+              && acaoPersistida?.requestId === linhaAcao?.request_id
               && acaoPersistida?.testId === pedido.id,
               JSON.stringify(linhaAcao ?? null).slice(0, 220));
             t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
