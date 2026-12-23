@@ -720,7 +720,7 @@ test("resultados D10 públicos de jogadores e Mestres retornam à IA; rolagens p
 
   const contextoMestre = await montarContextoPublicoTurnoMestreIA(
     CAMPAIGN, sessionId, rollMasterId,
-    { universo: "vampire_the_maskerade" as never, edicao: "V20" },
+    { universo: "vampire_the_masquerade", edicao: "V20" },
   );
   assert.equal(contextoMestre.entrada.mensagemJogador.tipo, "rolagem");
   assert.equal(contextoMestre.entrada.mensagemJogador.autorId, "mestre");
