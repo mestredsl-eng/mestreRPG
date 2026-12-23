@@ -264,7 +264,7 @@ export function resumirContribuicaoEfeitosXp(
       : Math.min(rodadaFinal + 1, expiresAt);
     const rodadasAtivas = Math.max(0, Math.min(rodadaFinal + 1, fimExclusivo) - evento.rodada);
     if (rodadasAtivas === 0) continue;
-    const chave = [evento.targetCharacterId, evento.categoria, evento.effectKey].join("|");
+    const chave = [evento.sourceCharacterId, evento.targetCharacterId, evento.categoria, evento.effectKey].join("|");
     const valor = evento.magnitude * rodadasAtivas;
     const anterior = acumuladoPorChaveRodada.get(chave) ?? 0;
     // Para políticas não acumulativas, refresh/replace nunca duplica XP.
@@ -273,7 +273,7 @@ export function resumirContribuicaoEfeitosXp(
     );
   }
   for (const [chave, valor] of acumuladoPorChaveRodada) {
-    const [characterId, categoria] = chave.split("|");
+    const [characterId, _targetCharacterId, categoria] = chave.split("|");
     const metrica = porPersonagem.get(characterId!) ?? { controle: 0, suporte: 0 };
     metrica[categoria as "controle" | "suporte"] += valor;
     porPersonagem.set(characterId!, metrica);
