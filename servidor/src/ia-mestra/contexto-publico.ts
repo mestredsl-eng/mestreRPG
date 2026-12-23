@@ -2,9 +2,10 @@ import { and, asc, desc, eq, inArray, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   campaigns, sessions, chatMessages, memberships, characters, notes,
-  campaignRuleBooks, ruleBooks, iaMestreTurnJobs,
+  campaignRuleBooks, ruleBooks, iaMestreTurnJobs, sheetVersions,
 } from "../db/schema.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste } from "../lib/ficha.js";
 import { edicoesNarrativas, universosNarrativos } from "./contratos.js";
 import { recuperarConhecimentoAcervo } from "./conhecimento.js";
 import { mapearReferenciasAcervo, type EntradaTurnoMestreIA } from "./runtime.js";
@@ -24,6 +25,7 @@ export interface ContextoPublicoTurnoMestreIA {
   identificadores: {
     personagemIdPorAlias: Record<string, string>;
     npcIdPorAlias: Record<string, string>;
+    campoIdPorAlias: Record<string, Record<string, string>>;
   };
   coberturaConhecimento: {
     livrosCompativeis: number;
@@ -226,6 +228,8 @@ export async function montarContextoPublicoTurnoMestreIA(
     id: characters.id,
     membershipId: characters.membershipId,
     nome: characters.name,
+    templateVersionId: characters.templateVersionId,
+    data: characters.data,
   }).from(characters).where(and(
     eq(characters.campaignId, campaignId),
     eq(characters.isNpc, false),
@@ -248,17 +252,51 @@ export async function montarContextoPublicoTurnoMestreIA(
     return a.nome.localeCompare(b.nome, "pt-BR") || a.id.localeCompare(b.id);
   }).slice(0, 16);
 
+  const versoesDeFicha = [...new Set(personagensOrdenados
+    .map((personagem) => personagem.templateVersionId)
+    .filter((id): id is string => typeof id === "string" && id.length > 0))];
+  const estruturasBrutas = versoesDeFicha.length
+    ? await db.select({ id: sheetVersions.id, structure: sheetVersions.structure })
+      .from(sheetVersions).where(inArray(sheetVersions.id, versoesDeFicha))
+    : [];
+  const estruturaPorVersao = new Map(estruturasBrutas.flatMap((versao) => {
+    const parsed = estruturaFichaSchema.safeParse(versao.structure);
+    return parsed.success ? [[versao.id, parsed.data] as const] : [];
+  }));
+
   const aliasPersonagemPorId = new Map<string, string>();
   const personagemIdPorAlias: Record<string, string> = {};
+  const campoIdPorAlias: Record<string, Record<string, string>> = {};
   const personagensJogadores = personagensOrdenados.map((personagem, index) => {
     const alias = "pc_" + (index + 1);
     aliasPersonagemPorId.set(personagem.id, alias);
     personagemIdPorAlias[alias] = personagem.id;
     const indiceJogador = jogadoresAtivos.findIndex((membro) => membro.id === personagem.membershipId);
+    const estrutura = personagem.templateVersionId
+      ? estruturaPorVersao.get(personagem.templateVersionId)
+      : undefined;
+    const dados = personagem.data && typeof personagem.data === "object" && !Array.isArray(personagem.data)
+      ? personagem.data as Record<string, unknown>
+      : {};
+    const campos = estrutura ? [...mapaCampos(estrutura).values()] : [];
+    const camposPermitidos = campos.filter((campo) => {
+      if (!campoElegivelParaTeste(campo)) return false;
+      if (campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder") return false;
+      const valor = dados[campo.id];
+      return typeof valor === "number" && Number.isFinite(valor) && valor >= 0;
+    }).slice(0, 64);
+    const campoAliases: Record<string, string> = {};
+    const capacidadesTestaveis = camposPermitidos.map((campo, campoIndex) => {
+      const campoAlias = "cap_" + (campoIndex + 1);
+      campoAliases[campoAlias] = campo.id;
+      return { campoId: campoAlias, nome: limitarTexto(campo.label, 120) };
+    });
+    campoIdPorAlias[alias] = campoAliases;
     return {
       id: alias,
       nome: limitarTexto(personagem.nome, 120),
       jogador: "Jogador " + (indiceJogador + 1),
+      capacidadesTestaveis,
     };
   });
 
@@ -411,7 +449,7 @@ export async function montarContextoPublicoTurnoMestreIA(
 
   return {
     entrada,
-    identificadores: { personagemIdPorAlias, npcIdPorAlias },
+    identificadores: { personagemIdPorAlias, npcIdPorAlias, campoIdPorAlias },
     coberturaConhecimento: {
       livrosCompativeis: conhecimento.livrosCompativeis.length,
       itensDisponiveis: conhecimento.totalItensDisponiveis,
