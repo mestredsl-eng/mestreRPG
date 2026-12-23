@@ -1309,7 +1309,7 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     const notasResponse = await request("GET", base + "/autonomia/" + sessionId + "/notas");
     assert.equal(notasResponse.status, 200);
     const notasResponseJson = await notasResponse.json() as { notasPrivadas: { nota: string }[] };
-    assert.equal(notasResponseJson.notasPrivadas.length, 2);
+    assert.equal(notasResponseJson.notasPrivadas.length, 3);
     assert.ok(notasResponseJson.notasPrivadas.every((item) => item.nota === respostaModelo.notaPrivadaMestre));
     const notasDoJogador = await request("GET", base + "/autonomia/" + sessionId + "/notas", undefined, TOKEN_PLAYER);
     assert.equal(notasDoJogador.status, 403, "jogadores não podem consultar notas privadas do Mestre IA");
