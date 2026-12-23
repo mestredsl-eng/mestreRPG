@@ -197,7 +197,7 @@ function seed() {
       createdAt: now, updatedAt: now,
     },
     {
-      id: "note-master-shared-ia", campaignId: CAMPAIGN, ownerId: MASTER2, characterId: null,
+      id: "note-master-shared-ia", campaignId: CAMPAIGN, ownerId: MASTER, characterId: null,
       kind: "mestre", category: "plano", title: "O pacto esquecido",
       content: "SEGREDO_COMPARTILHADO_MESTRES: o pacto foi firmado na noite do eclipse.",
       important: 1, visibility: "mestre", recipients: null, status: "pendente",
