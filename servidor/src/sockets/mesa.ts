@@ -12,6 +12,7 @@ import { permissoesDe } from "../lib/permissoes.js";
 import { barreiraRestauracaoAtiva, emitirCampanha, emitirPrivadoCampanha, adquirirOperacaoCampanha, pausaTesteEmit, opCampanhaALS, leaseOperacaoALS, liberarLeasesALS } from "../lib/io.js";
 import { carregarRegras, carregarRegrasSincrono, impressaoDigitalRegras, type RegrasCampanha } from "../lib/regras.js";
 import {
+  calcularModificadorEfeitosD10,
   reconstruirEfeitosCombate,
   validarDefinicaoEfeitoCombate,
   validarParametrosAplicacaoEfeito,
@@ -92,7 +93,6 @@ function calcularModificadorEfeitosD10NaTx(
   }
 
   const estados = reconstruirEfeitosCombate(eventos, encontro.rodada);
-  let modificador = 0;
   for (const estado of estados) {
     if (estado.estado !== "ativo" || estado.targetCharacterId !== characterId
       || encontro.rodada > estado.expiraAposRodada || !estado.modificadorD10) continue;
@@ -105,15 +105,9 @@ function calcularModificadorEfeitosD10NaTx(
       return bruto.tipo === "jogador" && bruto.characterId === characterId
         && bruto.atorId === estado.targetActorId;
     });
-    if (!alvoNoSnapshot || estado.unidade !== "dados" || !Number.isSafeInteger(estado.magnitude)
-      || estado.magnitude <= 0) {
-      throw new Error("efeito_d10_alvo_ou_magnitude_invalida");
-    }
-    modificador += estado.modificadorD10 === "bonus_dados"
-      ? estado.magnitude : -estado.magnitude;
-    if (!Number.isSafeInteger(modificador)) throw new Error("modificador_efeito_d10_fora_do_intervalo");
+    if (!alvoNoSnapshot) throw new Error("efeito_d10_alvo_fora_do_snapshot");
   }
-  return modificador;
+  return calcularModificadorEfeitosD10(estados, characterId, encontro.rodada);
 }
 
 // ---------- rate limit Socket.IO (Issue #68) ----------
