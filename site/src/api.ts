@@ -211,6 +211,8 @@ export interface EncontroCombateMesa {
   }[];
   ordem: string[];
   atual: number | null;
+  /** JSON completo é visível apenas ao Mestre e inclui as ações do ledger. */
+  data?: Record<string, unknown>;
 }
 
 export interface EncontroRecompensaXp {
@@ -938,6 +940,11 @@ export const api = {
     impactoTaticoConfirmado: true; momentoCriticoConfirmado?: boolean;
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  removerEfeitoCombate: (cid: string, encontroId: string, effectId: string, dados: {
+    requestId: string; motivo: string;
+  }) => requisicao<{ ok: boolean; replay: boolean; encontro: EncontroCombateMesa }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/efeitos/${encodeURIComponent(effectId)}/remover`,
     { method: "POST", body: JSON.stringify(dados) }),
   encerrarEncontroCombate: (cid: string, encontroId: string, requestId: string) =>
     requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
@@ -1756,6 +1763,14 @@ export interface DefinicaoElemento {
   exclusivos?: string[];
   obrigatorios?: string[];
   reservaPontos?: string;
+  /** Definição mecânica canônica usada pelo ciclo persistente de efeitos. */
+  efeitoCombate?: {
+    categoria: "buff" | "debuff" | "controle" | "suporte";
+    unidade: string;
+    magnitudesPermitidas: number[];
+    duracaoMaximaRodadas: number;
+    politicaEmpilhamento: "acumular" | "substituir" | "renovar" | "rejeitar";
+  };
   /** Uso deste Poder só deve ser registrado no fluxo de teste D10. */
   exigeTeste?: boolean;
   disponivel?: boolean;
