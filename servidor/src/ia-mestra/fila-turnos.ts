@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
+import { and, asc, eq, gte, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import { iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 import type { SaidaTurnoMestreIA } from "./runtime.js";
@@ -149,6 +149,53 @@ export function renovarLeaseTurnoMestreIA(input: {
     gt(iaMestreTurnJobs.leaseExpiresAt, agora),
   )).run();
   return changed.changes === 1;
+}
+
+/**
+ * Reserva atomicamente uma chamada externa ao provedor dentro da cota móvel
+ * da campanha. A transação SQLite serializa workers de sessões diferentes;
+ * retries que reutilizam resultJson não precisam reservar novamente.
+ */
+export function reservarChamadaProvedorTurnoMestreIA(input: {
+  jobId: string;
+  workerId: string;
+  limite: number;
+  agora?: Date;
+}): boolean {
+  const agora = normalizarAgora(input.agora);
+  const limite = Math.min(120, Math.max(1, Math.trunc(input.limite)));
+  const inicioJanela = new Date(agora.getTime() - 60 * 60 * 1000);
+  return db.transaction((tx) => {
+    const job = tx.select().from(iaMestreTurnJobs).where(and(
+      eq(iaMestreTurnJobs.id, input.jobId),
+      eq(iaMestreTurnJobs.status, "processando"),
+      eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+      gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+    )).get();
+    if (!job) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
+
+    const tentativasRecentes = tx.select({
+      providerCallCount: iaMestreTurnJobs.providerCallCount,
+    }).from(iaMestreTurnJobs).where(and(
+      eq(iaMestreTurnJobs.campaignId, job.campaignId),
+      gte(iaMestreTurnJobs.lastProviderCallAt, inicioJanela),
+    )).all();
+    const utilizadas = tentativasRecentes.reduce((total, item) => total + item.providerCallCount, 0);
+    if (utilizadas >= limite) return false;
+
+    const changed = tx.update(iaMestreTurnJobs).set({
+      providerCallCount: job.providerCallCount + 1,
+      lastProviderCallAt: agora,
+      updatedAt: agora,
+    }).where(and(
+      eq(iaMestreTurnJobs.id, input.jobId),
+      eq(iaMestreTurnJobs.status, "processando"),
+      eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+      gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+    )).run();
+    if (changed.changes !== 1) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
+    return true;
+  });
 }
 
 /**
