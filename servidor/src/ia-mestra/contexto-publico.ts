@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, lte } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   campaigns, sessions, chatMessages, memberships, characters,
-  campaignRuleBooks, ruleBooks,
+  campaignRuleBooks, ruleBooks, iaMestreTurnJobs,
 } from "../db/schema.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { edicoesNarrativas, universosNarrativos } from "./contratos.js";
@@ -136,6 +136,23 @@ export async function montarContextoPublicoTurnoMestreIA(
       || !limitarTexto(mensagemOrigem.content, 4000)) {
     throw new ErroContextoPublicoMestreIA(404, "mensagem_publica_nao_encontrada", "A mensagem de origem não é uma ação pública elegível.");
   }
+
+  // Continuidade pública: recupera somente o resumo do último turno concluído
+  // da mesma sessão. Notas privadas do Mestre nunca entram nesta projeção.
+  const [turnoAnterior] = await db.select({
+    resultJson: iaMestreTurnJobs.resultJson,
+  }).from(iaMestreTurnJobs).where(and(
+    eq(iaMestreTurnJobs.campaignId, campaignId),
+    eq(iaMestreTurnJobs.sessionId, sessionId),
+    eq(iaMestreTurnJobs.status, "concluido"),
+    lte(iaMestreTurnJobs.createdAt, mensagemOrigem.createdAt),
+  )).orderBy(desc(iaMestreTurnJobs.createdAt), desc(iaMestreTurnJobs.id)).limit(1);
+  const resultadoAnterior = turnoAnterior?.resultJson && typeof turnoAnterior.resultJson === "object"
+    ? turnoAnterior.resultJson as { output?: { resumoContinuidade?: unknown } }
+    : null;
+  const resumoContinuidade = typeof resultadoAnterior?.output?.resumoContinuidade === "string"
+    ? limitarTexto(resultadoAnterior.output.resumoContinuidade, 3000)
+    : "";
 
   const membrosAtivos = await db.select({
     id: memberships.id,
@@ -337,7 +354,7 @@ export async function montarContextoPublicoTurnoMestreIA(
       conteudo: limitarTexto(mensagemOrigem.content, 4000),
     },
     contextoPublico: {
-      estadoNarrativo: "Não há resumo público consolidado; use somente o histórico público desta sessão e as referências de regras fornecidas.",
+      estadoNarrativo: resumoContinuidade || "Não há resumo público consolidado; use somente o histórico público desta sessão e as referências de regras fornecidas.",
       historico,
       personagensJogadores,
       npcsDisponiveis,
