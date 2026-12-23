@@ -136,7 +136,6 @@ async function requisicao<T>(caminho: string, opcoes: RequestInit = {}): Promise
 
 
 export type XpCriterioRecompensa = "quantidade" | "impactoTatico" | "objetivos" | "momentoCritico" | "controle" | "suporte" | "resultadoColetivo";
-export type XpCriterioComplementar = "resultadoColetivo";
 export type TierRecompensaXp = "boss" | "mvp" | "deus";
 export type ConfiguracaoRecompensaXp = {
   versao: 1;
@@ -156,7 +155,7 @@ export interface PropostaRecompensaXp {
      origem: "complemento_mestre" | "automatica_parcial";
      fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
      justificativas: Record<string, string>;
-     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos?: number; momentoCritico?: number; controle?: number; suporte?: number }>;
+     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos?: number; momentoCritico?: number; controle?: number; suporte?: number; resultadoColetivo?: number }>;
      objetivosAutomaticos?: Record<string, number>;
    };
   calculo: {
@@ -384,8 +383,7 @@ export const api = {
   },
   criarPropostaRecompensaXp: (cid: string, dados: {
     requestId: string; encontroId: string; desafioCharacterId: string;
-    fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
-    contribuicoes: { characterId: string; valores: Record<XpCriterioComplementar, number>; justificativa: string }[];
+    contribuicoes: { characterId: string; justificativa: string }[];
   }) => requisicao<{ ok: boolean; replay: boolean; proposta: PropostaRecompensaXp }>(
     "/campaigns/" + cid + "/xp-recompensas/propostas", { method: "POST", body: JSON.stringify(dados) }),
   ajustarPropostaRecompensaXp: (cid: string, encontroId: string, dados: {
