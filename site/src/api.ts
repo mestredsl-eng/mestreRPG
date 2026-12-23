@@ -213,6 +213,32 @@ export interface EncontroCombateMesa {
   atual: number | null;
 }
 
+export interface EfeitoMecanicoDisponivel {
+  chave: string;
+  categoria: "controle" | "suporte";
+  unidade: string;
+  magnitudeMin: number;
+  magnitudeMax: number;
+  magnitudeReferenciaXp: number;
+  duracaoMaxRodadas: number;
+  politicaAcumulacao: "acumular" | "substituir" | "renovar" | "rejeitar";
+}
+
+export interface AlvoEfeitoCombate {
+  id: string;
+  name: string;
+  isNpc: boolean;
+}
+
+export interface EfeitosDisponiveisAcao {
+  encontroId: string;
+  acaoRequestId: string;
+  poderKey: string;
+  categoria: "controle" | "suporte";
+  efeitos: EfeitoMecanicoDisponivel[];
+  alvos: AlvoEfeitoCombate[];
+}
+
 export interface EncontroRecompensaXp {
   id: string;
   nome: string;
@@ -932,6 +958,16 @@ export const api = {
     acao: "avancar" | "voltar" | "definir"; indice?: number;
   }) => requisicao<{ encontro: EncontroCombateMesa }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/turno`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  listarEfeitosDisponiveisAcao: (cid: string, encontroId: string, acaoRequestId: string) =>
+    requisicao<EfeitosDisponiveisAcao>(
+      `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes/${encodeURIComponent(acaoRequestId)}/efeitos-disponiveis`,
+    ),
+  aplicarEfeitoCombate: (cid: string, encontroId: string, dados: {
+    requestId: string; acaoRequestId: string; effectKey: string; targetCharacterId: string;
+    magnitude: number; durationRounds: number; justificativa: string;
+  }) => requisicao<{ ok: boolean; replay: boolean; efeitoId: string; eventosNovos: number }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/efeitos`,
     { method: "POST", body: JSON.stringify(dados) }),
   registrarAcaoLivreCombate: (cid: string, encontroId: string, dados: {
     requestId: string; characterId: string; categoria: string; descricao: string;
