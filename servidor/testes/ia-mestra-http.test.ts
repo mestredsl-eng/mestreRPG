@@ -44,6 +44,9 @@ let fecharBanco: typeof import("../src/db/index.js").fecharBanco;
 let server: ReturnType<typeof createServer>;
 let baseUrl = "";
 const originalFetch = globalThis.fetch;
+let registrarChat: typeof import("../src/sockets/mesa.js").registrarChat;
+let SocketIOServer: typeof import("socket.io").Server;
+let filaTurnos: typeof import("../src/ia-mestra/fila-turnos.js");
 
 const narrativeOutput = {
   title: "A noite das três chaves",
@@ -85,6 +88,9 @@ async function bootstrap() {
   fecharBanco = dbModule.fecharBanco;
   schema = await import("../src/db/schema.js");
   router = (await import("../src/routes/ia-mestra.js")).iaMestraRouter;
+  filaTurnos = await import("../src/ia-mestra/fila-turnos.js");
+  registrarChat = (await import("../src/sockets/mesa.js")).registrarChat;
+  SocketIOServer = (await import("socket.io")).Server;
   hashToken = (await import("../src/lib/password.js")).hashToken;
 }
 
@@ -385,6 +391,111 @@ test("gera rascunho privado, isola contexto, permite editar/aprovar e salva mem�
   assert.deepEqual(character?.overrides, {});
 });
 
+
+test("autonomia enfileira chat público uma vez e recupera lease sem regenerar saída", async () => {
+  const activated = await request("POST", base + "/autonomia/" + SESSION, {
+    acao: "ativar",
+    universo: "vampire_the_masquerade",
+    edicao: "V20",
+    consentimentoEnvioExterno: true,
+  });
+  assert.equal(activated.status, 200, await activated.text());
+
+  const io = new SocketIOServer({ serveClient: false });
+  const sourceMessageId = "00000000-0000-4000-8000-000000000091";
+  const chat = {
+    campaignId: CAMPAIGN,
+    sessionId: SESSION,
+    authorId: PLAYER,
+    kind: "texto",
+    content: "Ação pública que deve gerar um único turno.",
+    visibility: "publica",
+    clientId: sourceMessageId,
+  };
+  try {
+    const created = await registrarChat(io, chat);
+    assert.equal(created?.id, sourceMessageId);
+
+    const duplicateDelivery = await registrarChat(io, chat);
+    assert.equal(duplicateDelivery?.id, sourceMessageId);
+
+    await registrarChat(io, {
+      ...chat,
+      clientId: "00000000-0000-4000-8000-000000000092",
+      visibility: "privada",
+      content: "Mensagem privada não aciona o narrador.",
+    });
+    await registrarChat(io, {
+      ...chat,
+      clientId: "00000000-0000-4000-8000-000000000093",
+      authorId: MASTER,
+      content: "Mensagem do Mestre não aciona o narrador.",
+    });
+
+    const { eq } = await import("drizzle-orm");
+    const [job] = await db.select().from(schema.iaMestreTurnJobs).where(
+      eq(schema.iaMestreTurnJobs.sourceMessageId, sourceMessageId),
+    ).limit(1);
+    assert.ok(job);
+    assert.equal(job.sessionId, SESSION);
+    assert.equal(job.status, "pendente");
+
+    const agora = new Date("2026-12-22T23:00:00.000Z");
+    const primeiroLease = filaTurnos.reivindicarProximoTurnoMestreIA({
+      workerId: "worker-a",
+      agora,
+      leaseMs: 1_000,
+    });
+    assert.equal(primeiroLease?.id, job.id);
+    assert.equal(primeiroLease?.attemptCount, 1);
+
+    const segundoWorker = filaTurnos.reivindicarProximoTurnoMestreIA({
+      workerId: "worker-b",
+      agora: new Date(agora.getTime() + 100),
+      leaseMs: 1_000,
+    });
+    assert.equal(segundoWorker, null, "a mesma sessão não pode ter dois leases ativos");
+
+    const resultadoPersistido = {
+      output: { mensagensPublicas: [{ tipo: "narracao", npcId: null, conteudo: "A resposta estável." }] },
+      npcIdPorAlias: {},
+    };
+    assert.equal(filaTurnos.persistirSaidaTurnoMestreIA({
+      jobId: job.id,
+      workerId: "worker-a",
+      resultado: resultadoPersistido,
+      agora: new Date(agora.getTime() + 200),
+    }), true);
+
+    const retomada = filaTurnos.reivindicarProximoTurnoMestreIA({
+      workerId: "worker-b",
+      agora: new Date(agora.getTime() + 1_001),
+      leaseMs: 1_000,
+    });
+    assert.equal(retomada?.id, job.id);
+    assert.equal(retomada?.attemptCount, 2);
+    assert.deepEqual(retomada?.resultJson, resultadoPersistido,
+      "a recuperação deve reutilizar a decisão já persistida, sem chamar o modelo novamente");
+
+    assert.equal(filaTurnos.concluirTurnoMestreIA({
+      jobId: job.id,
+      workerId: "worker-b",
+      agora: new Date(agora.getTime() + 1_050),
+    }), true);
+    assert.equal(filaTurnos.concluirTurnoMestreIA({
+      jobId: job.id,
+      workerId: "worker-b",
+      agora: new Date(agora.getTime() + 1_060),
+    }), false, "finalização repetida deve ser idempotente");
+
+    const [final] = await db.select().from(schema.iaMestreTurnJobs).where(
+      eq(schema.iaMestreTurnJobs.id, job.id),
+    ).limit(1);
+    assert.equal(final.status, "concluido");
+  } finally {
+    await new Promise<void>((resolveClose) => io.close(() => resolveClose()));
+  }
+});
 
 test("contexto público do Mestre IA usa apenas mensagens públicas e aliases efêmeros", async () => {
   const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
