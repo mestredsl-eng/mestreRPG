@@ -438,6 +438,9 @@ function PainelEncontrosCombate({
                       <div key={efeito.effectId} className="linha-meta" style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 6 }}>
                         <p className="meta">
                           <strong>{efeito.effectKey}</strong> · {efeito.categoria} · {efeito.magnitude} {efeito.unidade}
+                          {efeito.modificadorD10
+                            ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude} dado(s)`
+                            : ""}
                           {" · alvo: " + (personagens.find((p) => p.id === efeito.targetCharacterId)?.name ?? efeito.targetCharacterId)}
                           {" · expira após rodada " + efeito.expiraAposRodada}
                         </p>
