@@ -903,7 +903,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       }[];
       participantes: {
         characterId: string;
-        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number };
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
         metricasObservadas: {
           acoesPorCategoria: Record<string, number>;
           sucessosPorCategoria: Record<string, number>;
@@ -1489,18 +1489,19 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       "uma requisição concorrente deve receber replay");
     const resultadoAprovacao = resultadosConcorrentes.find((resultado) => !resultado.replay);
     assert.ok(resultadoAprovacao, "exatamente uma requisição precisa efetivar a concessão");
+    const xpEsperado = criada.proposta.calculo.totalXp;
     assert.equal(resultadoAprovacao.ok, true);
-    assert.equal(resultadoAprovacao.totalXp, 130);
-    assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, 130);
+    assert.equal(resultadoAprovacao.totalXp, xpEsperado);
+    assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, xpEsperado);
 
     const personagemAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     const dadosAtualizados = personagemAtualizado?.data as Record<string, unknown>;
     const estadoXp = dadosAtualizados.__xp as { saldo: number; historico: { tipo: string; quantidade: number; loteRequestId?: string }[] };
-    assert.equal(estadoXp.saldo, 130);
+    assert.equal(estadoXp.saldo, xpEsperado);
     assert.equal(estadoXp.historico.length, 1);
     assert.equal(estadoXp.historico[0].tipo, "concessao");
-    assert.equal(estadoXp.historico[0].quantidade, 130);
+    assert.equal(estadoXp.historico[0].quantidade, xpEsperado);
     assert.equal(estadoXp.historico[0].loteRequestId, "xp-encontro-" + ENCONTRO_ID);
     const bossAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, NPC_BOSS)).get();
@@ -1517,7 +1518,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
 
     const lotes = db.select().from(schema.xpLotes).all();
     assert.equal(lotes.length, 1);
-    assert.equal(lotes[0].totalXp, 130);
+    assert.equal(lotes[0].totalXp, xpEsperado);
 
     const replayAprovacao = await requisicao("POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar", { requestId: requestAprovacao });
     assert.equal(replayAprovacao.status, 200);
@@ -1658,8 +1659,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.deepEqual(
       evidencia.participantes.map((p) => p.indicadoresAutomaticos),
       [
-        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 },
-        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0 },
+        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
+        { quantidade: 1, impactoTatico: 15, objetivos: 0, momentoCritico: 0, controle: 0, suporte: 0, resultadoColetivo: 0 },
       ],
     );
 
@@ -1681,8 +1682,9 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(propostaResp.status, 201, await propostaResp.clone().text());
     const proposta = await propostaResp.json() as {
       proposta: {
+        avaliacao: { fatoresRodada: { rodada: number; dificuldade: number; risco: number }[] };
         calculo: {
-          totalXp: number;
+          mediaDificuldade: number; mediaRisco: number; totalXp: number;
           parcelas: Array<{ membershipId: string; characterId: string; quantidade: number }>;
           personagensDescartadosPorMembership: Array<{
             membershipId: string; characterId: string; selecionadoCharacterId: string; motivo: string;
@@ -1690,10 +1692,14 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         };
       };
     };
-    assert.equal(proposta.proposta.calculo.totalXp, 100);
+    const fatoresMultificha = proposta.proposta.avaliacao.fatoresRodada;
+    assert.equal(fatoresMultificha.length, 1);
+    assert.equal(proposta.proposta.calculo.mediaDificuldade, fatoresMultificha[0].dificuldade);
+    assert.equal(proposta.proposta.calculo.mediaRisco, fatoresMultificha[0].risco);
+    assert.equal(proposta.proposta.calculo.totalXp, Math.round(100 * fatoresMultificha[0].dificuldade * fatoresMultificha[0].risco));
     assert.deepEqual(proposta.proposta.calculo.parcelas.map((p) => [
       p.membershipId, p.characterId, p.quantidade,
-    ]), [[MEM_JOGADOR, PERSONAGEM_JOGADOR, 100]]);
+    ]), [[MEM_JOGADOR, PERSONAGEM_JOGADOR, proposta.proposta.calculo.totalXp]]);
     assert.deepEqual(proposta.proposta.calculo.personagensDescartadosPorMembership, [{
       membershipId: MEM_JOGADOR,
       characterId: PERSONAGEM_JOGADOR_B,
