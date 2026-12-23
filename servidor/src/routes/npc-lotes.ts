@@ -8,7 +8,7 @@
 import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { auditLogs, campaigns, characters, npcLoteItens } from "../db/schema.js";
+import { auditLogs, campaigns, characters, inventoryEntries, campaignCainIdentities, npcLoteItens } from "../db/schema.js";
 import { populacaoInicialNpcSchema, lerPopulacaoInicialNpc, salvarPopulacaoInicialNpc, totalPopulacaoInicialNpc } from "../lib/npc-populacao-inicial.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { and, desc, eq, sql } from "drizzle-orm";
@@ -16,6 +16,9 @@ import { cancelarLote, commitarLote, criarLote, listarLotes, obterLote, type Lot
 import { carregarRegrasSincrono } from "../lib/regras.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { TierNpcErro, transitarTierNpcNaTx } from "../lib/npc-tier-service.js";
+import { tierNpcDe } from "../lib/npc-tier.js";
+import { ehCain, marcarCain } from "../lib/npc-cain.js";
+import { ehVampiroNaTx, lerEstadoVampiro, lerMarcadorCaixaoVampirico } from "../lib/vampiros.js";
 import {
   DetalheErro, NIVEIS_DETALHE, estruturaDoPersonagemNaTx, nivelDetalheDe,
   npcDetalheJson, projetarDataNpcPorNivel, transitarNivelDetalheNaTx,
@@ -183,6 +186,181 @@ const detalheSchema = z.object({
   nivel: z.enum(NIVEIS_DETALHE),
   motivo: z.string().trim().min(1).max(500).optional(),
 }).strict();
+
+const registrarCainSchema = z.object({
+  characterId: z.string().trim().min(1).max(100),
+  motivo: z.string().trim().min(8).max(500),
+}).strict();
+
+class CainIdentityErro extends Error {
+  constructor(readonly status: number, readonly codigo: string) {
+    super(codigo);
+    this.name = "CainIdentityErro";
+  }
+}
+
+/**
+ * Registro singleton de Cain por campanha. Requer uma ficha NPC já criada
+ * e preparada como Vampiro de 1ª geração com caixão pessoal íntegro.
+ * A identidade, o tier DEUS e o marcador privado são gravados no mesmo TX.
+ */
+npcLotesRouter.post("/cain", requirePapel("mestre"), (req, res) => {
+  const body = registrarCainSchema.safeParse(req.body);
+  if (!body.success) { erroHttp(res, 400, "Dados inválidos"); return; }
+  const campaignId = campanhaId(req);
+  const actorId = usuarioId(req);
+  const agora = new Date();
+  const agoraIso = agora.toISOString();
+
+  try {
+    const resultado = db.transaction((tx) => {
+      const campanha = tx.select({ id: campaigns.id }).from(campaigns)
+        .where(eq(campaigns.id, campaignId)).get();
+      if (!campanha) throw new CainIdentityErro(404, "campanha_inexistente");
+
+      const existente = tx.select().from(campaignCainIdentities)
+        .where(eq(campaignCainIdentities.campaignId, campaignId)).get();
+      if (existente && existente.characterId !== body.data.characterId) {
+        throw new CainIdentityErro(409, "cain_ja_registrado_na_campanha");
+      }
+
+      const personagem = tx.select().from(characters).where(and(
+        eq(characters.id, body.data.characterId),
+        eq(characters.campaignId, campaignId),
+      )).get();
+      if (!personagem || personagem.isNpc !== true) {
+        throw new CainIdentityErro(404, "npc_cain_nao_encontrado");
+      }
+      if (personagem.status !== "aprovada") {
+        throw new CainIdentityErro(409, "ficha_cain_precisa_estar_aprovada");
+      }
+
+      const dados = personagem.data && typeof personagem.data === "object" && !Array.isArray(personagem.data)
+        ? personagem.data as Record<string, unknown> : {};
+      const vampiro = lerEstadoVampiro(dados);
+      if (!ehVampiroNaTx(tx, personagem, dados) || !vampiro
+        || vampiro.geracao !== 1
+        || vampiro.progenitorCharacterId !== null
+        || vampiro.caixaoDestruidoEm !== null) {
+        throw new CainIdentityErro(409, "cain_exige_vampiro_raiz_com_caixao_integro");
+      }
+
+      const caixao = tx.select().from(inventoryEntries).where(and(
+        eq(inventoryEntries.id, vampiro.caixaoInventoryEntryId),
+        eq(inventoryEntries.characterId, personagem.id),
+      )).get();
+      const marcadorCaixao = caixao ? lerMarcadorCaixaoVampirico(caixao.data) : null;
+      if (!caixao || !marcadorCaixao
+        || marcadorCaixao.ownerCharacterId !== personagem.id
+        || marcadorCaixao.inventoryEntryId !== vampiro.caixaoInventoryEntryId) {
+        throw new CainIdentityErro(409, "caixao_pessoal_cain_ausente_ou_invalido");
+      }
+
+      if (ehCain(dados, campaignId)) {
+        if (!existente) {
+          // Recupera a linha singleton de um backup/implantação que já
+          // continha o marcador reservado, sem criar outra identidade.
+          tx.insert(campaignCainIdentities).values({
+            campaignId,
+            characterId: personagem.id,
+            createdBy: actorId,
+            createdAt: agora,
+            updatedAt: agora,
+          }).run();
+        }
+        if (tierNpcDe(dados) !== "deus") {
+          throw new CainIdentityErro(409, "marcador_cain_sem_tier_deus");
+        }
+        if (existente) return { personagem, replay: true };
+      } else {
+        if (existente) {
+          throw new CainIdentityErro(409, "identidade_cain_sem_marcador");
+        }
+        if (tierNpcDe(dados) === "deus") {
+          throw new CainIdentityErro(409, "tier_deus_reservado_ao_fluxo_de_cain");
+        }
+
+        const outrosDeuses = tx.select({
+          id: characters.id,
+          data: characters.data,
+        }).from(characters).where(and(
+          eq(characters.campaignId, campaignId),
+          eq(characters.isNpc, true),
+        )).all().filter((outro) =>
+          outro.id !== personagem.id && tierNpcDe(outro.data as Record<string, unknown>) === "deus",
+        );
+        if (outrosDeuses.length > 0) {
+          throw new CainIdentityErro(409, "campanha_ja_possui_npc_deus");
+        }
+
+        const dadosCain = marcarCain(dados, { campaignId, registradoEm: agoraIso });
+        const personagemCain = { ...personagem, data: dadosCain };
+        transitarTierNpcNaTx(tx, {
+          campaignId,
+          actorId,
+          personagem: personagemCain,
+          tier: "deus",
+          motivo: body.data.motivo,
+        });
+
+        tx.insert(campaignCainIdentities).values({
+          campaignId,
+          characterId: personagem.id,
+          createdBy: actorId,
+          createdAt: agora,
+          updatedAt: agora,
+        }).run();
+        tx.insert(auditLogs).values({
+          id: crypto.randomUUID(),
+          actorId,
+          campaignId,
+          guildId: null,
+          action: "npc.cain.registrado",
+          detail: {
+            characterId: personagem.id,
+            coffinInventoryEntryId: vampiro.caixaoInventoryEntryId,
+            geracao: vampiro.geracao,
+            hpMinimo: 501,
+            motivo: body.data.motivo,
+          },
+          createdAt: agora,
+        }).run();
+      }
+
+      const atualizado = tx.select().from(characters).where(eq(characters.id, personagem.id)).get();
+      if (!atualizado || !ehCain(atualizado.data, campaignId) || tierNpcDe(atualizado.data as Record<string, unknown>) !== "deus") {
+        throw new CainIdentityErro(409, "registro_cain_inconsistente");
+      }
+      return { personagem: atualizado, replay: false };
+    });
+
+    const estrutura = estruturaDoPersonagemNaTx(db, resultado.personagem.templateVersionId);
+    res.status(resultado.replay ? 200 : 201).json({
+      ok: true,
+      cain: true,
+      replay: resultado.replay,
+      characterId: resultado.personagem.id,
+      tier: "deus",
+      hpMaximoMinimo: 501,
+      invisivelParaJogadores: true,
+      ...npcDetalheJson(resultado.personagem, estrutura?.camposIds ?? null),
+    });
+  } catch (e) {
+    if (e instanceof CainIdentityErro) { erroHttp(res, e.status, e.codigo); return; }
+    const mensagem = e instanceof Error ? e.message : "";
+    if (/UNIQUE constraint failed.*campaign_cain_identities/i.test(mensagem)) {
+      const atual = db.select().from(campaignCainIdentities)
+        .where(eq(campaignCainIdentities.campaignId, campaignId)).get();
+      res.status(409).json({
+        erro: atual?.characterId === body.data.characterId
+          ? "registro_cain_concorrente"
+          : "cain_ja_registrado_na_campanha",
+      });
+      return;
+    }
+    throw e;
+  }
+});
 
 const tierSchema = z.object({
   // DEUS é reservado ao fluxo canônico de Cain; promoção genérica é proibida.
