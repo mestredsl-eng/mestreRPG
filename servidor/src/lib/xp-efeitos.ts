@@ -16,6 +16,8 @@ export interface EfeitoAplicadoCombate {
   encontroId: string;
   sourceActorId: string;
   sourceCharacterId: string;
+  sourceActionRequestId: string;
+  sourceRuleKey: string;
   targetCharacterId: string;
   rodada: number;
   expiresAtRound: number;
@@ -103,7 +105,8 @@ function parseEventoEfeito(value: unknown): EventoEfeitoCombate | null {
       || !texto(p.unidade) || !numeroFinito(p.magnitude)
       || !numeroFinito(p.magnitudeReferenciaXp) || p.magnitudeReferenciaXp <= 0
       || !texto(p.encontroId) || !texto(p.sourceActorId)
-      || !texto(p.sourceCharacterId) || !texto(p.targetCharacterId)
+      || !texto(p.sourceCharacterId) || !texto(p.sourceActionRequestId)
+      || !texto(p.sourceRuleKey) || !texto(p.targetCharacterId)
       || !inteiroPositivo(p.expiresAtRound) || p.expiresAtRound <= p.rodada
       || !["acumular", "substituir", "renovar", "rejeitar"].includes(String(p.politicaAcumulacao))) {
       return null;
