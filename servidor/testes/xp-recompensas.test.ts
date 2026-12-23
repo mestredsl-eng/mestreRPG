@@ -60,6 +60,23 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
     }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2, controle: 3, suporte: 4, resultadoColetivo: 0 });
   });
 
+  it("atribui vitória coletiva somente quando o servidor confirma a derrota definitiva", () => {
+    const base = {
+      ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+    };
+    assert.equal(calcularIndicadoresAutomaticosXp(base).resultadoColetivo, 0);
+    assert.equal(calcularIndicadoresAutomaticosXp({
+      ...base, resultadoColetivoConfirmado: false,
+    }).resultadoColetivo, 0);
+    assert.equal(calcularIndicadoresAutomaticosXp({
+      ...base, resultadoColetivoConfirmado: true,
+    }).resultadoColetivo, 10);
+    assert.throws(() => calcularIndicadoresAutomaticosXp({
+      ...base, resultadoColetivoConfirmado: "sim" as unknown as boolean,
+    }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_invalida");
+  });
+
   it("usa apenas avanços/conclusões explicitamente confirmados para o critério Objetivos", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 2, movimentos: 0,
