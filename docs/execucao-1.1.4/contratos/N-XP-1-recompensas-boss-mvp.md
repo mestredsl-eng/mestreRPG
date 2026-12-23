@@ -268,8 +268,8 @@ O total é arredondado para o inteiro mais próximo. O rateio entre personagens 
 
 - O Mestre pode registrar uma ação tática legítima que não exigiu teste D10, vinculando-a a uma ficha congelada e participante do encontro ativo, categoria, rodada e descrição.
 - O registro usa a tabela append-only `combat_encounter_actions`, com `requestId` idempotente, hash do payload e auditoria. Não aceita ficha de outra campanha, ficha que não esteja no snapshot do encontro ou encontro encerrado.
-- O sumarizador conta o evento em `acoesLivres` e o inclui no critério automático de quantidade. Também preserva categoria/rodada para revisão.
-- O evento **não** cria dano, cura, absorção, alvo afetado, sucesso de objetivo nem impacto tático. A descrição comprova somente que o Mestre reconheceu a ocorrência da ação; qualquer consequência mecânica precisa ser registrada pelo sistema próprio correspondente.
+- O sumarizador só conta a ação livre com `impactoTaticoConfirmado = true`; preserva categoria/rodada e inclui participação no critério automático de quantidade. Ações livres sem impacto tático real não são aceitas como contribuição XP.
+- A ação livre só é aceita para XP quando o Mestre confirma explicitamente `impactoTaticoConfirmado = true`; sem essa confirmação, a rota rejeita o registro e a ação não pontua. O evento não cria dano, cura, absorção, alvo afetado ou sucesso de objetivo. A descrição é a justificativa auditável do impacto tático reconhecido; qualquer consequência mecânica precisa ser registrada pelo sistema próprio correspondente.
 
 
 ## Avanço e conclusão de objetivos confirmados pelo Mestre — PR #567
