@@ -83,6 +83,74 @@ export const saidaNarrativaSchema = z.object({
   openQuestions: z.array(z.string().trim().min(1).max(400)).max(8),
 }).strict();
 
+// Schema enviado ao provedor para Structured Outputs. O Zod abaixo continua
+// sendo a validação autoritativa local, inclusive limites semânticos.
+export const saidaNarrativaJsonSchema = {
+  type: "object",
+  properties: {
+    title: { type: "string" },
+    summary: { type: "string" },
+    narrative: { type: "string" },
+    sections: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: { heading: { type: "string" }, content: { type: "string" } },
+        required: ["heading", "content"],
+        additionalProperties: false,
+      },
+    },
+    hooks: { type: "array", items: { type: "string" } },
+    npcProposals: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          name: { type: "string" },
+          role: { type: "string" },
+          motivation: { type: "string" },
+          secret: { type: "string" },
+          knowledgeLimits: { type: "array", items: { type: "string" } },
+        },
+        required: ["name", "role", "motivation", "secret", "knowledgeLimits"],
+        additionalProperties: false,
+      },
+    },
+    consequences: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          trigger: { type: "string" },
+          proposal: { type: "string" },
+          requiresMasterApproval: { type: "boolean", enum: [true] },
+        },
+        required: ["trigger", "proposal", "requiresMasterApproval"],
+        additionalProperties: false,
+      },
+    },
+    possibleEndings: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          title: { type: "string" },
+          condition: { type: "string" },
+          description: { type: "string" },
+        },
+        required: ["title", "condition", "description"],
+        additionalProperties: false,
+      },
+    },
+    openQuestions: { type: "array", items: { type: "string" } },
+  },
+  required: [
+    "title", "summary", "narrative", "sections", "hooks",
+    "npcProposals", "consequences", "possibleEndings", "openQuestions",
+  ],
+  additionalProperties: false,
+} as const;
+
 export type EntradaGeracao = z.infer<typeof entradaGeracaoSchema>;
 export type SaidaNarrativa = z.infer<typeof saidaNarrativaSchema>;
 
