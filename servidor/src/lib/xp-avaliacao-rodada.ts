@@ -456,10 +456,12 @@ function pontuacaoOfensivaXp(perfil: PerfilPersonagemXpRodada): number {
     .reduce((soma, arma) => soma + (arma.danoMaximo ?? 0) * arma.quantidade, 0);
   const poderes = perfil.ofensiva.poderes.reduce((soma, poder) => soma + poder.valor, 0);
   const valor = pools * 5.5 + armas + poderes;
-  if (!Number.isFinite(valor) || valor <= 0) {
+  if (!Number.isFinite(valor) || valor < 0) {
     throw new Error("snapshot_xp_ofensiva_indisponivel");
   }
-  return valor;
+  // Um perfil com pool/armas/poderes todos zerados é factual (baixa ofensiva),
+  // não ausência de snapshot; o piso evita divisão por zero sem criar bônus.
+  return Math.max(1, valor);
 }
 
 function pontuacaoEspecialXp(perfil: PerfilPersonagemXpRodada): number {
