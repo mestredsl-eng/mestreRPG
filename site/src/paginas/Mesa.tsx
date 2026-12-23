@@ -1706,6 +1706,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               {testesPendentes.map((t) => {
                 const ehDono = souDonoTeste(t);
                 const podeAgir = ehMestreAtual || ehDono;
+                const efeitoD10 = efeitoCanonicoDoTeste(t, elementosRegras);
                 const participantesEncontro = t.encontroId
                   ? encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []
                   : [];
@@ -1751,14 +1752,44 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                           </select>
                         )}
                         {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
-                          <label style={{ minWidth: 220 }}>
-                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
-                            <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
-                              {alvosEfeitoElegiveis.map((p) => (
-                                <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
-                              ))}
-                            </select>
-                          </label>
+                          <>
+                            <label style={{ minWidth: 220 }}>
+                              {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
+                              <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
+                                {alvosEfeitoElegiveis.map((p) => (
+                                  <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
+                                ))}
+                              </select>
+                            </label>
+                            {efeitoD10?.efeito && (
+                              <>
+                                <label style={{ minWidth: 220 }}>
+                                  Alvos resistentes
+                                  <select id={`alvos-resistidos-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens que resistiram ao efeito">
+                                    {alvosEfeitoElegiveis.map((p) => (
+                                      <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  Magnitude ({efeitoD10.efeito.unidade})
+                                  <select id={`magnitude-efeito-${t.id}`} defaultValue="">
+                                    <option value="" disabled>Escolha a magnitude</option>
+                                    {efeitoD10.efeito.magnitudesPermitidas.map((valor) => (
+                                      <option key={valor} value={String(valor)}>{valor}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  Duração (rodadas)
+                                  <input id={`duracao-efeito-${t.id}`} type="number" min="1"
+                                    max={efeitoD10.efeito.duracaoMaximaRodadas} step="1"
+                                    defaultValue={efeitoD10.efeito.duracaoMaximaRodadas} />
+                                </label>
+                                <p className="meta">Poder: {efeitoD10.poderKey} · máximo {efeitoD10.efeito.duracaoMaximaRodadas} rodada(s) · política: {efeitoD10.efeito.politicaEmpilhamento}.</p>
+                              </>
+                            )}
+                          </>
                         )}
                         {ehMestreAtual && !!t.encontroId && t.acaoCategoria === "objetivo" && (
                           <label style={{ minWidth: 190 }}>
@@ -1787,20 +1818,49 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               const alvosEfeitoConfirmado = seletorAlvos
                                 ? Array.from(seletorAlvos.selectedOptions).map((opcao) => opcao.value)
                                 : [];
+                              const seletorResistidos = document.getElementById(`alvos-resistidos-${t.id}`) as HTMLSelectElement | null;
+                              const alvosEfeitoResistido = seletorResistidos
+                                ? Array.from(seletorResistidos.selectedOptions).map((opcao) => opcao.value)
+                                : [];
+                              const alvosEfeitoTodos = [...alvosEfeitoConfirmado, ...alvosEfeitoResistido];
                               const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
                               const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
                               const momentoCriticoConfirmado = (document.getElementById(`momento-critico-${t.id}`) as HTMLInputElement | null)?.checked === true;
-                              if (alvosEfeitoConfirmado.length > 20) {
-                                reportarErro("É possível confirmar no máximo 20 alvos por ação.");
+                              if (alvosEfeitoTodos.length > 20) {
+                                reportarErro("É possível selecionar no máximo 20 alvos entre afetados e resistentes.");
                                 return;
                               }
-                              if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo || momentoCriticoConfirmado) && !nota?.trim()) {
+                              if (alvosEfeitoConfirmado.some((id) => alvosEfeitoResistido.includes(id))) {
+                                reportarErro("Um personagem não pode estar afetado e resistente ao mesmo efeito.");
+                                return;
+                              }
+                              if (alvosEfeitoTodos.length > 0 && !["acerto", "acerto_critico"].includes(sel.value)) {
+                                reportarErro("Só um D10 bem-sucedido pode aplicar ou confirmar resistência a um efeito.");
+                                return;
+                              }
+                              let parametrosEfeito: { magnitude: number; duracaoRodadas: number } | undefined;
+                              if (efeitoD10?.efeito && alvosEfeitoTodos.length > 0) {
+                                const magnitudeTexto = (document.getElementById(`magnitude-efeito-${t.id}`) as HTMLSelectElement | null)?.value ?? "";
+                                const duracaoTexto = (document.getElementById(`duracao-efeito-${t.id}`) as HTMLInputElement | null)?.value ?? "";
+                                const magnitude = Number(magnitudeTexto);
+                                const duracaoRodadas = Number(duracaoTexto);
+                                if (!magnitudeTexto || !efeitoD10.efeito.magnitudesPermitidas.includes(magnitude)
+                                  || !Number.isSafeInteger(duracaoRodadas) || duracaoRodadas < 1
+                                  || duracaoRodadas > efeitoD10.efeito.duracaoMaximaRodadas) {
+                                  reportarErro("Escolha uma magnitude permitida e uma duração dentro do limite do Poder.");
+                                  return;
+                                }
+                                parametrosEfeito = { magnitude, duracaoRodadas };
+                              }
+                              if ((alvosEfeitoTodos.length > 0 || resultadoObjetivo || momentoCriticoConfirmado) && !nota?.trim()) {
                                 reportarErro("Justifique a confirmação do efeito, do avanço/conclusão do objetivo ou do momento crítico.");
                                 return;
                               }
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
                                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(alvosEfeitoResistido.length > 0 ? { alvosEfeitoResistido } : {}),
+                                ...(parametrosEfeito ? { efeito: parametrosEfeito } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
                               }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
