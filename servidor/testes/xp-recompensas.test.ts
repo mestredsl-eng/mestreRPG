@@ -162,6 +162,26 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     assert.equal(resultado.parcelas[1].valores.suporte, 0);
   });
 
+  it("usa exposição canônica de efeitos quando disponível e mantém métricas legadas compatíveis", () => {
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 0, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      alvosControleConfirmados: 4, alvosSuporteConfirmados: 2,
+      exposicaoControle: 0.75, exposicaoSuporte: 1.5,
+    }), {
+      quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+      controle: 0.75, suporte: 1.5, resultadoColetivo: 0,
+    });
+    assert.deepEqual(calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 0, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      alvosControleConfirmados: 2, alvosSuporteConfirmados: 3,
+    }), {
+      quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+      controle: 2, suporte: 3, resultadoColetivo: 0,
+    });
+  });
+
   it("rejeita fatores fora da escala calibrada e aceita os extremos", () => {
     for (const fator of [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]) {
       assert.doesNotThrow(() => calcularRecompensaXp({
