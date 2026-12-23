@@ -178,6 +178,11 @@ export function capturarSnapshotsEfeitosXp(
       throw new Error("snapshot_efeito_invalido");
     }
     const snapshot = parsed.data;
+    existentes.set(snapshot.rodada, snapshot);
+    // A rodada em andamento é um snapshot mutável controlado pelo servidor:
+    // cada nova transição regrava o retrato a partir da trilha. Rodadas
+    // encerradas, ao contrário, precisam permanecer byte-a-byte reproduzíveis.
+    if (atualizarRodadaAtual && snapshot.rodada === totalRodadas) continue;
     const prefixo = eventos.filter((item) => item.evento.rodada <= snapshot.rodada);
     const eventosPrefixo = prefixo.map((item) => item.evento);
     const ultimaSequencia = prefixo.reduce((maximo, item) => Math.max(maximo, item.sequence), -1);
@@ -188,7 +193,6 @@ export function capturarSnapshotsEfeitosXp(
       || JSON.stringify(snapshot.ativos) !== JSON.stringify(estado.ativos)) {
       throw new Error("snapshot_efeito_divergente");
     }
-    existentes.set(snapshot.rodada, snapshot);
   }
 
   const resultado: SnapshotEfeitosXp[] = [];
