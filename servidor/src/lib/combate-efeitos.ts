@@ -407,6 +407,31 @@ export function reconstruirEfeitosCombate(
  * eventos nem pilhas. Dois efeitos da mesma categoria sobre o mesmo alvo na
  * mesma rodada contam uma vez, impedindo farm por empilhamento redundante.
  */
+/**
+ * Soma apenas modificadores D10 explícitos de efeitos ativos no personagem.
+ * O chamador limita o resultado ao teto de dados do motor após somar o pool-base.
+ */
+export function calcularModificadorEfeitosD10(
+  estados: readonly EstadoEfeitoCombate[],
+  characterId: string,
+  rodadaReferencia: number,
+): number {
+  if (!textoValido(characterId) || !inteiroPositivo(rodadaReferencia)) {
+    falhar("contexto_modificador_efeito_d10_invalido");
+  }
+  let total = 0;
+  for (const estado of estados) {
+    if (estado.estado !== "ativo" || estado.targetCharacterId !== characterId
+      || rodadaReferencia > estado.expiraAposRodada || !estado.modificadorD10) continue;
+    if (estado.unidade !== "dados" || !Number.isSafeInteger(estado.magnitude) || estado.magnitude <= 0) {
+      falhar("modificador_efeito_d10_invalido");
+    }
+    total += estado.modificadorD10 === "bonus_dados" ? estado.magnitude : -estado.magnitude;
+    if (!Number.isSafeInteger(total)) falhar("modificador_efeito_d10_fora_do_intervalo");
+  }
+  return total;
+}
+
 export function resumirEfeitosPorRodadaXp(
   estados: readonly EstadoEfeitoCombate[],
   rodadaReferencia: number,
