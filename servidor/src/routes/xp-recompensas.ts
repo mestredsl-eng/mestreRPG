@@ -1460,6 +1460,42 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       return { tipo: "falha", status: 409, codigo: "desafio_xp_divergente", erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
     }
 
+    const candidatosIdentidadeAtuais = participantesComEvidencia(
+      participantesDoSnapshot(encontro.participantes),
+      evidenciaCombateAtual.participantes,
+    );
+    const identidadesAtuais = mapearIdentidadesAntiFarm(tx, campaignId, candidatosIdentidadeAtuais);
+    if (!identidadesAtuais
+      || Object.keys(identidadesAtuais).length !== candidatosIdentidadeAtuais.length) {
+      return {
+        tipo: "falha", status: 409, codigo: "identidade_antifarm_indisponivel",
+        erro: "Não foi possível revalidar as contas das memberships; aprovação bloqueada.",
+      } as const;
+    }
+
+    let identidadesAntiFarmPorFichaAtivas = identidadesAtuais;
+    const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
+    if (identidadesPersistidas) {
+      const idsEsperados = candidatosIdentidadeAtuais
+        .map((candidato) => candidato.metrica.characterId).sort();
+      const idsPersistidos = Object.keys(identidadesPersistidas).sort();
+      const mapaValido = idsEsperados.length === idsPersistidos.length
+        && idsEsperados.every((id, indice) => id === idsPersistidos[indice])
+        && Object.values(identidadesPersistidas).every((valor) => typeof valor === "string" && valor.length > 0);
+      const mapaCanonico = Object.fromEntries(
+        Object.entries(identidadesPersistidas).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      if (!mapaValido
+        || typeof proposta.avaliacao.hashIdentidadesAntiFarm !== "string"
+        || hashPayload(mapaCanonico) !== proposta.avaliacao.hashIdentidadesAntiFarm) {
+        return {
+          tipo: "falha", status: 409, codigo: "identidade_antifarm_divergente",
+          erro: "O retrato congelado de identidade anti-farm perdeu integridade; aprovação bloqueada.",
+        } as const;
+      }
+      identidadesAntiFarmPorFichaAtivas = mapaCanonico as Record<string, string>;
+    }
+
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
     // íntegros. Ajustes manuais de parcelas não alteram a base; fatores,
     // indicadores e cálculo persistidos adulterados não podem chegar ao ledger.
@@ -1492,9 +1528,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       }
 
       const metricasAtuais = evidenciaCombateAtual.participantes;
-      const candidatosAtuais = participantesComEvidencia(
-        participantesDoSnapshot(encontro.participantes), metricasAtuais,
-      );
+      const candidatosAtuais = candidatosIdentidadeAtuais;
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
       for (const candidato of candidatosAtuais) {
@@ -1509,6 +1543,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
           characterId: candidato.metrica.characterId,
+          grupoAntiFarmId: identidadesAntiFarmPorFichaAtivas[candidato.metrica.characterId],
           primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
           valores: { ...indicadores, resultadoColetivo: 10 },
         });
@@ -1558,6 +1593,14 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || new Set(parcelas.map((p) => p.characterId)).size !== parcelas.length
       || new Set(parcelas.map((p) => p.membershipId)).size !== parcelas.length) {
       return { tipo: "falha", status: 409, erro: "Rateio ajustado inválido ou com mais de uma ficha por jogador" } as const;
+    }
+    const gruposAntiFarmRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivas[parcela.characterId]);
+    if (gruposAntiFarmRateados.some((grupo) => typeof grupo !== "string" || !grupo)
+      || new Set(gruposAntiFarmRateados).size !== gruposAntiFarmRateados.length) {
+      return {
+        tipo: "falha", status: 409, codigo: "rateio_antifarm_duplicado",
+        erro: "O rateio tenta premiar mais de uma ficha de contas vinculadas; a aprovação foi bloqueada.",
+      } as const;
     }
 
     const planos: Array<{ characterId: string; membershipId: string; quantidade: number; dados: Record<string, unknown> }> = [];
