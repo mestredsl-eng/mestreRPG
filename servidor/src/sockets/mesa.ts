@@ -43,6 +43,78 @@ import {
 } from "../lib/socket-rate-limit.js";
 
 const db = getDb();
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+const D10_POOL_MAX = 30;
+
+function calcularModificadorEfeitosD10NaTx(
+  tx: Tx,
+  campaignId: string,
+  teste: typeof tests.$inferSelect,
+  characterId: string,
+): number {
+  const modifiers = teste.modifiers && typeof teste.modifiers === "object" && !Array.isArray(teste.modifiers)
+    ? teste.modifiers as Record<string, unknown> : {};
+  const link = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object" && !Array.isArray(modifiers.__xpCombate)
+    ? modifiers.__xpCombate as Record<string, unknown> : null;
+  const encounterId = typeof link?.encontroId === "string" ? link.encontroId : "";
+  if (!encounterId) return 0;
+
+  const encontro = tx.select().from(combatEncounters).where(and(
+    eq(combatEncounters.id, encounterId),
+    eq(combatEncounters.campaignId, campaignId),
+  )).limit(1).get();
+  if (!encontro || encontro.estado !== "ativo") {
+    throw new Error("encontro_vinculado_nao_ativo");
+  }
+
+  const participantes = Array.isArray(encontro.participantes)
+    ? encontro.participantes as Record<string, unknown>[] : [];
+  const linhas = tx.select({
+    sequence: combatEncounterActions.sequence,
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encontro.id))
+    .orderBy(combatEncounterActions.sequence)
+    .all();
+  const eventos: EventoEfeitoCombate[] = [];
+  for (const linha of linhas) {
+    const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
+      ? linha.payload as Record<string, unknown> : null;
+    if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
+    const hash = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+    if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
+      || hash !== linha.payloadHash) {
+      throw new Error("ledger_de_efeitos_corrompido");
+    }
+    eventos.push(payload as unknown as EventoEfeitoCombate);
+  }
+
+  const estados = reconstruirEfeitosCombate(eventos, encontro.rodada);
+  let modificador = 0;
+  for (const estado of estados) {
+    if (estado.estado !== "ativo" || estado.targetCharacterId !== characterId
+      || encontro.rodada > estado.expiraAposRodada || !estado.modificadorD10) continue;
+    const alvoNoSnapshot = participantes.some((bruto) => {
+      if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
+      if (bruto.tipo === "npc") {
+        return bruto.refId === characterId && bruto.atorId === estado.targetActorId
+          && estado.targetActorId === "npc:" + characterId;
+      }
+      return bruto.tipo === "jogador" && bruto.characterId === characterId
+        && bruto.atorId === estado.targetActorId;
+    });
+    if (!alvoNoSnapshot || estado.unidade !== "dados" || !Number.isSafeInteger(estado.magnitude)
+      || estado.magnitude <= 0) {
+      throw new Error("efeito_d10_alvo_ou_magnitude_invalida");
+    }
+    modificador += estado.modificadorD10 === "bonus_dados"
+      ? estado.magnitude : -estado.magnitude;
+    if (!Number.isSafeInteger(modificador)) throw new Error("modificador_efeito_d10_fora_do_intervalo");
+  }
+  return modificador;
+}
 
 // ---------- rate limit Socket.IO (Issue #68) ----------
 // Um limitador por tipo de ação; a chave é `userId:acao`, então abas e
@@ -1673,7 +1745,10 @@ function socket_handlers(
       // personagem/dono, regras (fingerprint) e dados de vitalidade.
       // Apenas um concorrente transiciona pendente→rolado; o perdedor
       // recebe a resposta idempotente do estado já gravado.
-      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean };
+      type VitalidadeRoll = {
+        nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number;
+        modificadorEfeitosDados?: number; excecaoMestre?: boolean;
+      };
       type D10Roll = {
         minimo: number; lancados: number; sucessos: number; falhas: number;
         avaliacao?: AvaliacaoDadoD10[];
@@ -1687,7 +1762,7 @@ function socket_handlers(
         teste: typeof tests.$inferSelect; characterName?: string; papel: Papel;
         donoUserId?: string; rollId: string;
         resultados: number[]; total: number; countFinal: number;
-        vitalidade: VitalidadeRoll | null; d10: D10Roll | null;
+        vitalidade: VitalidadeRoll | null; modificadorEfeitosDados: number; d10: D10Roll | null;
         disputaTesteId: string | null;
         requestIdPersistido: string | null;
         dadosComSangue: Record<string, unknown> | null;
@@ -1770,19 +1845,24 @@ function socket_handlers(
           // oponente da disputa.
           const vitalidadeDe = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
             const vit = resumoVitalidade(regrasTx!.config.vitalidade, (cRow.data ?? {}) as Record<string, unknown>);
-            if (!vit) return { countFinal: tRow.diceCount, vitalidade: null as VitalidadeRoll | null };
-            if (vit.bloqueiaAcoes && papelTx !== "mestre") {
+            if (vit?.bloqueiaAcoes && papelTx !== "mestre") {
               return { bloqueado: { nomePersonagem: cRow.name, nomeVitalidade: vit.nome } };
             }
-            const countFinal = Math.max(0, tRow.diceCount - vit.penalidadeDados);
-            return {
-              countFinal,
-              vitalidade: {
-                nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
-                dadosOriginais: tRow.diceCount, dadosFinais: countFinal,
-                excecaoMestre: vit.bloqueiaAcoes && papelTx === "mestre" ? true : undefined,
-              } as VitalidadeRoll,
-            };
+            const penalidadeVitalidade = vit?.penalidadeDados ?? 0;
+            const dadosAntesDosEfeitos = Math.max(0, tRow.diceCount - penalidadeVitalidade);
+            const modificadorSolicitado = tRow.diceSides === 10
+              ? calcularModificadorEfeitosD10NaTx(tx, tRow.campaignId, tRow, cRow.id)
+              : 0;
+            const countFinal = Math.min(D10_POOL_MAX,
+              Math.max(0, dadosAntesDosEfeitos + modificadorSolicitado));
+            const modificadorEfeitosDados = countFinal - dadosAntesDosEfeitos;
+            const vitalidade = vit ? {
+              nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
+              dadosOriginais: tRow.diceCount, dadosFinais: countFinal,
+              modificadorEfeitosDados,
+              excecaoMestre: vit.bloqueiaAcoes && papelTx === "mestre" ? true : undefined,
+            } as VitalidadeRoll : null;
+            return { countFinal, vitalidade, modificadorEfeitosDados };
           };
           const vitA = vitalidadeDe(tTx, cTx);
           if ("bloqueado" in vitA && vitA.bloqueado) {
@@ -1814,6 +1894,7 @@ function socket_handlers(
             cOpp: typeof characters.$inferSelect;
             countOpp: number;
             vitOpp: VitalidadeRoll | null;
+            modificadorEfeitosDadosOpp: number;
             mdOppUserId?: string;
           } | null = null;
           if (tOpp) {
@@ -1833,7 +1914,11 @@ function socket_handlers(
             const [mdOpp] = tx.select().from(memberships)
               .where(and(eq(memberships.id, cOpp.membershipId), eq(memberships.campaignId, tTx.campaignId), eq(memberships.status, "ativo")))
               .limit(1).all();
-            disputa = { tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade, mdOppUserId: mdOpp?.userId };
+            disputa = {
+              tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade,
+              modificadorEfeitosDadosOpp: vitB.modificadorEfeitosDados,
+              mdOppUserId: mdOpp?.userId,
+            };
           }
 
           // ---------- TEST-1 — resolução dos dados ----------
@@ -1959,14 +2044,21 @@ function socket_handlers(
           const alvos: {
             tRow: typeof tests.$inferSelect; cRow: typeof characters.$inferSelect;
             countFinal: number; vitalidade: VitalidadeRoll | null;
+            modificadorEfeitosDados: number;
             donoUserId?: string; principal: boolean;
           }[] = [
-            { tRow: tTx, cRow: cTx, countFinal, vitalidade, donoUserId: mdTx?.userId, principal: true },
+            {
+              tRow: tTx, cRow: cTx, countFinal, vitalidade,
+              modificadorEfeitosDados: vitA.modificadorEfeitosDados,
+              donoUserId: mdTx?.userId, principal: true,
+            },
           ];
           if (disputa) {
             alvos.push({
               tRow: disputa.tOpp, cRow: disputa.cOpp, countFinal: disputa.countOpp,
-              vitalidade: disputa.vitOpp, donoUserId: disputa.mdOppUserId, principal: false,
+              vitalidade: disputa.vitOpp,
+              modificadorEfeitosDados: disputa.modificadorEfeitosDadosOpp,
+              donoUserId: disputa.mdOppUserId, principal: false,
             });
           }
 
@@ -1984,7 +2076,11 @@ function socket_handlers(
               id: rollIdParte, campaignId: alvo.tRow.campaignId, sessionId: alvo.tRow.sessionId,
               characterId: alvo.tRow.characterId, userId: u.id,
               dice: [{ sides: alvo.tRow.diceSides, count: alvo.countFinal }] as never,
-              results: { dados: res.resultados, total: res.total, soma: res.total, vitalidade: alvo.vitalidade, d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef) } as never,
+              results: {
+                dados: res.resultados, total: res.total, soma: res.total,
+                vitalidade: alvo.vitalidade, modificadorEfeitosDados: alvo.modificadorEfeitosDados,
+                d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef),
+              } as never,
               reason: `teste:${alvo.tRow.id}`, visibility: alvo.tRow.visibility,
               requestId: reqIdParte, createdAt: agora,
             }).run();
@@ -2060,7 +2156,9 @@ function socket_handlers(
               teste: alvo.tRow, characterName: alvo.cRow.name, papel: papelTx,
               donoUserId: alvo.donoUserId, rollId: rollIdParte,
               resultados: res.resultados, total: res.total, countFinal: alvo.countFinal,
-              vitalidade: alvo.vitalidade, d10: res.d10,
+              vitalidade: alvo.vitalidade,
+              modificadorEfeitosDados: alvo.modificadorEfeitosDados,
+              d10: res.d10,
               disputaTesteId: disputa ? (alvo.principal ? disputa.tOpp.id : tTx.id) : null,
               requestIdPersistido: reqIdParte,
               dadosComSangue, sangue: sangueInfo,
