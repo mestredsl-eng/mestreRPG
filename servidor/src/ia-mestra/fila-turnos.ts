@@ -1,6 +1,6 @@
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { iaMestreSessionConfigs, iaMestreTurnJobs } from "../db/schema.js";
+import { iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 
 export class ErroTurnoMestreIAObsoleto extends Error {
   constructor(public readonly codigo: string) {
@@ -66,6 +66,20 @@ export function reivindicarProximoTurnoMestreIA(input: {
         .from(iaMestreSessionConfigs)
         .where(eq(iaMestreSessionConfigs.sessionId, candidate.sessionId))
         .get();
+      const sessao = tx.select({ status: sessions.status }).from(sessions)
+        .where(eq(sessions.id, candidate.sessionId)).get();
+      if (!sessao || sessao.status === "encerrada") {
+        tx.update(iaMestreTurnJobs).set({
+          status: "cancelado", leaseOwner: null, leaseExpiresAt: null,
+          errorCode: "sessao_encerrada", updatedAt: agora,
+        }).where(and(
+          eq(iaMestreTurnJobs.id, candidate.id),
+          inArray(iaMestreTurnJobs.status, ["pendente", "processando"]),
+        )).run();
+        continue;
+      }
+      if (sessao.status !== "ativa") continue;
+
       if (!config || config.status === "encerrada") {
         tx.update(iaMestreTurnJobs).set({
           status: "cancelado",

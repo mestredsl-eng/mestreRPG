@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer } from "socket.io";
 import { and, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
-import { characters, iaMestreSessionConfigs, iaMestreTurnJobs } from "../db/schema.js";
+import { characters, iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 import { adquirirOperacaoCampanha } from "../lib/io.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { registrarChat } from "../sockets/mesa.js";
@@ -191,7 +191,17 @@ async function processarJob(io: SocketIOServer, job: JobTurnoMestreIA, workerId:
       return;
     }
     if (error instanceof ErroContextoPublicoMestreIA) {
-      cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: error.codigo });
+      if (error.codigo === "sessao_inativa") {
+        const sessao = db.select({ status: sessions.status }).from(sessions)
+          .where(eq(sessions.id, job.sessionId)).get();
+        if (sessao?.status === "pausada") {
+          adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "sessao_pausada", atrasoMs: 5_000 });
+        } else {
+          cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: error.codigo });
+        }
+      } else {
+        cancelarTurnoMestreIA({ jobId: job.id, workerId, codigo: error.codigo });
+      }
       return;
     }
     const codigo = error instanceof ErroProvedorIA ? error.codigo : "falha_turno";

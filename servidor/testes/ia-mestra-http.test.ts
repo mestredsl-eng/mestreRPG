@@ -456,6 +456,21 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     const resumed = await request("POST", base + "/autonomia/" + SESSION, { acao: "retomar" });
     assert.equal(resumed.status, 200);
 
+    db.update(schema.sessions).set({ status: "pausada" })
+      .where(eq(schema.sessions.id, SESSION)).run();
+    const pausedSessionClaim = filaTurnos.reivindicarProximoTurnoMestreIA({
+      workerId: "worker-session-paused",
+      agora: new Date(),
+      leaseMs: 15_000,
+    });
+    assert.equal(pausedSessionClaim, null, "sessão pausada retém o job sem consumi-lo");
+    const [pendingAfterSessionPause] = await db.select().from(schema.iaMestreTurnJobs).where(
+      eq(schema.iaMestreTurnJobs.id, job.id),
+    ).limit(1);
+    assert.equal(pendingAfterSessionPause.status, "pendente");
+    db.update(schema.sessions).set({ status: "ativa" })
+      .where(eq(schema.sessions.id, SESSION)).run();
+
     const agora = new Date();
     const primeiroLease = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-a",
