@@ -135,7 +135,7 @@ async function requisicao<T>(caminho: string, opcoes: RequestInit = {}): Promise
 }
 
 
-export type XpCriterioRecompensa = "quantidade" | "impactoTatico" | "objetivos" | "momentoCritico" | "resultadoColetivo";
+export type XpCriterioRecompensa = "quantidade" | "impactoTatico" | "objetivos" | "momentoCritico" | "controle" | "suporte" | "resultadoColetivo";
 export type XpCriterioComplementar = "resultadoColetivo";
 export type TierRecompensaXp = "boss" | "mvp" | "deus";
 export type ConfiguracaoRecompensaXp = {
@@ -156,7 +156,7 @@ export interface PropostaRecompensaXp {
      origem: "complemento_mestre" | "automatica_parcial";
      fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
      justificativas: Record<string, string>;
-     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos?: number; momentoCritico?: number }>;
+     indicadoresAutomaticos?: Record<string, { quantidade: number; impactoTatico: number; objetivos?: number; momentoCritico?: number; controle?: number; suporte?: number }>;
      objetivosAutomaticos?: Record<string, number>;
    };
   calculo: {
@@ -335,7 +335,7 @@ export interface EvidenciaEncontroXp {
   evidencia: { completa: boolean; motivoIncompleto: string | null; resolucoesLidas: number; resolucoesContadas: number; duplicatasIgnoradas: number; resolucoesInvalidas: number; acoesLidas: number; acoesContadas: number; acoesDuplicadas: number; acoesInvalidas: number };
   participantes: {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
-    indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number };
+    indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number };
     metricasObservadas: MetricasObservadasXp;
   }[];
   desafios: EncontroRecompensaXp["desafios"];
