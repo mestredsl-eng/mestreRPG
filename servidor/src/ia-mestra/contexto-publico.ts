@@ -1,8 +1,8 @@
-import { and, asc, desc, eq, inArray, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   campaigns, sessions, chatMessages, memberships, characters, notes,
-  campaignRuleBooks, ruleBooks, iaMestreTurnJobs, sheetVersions,
+  campaignRuleBooks, ruleBooks, iaMestreTurnJobs, sheetVersions, sheetTemplates,
 } from "../db/schema.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoVisivelPara } from "../lib/ficha.js";
@@ -258,7 +258,13 @@ export async function montarContextoPublicoTurnoMestreIA(
     .filter((id): id is string => typeof id === "string" && id.length > 0))];
   const estruturasBrutas = versoesDeFicha.length
     ? await db.select({ id: sheetVersions.id, structure: sheetVersions.structure })
-      .from(sheetVersions).where(inArray(sheetVersions.id, versoesDeFicha))
+      .from(sheetVersions)
+      .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+      .where(and(
+        inArray(sheetVersions.id, versoesDeFicha),
+        isNotNull(sheetVersions.publishedAt),
+        or(isNull(sheetTemplates.campaignId), eq(sheetTemplates.campaignId, campaignId)),
+      ))
     : [];
   const estruturaPorVersao = new Map(estruturasBrutas.flatMap((versao) => {
     const parsed = estruturaFichaSchema.safeParse(versao.structure);
