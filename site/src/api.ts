@@ -46,6 +46,27 @@ export interface SessaoConta {
   atual: boolean;
 }
 
+export interface VinculoConta {
+  id: string;
+  status: "pendente" | "ativo" | "revogado" | "expirado" | string;
+  criadoEm: string;
+  expiraEm: string;
+  aceitoEm: string | null;
+  revogadoEm: string | null;
+  criadoPorMim: boolean;
+  souDestinatario: boolean;
+  outraConta: { id: string; username: string; displayName: string | null } | null;
+}
+
+export interface ConviteVinculoConta {
+  id: string;
+  codigo: string;
+  expiraEm: string;
+  destinatario: { username: string; displayName: string | null };
+  usoUnico: boolean;
+}
+
+
 export interface UsuarioAdmin extends Usuario {
   status: string;
   createdAt: string;
@@ -465,6 +486,22 @@ export const api = {
   listarSessoesAuth: () => requisicao<{ sessoes: SessaoConta[] }>("/auth/sessions"),
   revogarSessaoAuth: (id: string) =>
     requisicao<{ ok: boolean }>(`/auth/sessions/${id}`, { method: "DELETE" }),
+
+  listarVinculosContas: () =>
+    requisicao<{ vinculos: VinculoConta[] }>("/account-links"),
+  criarConviteVinculoConta: (username: string) =>
+    requisicao<{ convite: ConviteVinculoConta }>("/account-links/invitations", {
+      method: "POST", body: JSON.stringify({ username }),
+    }),
+  aceitarVinculoConta: (codigo: string) =>
+    requisicao<{ ok: boolean; replay: boolean; vinculoId: string; status: string }>("/account-links/accept", {
+      method: "POST", body: JSON.stringify({ codigo }),
+    }),
+  revogarVinculoConta: (id: string) =>
+    requisicao<{ ok: boolean; replay: boolean; vinculoId: string; status: string }>(`/account-links/${id}`, {
+      method: "DELETE",
+    }),
+
 
   changePassword: (senhaAtual: string, novaSenha: string) =>
     requisicao<{ ok: boolean }>("/auth/change-password", {
