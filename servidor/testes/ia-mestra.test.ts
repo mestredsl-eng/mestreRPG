@@ -367,6 +367,17 @@ test("contrato do runtime separa modo operacional do tipo de geração narrativa
   assert.equal(saidaTurnoMestreIASchema.safeParse(saidaTurnoTeste).success, true);
 });
 
+test("Mestre IA não pode solicitar testes privados sem fluxo de consentimento próprio", () => {
+  const saidaPrivada = {
+    ...saidaTurnoTeste,
+    solicitacoesDeTeste: [{
+      ...saidaTurnoTeste.solicitacoesDeTeste[0]!,
+      visibilidade: "privada",
+    }],
+  };
+  assert.equal(saidaTurnoMestreIASchema.safeParse(saidaPrivada).success, false);
+});
+
 test("entrada do runtime aceita resultado público de rolagem como evento da mesa", () => {
   const eventoJogador = entradaTurnoMestreIASchema.parse({
     ...entradaTurnoTeste,
