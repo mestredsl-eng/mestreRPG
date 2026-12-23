@@ -863,6 +863,7 @@ export const definicaoElementoSchema = z.object({
         "Magnitudes permitidas não podem se repetir"),
     duracaoMaximaRodadas: z.number().int().min(1).max(100),
     politicaEmpilhamento: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
+    modificadorD10: z.enum(["bonus_dados", "penalidade_dados"]).optional(),
   }).strict().optional()),
   // Ausente significa regra legada: o Poder pode ser usado narrativamente.
   exigeTeste: z.boolean().optional(),
