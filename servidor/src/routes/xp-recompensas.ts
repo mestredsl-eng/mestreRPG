@@ -404,6 +404,9 @@ function hashEvidenciaCombateEncontro(
     resolucoes: data.resolucoes ?? null,
     acoes: data.acoes ?? null,
     acoesNormalizadas,
+    // O estado ativo por rodada é um retrato da mesma trilha de eventos;
+    // protegê-lo no hash impede aprovação após adulteração dos snapshots.
+    efeitosPorRodada: data.__xpEfeitosRodadas ?? null,
   });
 }
 
