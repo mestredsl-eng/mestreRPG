@@ -2522,18 +2522,16 @@ function socket_handlers(
                   }
                   const poder = regrasEfeito.elementos.get("poder:" + poderKey);
                   const efeitoDoPoder = poder?.definition?.efeitoCombate;
-                  if (!poder || poder.ruleSetId !== regrasEfeito.ruleSetId
-                    || !validarDefinicaoEfeitoCombate(efeitoDoPoder)) {
+                  if (!poder || poder.ruleSetId !== regrasEfeito.ruleSetId || !efeitoDoPoder) {
                     throw new Error("poder_sem_definicao_canonica_de_efeito");
                   }
                   const definicao: DefinicaoEfeitoCombate = {
                     key: poderKey,
-                    categoria: efeitoDoPoder.categoria,
-                    unidade: efeitoDoPoder.unidade,
-                    magnitudesPermitidas: efeitoDoPoder.magnitudesPermitidas,
-                    duracaoMaximaRodadas: efeitoDoPoder.duracaoMaximaRodadas,
-                    politicaEmpilhamento: efeitoDoPoder.politicaEmpilhamento,
+                    ...efeitoDoPoder,
                   };
+                  if (!validarDefinicaoEfeitoCombate(definicao)) {
+                    throw new Error("definicao_canonica_de_efeito_invalida");
+                  }
                   validarParametrosAplicacaoEfeito({
                     definicao,
                     effectKey: poderKey,
