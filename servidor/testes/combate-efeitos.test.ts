@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  calcularModificadorEfeitosD10,
   reconstruirEfeitosCombate,
   resumirEfeitosPorRodadaXp,
   validarParametrosAplicacaoEfeito,
@@ -191,6 +192,64 @@ test("bloqueia duplicação quando a política não permite empilhamento", () =>
     () => reconstruirEfeitosCombate([primeiro, segundo], 1),
     /politica_empilhamento_violada/,
   );
+});
+
+test("modificadores D10 só contam enquanto o efeito está ativo no alvo", () => {
+  const buff = definicao({
+    key: "forca_aprimorada",
+    categoria: "buff",
+    unidade: "dados",
+    magnitudesPermitidas: [1, 2],
+    politicaEmpilhamento: "acumular",
+    modificadorD10: "bonus_dados",
+  });
+  const eventoBuff = aplicado({
+    requestId: "efeito-buff-d10-0001",
+    sequence: 1,
+    effectId: "effect-buff-d10",
+    effectKey: buff.key,
+    categoria: "buff",
+    unidade: "dados",
+    magnitude: 2,
+    duracaoRodadas: 2,
+    expiraAposRodada: 2,
+    definicao: buff,
+  });
+  const debuff = definicao({
+    key: "fraqueza",
+    categoria: "debuff",
+    unidade: "dados",
+    magnitudesPermitidas: [1],
+    politicaEmpilhamento: "acumular",
+    modificadorD10: "penalidade_dados",
+  });
+  const eventoDebuff = aplicado({
+    requestId: "efeito-debuff-d10-0001",
+    sequence: 2,
+    effectId: "effect-debuff-d10",
+    effectKey: debuff.key,
+    categoria: "debuff",
+    unidade: "dados",
+    magnitude: 1,
+    duracaoRodadas: 2,
+    expiraAposRodada: 2,
+    definicao: debuff,
+  });
+  const estados = reconstruirEfeitosCombate([eventoBuff, eventoDebuff], 1);
+  assert.equal(calcularModificadorEfeitosD10(estados, "character-target", 1), 1);
+  assert.equal(calcularModificadorEfeitosD10(estados, "character-other", 1), 0);
+  assert.equal(calcularModificadorEfeitosD10(estados, "character-target", 3), 0);
+  const removed: EventoEfeitoCombate = {
+    tipo: "efeito_removido",
+    encounterId: "encounter-1",
+    requestId: "efeito-buff-d10-removido",
+    sequence: 3,
+    rodada: 1,
+    effectId: "effect-buff-d10",
+    motivo: "O Mestre removeu o benefício.",
+  };
+  const estadosComRemocao = reconstruirEfeitosCombate([eventoBuff, eventoDebuff, removed], 1);
+  assert.equal(calcularModificadorEfeitosD10(estadosComRemocao, "character-target", 1), -1);
 });
 
 test("modificadores D10 exigem buff/bonus ou debuff/penalidade com unidade dados e magnitude inteira", () => {
