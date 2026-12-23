@@ -112,6 +112,16 @@ function seed() {
     { id: SESSION, campaignId: CAMPAIGN, number: 1, name: "A primeira noite", summary: "O grupo chegou à cidade.", status: "ativa", createdAt: now, updatedAt: now },
     { id: FOREIGN_SESSION, campaignId: OTHER_CAMPAIGN, number: 1, name: "Sessão alheia", summary: "Não deve cruzar campanhas.", status: "ativa", createdAt: now, updatedAt: now },
   ]).run();
+  db.insert(schema.ruleBooks).values([
+    { id: "book-v20-ia", titulo: "Livro Básico V20", sistema: "Vampiro: A Máscara", edicao: "V20", createdAt: now, updatedAt: now },
+    { id: "book-v5-ia", titulo: "Livro Básico V5", sistema: "Vampiro: A Máscara", edicao: "V5", createdAt: now, updatedAt: now },
+    { id: "book-other-v20-ia", titulo: "Livro V20 de outra campanha", sistema: "Vampiro: A Máscara", edicao: "V20", createdAt: now, updatedAt: now },
+  ]).run();
+  db.insert(schema.campaignRuleBooks).values([
+    { id: "link-v20-ia", campaignId: CAMPAIGN, bookId: "book-v20-ia", appliedVersion: 7, snapshot: [{ kind: "disciplina", key: "presenca", name: "Presença", category: "Disciplinas", definition: { regra: "CONTEUDO_V20_APLICADO" } }], appliedAt: now, createdAt: now, updatedAt: now },
+    { id: "link-v5-ia", campaignId: CAMPAIGN, bookId: "book-v5-ia", appliedVersion: 2, snapshot: [{ kind: "regra", key: "fome", name: "Fome", definition: { regra: "CONTEUDO_V5_NAO_DEVE_ENTRAR" } }], appliedAt: now, createdAt: now, updatedAt: now },
+    { id: "link-other-v20-ia", campaignId: OTHER_CAMPAIGN, bookId: "book-other-v20-ia", appliedVersion: 3, snapshot: [{ kind: "segredo", key: "outra_campanha", name: "Outro segredo", definition: { regra: "OUTRA_CAMPANHA_NAO_DEVE_ENTRAR" } }], appliedAt: now, createdAt: now, updatedAt: now },
+  ]).run();
 
   db.insert(schema.characters).values({
     id: NPC, campaignId: CAMPAIGN, membershipId: "mem-ia-master", name: "Helena",
@@ -215,6 +225,35 @@ test("consentimento externo explícito e pertença da sessão são validados ant
   });
   assert.equal(sessaoDeOutraCampanha.status, 404);
   assert.equal(calls, 0);
+});
+
+test("contexto carrega snapshot aplicado da campanha e exclui edição e campanha incompatíveis", async () => {
+  let promptEnviado = "";
+  globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+    const payload = JSON.parse(String(init?.body)) as { messages: { role: string; content: string }[] };
+    promptEnviado = payload.messages.find((message) => message.role === "user")?.content ?? "";
+    return new Response(JSON.stringify({
+      model: "mock-narrative-model",
+      choices: [{ message: { content: JSON.stringify(narrativeOutput) } }],
+      usage: { prompt_tokens: 80, completion_tokens: 120 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  }) as typeof fetch;
+
+  const response = await request("POST", base + "/gerar", {
+    mode: "enredo",
+    prompt: "Crie uma cena sobre a Disciplina Presença e o clã Brujah.",
+    universe: "vampire_the_masquerade",
+    edition: "V20",
+    consent: true,
+  });
+  assert.equal(response.status, 201, await response.text());
+  const body = await response.json() as { item: { id: string } };
+  assert.ok(promptEnviado.includes("CONTEUDO_V20_APLICADO"));
+  assert.equal(promptEnviado.includes("CONTEUDO_V5_NAO_DEVE_ENTRAR"), false);
+  assert.equal(promptEnviado.includes("OUTRA_CAMPANHA_NAO_DEVE_ENTRAR"), false);
+  assert.ok(promptEnviado.includes("Livro Básico V20"));
+  assert.ok(promptEnviado.includes('"versaoAplicada":7'));
+  await request("DELETE", base + "/" + body.item.id);
 });
 
 test("respostas inválidas do provedor retornam 502 e nunca viram rascunho", async () => {
