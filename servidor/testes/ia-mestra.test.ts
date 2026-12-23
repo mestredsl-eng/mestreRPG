@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { entradaGeracaoSchema, saidaNarrativaSchema, validarSaidaNarrativa } from "../src/ia-mestra/contratos.js";
 import { ErroProvedorIA, gerarComModelo, lerConfigProvedor } from "../src/ia-mestra/provedor.js";
 import { lerItensSnapshotAcervo, recuperarConhecimentoAcervo } from "../src/ia-mestra/conhecimento.js";
-import { mapearReferenciasAcervo, entradaTurnoMestreIASchema, saidaTurnoMestreIASchema, validarSaidaTurnoMestreIA, gerarDecisaoTurnoMestreIA } from "../src/ia-mestra/runtime.js";
+import { mapearReferenciasAcervo, entradaTurnoMestreIASchema, saidaTurnoMestreIASchema, validarSaidaTurnoMestreIA, validarNaoDivulgacaoReservada, gerarDecisaoTurnoMestreIA } from "../src/ia-mestra/runtime.js";
 
 const pedido = {
   mode: "enredo",
@@ -361,6 +361,43 @@ test("contrato do runtime separa modo operacional do tipo de geração narrativa
     ...entradaTurnoTeste, modoOperacional: "cena",
   }).success, false);
   assert.equal(saidaTurnoMestreIASchema.safeParse(saidaTurnoTeste).success, true);
+});
+
+test("saída pública bloqueia reprodução literal de anotações reservadas", () => {
+  const entradaComSegredo = entradaTurnoMestreIASchema.parse({
+    ...entradaTurnoTeste,
+    contextoReservado: {
+      notasMestre: [{
+        titulo: "A guardiã oculta",
+        conteudo: "A guardiã protege a passagem sob o teatro antigo.",
+        categoria: "segredo",
+      }],
+    },
+  });
+  const saidaSegura = saidaTurnoTeste;
+  assert.doesNotThrow(() => validarNaoDivulgacaoReservada(saidaSegura, entradaComSegredo));
+
+  const mensagemVazando = {
+    ...saidaTurnoTeste,
+    mensagensPublicas: [{
+      tipo: "narracao" as const,
+      npcId: null,
+      conteudo: "A guardiã protege a passagem sob o teatro antigo.",
+    }],
+  };
+  assert.throws(
+    () => validarSaidaTurnoMestreIA(mensagemVazando, entradaComSegredo),
+    /anotação reservada do Mestre/,
+  );
+
+  const resumoVazando = {
+    ...saidaTurnoTeste,
+    resumoContinuidade: "A guardiã protege a passagem sob o teatro antigo.",
+  };
+  assert.throws(
+    () => validarSaidaTurnoMestreIA(resumoVazando, entradaComSegredo),
+    /anotação reservada do Mestre/,
+  );
 });
 
 test("runtime bloqueia mistura de edições e mapeia o snapshot do Acervo para o contexto do turno", () => {
