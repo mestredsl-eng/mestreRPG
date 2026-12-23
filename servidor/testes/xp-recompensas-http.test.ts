@@ -1153,6 +1153,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         status: string;
         avaliacao: {
           origem: string;
+          versaoFormulaRodada: number;
           fatoresRodada: { rodada: number; dificuldade: number; risco: number }[];
           indicadoresAutomaticos: Record<string, { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number }>;
           acoesObjetivoComSucesso: Record<string, number>;
@@ -1165,6 +1166,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(criada.replay, false);
     assert.equal(criada.proposta.status, "pendente");
     assert.equal(criada.proposta.avaliacao.origem, "automatica_parcial");
+    assert.equal(criada.proposta.avaliacao.versaoFormulaRodada, 1);
     assert.match(criada.proposta.avaliacao.hashEvidenciaCombate, /^[a-f0-9]{64}$/);
     assert.equal(criada.proposta.avaliacao.janelaEvidencia.rodadas, 1);
     assert.equal(criada.proposta.avaliacao.janelaEvidencia.inicio, "2026-12-20T10:00:00.000Z");
