@@ -19,6 +19,7 @@ export const CATEGORIAS_EFEITO_COMBATE = [
 ] as const;
 
 export type CategoriaEfeitoCombate = (typeof CATEGORIAS_EFEITO_COMBATE)[number];
+export type CategoriaAcaoEfeito = "controle" | "suporte";
 
 export const POLITICAS_EMPILHAMENTO_EFEITO = [
   "acumular",
@@ -66,6 +67,7 @@ export interface EventoEfeitoAplicado extends EventoEfeitoBase {
   ruleSetId: string;
   ruleSetFingerprint: string;
   categoria: CategoriaEfeitoCombate;
+  categoriaAcao: CategoriaAcaoEfeito;
   unidade: string;
   magnitude: number;
   duracaoRodadas: number;
@@ -100,6 +102,7 @@ export interface EventoEfeitoResistido extends EventoEfeitoBase {
   ruleSetId: string;
   ruleSetFingerprint: string;
   categoria: CategoriaEfeitoCombate;
+  categoriaAcao: CategoriaAcaoEfeito;
   motivo: string;
 }
 
@@ -122,6 +125,7 @@ export interface EstadoEfeitoCombate {
   ruleSetId: string;
   ruleSetFingerprint: string;
   categoria: CategoriaEfeitoCombate;
+  categoriaAcao: CategoriaAcaoEfeito;
   unidade: string;
   magnitude: number;
   politicaEmpilhamento: PoliticaEmpilhamentoEfeito;
@@ -242,13 +246,15 @@ export function reconstruirEfeitosCombate(
       if (!textoValido(evento.testId) || !textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
         || !textoValido(evento.sourceCharacterId) || !textoValido(evento.targetActorId)
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.ruleSetId)
-        || !textoValido(evento.ruleSetFingerprint, 128)) {
+        || !textoValido(evento.ruleSetFingerprint, 128)
+        || !["controle", "suporte"].includes(evento.categoriaAcao)) {
         falhar("identidade_efeito_invalida");
       }
       validarParametrosAplicacaoEfeito({
         definicao: evento.definicao,
         effectKey: evento.effectKey,
         categoria: evento.categoria,
+        categoriaAcao: evento.categoriaAcao,
         unidade: evento.unidade,
         magnitude: evento.magnitude,
         duracaoRodadas: evento.duracaoRodadas,
@@ -299,6 +305,7 @@ export function reconstruirEfeitosCombate(
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.effectKey)
         || !textoValido(evento.ruleSetId) || !textoValido(evento.ruleSetFingerprint, 128)
         || !CATEGORIAS_EFEITO_COMBATE.includes(evento.categoria)
+        || !["controle", "suporte"].includes(evento.categoriaAcao)
         || !textoValido(evento.motivo, 500)) {
         falhar("evento_efeito_resistido_invalido");
       }
@@ -314,6 +321,7 @@ export function reconstruirEfeitosCombate(
         ruleSetId: evento.ruleSetId,
         ruleSetFingerprint: evento.ruleSetFingerprint,
         categoria: evento.categoria,
+        categoriaAcao: evento.categoriaAcao,
         unidade: "",
         magnitude: 0,
         politicaEmpilhamento: "rejeitar",
