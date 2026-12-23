@@ -11,6 +11,13 @@ import { agendarAutosave } from "../lib/autosave.js";
 import { permissoesDe } from "../lib/permissoes.js";
 import { barreiraRestauracaoAtiva, emitirCampanha, emitirPrivadoCampanha, adquirirOperacaoCampanha, pausaTesteEmit, opCampanhaALS, leaseOperacaoALS, liberarLeasesALS } from "../lib/io.js";
 import { carregarRegras, carregarRegrasSincrono, impressaoDigitalRegras, type RegrasCampanha } from "../lib/regras.js";
+import {
+  reconstruirEfeitosCombate,
+  validarDefinicaoEfeitoCombate,
+  validarParametrosAplicacaoEfeito,
+  type DefinicaoEfeitoCombate,
+  type EventoEfeitoCombate,
+} from "../lib/combate-efeitos.js";
 import { CUSTO_USO_PODER, registrarUsoD10 } from "../lib/sangue.js";
 import { bonusTestesLobisomem } from "../lib/mortes.js";
 import { resumoVitalidade } from "../lib/vida.js";
@@ -2030,6 +2037,8 @@ function socket_handlers(
                   falhas: res.d10?.falhas ?? 0,
                   sangueGasto: cob.tipo === "debitar" ? cob.info.custo : 0,
                   poderKey: typeof cob.poderKey === "string" ? cob.poderKey : null,
+                  ruleSetId: regrasTx!.ruleSetId,
+                  ruleSetFingerprint: fingerprintRegras,
                   resolvidaEm: agora.toISOString(),
                 };
               });
@@ -2294,7 +2303,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao"; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; alvosEfeitoResistido?: string[]; efeito?: { magnitude?: number; duracaoRodadas?: number }; resultadoObjetivo?: "avanco" | "conclusao"; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       const outcomeDecisao = payload.outcome;
@@ -2336,6 +2345,46 @@ function socket_handlers(
         return;
       }
       const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
+      const alvosEfeitoResistidoBrutos: unknown = payload.alvosEfeitoResistido;
+      if (alvosEfeitoResistidoBrutos !== undefined && (
+        !Array.isArray(alvosEfeitoResistidoBrutos)
+        || alvosEfeitoResistidoBrutos.length > 20
+        || alvosEfeitoResistidoBrutos.some((id) => typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 100)
+        || new Set(alvosEfeitoResistidoBrutos).size !== alvosEfeitoResistidoBrutos.length
+      )) {
+        cb?.({ ok: false, erro: "A lista de alvos resistentes deve conter até 20 personagens distintos e válidos" });
+        return;
+      }
+      const alvosEfeitoResistido = (alvosEfeitoResistidoBrutos ?? []) as string[];
+      if (alvosEfeitoConfirmado.some((id) => alvosEfeitoResistido.includes(id))) {
+        cb?.({ ok: false, erro: "Um alvo não pode estar confirmado e resistente ao mesmo efeito" });
+        return;
+      }
+      const efeitoBruto: unknown = payload.efeito;
+      let parametrosEfeito: { magnitude: number; duracaoRodadas: number } | null = null;
+      if (efeitoBruto !== undefined) {
+        if (!efeitoBruto || typeof efeitoBruto !== "object" || Array.isArray(efeitoBruto)) {
+          cb?.({ ok: false, erro: "Parâmetros do efeito inválidos" });
+          return;
+        }
+        const efeito = efeitoBruto as Record<string, unknown>;
+        if (Object.keys(efeito).some((key) => !["magnitude", "duracaoRodadas"].includes(key))
+          || typeof efeito.magnitude !== "number" || !Number.isFinite(efeito.magnitude)
+          || !Number.isSafeInteger(efeito.duracaoRodadas) || Number(efeito.duracaoRodadas) < 1
+          || alvosEfeitoConfirmado.length + alvosEfeitoResistido.length === 0) {
+          cb?.({ ok: false, erro: "Informe magnitude/duração válidas e ao menos um alvo para o efeito" });
+          return;
+        }
+        parametrosEfeito = {
+          magnitude: efeito.magnitude,
+          duracaoRodadas: Number(efeito.duracaoRodadas),
+        };
+      }
+      if (alvosEfeitoResistido.length > 0 && !parametrosEfeito) {
+        cb?.({ ok: false, erro: "Alvos resistentes exigem uma definição canônica de efeito" });
+        return;
+      }
+      const alvosEfeitoTodos = [...alvosEfeitoConfirmado, ...alvosEfeitoResistido];
       const resultadoObjetivo = payload.resultadoObjetivo;
       const momentoCriticoBruto: unknown = payload.momentoCriticoConfirmado;
       if (momentoCriticoBruto !== undefined && typeof momentoCriticoBruto !== "boolean") {
@@ -2354,7 +2403,7 @@ function socket_handlers(
         cb?.({ ok: false, erro: "Justifique o avanço ou a conclusão do objetivo" });
         return;
       }
-      if (alvosEfeitoConfirmado.length > 0 && !notaDecisao) {
+      if (alvosEfeitoTodos.length > 0 && !notaDecisao) {
         cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados pelo efeito" });
         return;
       }
