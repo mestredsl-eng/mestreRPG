@@ -1185,7 +1185,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       momentoCritico: 1,
       controle: 0,
       suporte: 0,
-      resultadoColetivo: 10,
+      resultadoColetivo: 0,
     });
     assert.deepEqual(criada.proposta.avaliacao.acoesObjetivoComSucesso, { [PERSONAGEM_JOGADOR]: 1 });
     const fatorAutomatico = criada.proposta.avaliacao.fatoresRodada[0];
@@ -1201,6 +1201,36 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       p.valores.objetivos, p.valores.momentoCritico, p.valores.resultadoColetivo,
     ]), [[PERSONAGEM_JOGADOR, criada.proposta.calculo.totalXp, 10, 10, 10, 10, 10]],
     "fatores e critérios contextuais são derivados a partir dos snapshots e eventos no servidor");
+
+    // A aprovação precisa recalcular a proposta a partir dos snapshots e
+    // eventos atuais. Uma divergência persistida no cálculo não pode chegar
+    // ao ledger mesmo quando o hash geral de combate permanece intacto.
+    const encontroAntesCalculoAdulterado = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, ENCONTRO_ID)).get();
+    assert.ok(encontroAntesCalculoAdulterado);
+    const dadosAntesCalculoAdulterado = encontroAntesCalculoAdulterado.data as Record<string, unknown>;
+    const propostaPersistidaOriginal = dadosAntesCalculoAdulterado.xpRecompensa as Record<string, unknown>;
+    const calculoPersistidoOriginal = propostaPersistidaOriginal.calculo as Record<string, unknown>;
+    db.update(schema.combatEncounters).set({
+      data: {
+        ...dadosAntesCalculoAdulterado,
+        xpRecompensa: {
+          ...propostaPersistidaOriginal,
+          calculo: { ...calculoPersistidoOriginal, totalXp: Number(calculoPersistidoOriginal.totalXp) + 1 },
+        },
+      },
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
+    const aprovacaoCalculoAdulterado = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_ID + "/aprovar",
+      { requestId: "aprovacao-xp-calculo-adulterado" },
+    );
+    assert.equal(aprovacaoCalculoAdulterado.status, 409);
+    assert.equal((await aprovacaoCalculoAdulterado.json() as { codigo: string }).codigo, "calculo_xp_divergente");
+    const jogadorSemXpCalculoAdulterado = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    assert.equal((jogadorSemXpCalculoAdulterado?.data as Record<string, unknown>).__xp, undefined);
+    db.update(schema.combatEncounters).set({ data: dadosAntesCalculoAdulterado })
+      .where(eq(schema.combatEncounters.id, ENCONTRO_ID)).run();
 
     const replayProposta = await requisicao("POST", base + "/propostas", payloadProposta);
     assert.equal(replayProposta.status, 200);
