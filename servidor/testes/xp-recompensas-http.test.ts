@@ -2196,6 +2196,87 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       propostaDepoisRevogacao.proposta.calculo.parcelas.map((p) => p.characterId).sort(),
       [PERSONAGEM_JOGADOR, PERSONAGEM_JOGADOR_C].sort(),
     );
+
+    // O vínculo é criado DEPOIS da proposta: as duas identidades congeladas
+    // permanecem separadas para esta aprovação histórica.
+    const saldoAntesDoVinculoPosterior = (characterId: string) => {
+      const ficha = db.select().from(schema.characters)
+        .where(eq(schema.characters.id, characterId)).get();
+      const xp = ((ficha?.data as Record<string, unknown> | null)?.__xp ?? {}) as { saldo?: number };
+      return Number(xp.saldo ?? 0);
+    };
+    const saldoAntesA = saldoAntesDoVinculoPosterior(PERSONAGEM_JOGADOR);
+    const saldoAntesB = saldoAntesDoVinculoPosterior(PERSONAGEM_JOGADOR_C);
+    const linkPosteriorId = "link-xp-antifarm-criado-depois-da-proposta";
+    db.insert(schema.accountIdentityLinks).values({
+      id: linkPosteriorId,
+      userAId: JOGADOR_ID,
+      userBId: JOGADOR_B_ID,
+      invitedByUserId: JOGADOR_ID,
+      recipientUserId: JOGADOR_B_ID,
+      tokenHash: "sha256-test-token-link-posterior",
+      status: "ativo",
+      expiresAt: new Date("2026-12-21T09:00:00.000Z"),
+      acceptedAt: new Date("2026-12-20T11:00:00.000Z"),
+      revokedAt: null,
+      createdAt: new Date("2026-12-20T11:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T11:00:00.000Z"),
+    }).run();
+    const aprovacaoAntesDoVinculo = await requisicao(
+      "POST",
+      baseXp + "/propostas/" + ENCONTRO_ANTI_FARM_REVOGADO + "/aprovar",
+      { requestId: "aprovacao-xp-antifarm-link-posterior" },
+    );
+    assert.equal(aprovacaoAntesDoVinculo.status, 200, await aprovacaoAntesDoVinculo.clone().text());
+    assert.ok(saldoAntesDoVinculoPosterior(PERSONAGEM_JOGADOR) > saldoAntesA);
+    assert.ok(saldoAntesDoVinculoPosterior(PERSONAGEM_JOGADOR_C) > saldoAntesB,
+      "o vínculo posterior não pode fundir duas identidades já congeladas na proposta");
+
+    // Proposta sem retrato congelado deve falhar fechada: nada de recalcular
+    // a topologia com os vínculos que existem hoje.
+    const ENCONTRO_SEM_RETRATO = "enc-xp-antifarm-sem-retrato";
+    const NPC_SEM_RETRATO = "npc-xp-boss-antifarm-sem-retrato";
+    criarEncontro(ENCONTRO_SEM_RETRATO, NPC_SEM_RETRATO, "sem-retrato");
+    const propostaSemRetratoResp = await requisicao("POST", baseXp + "/propostas", {
+      requestId: "proposta-xp-antifarm-sem-retrato",
+      encontroId: ENCONTRO_SEM_RETRATO,
+      desafioCharacterId: NPC_SEM_RETRATO,
+      contribuicoes: [
+        { characterId: PERSONAGEM_JOGADOR, justificativa: "Ação da conta A." },
+        { characterId: PERSONAGEM_JOGADOR_C, justificativa: "Ação da conta B." },
+      ],
+    });
+    assert.equal(propostaSemRetratoResp.status, 201, await propostaSemRetratoResp.clone().text());
+    const encontroSemRetrato = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, ENCONTRO_SEM_RETRATO)).get();
+    assert.ok(encontroSemRetrato);
+    const dataSemRetrato = { ...(encontroSemRetrato.data as Record<string, unknown>) };
+    const xpRecompensa = { ...(dataSemRetrato.xpRecompensa as Record<string, unknown>) };
+    const avaliacao = { ...(xpRecompensa.avaliacao as Record<string, unknown>) };
+    delete avaliacao.identidadesAntiFarmPorFicha;
+    delete avaliacao.hashIdentidadesAntiFarm;
+    delete avaliacao.titularesMembershipPorFicha;
+    delete avaliacao.hashTitularesMembership;
+    xpRecompensa.avaliacao = avaliacao;
+    dataSemRetrato.xpRecompensa = xpRecompensa;
+    db.update(schema.combatEncounters).set({ data: dataSemRetrato })
+      .where(eq(schema.combatEncounters.id, ENCONTRO_SEM_RETRATO)).run();
+    const xpAntesA = structuredClone((db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get()?.data as Record<string, unknown>).__xp);
+    const xpAntesB = structuredClone((db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR_C)).get()?.data as Record<string, unknown>).__xp);
+    const aprovacaoSemRetrato = await requisicao(
+      "POST",
+      baseXp + "/propostas/" + ENCONTRO_SEM_RETRATO + "/aprovar",
+      { requestId: "aprovacao-xp-antifarm-sem-retrato" },
+    );
+    assert.equal(aprovacaoSemRetrato.status, 409, await aprovacaoSemRetrato.clone().text());
+    const corpoSemRetrato = await aprovacaoSemRetrato.json() as { codigo?: string };
+    assert.equal(corpoSemRetrato.codigo, "identidade_antifarm_ausente");
+    assert.deepEqual((db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get()?.data as Record<string, unknown>).__xp, xpAntesA);
+    assert.deepEqual((db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR_C)).get()?.data as Record<string, unknown>).__xp, xpAntesB);
   });
 
 });

@@ -110,15 +110,28 @@ export default function Conta() {
   };
 
   const revogarVinculo = async (vinculo: VinculoConta) => {
-    if (!window.confirm(`Revogar o vínculo com ${vinculo.outraConta?.username ?? "a outra conta"}? Propostas de XP já congeladas não serão alteradas; o vínculo deixará de valer para novas propostas.`)) return;
+    const convitePendente = vinculo.status === "pendente";
+    const recusar = convitePendente && vinculo.souDestinatario;
+    const acao = recusar ? "Recusar convite" : convitePendente ? "Cancelar convite" : "Revogar vínculo";
+    const confirmacao = recusar
+      ? `Recusar o convite de ${vinculo.outraConta?.username ?? "a outra conta"}? Nenhum vínculo será ativado.`
+      : convitePendente
+        ? `Cancelar o convite enviado para ${vinculo.outraConta?.username ?? "a outra conta"}?`
+        : `Revogar o vínculo com ${vinculo.outraConta?.username ?? "a outra conta"}? Propostas de XP já congeladas não serão alteradas; o vínculo deixará de valer para novas propostas.`;
+    if (!window.confirm(confirmacao)) return;
     setRevogandoVinculo(vinculo.id);
     setErroVinculo(null);
     try {
       await api.revogarVinculoConta(vinculo.id);
-      notificar("Vínculo revogado. Novas propostas usarão as contas separadamente.", "sucesso");
+      notificar(
+        recusar ? "Convite recusado. As contas continuam separadas."
+          : convitePendente ? "Convite cancelado. Nenhum vínculo foi ativado."
+            : "Vínculo revogado. Novas propostas usarão as contas separadamente.",
+        "sucesso",
+      );
       await carregarVinculos();
     } catch (err) {
-      setErroVinculo(err instanceof Error ? err.message : "Não foi possível revogar o vínculo.");
+      setErroVinculo(err instanceof Error ? err.message : `Não foi possível executar: ${acao.toLowerCase()}.`);
     } finally {
       setRevogandoVinculo(null);
     }
@@ -287,7 +300,11 @@ export default function Conta() {
                       disabled={revogandoVinculo === vinculo.id}
                       onClick={() => void revogarVinculo(vinculo)}
                     >
-                      {revogandoVinculo === vinculo.id ? "Revogando…" : "Revogar vínculo"}
+                      {revogandoVinculo === vinculo.id
+                        ? vinculo.status === "pendente" && vinculo.souDestinatario ? "Recusando…" : "Cancelando…"
+                        : vinculo.status === "pendente"
+                          ? vinculo.souDestinatario ? "Recusar convite" : "Cancelar convite"
+                          : "Revogar vínculo"}
                     </button>
                   </div>
                 )}

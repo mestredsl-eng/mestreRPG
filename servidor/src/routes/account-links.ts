@@ -332,6 +332,9 @@ accountIdentityRouter.delete("/:linkId", limiteAceitar, (req, res) => {
 
   const agora = new Date();
   const revogado = db.transaction((tx) => {
+    const atual = tx.select().from(accountIdentityLinks)
+      .where(eq(accountIdentityLinks.id, link.id)).get();
+    if (!atual) return false;
     const mudou = tx.update(accountIdentityLinks).set({
       status: "revogado",
       revokedAt: agora,
@@ -342,10 +345,15 @@ accountIdentityRouter.delete("/:linkId", limiteAceitar, (req, res) => {
     )).run();
     if (mudou.changes !== 1) return false;
 
-    registrarAuditoria(tx, userId, "conta.vinculo.revogado", {
+    const acao = atual.status === "pendente"
+      ? atual.recipientUserId === userId
+        ? "conta.vinculo.convite_recusado"
+        : "conta.vinculo.convite_cancelado"
+      : "conta.vinculo.revogado";
+    registrarAuditoria(tx, userId, acao, {
       linkId: link.id,
-      outroUsuarioId: link.userAId === userId ? link.userBId : link.userAId,
-      statusAnterior: link.status,
+      outroUsuarioId: atual.userAId === userId ? atual.userBId : atual.userAId,
+      statusAnterior: atual.status,
     }, agora);
     return true;
   });

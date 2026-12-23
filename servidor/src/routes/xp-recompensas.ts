@@ -1531,7 +1531,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       }
       identidadesAntiFarmPorFichaAtivas = mapaCanonico as Record<string, string>;
     } else {
-      identidadesAntiFarmPorFichaAtivas = identidadesAtuais;
+      return {
+        tipo: "falha", status: 409, codigo: "identidade_antifarm_ausente",
+        erro: "A proposta não possui retrato congelado de identidade anti-farm; gere uma nova proposta antes de aprovar.",
+      } as const;
     }
 
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots

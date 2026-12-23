@@ -83,7 +83,7 @@ try {
   const boxB = await navegarConta(pageB);
   await boxB.getByLabel("Código recebido da outra conta").fill(codigo);
   await boxB.getByRole("button", { name: "Aceitar convite nesta conta" }).click();
-  await boxB.getByText("Contas vinculadas. As propostas novas de XP aplicarão o limite compartilhado.").waitFor({ timeout: 10000 });
+  await pageB.getByText("Contas vinculadas. As propostas novas de XP aplicarão o limite compartilhado.").waitFor({ timeout: 10000 });
   const cardB = boxB.locator(".registro-cartao").filter({ hasText: "@jogador_link_a" }).first();
   await cardB.getByText("Ativo", { exact: true }).waitFor({ timeout: 10000 });
   t("destinatário consegue aceitar o convite", await cardB.isVisible());

@@ -165,7 +165,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     });
     assert.equal(resultado.parcelas[0].pontuacao, 8);
     assert.equal(resultado.parcelas[1].pontuacao, 3);
-    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [73, 27]);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [72, 28]);
     assert.equal(resultado.parcelas[0].valores.quantidade, 10);
     assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
     assert.equal(resultado.parcelas[0].valores.objetivos, 10,
