@@ -1038,13 +1038,22 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       acaoLivreValida({ justificativaMestre: undefined }),
       acaoLivreValida({ categoria: "inexistente" }),
       acaoLivreValida({ requestId: "teste:acao-livre-4" }),
-      acaoLivreValida({ impactoTaticoConfirmado: false }),
-      acaoLivreValida({ impactoTaticoConfirmado: undefined }),
+      acaoLivreValida({ impactoTaticoConfirmado: "sim" }),
     ], contextoEncontroXp);
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
-    assert.equal(resumo.acoesInvalidas, 6);
+    assert.equal(resumo.acoesInvalidas, 5);
     assert.equal(resumo.acoesContadas, 0);
+
+    const semImpacto = resumirContribuicaoCombate(participantes, [], [
+      acaoLivreValida({ requestId: "acao-livre:encontro-1:sem-impacto", impactoTaticoConfirmado: false }),
+      acaoLivreValida({ requestId: "acao-livre:encontro-1:historica", impactoTaticoConfirmado: undefined }),
+    ], contextoEncontroXp);
+    const jogador = semImpacto.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(semImpacto.completa, true);
+    assert.equal(semImpacto.acoesContadas, 0);
+    assert.equal(jogador?.acoesLivres, 0,
+      "ações gratuitas sem confirmação explícita de impacto, inclusive históricas, não pontuam");
   });
 
   const acaoTesteComAlvos = (overrides: Record<string, unknown> = {}) => ({
