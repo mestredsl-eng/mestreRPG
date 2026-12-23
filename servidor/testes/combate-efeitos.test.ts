@@ -193,6 +193,39 @@ test("bloqueia duplicação quando a política não permite empilhamento", () =>
   );
 });
 
+test("modificadores D10 exigem buff/bonus ou debuff/penalidade com unidade dados e magnitude inteira", () => {
+  const bonus = definicao({
+    key: "forca_aprimorada",
+    categoria: "buff",
+    unidade: "dados",
+    magnitudesPermitidas: [1, 2],
+    modificadorD10: "bonus_dados",
+  });
+  assert.doesNotThrow(() => validarParametrosAplicacaoEfeito({
+    definicao: bonus, effectKey: bonus.key, categoria: bonus.categoria,
+    categoriaAcao: "controle", unidade: bonus.unidade, magnitude: 1, duracaoRodadas: 2,
+  }));
+  const penalidade = definicao({
+    key: "fraqueza",
+    categoria: "debuff",
+    unidade: "dados",
+    magnitudesPermitidas: [1],
+    modificadorD10: "penalidade_dados",
+  });
+  assert.doesNotThrow(() => validarParametrosAplicacaoEfeito({
+    definicao: penalidade, effectKey: penalidade.key, categoria: penalidade.categoria,
+    categoriaAcao: "suporte", unidade: penalidade.unidade, magnitude: 1, duracaoRodadas: 2,
+  }));
+  assert.throws(() => validarParametrosAplicacaoEfeito({
+    definicao: { ...bonus, categoria: "debuff" }, effectKey: bonus.key,
+    categoria: "debuff", categoriaAcao: "controle", unidade: "dados", magnitude: 1, duracaoRodadas: 2,
+  }), /definicao_efeito_combate_invalida/);
+  assert.throws(() => validarParametrosAplicacaoEfeito({
+    definicao: { ...bonus, magnitudesPermitidas: [1.5] }, effectKey: bonus.key,
+    categoria: "buff", categoriaAcao: "controle", unidade: "dados", magnitude: 1.5, duracaoRodadas: 2,
+  }), /definicao_efeito_combate_invalida/);
+});
+
 test("magnitude, unidade, categoria e duração precisam respeitar a definição do ruleset", () => {
   const d = definicao();
   assert.throws(() => validarParametrosAplicacaoEfeito({
