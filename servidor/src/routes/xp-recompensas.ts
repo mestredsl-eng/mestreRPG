@@ -12,7 +12,12 @@ import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
-import { resumirContribuicaoEfeitosXp } from "../lib/xp-efeitos.js";
+import {
+  capturarSnapshotsEfeitosXp,
+  eventoEfeitoXpSchema,
+  hashEventoEfeitoXp,
+  resumirContribuicaoEfeitosXp,
+} from "../lib/xp-efeitos.js";
 import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
@@ -339,6 +344,56 @@ function participantesDoSnapshot(value: unknown): Array<{
       ...(typeof p.characterId === "string" ? { characterId: p.characterId } : {}),
     }];
   });
+}
+
+function validarSnapshotsEfeitosEncontro(
+  leitor: Pick<ReturnType<typeof getDb>, "select">,
+  encounterId: string,
+  dataValue: unknown,
+  rodadas: number,
+): { ok: boolean; motivo: string | null; encontrados: number } {
+  const data = objeto(dataValue) ?? {};
+  const possuiSnapshots = Object.prototype.hasOwnProperty.call(data, "__xpEfeitosRodadas");
+  const snapshots = Array.isArray(data.__xpEfeitosRodadas) ? data.__xpEfeitosRodadas : [];
+  const linhas = leitor.select({
+    sequence: combatEncounterActions.sequence,
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encounterId))
+    .orderBy(asc(combatEncounterActions.sequence))
+    .all();
+  const eventos: { sequence: number; payload: unknown }[] = [];
+  for (const linha of linhas) {
+    const payload = objeto(linha.payload);
+    if (payload?.tipo !== "efeito_evento") continue;
+    const parsed = eventoEfeitoXpSchema.safeParse(payload);
+    if (!parsed.success || linha.requestId !== parsed.data.requestId
+      || linha.payloadHash !== hashEventoEfeitoXp(payload)) {
+      return { ok: false, motivo: "historico_efeitos_invalido", encontrados: snapshots.length };
+    }
+    eventos.push({ sequence: linha.sequence, payload });
+  }
+
+  // Encontros legados sem eventos de efeito e sem snapshot próprio continuam
+  // válidos; ao gravar o primeiro efeito, a rota gera toda a sequência.
+  if (!possuiSnapshots && eventos.length === 0) {
+    return { ok: true, motivo: null, encontrados: 0 };
+  }
+  if (!Array.isArray(data.__xpEfeitosRodadas) || snapshots.length !== rodadas) {
+    return { ok: false, motivo: "snapshots_efeitos_ausentes_ou_incompletos", encontrados: snapshots.length };
+  }
+  try {
+    capturarSnapshotsEfeitosXp(eventos, rodadas, snapshots, new Date().toISOString(), false);
+    return { ok: true, motivo: null, encontrados: snapshots.length };
+  } catch (erro) {
+    return {
+      ok: false,
+      motivo: erro instanceof Error ? erro.message : "snapshots_efeitos_invalidos",
+      encontrados: snapshots.length,
+    };
+  }
 }
 
 function avaliarSnapshotsXpEncontro(
