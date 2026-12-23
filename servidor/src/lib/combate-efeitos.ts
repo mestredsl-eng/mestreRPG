@@ -63,7 +63,7 @@ export interface EventoEfeitoAplicado extends EventoEfeitoBase {
   targetCharacterId: string;
   effectKey: string;
   ruleSetId: string;
-  ruleSetFingerprint: number;
+  ruleSetFingerprint: string;
   categoria: CategoriaEfeitoCombate;
   unidade: string;
   magnitude: number;
@@ -97,7 +97,7 @@ export interface EventoEfeitoResistido extends EventoEfeitoBase {
   targetCharacterId: string;
   effectKey: string;
   ruleSetId: string;
-  ruleSetFingerprint: number;
+  ruleSetFingerprint: string;
   categoria: CategoriaEfeitoCombate;
   motivo: string;
 }
@@ -119,7 +119,7 @@ export interface EstadoEfeitoCombate {
   targetCharacterId: string;
   effectKey: string;
   ruleSetId: string;
-  ruleSetFingerprint: number;
+  ruleSetFingerprint: string;
   categoria: CategoriaEfeitoCombate;
   unidade: string;
   magnitude: number;
@@ -296,7 +296,7 @@ export function reconstruirEfeitosCombate(
       if (!textoValido(evento.testId) || !textoValido(evento.encounterId) || !textoValido(evento.sourceActorId)
         || !textoValido(evento.sourceCharacterId) || !textoValido(evento.targetActorId)
         || !textoValido(evento.targetCharacterId) || !textoValido(evento.effectKey)
-        || !textoValido(evento.ruleSetId) || !inteiroPositivo(evento.ruleSetFingerprint)
+        || !textoValido(evento.ruleSetId) || !textoValido(evento.ruleSetFingerprint, 128)
         || !CATEGORIAS_EFEITO_COMBATE.includes(evento.categoria)
         || !textoValido(evento.motivo, 500)) {
         falhar("evento_efeito_resistido_invalido");
