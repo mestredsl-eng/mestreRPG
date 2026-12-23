@@ -993,6 +993,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     categoria: "combate",
     descricao: "Fechou a passagem para proteger os aliados.",
     justificativaMestre: "Fechou a passagem para proteger os aliados.",
+    impactoTaticoConfirmado: true,
     estado: "decidida", rodada: 1, em: "2026-12-14T12:03:00.000Z",
     ...overrides,
   });
@@ -1016,7 +1017,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumoMovimento.acoesContadas, 1);
   });
 
-  it("conta ação livre confirmada pelo Mestre como quantidade, sem inventar impacto", () => {
+  it("conta ação livre somente após confirmação de impacto tático real pelo Mestre", () => {
     const resumo = resumirContribuicaoCombate(participantes, [], [acaoLivreValida()], contextoEncontroXp);
     const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
     const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
@@ -1037,10 +1038,12 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       acaoLivreValida({ justificativaMestre: undefined }),
       acaoLivreValida({ categoria: "inexistente" }),
       acaoLivreValida({ requestId: "teste:acao-livre-4" }),
+      acaoLivreValida({ impactoTaticoConfirmado: false }),
+      acaoLivreValida({ impactoTaticoConfirmado: undefined }),
     ], contextoEncontroXp);
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
-    assert.equal(resumo.acoesInvalidas, 4);
+    assert.equal(resumo.acoesInvalidas, 6);
     assert.equal(resumo.acoesContadas, 0);
   });
 
