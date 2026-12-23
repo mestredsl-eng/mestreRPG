@@ -6,7 +6,7 @@
 // payloadHash na criação; mutações do mestre em audit_logs + eventos
 // civis combate.* sanitizados.
 import { Router, type Request, type Response } from "express";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { and, asc, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "../db/index.js";
@@ -35,6 +35,11 @@ import { hpAtualEfetivo, hpMaximo, lerVitalidade, resumoVitalidade } from "../li
 import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
+import {
+  catalogarEfeitosXp, eventoEfeitoXpSchema, eventosExpiracaoEfeitosXp,
+  hashEventoEfeitoXp, projetarEfeitosXp,
+  type EfeitoCatalogoXp, type EventoEfeitoXp,
+} from "../lib/xp-efeitos.js";
 import { combinarAcoesXpNormalizadas, criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
@@ -118,6 +123,38 @@ const ataqueSchema = z.object({
 }).strict();
 
 const movimentoSchema = z.object({ requestId: requestIdCampo }).strict();
+
+const efeitoEncontroSchema = z.discriminatedUnion("operacao", [
+  z.object({
+    operacao: z.literal("aplicar"),
+    requestId: z.string().trim().min(8).max(100),
+    actionRequestId: z.string().trim().min(1).max(160),
+    efeitoKey: z.string().trim().min(1).max(120),
+    targetCharacterId: z.string().trim().min(1).max(200),
+    motivo: z.string().trim().min(3).max(500),
+  }).strict(),
+  z.object({
+    operacao: z.literal("renovar"),
+    requestId: z.string().trim().min(8).max(100),
+    actionRequestId: z.string().trim().min(1).max(160),
+    effectId: z.string().uuid(),
+    motivo: z.string().trim().min(3).max(500),
+  }).strict(),
+  z.object({
+    operacao: z.literal("resistir"),
+    requestId: z.string().trim().min(8).max(100),
+    actionRequestId: z.string().trim().min(1).max(160),
+    efeitoKey: z.string().trim().min(1).max(120),
+    targetCharacterId: z.string().trim().min(1).max(200),
+    motivo: z.string().trim().min(3).max(500),
+  }).strict(),
+  z.object({
+    operacao: z.literal("remover"),
+    requestId: z.string().trim().min(8).max(100),
+    effectId: z.string().uuid(),
+    motivo: z.string().trim().min(3).max(500),
+  }).strict(),
+]);
 
 const acaoLivreSchema = z.object({
   requestId: z.string().trim().min(8).max(100),
@@ -876,6 +913,99 @@ function encontroNaTx(tx: Tx, campaignId: string, id: string): CombatEncounterRo
   return row;
 }
 
+function eventosEfeitoNaTx(tx: Tx, encounterId: string): EventoEfeitoXp[] {
+  const linhas = tx.select({
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encounterId))
+    .orderBy(asc(combatEncounterActions.sequence))
+    .all();
+  const eventos: EventoEfeitoXp[] = [];
+  for (const linha of linhas) {
+    const payload = objetoXp(linha.payload);
+    if (payload?.tipo !== "efeito_evento") continue;
+    const parsed = eventoEfeitoXpSchema.safeParse(payload);
+    if (!parsed.success || linha.requestId !== parsed.data.requestId
+      || linha.payloadHash !== hashEventoEfeitoXp(parsed.data)) {
+      fail(409, "historico_efeitos_invalido");
+    }
+    eventos.push(parsed.data);
+  }
+  return eventos;
+}
+
+function anexarEventoEfeitoNaTx(
+  tx: Tx,
+  encounterId: string,
+  evento: EventoEfeitoXp,
+  createdAt: Date,
+): void {
+  const payloadHash = hashEventoEfeitoXp(evento);
+  const existente = tx.select({
+    payloadHash: combatEncounterActions.payloadHash,
+  }).from(combatEncounterActions).where(and(
+    eq(combatEncounterActions.encounterId, encounterId),
+    eq(combatEncounterActions.requestId, evento.requestId),
+  )).limit(1).get();
+  if (existente) {
+    if (existente.payloadHash === payloadHash) return;
+    fail(409, "request_id_efeito_divergente");
+  }
+  const ultima = tx.select({ sequence: combatEncounterActions.sequence })
+    .from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encounterId))
+    .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+  tx.insert(combatEncounterActions).values({
+    encounterId,
+    sequence: (ultima?.sequence ?? -1) + 1,
+    requestId: evento.requestId,
+    payloadHash,
+    payload: evento,
+    createdAt,
+  }).run();
+}
+
+function participanteEfeitoPorFicha(
+  participantes: Record<string, unknown>[],
+  identidades: Record<string, unknown>,
+  characterId: string,
+): { atorId: string; tipo: "jogador" | "npc"; refId: string } | null {
+  for (const bruto of participantes) {
+    const atorId = typeof bruto.atorId === "string" ? bruto.atorId : "";
+    const tipo = bruto.tipo;
+    const refId = typeof bruto.refId === "string" ? bruto.refId : "";
+    const fichaCongelada = typeof identidades[atorId] === "string" ? identidades[atorId] : null;
+    const ficha = fichaCongelada ?? (tipo === "npc" ? refId : bruto.characterId);
+    if (ficha !== characterId || !atorId || !refId) continue;
+    if (tipo !== "jogador" && tipo !== "npc") continue;
+    return { atorId, tipo, refId };
+  }
+  return null;
+}
+
+function validarIdentidadeEfeitoNaTx(
+  tx: Tx,
+  campaignId: string,
+  participante: { atorId: string; tipo: "jogador" | "npc"; refId: string },
+  characterId: string,
+): void {
+  const personagem = tx.select({
+    id: characters.id,
+    membershipId: characters.membershipId,
+    isNpc: characters.isNpc,
+  }).from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+  )).limit(1).get();
+  if (!personagem || (participante.tipo === "npc"
+    ? !personagem.isNpc || personagem.id !== participante.refId || participante.atorId !== "npc:" + characterId
+    : personagem.isNpc || personagem.membershipId !== participante.refId)) {
+    fail(422, "identidade_efeito_divergente");
+  }
+}
+
 function depoisEncontro(e: CombatEncounterRow) {
   const participantes = Array.isArray(e.participantes) ? e.participantes : [];
   return {
@@ -1275,6 +1405,252 @@ combateRouter.post("/:encontroId/acoes-livres", requirePapel("mestre"), async (r
 });
 
 // ------------------------------------------------------------ C2
+// Catálogo e estado de efeitos — Mestre-only. A fonte é o ruleset ativo
+// e a trilha append-only combat_encounter_actions; o cliente não define números.
+combateRouter.get("/:encontroId/efeitos", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  try {
+    const encontro = db.select().from(combatEncounters).where(and(
+      eq(combatEncounters.id, req.params.encontroId),
+      eq(combatEncounters.campaignId, campaignId),
+    )).limit(1).get();
+    if (!encontro) return erro(res, 404, "encontro_inexistente");
+    const regras = carregarRegrasSincrono(db, campaignId);
+    const catalogo = catalogarEfeitosXp([...(regras?.elementos.values() ?? [])]);
+    const eventos = eventosEfeitoNaTx(db as Tx, encontro.id);
+    const estado = projetarEfeitosXp(eventos, encontro.rodada);
+    if (estado.invalidos.length) return erro(res, 409, "historico_efeitos_invalido");
+    res.json({
+      encontroId: encontro.id,
+      rodada: encontro.rodada,
+      catalogo,
+      ativos: estado.ativos,
+    });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    const msg = e instanceof Error ? e.message : "falha";
+    if (msg.startsWith("catalogo_efeitos_")) return erro(res, 409, msg);
+    throw e;
+  }
+});
+
+combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = efeitoEncontroSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const prefixoRequest = "efeito:" + d.requestId + ":";
+  const solicitacaoHash = hashRequest(req.membership!.id, {
+    encontroId: req.params.encontroId,
+    ...d,
+  });
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const dados = objetoXp(encontro.data) ?? {};
+      if (dados.__xpEvidenciaImportadaNaoVerificada === true) fail(409, "evidencia_importada_nao_verificada");
+      const eventos = eventosEfeitoNaTx(tx, encontro.id);
+      const estado = projetarEfeitosXp(eventos, encontro.rodada);
+      if (estado.invalidos.length) fail(409, "historico_efeitos_invalido");
+
+      const todos = tx.select({
+        requestId: combatEncounterActions.requestId,
+        payloadHash: combatEncounterActions.payloadHash,
+        payload: combatEncounterActions.payload,
+      }).from(combatEncounterActions)
+        .where(eq(combatEncounterActions.encounterId, encontro.id))
+        .orderBy(asc(combatEncounterActions.sequence)).all();
+      const pedidosAnteriores = todos.map((linha) => objetoXp(linha.payload))
+        .filter((payload): payload is Record<string, unknown> =>
+          payload?.tipo === "efeito_evento"
+          && typeof payload.requestId === "string"
+          && payload.requestId.startsWith(prefixoRequest));
+      if (pedidosAnteriores.length) {
+        if (pedidosAnteriores.some((payload) => payload.solicitacaoHash !== solicitacaoHash)) {
+          fail(409, "request_id_efeito_divergente");
+        }
+        return { encontro, eventos: pedidosAnteriores as unknown as EventoEfeitoXp[], replay: true };
+      }
+
+      const agora = new Date();
+      const em = agora.toISOString();
+      const participantes = Array.isArray(encontro.participantes)
+        ? encontro.participantes.map(objetoXp).filter((p): p is Record<string, unknown> => !!p) : [];
+      const identidades = objetoXp(dados.__xpPersonagens) ?? {};
+      const novas: EventoEfeitoXp[] = [];
+
+      const buscarAcaoD10 = (actionRequestId: string) => {
+        const linha = todos.find((item) => item.requestId === actionRequestId);
+        if (!linha) fail(422, "acao_d10_efeito_inexistente");
+        const payload = objetoXp(linha.payload);
+        if (!payload || linha.payloadHash !== hashEventoEfeitoXp(payload)
+          || payload.requestId !== actionRequestId || payload.tipo !== "teste"
+          || payload.estado !== "decidida") {
+          fail(409, "acao_d10_efeito_invalida");
+        }
+        return payload;
+      };
+
+      const regras = carregarRegrasSincrono(tx, campaignId);
+      const catalogo = catalogarEfeitosXp([...(regras?.elementos.values() ?? [])]);
+      const serializarEvento = (
+        evento: EventoEfeitoXp["evento"],
+        effect: Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">,
+        sufixo: string,
+        actionRequestId: string,
+      ): EventoEfeitoXp => eventoEfeitoXpSchema.parse({
+        ...effect,
+        tipo: "efeito_evento",
+        evento,
+        requestId: prefixoRequest + sufixo,
+        solicitacaoHash,
+        actionRequestId,
+        rodada: encontro.rodada,
+        em,
+        motivo: d.motivo,
+      });
+
+      if (d.operacao === "remover") {
+        const ativo = estado.ativos.find((efeito) => efeito.effectId === d.effectId);
+        if (!ativo) fail(409, "efeito_nao_ativo");
+        novas.push(serializarEvento("removido", ativo, "remover:" + ativo.effectId, ativo.actionRequestId));
+      } else {
+        const acao = buscarAcaoD10(d.actionRequestId);
+        const acaoCategoria = typeof acao.categoria === "string" ? acao.categoria : "";
+        const poderKey = typeof acao.poderKey === "string" ? acao.poderKey : "";
+        const atorOrigem = typeof acao.atorId === "string" ? acao.atorId : "";
+        const fichaOrigem = typeof acao.characterId === "string" ? acao.characterId : "";
+        if (!poderKey || !atorOrigem || !fichaOrigem) fail(422, "poder_ou_origem_ausente");
+        const origem = participanteEfeitoPorFicha(participantes, identidades, fichaOrigem);
+        if (!origem || origem.atorId !== atorOrigem) fail(422, "origem_efeito_fora_do_encontro");
+        validarIdentidadeEfeitoNaTx(tx, campaignId, origem, fichaOrigem);
+
+        const alvoId = d.operacao === "renovar" ? null : d.targetCharacterId;
+        const efeito = d.operacao === "renovar"
+          ? estado.ativos.find((item) => item.effectId === d.effectId)
+          : catalogo.find((item) => item.efeitoKey === d.efeitoKey && item.poderKey === poderKey);
+        if (!efeito) fail(422, "efeito_nao_definido_no_ruleset");
+        if (acaoCategoria !== efeito.categoria) fail(422, "categoria_efeito_divergente");
+        if (acao.poderKey !== efeito.poderKey) fail(422, "poder_efeito_divergente");
+
+        let alvo: { atorId: string; tipo: "jogador" | "npc"; refId: string };
+        if (d.operacao === "renovar") {
+          const ativo = estado.ativos.find((item) => item.effectId === d.effectId);
+          if (!ativo) fail(409, "efeito_nao_ativo");
+          if (ativo.sourceActorId !== atorOrigem || ativo.sourceCharacterId !== fichaOrigem) fail(403, "somente_origem_pode_renovar_efeito");
+          alvo = { atorId: ativo.targetActorId, tipo: participantes.find((p) => p.atorId === ativo.targetActorId)?.tipo as "jogador" | "npc", refId: typeof participantes.find((p) => p.atorId === ativo.targetActorId)?.refId === "string" ? String(participantes.find((p) => p.atorId === ativo.targetActorId)?.refId) : "" };
+          if (!alvo.tipo || !alvo.refId) fail(422, "alvo_efeito_fora_do_encontro");
+          validarIdentidadeEfeitoNaTx(tx, campaignId, alvo, ativo.targetCharacterId);
+          if (acao.outcomeMestre !== "acerto" && acao.outcomeMestre !== "acerto_critico") fail(422, "renovacao_exige_sucesso_d10");
+          if (acao.alvosEfeitoConfirmado && !Array.isArray(acao.alvosEfeitoConfirmado)) fail(422, "alvos_efeito_invalidos");
+          if (Array.isArray(acao.alvosEfeitoConfirmado) && !acao.alvosEfeitoConfirmado.includes(ativo.targetCharacterId)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
+          if (efeito.politicaAcumulo !== "renovar") fail(409, "politica_efeito_nao_permite_renovar");
+          const renovado = {
+            ...ativo,
+            evento: "renovado" as const,
+            requestId: prefixoRequest + "renovar:" + ativo.effectId,
+            solicitacaoHash,
+            actionRequestId: d.actionRequestId,
+            rodada: encontro.rodada,
+            expiresAtRoundExclusive: encontro.rodada + ativo.duracaoRodadas,
+            em,
+            motivo: d.motivo,
+          };
+          novas.push(eventoEfeitoXpSchema.parse(renovado));
+        } else {
+          const target = participanteEfeitoPorFicha(participantes, identidades, alvoId!);
+          if (!target) fail(422, "alvo_efeito_fora_do_encontro");
+          validarIdentidadeEfeitoNaTx(tx, campaignId, target, alvoId!);
+          if (Array.isArray(acao.alvosEfeitoConfirmado) === false
+            || !acao.alvosEfeitoConfirmado.includes(alvoId!)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
+          if (d.operacao === "aplicar") {
+            if (acao.outcomeMestre !== "acerto" && acao.outcomeMestre !== "acerto_critico") fail(422, "aplicacao_exige_sucesso_d10");
+            const existentes = estado.ativos.filter((item) => item.effectKey === efeito.efeitoKey && item.targetActorId === target.atorId);
+            if (efeito.politicaAcumulo === "rejeitar" && existentes.length) fail(409, "efeito_ja_ativo_politica_rejeitar");
+            if (efeito.politicaAcumulo === "renovar") {
+              if (existentes.length > 1) fail(409, "efeitos_renovacao_ambiguos");
+              if (existentes.length === 1) {
+                const ativo = existentes[0]!;
+                if (ativo.sourceActorId !== atorOrigem) fail(403, "somente_origem_pode_renovar_efeito");
+                novas.push(eventoEfeitoXpSchema.parse({
+                  ...ativo,
+                  evento: "renovado",
+                  requestId: prefixoRequest + "renovar:" + ativo.effectId,
+                  solicitacaoHash,
+                  actionRequestId: d.actionRequestId,
+                  rodada: encontro.rodada,
+                  expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
+                  em,
+                  motivo: d.motivo,
+                }));
+              } else {
+                const effectId = randomUUID();
+                novas.push(serializarEvento("aplicado", {
+                  effectId, effectKey: efeito.efeitoKey, poderKey: efeito.poderKey,
+                  poderNome: efeito.poderNome, categoria: efeito.categoria,
+                  magnitude: efeito.magnitude, unidade: efeito.unidade,
+                  duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
+                  maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+                  targetActorId: target.atorId, targetCharacterId: alvoId!,
+                } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
+              }
+            } else {
+              if (efeito.politicaAcumulo === "acumular" && existentes.length >= efeito.maxStacks) fail(409, "efeito_limite_stacks");
+              if (efeito.politicaAcumulo === "substituir") {
+                for (const ativo of existentes) {
+                  novas.push(serializarEvento("removido", ativo, "substituir:" + ativo.effectId, ativo.actionRequestId));
+                }
+              }
+              const effectId = randomUUID();
+              novas.push(serializarEvento("aplicado", {
+                effectId, effectKey: efeito.efeitoKey, poderKey: efeito.poderKey,
+                poderNome: efeito.poderNome, categoria: efeito.categoria,
+                magnitude: efeito.magnitude, unidade: efeito.unidade,
+                duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
+                maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+                targetActorId: target.atorId, targetCharacterId: alvoId!,
+              } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
+            }
+          } else {
+            if (acao.outcomeMestre !== "erro" && acao.outcomeMestre !== "erro_critico") fail(422, "resistencia_exige_falha_d10");
+            const effectId = randomUUID();
+            novas.push(serializarEvento("resistido", {
+              effectId, effectKey: efeito.efeitoKey, poderKey: efeito.poderKey,
+              poderNome: efeito.poderNome, categoria: efeito.categoria,
+              magnitude: efeito.magnitude, unidade: efeito.unidade,
+              duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
+              maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+              targetActorId: target.atorId, targetCharacterId: alvoId!,
+            } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "resistir:" + effectId, d.actionRequestId));
+          }
+        }
+      }
+
+      for (const evento of novas) anexarEventoEfeitoNaTx(tx, encontro.id, evento, agora);
+      const [atualizado] = tx.update(combatEncounters).set({ updatedAt: agora })
+        .where(eq(combatEncounters.id, encontro.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeito_" + d.operacao, {
+        encontroId: encontro.id, operacao: d.operacao, requestId: d.requestId,
+        eventos: novas.map((item) => ({ evento: item.evento, effectId: item.effectId, targetActorId: item.targetActorId })),
+        rodada: encontro.rodada,
+      });
+      return { encontro: atualizado, eventos: novas, replay: false };
+    });
+    res.json({ ok: true, replay: out.replay, eventos: out.eventos, ativos: projetarEfeitosXp(
+      [...eventosEfeitoNaTx(db as Tx, out.encontro.id)],
+      out.encontro.rodada,
+    ).ativos });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    const msg = e instanceof Error ? e.message : "falha";
+    if (msg.startsWith("catalogo_efeitos_")) return erro(res, 409, msg);
+    throw e;
+  }
+});
+
 // Movimento — ação separada da ação principal (C-ACT: 1 ação + 1
 // movimento por rodada). Só o ator da vez gasta; jogador só na própria
 // vez. Marcação em data.economia (renova a cada rodada).
