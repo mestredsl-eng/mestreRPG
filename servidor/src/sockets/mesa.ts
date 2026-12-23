@@ -452,7 +452,10 @@ async function registrarChat(
 
         const kind = opts.kind ?? "texto";
         const visibility = opts.visibility ?? "publica";
-        if (opts.sessionId && opts.authorId && visibility === "publica" && (kind === "texto" || kind === "acao")) {
+        const eventoNarrativoPublico = kind === "texto" || kind === "acao";
+        const resultadoMecanicoPublico = kind === "rolagem";
+        if (opts.sessionId && opts.authorId && visibility === "publica" &&
+            (eventoNarrativoPublico || resultadoMecanicoPublico)) {
           const membership = tx.select({ id: memberships.id, role: memberships.role })
             .from(memberships).where(and(
               eq(memberships.campaignId, opts.campaignId),
@@ -467,7 +470,10 @@ async function registrarChat(
               eq(iaMestreSessionConfigs.sessionId, opts.sessionId),
               eq(iaMestreSessionConfigs.campaignId, opts.campaignId),
             )).get();
-          if (membership?.role === "jogador" && sessao?.status === "ativa" && config?.status === "ativa") {
+          const autorElegivel = eventoNarrativoPublico
+            ? membership?.role === "jogador"
+            : membership?.role === "jogador" || membership?.role === "mestre";
+          if (autorElegivel && sessao?.status === "ativa" && config?.status === "ativa") {
             tx.insert(iaMestreTurnJobs).values({
               id: randomUUID(), campaignId: opts.campaignId, sessionId: opts.sessionId,
               sourceMessageId: id, status: "pendente", attemptCount: 0, availableAt: createdAt,
