@@ -726,7 +726,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       requestId: "proposta-xp-objetivo-forjado",
       contribuicoes: payloadProposta.contribuicoes.map((entrada) => ({
         ...entrada,
-        valores: { ...entrada.valores, objetivos: 10, momentoCritico: 10, controle: 10, suporte: 10 },
+        valores: { quantidade: 999, impactoTatico: 999, objetivos: 10, momentoCritico: 10, controle: 10, suporte: 10, resultadoColetivo: 10 },
       })),
     });
     assert.equal(clienteTentaDefinirCriteriosAutomaticos.status, 400,
@@ -963,7 +963,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       requestId: "proposta-xp-http-adulterada",
       contribuicoes: [{
         ...payloadProposta.contribuicoes[0],
-        valores: { ...payloadProposta.contribuicoes[0].valores, quantidade: 999, impactoTatico: 999, objetivos: 999, momentoCritico: 999, controle: 999, suporte: 999 },
+        valores: { quantidade: 999, impactoTatico: 999, objetivos: 999, momentoCritico: 999, controle: 999, suporte: 999, resultadoColetivo: 999 },
       }],
     };
     const tentativaAdulterada = await requisicao("POST", base + "/propostas", payloadAdulterado);
