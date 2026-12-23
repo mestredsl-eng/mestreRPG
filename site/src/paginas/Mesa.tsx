@@ -166,7 +166,7 @@ function FormularioAcaoLivreEncontro({
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={impactoTaticoConfirmado}
-          onChange={(e) => setImpactoTaticoConfirmado(e.target.checked)} required />
+          onChange={(e) => setImpactoTaticoConfirmado(e.target.checked)} />
         Impacto tático real confirmado pelo Mestre (obrigatório para contar no XP)
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
