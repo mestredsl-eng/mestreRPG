@@ -1111,12 +1111,19 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       if (e.sessionId) {
-        enfileirarResultadoCombateParaMestreIATx(tx, {
-          campaignId,
-          sessionId: e.sessionId,
-          authorId: req.usuario!.id,
-          resolucao,
-        });
+        try {
+          enfileirarResultadoCombateParaMestreIATx(tx, {
+            campaignId,
+            sessionId: e.sessionId,
+            authorId: req.usuario!.id,
+            resolucao,
+          });
+        } catch (error) {
+          // A falha do narrador automático nunca deve desfazer um ataque já
+          // validado pelo motor canônico de combate.
+          console.error("[combate] não foi possível enfileirar resultado para IA Mestra:",
+            error instanceof Error ? error.message : "erro desconhecido");
+        }
       }
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.ataque", {
         encontroId: e.id, requestId: d.requestId ?? null,
