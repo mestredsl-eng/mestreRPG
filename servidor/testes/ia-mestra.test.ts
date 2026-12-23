@@ -367,6 +367,34 @@ test("contrato do runtime separa modo operacional do tipo de geração narrativa
   assert.equal(saidaTurnoMestreIASchema.safeParse(saidaTurnoTeste).success, true);
 });
 
+test("entrada do runtime aceita resultado público de rolagem como evento da mesa", () => {
+  const eventoJogador = entradaTurnoMestreIASchema.parse({
+    ...entradaTurnoTeste,
+    mensagemJogador: {
+      id: "mensagem_atual",
+      autorId: "jogador_1",
+      personagemId: null,
+      emissor: "Jogador 1",
+      tipo: "rolagem",
+      conteudo: "Ariadne rolou 3d10: 6, 8, 9 — 3 sucessos.",
+    },
+  });
+  assert.equal(eventoJogador.mensagemJogador.tipo, "rolagem");
+
+  const eventoMestre = entradaTurnoMestreIASchema.parse({
+    ...entradaTurnoTeste,
+    mensagemJogador: {
+      id: "mensagem_atual",
+      autorId: "mestre",
+      personagemId: null,
+      emissor: "Mestre",
+      tipo: "rolagem",
+      conteudo: "O Mestre rolou 3d10: 2, 4, 5 — nenhum sucesso.",
+    },
+  });
+  assert.equal(eventoMestre.mensagemJogador.autorId, "mestre");
+});
+
 test("saída pública bloqueia reprodução literal de anotações reservadas", () => {
   const entradaComSegredo = entradaTurnoMestreIASchema.parse({
     ...entradaTurnoTeste,
