@@ -607,10 +607,7 @@ export async function solicitarTesteMestreIA(
       }
 
       if (!personagem.templateVersionId) throw new ErroTurnoMestreIAObsoleto("ficha_sem_estrutura");
-      const versao = tx.select({
-        structure: sheetVersions.structure,
-        publishedAt: sheetVersions.publishedAt,
-      }).from(sheetVersions)
+      const versao = tx.select({ structure: sheetVersions.structure }).from(sheetVersions)
         .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
         .where(and(
           eq(sheetVersions.id, personagem.templateVersionId),
