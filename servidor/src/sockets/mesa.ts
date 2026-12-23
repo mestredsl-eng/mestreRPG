@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { and, eq, inArray, sql, getTableColumns } from "drizzle-orm";
+import { and, eq, gt, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files,

@@ -445,7 +445,7 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     const pausedClaim = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-paused",
       agora: new Date("2026-12-22T23:00:00.000Z"),
-      leaseMs: 1_000,
+      leaseMs: 15_000,
     });
     assert.equal(pausedClaim, null, "pausar bloqueia novos claims sem apagar o evento pendente");
     const [stillPending] = await db.select().from(schema.iaMestreTurnJobs).where(
@@ -456,11 +456,11 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     const resumed = await request("POST", base + "/autonomia/" + SESSION, { acao: "retomar" });
     assert.equal(resumed.status, 200);
 
-    const agora = new Date("2026-12-22T23:00:00.000Z");
+    const agora = new Date();
     const primeiroLease = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-a",
       agora,
-      leaseMs: 1_000,
+      leaseMs: 15_000,
     });
     assert.equal(primeiroLease?.id, job.id);
     assert.equal(primeiroLease?.attemptCount, 1);
@@ -468,7 +468,7 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
     const segundoWorker = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-b",
       agora: new Date(agora.getTime() + 100),
-      leaseMs: 1_000,
+      leaseMs: 15_000,
     });
     assert.equal(segundoWorker, null, "a mesma sessão não pode ter dois leases ativos");
     assert.equal(filaTurnos.concluirTurnoMestreIA({
@@ -508,23 +508,43 @@ test("autonomia enfileira chat público uma vez e recupera lease sem regenerar s
 
     const retomada = filaTurnos.reivindicarProximoTurnoMestreIA({
       workerId: "worker-b",
-      agora: new Date(agora.getTime() + 1_001),
-      leaseMs: 1_000,
+      agora: new Date(agora.getTime() + 15_001),
+      leaseMs: 15_000,
     });
     assert.equal(retomada?.id, job.id);
     assert.equal(retomada?.attemptCount, 2);
     assert.deepEqual(retomada?.resultJson, resultadoPersistido,
       "a recuperação deve reutilizar a decisão já persistida, sem chamar o modelo novamente");
 
+    const idMensagemIA = "00000000-0000-4000-8000-000000000095";
+    const publicacao = {
+      campaignId: CAMPAIGN,
+      sessionId: SESSION,
+      authorId: null,
+      kind: "texto",
+      content: "A resposta pública persistida.",
+      visibility: "publica",
+      clientId: idMensagemIA,
+      autonomiaTurno: { jobId: job.id, workerId: "worker-b" },
+    };
+    const mensagemPublicada = await registrarChat(io, publicacao);
+    assert.equal(mensagemPublicada?.id, idMensagemIA);
+    const reentrega = await registrarChat(io, publicacao);
+    assert.equal(reentrega?.id, idMensagemIA);
+    const mensagensPersistidas = await db.select().from(schema.chatMessages).where(
+      eq(schema.chatMessages.id, idMensagemIA),
+    );
+    assert.equal(mensagensPersistidas.length, 1, "reentrega não cria uma segunda linha no chat");
+
     assert.equal(filaTurnos.concluirTurnoMestreIA({
       jobId: job.id,
       workerId: "worker-b",
-      agora: new Date(agora.getTime() + 1_050),
+      agora: new Date(agora.getTime() + 15_050),
     }), true);
     assert.equal(filaTurnos.concluirTurnoMestreIA({
       jobId: job.id,
       workerId: "worker-b",
-      agora: new Date(agora.getTime() + 1_060),
+      agora: new Date(agora.getTime() + 15_060),
     }), false, "finalização repetida deve ser idempotente");
 
     const [final] = await db.select().from(schema.iaMestreTurnJobs).where(
