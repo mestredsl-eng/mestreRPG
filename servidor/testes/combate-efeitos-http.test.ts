@@ -209,6 +209,8 @@ describe("N-EFEITOS-1 — HTTP/SQLite do ciclo canônico", () => {
     assert.equal(segundoTurno.status, 200, await segundoTurno.clone().text());
     const terceiroTurno = await requisicao("POST", base + "/turno", { acao: "avancar" });
     assert.equal(terceiroTurno.status, 200, await terceiroTurno.clone().text());
+    const quartoTurno = await requisicao("POST", base + "/turno", { acao: "avancar" });
+    assert.equal(quartoTurno.status, 200, await quartoTurno.clone().text());
 
     const leituraFinal = await requisicao("GET", base + "/efeitos");
     assert.equal(leituraFinal.status, 200, await leituraFinal.clone().text());
