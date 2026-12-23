@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
+import { accountIdentityLinks, auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { pontosSelados } from "../lib/pontos.js";
@@ -13,6 +13,7 @@ import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import { resumirContribuicaoEfeitosXp } from "../lib/xp-efeitos.js";
+import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -189,6 +190,10 @@ interface PropostaXpPersistida {
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
     janelaEvidencia: { inicio: string; fim: string; rodadas: number };
     hashEvidenciaCombate: string;
+    identidadesAntiFarmPorFicha?: Record<string, string>;
+    hashIdentidadesAntiFarm?: string;
+    titularesMembershipPorFicha?: Record<string, string>;
+    hashTitularesMembership?: string;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -569,6 +574,53 @@ function participantesComEvidencia(
     );
     return vinculo ? [{ metrica, membershipId: vinculo.refId }] : [];
   });
+}
+
+interface SnapshotIdentidadeAntiFarm {
+  gruposPorFicha: Record<string, string>;
+  titularesPorFicha: Record<string, string>;
+}
+
+function mapearIdentidadesAntiFarm(
+  tx: Tx,
+  campaignId: string,
+  candidatos: Array<{ membershipId: string; metrica: { characterId: string } }>,
+): SnapshotIdentidadeAntiFarm | null {
+  const membershipIds = [...new Set(candidatos.map((candidato) => candidato.membershipId))];
+  if (membershipIds.length === 0) return { gruposPorFicha: {}, titularesPorFicha: {} };
+  const linhasMembership = tx.select({
+    id: memberships.id,
+    userId: memberships.userId,
+  }).from(memberships).where(and(
+    inArray(memberships.id, membershipIds),
+    eq(memberships.campaignId, campaignId),
+  )).all();
+  if (linhasMembership.length !== membershipIds.length) return null;
+
+  const vinculosAtivos = tx.select({
+    userAId: accountIdentityLinks.userAId,
+    userBId: accountIdentityLinks.userBId,
+    status: accountIdentityLinks.status,
+  }).from(accountIdentityLinks).where(eq(accountIdentityLinks.status, "ativo")).all();
+
+  const gruposPorUsuario = resolverGruposIdentidadeContas(
+    linhasMembership.map((linha) => linha.userId),
+    vinculosAtivos,
+  );
+  const porMembership = new Map(linhasMembership.map((linha) => [linha.id, linha]));
+  const grupos: Record<string, string> = {};
+  const titulares: Record<string, string> = {};
+  for (const candidato of candidatos) {
+    const membership = porMembership.get(candidato.membershipId);
+    const grupo = membership ? gruposPorUsuario.get(membership.userId) : undefined;
+    if (!membership || !grupo) return null;
+    grupos[candidato.metrica.characterId] = hashPayload({ identidadeConta: grupo });
+    titulares[candidato.metrica.characterId] = hashPayload({ titularMembership: membership.userId });
+  }
+  return {
+    gruposPorFicha: Object.fromEntries(Object.entries(grupos).sort(([a], [b]) => a.localeCompare(b))),
+    titularesPorFicha: Object.fromEntries(Object.entries(titulares).sort(([a], [b]) => a.localeCompare(b))),
+  };
 }
 
 function sucessosPorCategoriaXp(
@@ -1073,6 +1125,21 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
+    const snapshotIdentidadeAntiFarm = mapearIdentidadesAntiFarm(tx, campaignId, candidatos);
+    if (!snapshotIdentidadeAntiFarm
+      || Object.keys(snapshotIdentidadeAntiFarm.gruposPorFicha).length !== candidatos.length
+      || Object.keys(snapshotIdentidadeAntiFarm.titularesPorFicha).length !== candidatos.length) {
+      return {
+        erro: "Não foi possível congelar a relação membership→conta para aplicar o anti-farm com segurança.",
+        codigo: "identidade_antifarm_indisponivel",
+        status: 409,
+      } as const;
+    }
+    const identidadesAntiFarmPorFicha = snapshotIdentidadeAntiFarm.gruposPorFicha;
+    const titularesMembershipPorFicha = snapshotIdentidadeAntiFarm.titularesPorFicha;
+    const hashIdentidadesAntiFarm = hashPayload(identidadesAntiFarmPorFicha);
+    const hashTitularesMembership = hashPayload(titularesMembershipPorFicha);
+
     const idsEsperados = new Set(candidatos.map((p) => p.metrica.characterId));
     const idsRecebidos = new Set(dados.contribuicoes.map((p) => p.characterId));
     if (idsRecebidos.size !== dados.contribuicoes.length
@@ -1105,6 +1172,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       contribuicoes.push({
         membershipId: candidato.membershipId,
         characterId: candidato.metrica.characterId,
+        grupoAntiFarmId: identidadesAntiFarmPorFicha[candidato.metrica.characterId],
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
           // Todos os critérios são server-owned. Vitória coletiva vale 10
@@ -1156,6 +1224,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         acoesObjetivoComSucesso,
         janelaEvidencia,
         hashEvidenciaCombate,
+        identidadesAntiFarmPorFicha,
+        hashIdentidadesAntiFarm,
+        titularesMembershipPorFicha,
+        hashTitularesMembership,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
           hash: snapshot.hash,
@@ -1177,6 +1249,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       configuracaoRevisao: estadoConfig.revisao,
       origemAvaliacao: proposta.avaliacao.origem,
       hashEvidenciaCombate,
+      hashIdentidadesAntiFarm,
+      hashTitularesMembership,
       indicadoresAutomaticos,
       acoesObjetivoComSucesso,
     }, agora);
