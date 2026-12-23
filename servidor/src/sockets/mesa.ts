@@ -2574,6 +2574,14 @@ function socket_handlers(
                 ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                ...(alvosEfeitoResistido.length > 0 ? { alvosEfeitoResistido } : {}),
+                ...(metadadosEfeitoXp ? {
+                  efeitoLifecycleVersion: 1,
+                  encounterId: encontroXp.id,
+                  testId: atual.id,
+                  efeitoMagnitudeConfirmada: parametrosEfeito?.magnitude,
+                  efeitoDuracaoRodadas: parametrosEfeito?.duracaoRodadas,
+                } : {}),
                 ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
                 ...(momentoCriticoBruto === true ? { momentoCriticoConfirmado: true } : {}),
               };
@@ -2590,14 +2598,171 @@ function socket_handlers(
               .from(combatEncounterActions)
               .where(eq(combatEncounterActions.encounterId, encontroXp.id))
               .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+            let sequenceXp = (ultimaAcaoXp?.sequence ?? -1) + 1;
             tx.insert(combatEncounterActions).values({
               encounterId: encontroXp.id,
-              sequence: (ultimaAcaoXp?.sequence ?? -1) + 1,
+              sequence: sequenceXp++,
               requestId: requestIdXp,
               payloadHash: payloadHashXp,
               payload: acaoFinalXp,
               createdAt: agora,
             }).run();
+
+            if (metadadosEfeitoXp) {
+              const linhasLedger = tx.select({
+                sequence: combatEncounterActions.sequence,
+                requestId: combatEncounterActions.requestId,
+                payloadHash: combatEncounterActions.payloadHash,
+                payload: combatEncounterActions.payload,
+              }).from(combatEncounterActions)
+                .where(eq(combatEncounterActions.encounterId, encontroXp.id))
+                .orderBy(combatEncounterActions.sequence)
+                .all();
+              const eventosEfeito: EventoEfeitoCombate[] = [];
+              for (const linha of linhasLedger) {
+                const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
+                  ? linha.payload as Record<string, unknown> : null;
+                if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
+                const hashPersistido = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+                if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
+                  || linha.payloadHash !== hashPersistido) {
+                  throw new Error("ledger_de_efeitos_corrompido");
+                }
+                eventosEfeito.push(payload as unknown as EventoEfeitoCombate);
+              }
+
+              const rodadaAtual = encontroXp.rodada;
+              let estadosEfeito = reconstruirEfeitosCombate(eventosEfeito, rodadaAtual);
+              const gravarEventoEfeito = (base: Record<string, unknown>) => {
+                const evento = {
+                  ...base,
+                  hash: createHash("sha256").update(JSON.stringify(base)).digest("hex"),
+                };
+                const payloadHash = createHash("sha256").update(JSON.stringify(evento)).digest("hex");
+                tx.insert(combatEncounterActions).values({
+                  encounterId: encontroXp.id,
+                  sequence: sequenceXp++,
+                  requestId: String(evento.requestId),
+                  payloadHash,
+                  payload: evento,
+                  createdAt: agora,
+                }).run();
+                eventosEfeito.push(evento as unknown as EventoEfeitoCombate);
+                estadosEfeito = reconstruirEfeitosCombate(eventosEfeito, rodadaAtual);
+              };
+
+              // Materializa os efeitos vencidos antes de processar novas aplicações.
+              for (const estado of [...estadosEfeito]) {
+                if (estado.estado !== "ativo" || rodadaAtual <= estado.expiraAposRodada) continue;
+                gravarEventoEfeito({
+                  tipo: "efeito_expirado",
+                  encounterId: encontroXp.id,
+                  requestId: `efeito:expirar:${encontroXp.id}:${estado.effectId}:${rodadaAtual}`,
+                  sequence: sequenceXp,
+                  rodada: rodadaAtual,
+                  effectId: estado.effectId,
+                  em: agora.toISOString(),
+                });
+              }
+
+              for (const alvo of metadadosEfeitoXp.alvos) {
+                if (alvo.resistido) {
+                  gravarEventoEfeito({
+                    tipo: "efeito_resistido",
+                    encounterId: encontroXp.id,
+                    requestId: `efeito:resistido:${atual.id}:${alvo.characterId}`,
+                    sequence: sequenceXp,
+                    rodada: rodadaAtual,
+                    effectId: randomUUID(),
+                    testId: atual.id,
+                    sourceActorId: metadadosEfeitoXp.sourceActorId,
+                    sourceCharacterId: metadadosEfeitoXp.sourceCharacterId,
+                    targetActorId: alvo.actorId,
+                    targetCharacterId: alvo.characterId,
+                    effectKey: metadadosEfeitoXp.poderKey,
+                    ruleSetId: metadadosEfeitoXp.ruleSetId,
+                    ruleSetFingerprint: metadadosEfeitoXp.ruleSetFingerprint,
+                    categoria: metadadosEfeitoXp.definicao.categoria,
+                    categoriaAcao: metadadosEfeitoXp.categoriaAcao,
+                    motivo: notaDecisao || "Resistência confirmada pelo Mestre.",
+                    em: agora.toISOString(),
+                  });
+                  continue;
+                }
+
+                const ativos = estadosEfeito.filter((estado) =>
+                  estado.estado === "ativo"
+                  && estado.expiraAposRodada >= rodadaAtual
+                  && estado.targetCharacterId === alvo.characterId
+                  && estado.effectKey === metadadosEfeitoXp!.poderKey,
+                );
+                const politica = metadadosEfeitoXp.definicao.politicaEmpilhamento;
+                if (politica === "rejeitar" && ativos.length > 0) {
+                  throw new Error("efeito_ja_ativo_para_o_alvo");
+                }
+                if (politica === "renovar" && ativos.length > 1) {
+                  throw new Error("mais_de_um_efeito_ativo_para_renovacao");
+                }
+                if (politica === "renovar" && ativos.length === 1) {
+                  const existente = ativos[0]!;
+                  if (existente.sourceActorId !== metadadosEfeitoXp.sourceActorId
+                    || existente.sourceCharacterId !== metadadosEfeitoXp.sourceCharacterId) {
+                    throw new Error("renovacao_de_efeito_exige_mesma_origem");
+                  }
+                  gravarEventoEfeito({
+                    tipo: "efeito_renovado",
+                    encounterId: encontroXp.id,
+                    requestId: `efeito:renovar:${atual.id}:${alvo.characterId}:${existente.effectId}`,
+                    sequence: sequenceXp,
+                    rodada: rodadaAtual,
+                    effectId: existente.effectId,
+                    duracaoRodadas: parametrosEfeito!.duracaoRodadas,
+                    expiraAposRodada: rodadaAtual + parametrosEfeito!.duracaoRodadas - 1,
+                    em: agora.toISOString(),
+                  });
+                  continue;
+                }
+                if (politica === "substituir") {
+                  for (const existente of ativos) {
+                    gravarEventoEfeito({
+                      tipo: "efeito_removido",
+                      encounterId: encontroXp.id,
+                      requestId: `efeito:substituir:${atual.id}:${alvo.characterId}:${existente.effectId}`,
+                      sequence: sequenceXp,
+                      rodada: rodadaAtual,
+                      effectId: existente.effectId,
+                      motivo: "Substituído por nova aplicação confirmada pelo Mestre.",
+                      em: agora.toISOString(),
+                    });
+                  }
+                }
+
+                gravarEventoEfeito({
+                  tipo: "efeito_aplicado",
+                  encounterId: encontroXp.id,
+                  requestId: `efeito:aplicar:${atual.id}:${alvo.characterId}`,
+                  sequence: sequenceXp,
+                  rodada: rodadaAtual,
+                  effectId: randomUUID(),
+                  testId: atual.id,
+                  sourceActorId: metadadosEfeitoXp.sourceActorId,
+                  sourceCharacterId: metadadosEfeitoXp.sourceCharacterId,
+                  targetActorId: alvo.actorId,
+                  targetCharacterId: alvo.characterId,
+                  effectKey: metadadosEfeitoXp.poderKey,
+                  ruleSetId: metadadosEfeitoXp.ruleSetId,
+                  ruleSetFingerprint: metadadosEfeitoXp.ruleSetFingerprint,
+                  categoria: metadadosEfeitoXp.definicao.categoria,
+                  categoriaAcao: metadadosEfeitoXp.categoriaAcao,
+                  unidade: metadadosEfeitoXp.definicao.unidade,
+                  magnitude: parametrosEfeito!.magnitude,
+                  duracaoRodadas: parametrosEfeito!.duracaoRodadas,
+                  expiraAposRodada: rodadaAtual + parametrosEfeito!.duracaoRodadas - 1,
+                  definicao: metadadosEfeitoXp.definicao,
+                  em: agora.toISOString(),
+                });
+              }
+            }
 
             // Mantém no JSON apenas ações ainda pendentes/roladas e eventos
             // legados. A decisão concluída não é regravada em lista crescente.
