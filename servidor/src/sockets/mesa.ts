@@ -2037,8 +2037,8 @@ function socket_handlers(
                   falhas: res.d10?.falhas ?? 0,
                   sangueGasto: cob.tipo === "debitar" ? cob.info.custo : 0,
                   poderKey: typeof cob.poderKey === "string" ? cob.poderKey : null,
-                  ruleSetId: regrasTx!.ruleSetId,
-                  ruleSetFingerprint: fingerprintRegras,
+                  ruleSetId: regrasTx?.ruleSetId ?? null,
+                  ruleSetFingerprint: fingerprintRegras ?? null,
                   resolvidaEm: agora.toISOString(),
                 };
               });
