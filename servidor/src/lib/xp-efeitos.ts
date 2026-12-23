@@ -86,16 +86,19 @@ export const eventoEfeitoXpSchema = z.object({
   targetActorId: z.string().min(1).max(300),
   targetCharacterId: z.string().min(1).max(200),
   actionRequestId: z.string().min(1).max(160),
+  /** Hash determinístico da solicitação original; permite replay sem trocar o timestamp. */
+  solicitacaoHash: z.string().regex(/^[a-f0-9]{64}$/),
   rodada: z.number().int().min(1).max(1000),
   expiresAtRoundExclusive: z.number().int().min(2).max(2001),
   em: z.string().datetime({ offset: true }),
   motivo: z.string().trim().min(3).max(500),
 }).strict().superRefine((evento, ctx) => {
-  if (evento.expiresAtRoundExclusive <= evento.rodada) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "A expiração precisa ocorrer depois da rodada de aplicação" });
-  }
-  if (evento.evento === "resistido" && evento.expiresAtRoundExclusive <= evento.rodada) {
-    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "Evento de resistência deve preservar a duração original do efeito" });
+  if (evento.evento === "expirado") {
+    if (evento.expiresAtRoundExclusive > evento.rodada) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "Expiração só pode ser registrada na rodada de vencimento ou depois dela" });
+    }
+  } else if (evento.expiresAtRoundExclusive <= evento.rodada) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "O efeito precisa vencer depois da rodada do evento" });
   }
 });
 
@@ -124,6 +127,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
   const ativos = new Map<string, EfeitoAtivoXp>();
   const requests = new Set<string>();
   const invalidos: string[] = [];
+  let ultimaRodada = 0;
   for (const bruto of eventos) {
     const parsed = eventoEfeitoXpSchema.safeParse(bruto);
     if (!parsed.success) {
@@ -131,6 +135,11 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     const evento = parsed.data;
+    if (evento.rodada < ultimaRodada) {
+      invalidos.push("evento_efeito_ordem_temporal_invalida");
+      continue;
+    }
+    ultimaRodada = evento.rodada;
     if (requests.has(evento.requestId)) {
       invalidos.push("evento_efeito_request_duplicado");
       continue;
@@ -147,8 +156,15 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     if (!ativo || ativo.effectKey !== evento.effectKey
+      || ativo.poderKey !== evento.poderKey
+      || ativo.categoria !== evento.categoria
+      || ativo.magnitude !== evento.magnitude
+      || ativo.unidade !== evento.unidade
       || ativo.targetActorId !== evento.targetActorId
-      || ativo.sourceActorId !== evento.sourceActorId) {
+      || ativo.targetCharacterId !== evento.targetCharacterId
+      || ativo.sourceActorId !== evento.sourceActorId
+      || ativo.sourceCharacterId !== evento.sourceCharacterId
+      || ativo.actionRequestId !== evento.actionRequestId) {
       invalidos.push("transicao_efeito_sem_estado_ativo");
       continue;
     }
@@ -194,6 +210,9 @@ export function eventosExpiracaoEfeitosXp(
       ...efeito,
       evento: "expirado",
       requestId: "efeito-expira:" + efeito.effectId + ":" + novaRodada,
+      solicitacaoHash: createHash("sha256").update(JSON.stringify({
+        evento: "expirado", effectId: efeito.effectId, rodada: novaRodada,
+      })).digest("hex"),
       rodada: novaRodada,
       em,
       motivo: "Duração definida no ruleset encerrada no início da rodada.",
@@ -209,6 +228,8 @@ export function resumirContribuicaoEfeitosXp(
   rodadaFinal: number,
 ): Map<string, { controle: number; suporte: number }> {
   if (!Number.isSafeInteger(rodadaFinal) || rodadaFinal < 1) throw new Error("efeitos_rodada_invalida");
+  const estadoValidado = projetarEfeitosXp(eventos, rodadaFinal + 1);
+  if (estadoValidado.invalidos.length) throw new Error(estadoValidado.invalidos[0]);
   const porId = new Map<string, EventoEfeitoXp>();
   const encerrados = new Map<string, { rodada: number; evento: "removido" | "expirado" }>();
   const aplicacoes: EventoEfeitoXp[] = [];
