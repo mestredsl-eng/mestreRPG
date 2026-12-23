@@ -203,12 +203,13 @@ export async function montarContextoPublicoTurnoMestreIA(
 
   const membroAutor = membrosAtivos.find((membro) => membro.userId === mensagemOrigem.authorId);
   const rolagemPublica = mensagemOrigem.kind === "rolagem";
-  const autorElegivel = membroAutor && (
-    rolagemPublica
-      ? membroAutor.role === "jogador" || membroAutor.role === "mestre"
-      : membroAutor.role === "jogador"
-  );
-  if (!autorElegivel) {
+  if (!membroAutor) {
+    throw new ErroContextoPublicoMestreIA(403, "autor_nao_elegivel", "O autor não possui membership ativa nesta campanha.");
+  }
+  const roleElegivel = rolagemPublica
+    ? membroAutor.role === "jogador" || membroAutor.role === "mestre"
+    : membroAutor.role === "jogador";
+  if (!roleElegivel) {
     throw new ErroContextoPublicoMestreIA(
       403,
       "autor_nao_elegivel",
