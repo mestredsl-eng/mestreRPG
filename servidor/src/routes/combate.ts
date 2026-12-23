@@ -1654,7 +1654,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               }
               const effectId = randomUUID();
               novas.push(serializarEvento("aplicado", {
-                effectId, effectKey: efeito.efeitoKey, poderKey: efeito.poderKey,
+                effectId, effectKey: efeitoKeyNormalizada, poderKey: efeito.poderKey,
                 poderNome: efeito.poderNome, categoria: efeito.categoria,
                 magnitude: efeito.magnitude, unidade: efeito.unidade,
                 duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
@@ -1666,7 +1666,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
             if (acao.outcomeMestre !== "erro" && acao.outcomeMestre !== "erro_critico") fail(422, "resistencia_exige_falha_d10");
             const effectId = randomUUID();
             novas.push(serializarEvento("resistido", {
-              effectId, effectKey: efeito.efeitoKey, poderKey: efeito.poderKey,
+              effectId, effectKey: efeitoKeyNormalizada, poderKey: efeito.poderKey,
               poderNome: efeito.poderNome, categoria: efeito.categoria,
               magnitude: efeito.magnitude, unidade: efeito.unidade,
               duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
