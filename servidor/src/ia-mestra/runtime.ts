@@ -277,6 +277,13 @@ export function validarNaoDivulgacaoReservada(
   const textosPublicos = [
     ...output.mensagensPublicas.map((mensagem) => mensagem.conteudo),
     output.perguntaAosJogadores ?? "",
+    // A ponte mecânica também pode produzir texto em canais de jogador:
+    // ação/motivo entram na verificação independentemente da visibilidade.
+    ...output.solicitacoesDeTeste.flatMap((solicitacao) => [
+      solicitacao.acao,
+      solicitacao.motivo,
+      solicitacao.periciaSugerida ?? "",
+    ]),
     output.resumoContinuidade,
   ];
   const publicacaoNormalizada = textosPublicos.map((texto) =>
