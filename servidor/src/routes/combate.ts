@@ -35,6 +35,10 @@ import { hpAtualEfetivo, hpMaximo, lerVitalidade, resumoVitalidade } from "../li
 import { lerSangue, resolverCapacidadeSangue } from "../lib/sangue.js";
 import { ehItemCaixaoPessoal, lerEstadoVampiro } from "../lib/vampiros.js";
 import { obterChaveAssinatura } from "../lib/assinatura-xp.js";
+import {
+  reconstruirEfeitosCombate,
+  type EventoEfeitoCombate,
+} from "../lib/combate-efeitos.js";
 import { combinarAcoesXpNormalizadas, criarSnapshotAvaliacaoXpRodada, resumirAcoesPersonagemXp, type PerfilPersonagemXpRodada, type EstatisticaFichaXp } from "../lib/xp-avaliacao-rodada.js";
 import {
   assinarDeclaracaoCenaCombate, verificarDeclaracaoCenaCombate,
@@ -80,6 +84,11 @@ const turnoSchema = z.object({
 }).strict();
 
 const encerrarSchema = z.object({ requestId: requestIdCampo }).strict();
+
+const removerEfeitoSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  motivo: z.string().trim().min(3).max(500),
+}).strict();
 
 // ---- C2: economia + cadeia de ataque (contrato TG 7403336502 +
 // adendos 7403496842/7403657718/7404048653) ----
@@ -1114,6 +1123,62 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       const { atual, deltaRodada } = avancarCursorEncontro(ordem, e.atual, d.acao, d.indice);
       const rodada = Math.max(1, e.rodada + deltaRodada);
       const dataAtual = (e.data ?? {}) as Record<string, unknown>;
+      const agora = new Date();
+
+      // Quando a rodada avança, efeitos que já completaram a última rodada
+      // são encerrados agora no mesmo ledger append-only. A data/hora serve
+      // apenas para auditoria; a regra de expiração é exclusivamente por rodada.
+      if (deltaRodada > 0) {
+        const linhasLedger = tx.select({
+          sequence: combatEncounterActions.sequence,
+          requestId: combatEncounterActions.requestId,
+          payloadHash: combatEncounterActions.payloadHash,
+          payload: combatEncounterActions.payload,
+        }).from(combatEncounterActions)
+          .where(eq(combatEncounterActions.encounterId, e.id))
+          .orderBy(combatEncounterActions.sequence)
+          .all();
+        const eventos: EventoEfeitoCombate[] = [];
+        for (const linha of linhasLedger) {
+          const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
+            ? linha.payload as Record<string, unknown> : null;
+          if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
+          const hashPayload = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+          if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
+            || hashPayload !== linha.payloadHash) {
+            fail(409, "ledger_de_efeitos_corrompido");
+          }
+          eventos.push(payload as unknown as EventoEfeitoCombate);
+        }
+        let estados = reconstruirEfeitosCombate(eventos, e.rodada);
+        let ultimaSequence = linhasLedger.at(-1)?.sequence ?? -1;
+        for (const estado of estados) {
+          if (estado.estado !== "ativo" || rodada <= estado.expiraAposRodada) continue;
+          const base = {
+            tipo: "efeito_expirado" as const,
+            encounterId: e.id,
+            requestId: `efeito:expirar:${e.id}:${estado.effectId}:${rodada}`,
+            sequence: ++ultimaSequence,
+            rodada,
+            effectId: estado.effectId,
+            em: agora.toISOString(),
+          };
+          const evento = {
+            ...base,
+            hash: createHash("sha256").update(JSON.stringify(base)).digest("hex"),
+          };
+          tx.insert(combatEncounterActions).values({
+            encounterId: e.id,
+            sequence: evento.sequence,
+            requestId: evento.requestId,
+            payloadHash: createHash("sha256").update(JSON.stringify(evento)).digest("hex"),
+            payload: evento,
+            createdAt: agora,
+          }).run();
+          eventos.push(evento);
+          estados = reconstruirEfeitosCombate(eventos, rodada);
+        }
+      }
       const snapshotsAtuais = Array.isArray(dataAtual.__xpRodadas) ? dataAtual.__xpRodadas : [];
       const snapshotDaRodada = snapshotsAtuais.some((valor) =>
         objetoXp(valor)?.rodada === rodada,
@@ -1131,7 +1196,7 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
           }
         : dataAtual;
       const [row] = tx.update(combatEncounters).set({
-        atual, rodada, data: dataAtualizada, updatedAt: new Date(),
+        atual, rodada, data: dataAtualizada, updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.turno", {
         encontroId: e.id, acao: d.acao, atual, rodada,
@@ -1144,6 +1209,111 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
     if (s === 404 || s === 409) return erro(res, s, (e as Error).message);
     const msg = (e as Error).message;
     if (msg === "ordem_vazia" || msg === "indice_invalido") return erro(res, 422, msg);
+    throw e;
+  }
+});
+
+// Remoção manual de efeito — exclusivamente Mestre. A alteração é append-only:
+// não apagamos o evento de aplicação; registramos o encerramento justificado.
+combateRouter.post("/:encontroId/efeitos/:effectId/remover", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const parsed = removerEfeitoSchema.safeParse(req.body ?? {});
+  if (!parsed.success) return erro(res, 400, "dados_invalidos");
+  const d = parsed.data;
+  const effectId = String(req.params.effectId ?? "").trim();
+  if (!effectId || effectId.length > 120) return erro(res, 400, "effect_id_invalido");
+
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const linhas = tx.select({
+        sequence: combatEncounterActions.sequence,
+        requestId: combatEncounterActions.requestId,
+        payloadHash: combatEncounterActions.payloadHash,
+        payload: combatEncounterActions.payload,
+      }).from(combatEncounterActions)
+        .where(eq(combatEncounterActions.encounterId, encontro.id))
+        .orderBy(combatEncounterActions.sequence)
+        .all();
+
+      const requestId = `efeito:remover:${effectId}:${d.requestId}`;
+      const replay = linhas.find((linha) => linha.requestId === requestId);
+      if (replay) {
+        const payload = replay.payload && typeof replay.payload === "object" && !Array.isArray(replay.payload)
+          ? replay.payload as Record<string, unknown> : null;
+        const esperado = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : "";
+        if (!payload || payload.effectId !== effectId || payload.motivo !== d.motivo
+          || replay.payloadHash !== esperado) {
+          fail(409, "request_id_efeito_divergente");
+        }
+        return { encontro, replay: true };
+      }
+
+      const eventos: EventoEfeitoCombate[] = [];
+      for (const linha of linhas) {
+        const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
+          ? linha.payload as Record<string, unknown> : null;
+        if (!payload || typeof payload.tipo !== "string" || !payload.tipo.startsWith("efeito_")) continue;
+        const hashPayload = createHash("sha256").update(JSON.stringify(payload)).digest("hex");
+        if (payload.requestId !== linha.requestId || payload.sequence !== linha.sequence
+          || hashPayload !== linha.payloadHash) {
+          fail(409, "ledger_de_efeitos_corrompido");
+        }
+        eventos.push(payload as unknown as EventoEfeitoCombate);
+      }
+      const estados = reconstruirEfeitosCombate(eventos, encontro.rodada);
+      const estado = estados.find((item) => item.effectId === effectId);
+      if (!estado) fail(404, "efeito_inexistente");
+      if (estado.estado !== "ativo" || encontro.rodada > estado.expiraAposRodada) {
+        fail(409, "efeito_nao_ativo");
+      }
+
+      const agora = new Date();
+      const sequence = (linhas.at(-1)?.sequence ?? -1) + 1;
+      const base = {
+        tipo: "efeito_removido" as const,
+        encounterId: encontro.id,
+        requestId,
+        sequence,
+        rodada: encontro.rodada,
+        effectId,
+        motivo: d.motivo,
+        em: agora.toISOString(),
+      };
+      const evento = {
+        ...base,
+        hash: createHash("sha256").update(JSON.stringify(base)).digest("hex"),
+      };
+      tx.insert(combatEncounterActions).values({
+        encounterId: encontro.id,
+        sequence,
+        requestId,
+        payloadHash: createHash("sha256").update(JSON.stringify(evento)).digest("hex"),
+        payload: evento,
+        createdAt: agora,
+      }).run();
+      const [atualizado] = tx.update(combatEncounters).set({ updatedAt: agora })
+        .where(eq(combatEncounters.id, encontro.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.efeito_removido", {
+        encontroId: encontro.id,
+        effectId,
+        effectKey: estado.effectKey,
+        targetCharacterId: estado.targetCharacterId,
+        rodada: encontro.rodada,
+        motivo: d.motivo,
+        requestId,
+      });
+      return { encontro: atualizado, replay: false };
+    });
+    res.json({
+      ok: true,
+      replay: out.replay,
+      encontro: encontroPublico(out.encontro, true),
+    });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409) return erro(res, status, (e as Error).message);
     throw e;
   }
 });
