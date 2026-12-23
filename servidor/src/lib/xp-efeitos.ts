@@ -100,6 +100,10 @@ export const eventoEfeitoXpSchema = z.object({
   } else if (evento.expiresAtRoundExclusive <= evento.rodada) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "O efeito precisa vencer depois da rodada do evento" });
   }
+  if (["aplicado", "renovado", "resistido"].includes(evento.evento)
+    && evento.expiresAtRoundExclusive !== evento.rodada + evento.duracaoRodadas) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "A expiração deve corresponder exatamente à duração tipada a partir da rodada do evento" });
+  }
 });
 
 export type EventoEfeitoXp = z.infer<typeof eventoEfeitoXpSchema>;
@@ -264,6 +268,10 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       || ativo.categoria !== evento.categoria
       || ativo.magnitude !== evento.magnitude
       || ativo.unidade !== evento.unidade
+      || ativo.duracaoRodadas !== evento.duracaoRodadas
+      || ativo.politicaAcumulo !== evento.politicaAcumulo
+      || ativo.maxStacks !== evento.maxStacks
+      || ativo.poderNome !== evento.poderNome
       || ativo.targetActorId !== evento.targetActorId
       || ativo.targetCharacterId !== evento.targetCharacterId
       || ativo.sourceActorId !== evento.sourceActorId
