@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
+import { accountIdentityLinks, auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { pontosSelados } from "../lib/pontos.js";
@@ -12,6 +12,7 @@ import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -188,6 +189,9 @@ interface PropostaXpPersistida {
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
     janelaEvidencia: { inicio: string; fim: string; rodadas: number };
     hashEvidenciaCombate: string;
+    /** Mapa congelado de ficha para grupo de contas consentidas na criação da proposta. */
+    identidadesAntiFarmPorFicha?: Record<string, string>;
+    hashIdentidadesAntiFarm?: string;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -532,6 +536,52 @@ function participantesComEvidencia(
     );
     return vinculo ? [{ metrica, membershipId: vinculo.refId }] : [];
   });
+}
+
+/**
+ * Congela o grupo anti-farm de cada ficha usando somente memberships reais
+ * da campanha e arestas de conta explicitamente aceitas. Os IDs de grupo são
+ * hashes derivados do representante do componente, evitando expor IDs de
+ * conta no retrato de XP. Retorna null se faltar membership histórica.
+ */
+function mapearIdentidadesAntiFarm(
+  tx: Tx,
+  campaignId: string,
+  candidatos: Array<{ membershipId: string; metrica: { characterId: string } }>,
+): Record<string, string> | null {
+  const membershipIds = [...new Set(candidatos.map((candidato) => candidato.membershipId))];
+  if (membershipIds.length === 0) return {};
+  const linhasMembership = tx.select({
+    id: memberships.id,
+    userId: memberships.userId,
+  }).from(memberships).where(and(
+    inArray(memberships.id, membershipIds),
+    eq(memberships.campaignId, campaignId),
+  )).all();
+  if (linhasMembership.length !== membershipIds.length) return null;
+
+  const vinculosAtivos = tx.select({
+    userAId: accountIdentityLinks.userAId,
+    userBId: accountIdentityLinks.userBId,
+    status: accountIdentityLinks.status,
+  }).from(accountIdentityLinks).where(eq(accountIdentityLinks.status, "ativo")).all();
+
+  const gruposPorUsuario = resolverGruposIdentidadeContas(
+    linhasMembership.map((linha) => linha.userId),
+    vinculosAtivos,
+  );
+  const grupoPorMembership = new Map(linhasMembership.map((linha) => [
+    linha.id,
+    gruposPorUsuario.get(linha.userId),
+  ]));
+
+  const resultado: Record<string, string> = {};
+  for (const candidato of candidatos) {
+    const grupo = grupoPorMembership.get(candidato.membershipId);
+    if (!grupo) return null;
+    resultado[candidato.metrica.characterId] = hashPayload({ identidadeConta: grupo });
+  }
+  return Object.fromEntries(Object.entries(resultado).sort(([a], [b]) => a.localeCompare(b)));
 }
 
 function sucessosPorCategoriaXp(
