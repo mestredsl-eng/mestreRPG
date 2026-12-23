@@ -197,6 +197,7 @@ test("magnitude, unidade, categoria e duração precisam respeitar a definição
   const d = definicao();
   assert.throws(() => validarParametrosAplicacaoEfeito({
     definicao: d, effectKey: d.key, categoria: d.categoria,
+    categoriaAcao: "controle",
     unidade: d.unidade, magnitude: 9, duracaoRodadas: 2,
   }), /magnitude_efeito_fora_do_ruleset/);
   assert.throws(() => validarParametrosAplicacaoEfeito({
@@ -205,6 +206,7 @@ test("magnitude, unidade, categoria e duração precisam respeitar a definição
   }), /unidade_efeito_divergente/);
   assert.throws(() => validarParametrosAplicacaoEfeito({
     definicao: d, effectKey: d.key, categoria: d.categoria,
+    categoriaAcao: "controle",
     unidade: d.unidade, magnitude: 2, duracaoRodadas: 5,
   }), /duracao_efeito_fora_do_ruleset/);
 });
