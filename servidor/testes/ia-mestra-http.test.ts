@@ -893,6 +893,85 @@ test("limite horário da autonomia bloqueia nova chamada externa sem bloquear re
   }
 });
 
+test("encontro de combate vinculado à sessão envia somente resumo público do ataque à IA", async () => {
+  const { enfileirarResultadoCombateParaMestreIATx } = await import("../src/routes/combate.js");
+  const { eq } = await import("drizzle-orm");
+  const sessionId = "ses-ia-combat-bridge";
+  const semAutonomiaSessionId = "ses-ia-combat-no-autonomy";
+  const now = new Date();
+  db.insert(schema.sessions).values([
+    { id: sessionId, campaignId: CAMPAIGN, number: 4, name: "Combate vinculado", summary: null, status: "ativa", createdAt: now, updatedAt: now },
+    { id: semAutonomiaSessionId, campaignId: CAMPAIGN, number: 5, name: "Sem autonomia", summary: null, status: "ativa", createdAt: now, updatedAt: now },
+  ]).run();
+
+  const activated = await request("POST", base + "/autonomia/" + sessionId, {
+    acao: "ativar",
+    universo: "vampire_the_masquerade",
+    edicao: "V20",
+    consentimentoEnvioExterno: true,
+  });
+  assert.equal(activated.status, 200, await activated.text());
+
+  const resolucao = {
+    em: now.toISOString(),
+    rodada: 1,
+    atacante: { atorId: "player:mem-ia-player", nome: "Ariadne", characterId: "pc-ia-player" },
+    alvo: { atorId: "npc:npc-ia-public", nome: "Caçador", characterId: "npc-ia-public" },
+    arma: { tipo: "arma_branca", rotulo: "Faca de caça", entryId: null },
+    resultado: {
+      sucesso: true,
+      dano: { final: 2 },
+      testes: [{ nome: "Teste interno", pool: 4, sucesso: true }],
+      motivo: "resultado_mecanico_autoritativo",
+    },
+    cena: {
+      linhaDeVisao: false,
+      cobertura: "total",
+      ajusteDados: -4,
+      motivo: "SEGREDO_DA_CENA_NAO_DEVE_IR_AO_PROVEDOR",
+      atorId: MASTER,
+      origem: "mestre",
+      atacanteAtorId: "player:mem-ia-player",
+      alvoAtorId: "npc:npc-ia-public",
+    },
+    danoHp: { antes: 6, depois: 4, morte: false },
+  };
+
+  const messageId = db.transaction((tx) => enfileirarResultadoCombateParaMestreIATx(tx, {
+    campaignId: CAMPAIGN,
+    sessionId,
+    authorId: MASTER,
+    resolucao,
+  }));
+  assert.ok(messageId);
+  const [message] = await db.select().from(schema.chatMessages)
+    .where(eq(schema.chatMessages.id, messageId!)).limit(1);
+  assert.equal(message?.kind, "rolagem");
+  assert.equal(message?.visibility, "publica");
+  assert.equal(message?.sessionId, sessionId);
+  assert.ok(message?.content.includes("Ariadne atacou Caçador usando Faca de caça."));
+  assert.ok(message?.content.includes("sucesso no ataque"));
+  assert.ok(message?.content.includes("Dano final aplicado: 2."));
+  assert.equal(message?.content.includes("SEGREDO_DA_CENA"), false);
+  assert.equal(message?.content.includes("Teste interno"), false);
+  assert.equal(message?.content.includes("pool"), false);
+
+  const [job] = await db.select().from(schema.iaMestreTurnJobs).where(
+    eq(schema.iaMestreTurnJobs.sourceMessageId, messageId!),
+  ).limit(1);
+  assert.equal(job?.status, "pendente");
+  assert.equal(job?.sessionId, sessionId);
+
+  const semAutonomia = db.transaction((tx) => enfileirarResultadoCombateParaMestreIATx(tx, {
+    campaignId: CAMPAIGN,
+    sessionId: semAutonomiaSessionId,
+    authorId: MASTER,
+    resolucao,
+  }));
+  assert.equal(semAutonomia, null,
+    "encontros sem autonomia ativa não devem criar mensagem ou job narrativo");
+});
+
 test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e histórico até a origem", async () => {
   const { montarContextoPublicoTurnoMestreIA } = await import("../src/ia-mestra/contexto-publico.js");
   const futura = "MENSAGEM_POSTERIOR_A_ORIGEM_NAO_PODE_ENTRAR";
