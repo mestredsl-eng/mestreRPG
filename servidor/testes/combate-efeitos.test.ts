@@ -293,7 +293,7 @@ test("modificadores D10 exigem buff/bonus ou debuff/penalidade com unidade dados
   });
   assert.doesNotThrow(() => validarParametrosAplicacaoEfeito({
     definicao: penalidade, effectKey: penalidade.key, categoria: penalidade.categoria,
-    categoriaAcao: "suporte", unidade: penalidade.unidade, magnitude: 1, duracaoRodadas: 2,
+    categoriaAcao: "social", unidade: penalidade.unidade, magnitude: 1, duracaoRodadas: 2,
   }));
   assert.throws(() => validarParametrosAplicacaoEfeito({
     definicao: { ...bonus, categoria: "debuff" }, effectKey: bonus.key,
