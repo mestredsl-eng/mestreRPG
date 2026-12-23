@@ -854,7 +854,7 @@ export function resumirContribuicaoCombate(
           && acao.characterId === estado.sourceCharacterId
           && acao.poderKey === estado.effectKey
           && acao.efeitoLifecycleVersion === 1
-          && acao.categoria === estado.categoria
+          && acao.categoria === estado.categoriaAcao
           && ["acerto", "acerto_critico"].includes(String(acao.outcomeMestre ?? "")),
         );
         const alvosDaOrigem = estado.estado === "resistido"
@@ -871,15 +871,14 @@ export function resumirContribuicaoCombate(
           || !identidadeCorresponde(alvo, estado.targetActorId, estado.targetCharacterId)) {
           throw new Error("identidade_efeito_fora_do_snapshot");
         }
-        if (estado.estado === "resistido") continue;
+        if (estado.estado === "resistido"
+          || (estado.categoria !== "controle" && estado.categoria !== "suporte")) continue;
 
         const fimEfetivo = estado.encerradoNaRodada === null
           ? Math.min(contexto.rodadas, estado.expiraAposRodada)
           : Math.min(estado.encerradoNaRodada, estado.expiraAposRodada, contexto.rodadas);
         for (let rodada = estado.aplicadoNaRodada; rodada <= fimEfetivo; rodada++) {
           const chave = [
-            estado.sourceActorId,
-            estado.sourceCharacterId,
             estado.categoria,
             estado.targetCharacterId,
             rodada,
