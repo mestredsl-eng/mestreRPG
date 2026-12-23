@@ -1625,7 +1625,15 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               if (existentes.length === 1) {
                 const ativo = existentes[0]!;
                 if (ativo.sourceActorId !== atorOrigem) fail(403, "somente_origem_pode_renovar_efeito");
-                const novaExpiracaoRodada = encontro.rodada + efeito.duracaoRodadas;
+                if (ativo.poderNome !== efeito.poderNome
+                  || ativo.magnitude !== efeito.magnitude
+                  || ativo.unidade !== efeito.unidade
+                  || ativo.duracaoRodadas !== efeito.duracaoRodadas
+                  || ativo.politicaAcumulo !== efeito.politicaAcumulo
+                  || ativo.maxStacks !== efeito.maxStacks) {
+                  fail(409, "ruleset_efeito_alterado_no_meio_do_encontro");
+                }
+                const novaExpiracaoRodada = encontro.rodada + ativo.duracaoRodadas;
                 if (novaExpiracaoRodada <= ativo.expiresAtRoundExclusive) fail(409, "renovacao_sem_extensao");
                 const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
                 novas.push(eventoEfeitoXpSchema.parse({
