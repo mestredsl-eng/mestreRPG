@@ -865,6 +865,8 @@ test("limite horário da autonomia bloqueia nova chamada externa sem bloquear re
     assert.equal(primeira?.status, "concluido");
     assert.equal(segunda?.status, "falhou");
     assert.equal(segunda?.errorCode, "limite_turnos_hora");
+    assert.equal(primeira?.providerCallCount, 1);
+    assert.equal(segunda?.providerCallCount, 0, "o job bloqueado não reserva uma chamada externa");
     assert.equal(chamadasModelo, 1, "o segundo job não deve chamar o provedor depois de atingir a cota");
     assert.ok(eventos.some((item) =>
       item.sala === "usuario:" + MASTER &&
@@ -876,7 +878,7 @@ test("limite horário da autonomia bloqueia nova chamada externa sem bloquear re
     const payloadUso = await uso.json() as {
       uso: { turnosConsumidosUltimaHora: number; jobsPendentes: number; limiteTurnosHora: number };
     };
-    assert.equal(payloadUso.uso.turnosConsumidosUltimaHora, 2);
+    assert.equal(payloadUso.uso.turnosConsumidosUltimaHora, 1);
     assert.equal(payloadUso.uso.jobsPendentes, 0);
     assert.equal(payloadUso.uso.limiteTurnosHora, 1);
   } finally {
