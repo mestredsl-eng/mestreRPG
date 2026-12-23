@@ -400,6 +400,77 @@ function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
  * vinculada ao encontro. O motor de combate continua sendo a fonte autoritativa;
  * não copiamos cena, pools ou detalhes privados para o contexto narrativo.
  */
+/**
+ * Enfileira um evento mecânico público mínimo do encontro para o Mestre IA.
+ * A gravação do evento e do job ocorre na mesma transação do motor de combate.
+ * Nunca recebe cena tática, pools, posições privadas ou dados brutos.
+ */
+export function enfileirarEventoCombatePublicoParaMestreIATx(
+  tx: Tx,
+  input: {
+    campaignId: string;
+    sessionId: string;
+    authorId: string;
+    conteudo: string;
+  },
+): string | null {
+  const conteudo = input.conteudo.trim().slice(0, 2000);
+  if (!conteudo) return null;
+
+  const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+    eq(sessions.id, input.sessionId),
+    eq(sessions.campaignId, input.campaignId),
+  )).get();
+  if (!sessao || sessao.status !== "ativa") return null;
+
+  const config = tx.select({ status: iaMestreSessionConfigs.status })
+    .from(iaMestreSessionConfigs).where(and(
+      eq(iaMestreSessionConfigs.sessionId, input.sessionId),
+      eq(iaMestreSessionConfigs.campaignId, input.campaignId),
+    )).get();
+  if (config?.status !== "ativa") return null;
+
+  const autor = tx.select({ role: memberships.role, status: memberships.status })
+    .from(memberships).where(and(
+      eq(memberships.campaignId, input.campaignId),
+      eq(memberships.userId, input.authorId),
+    )).get();
+  if (!autor || autor.status !== "ativo" ||
+      (autor.role !== "mestre" && autor.role !== "jogador")) return null;
+
+  const agora = new Date();
+  const sourceMessageId = crypto.randomUUID();
+  tx.insert(chatMessages).values({
+    id: sourceMessageId,
+    campaignId: input.campaignId,
+    sessionId: input.sessionId,
+    authorId: input.authorId,
+    kind: "rolagem",
+    content: conteudo,
+    visibility: "publica",
+    createdAt: agora,
+  }).run();
+  tx.insert(iaMestreTurnJobs).values({
+    id: crypto.randomUUID(),
+    campaignId: input.campaignId,
+    sessionId: input.sessionId,
+    sourceMessageId,
+    status: "pendente",
+    attemptCount: 0,
+    providerCallCount: 0,
+    lastProviderCallAt: null,
+    availableAt: agora,
+    leaseOwner: null,
+    leaseExpiresAt: null,
+    resultJson: null,
+    errorCode: null,
+    createdAt: agora,
+    updatedAt: agora,
+    completedAt: null,
+  }).run();
+  return sourceMessageId;
+}
+
 export function enfileirarResultadoCombateParaMestreIATx(
   tx: Tx,
   input: {
@@ -605,6 +676,15 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         encontroId: row.id, participantes: participantes.map((p) => p.atorId), dados: d.dados ?? 1,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.encontro", row);
+      if (row.sessionId) {
+        const ordemPublica = ordem.map((atorId) =>
+          participantes.find((participante) => participante.atorId === atorId)?.nome ?? "Participante");
+        enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+          campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
+          conteudo: "EVENTO_PUBLICO_COMBATE: encontro iniciado; rodada 1; ordem de iniciativa: " +
+            ordemPublica.join(" → ") + ".",
+        });
+      }
       return { encontro: row, replay: false };
     });
     res.status(out.replay ? 200 : 201).json({
@@ -674,6 +754,16 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
         encontroId: e.id, dados: d.dados ?? 1,
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.iniciativa", row);
+      if (row.sessionId) {
+        const participantes = row.participantes as ParticipanteResolvido[];
+        const ordemPublica = (row.ordem as string[]).map((atorId) =>
+          participantes.find((participante) => participante.atorId === atorId)?.nome ?? "Participante");
+        enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+          campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
+          conteudo: "EVENTO_PUBLICO_COMBATE: iniciativa redefinida; rodada 1; nova ordem: " +
+            ordemPublica.join(" → ") + ".",
+        });
+      }
       return { encontro: row, replay: false };
     });
     res.json(out);
@@ -703,6 +793,18 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.turno", {
         encontroId: e.id, acao: d.acao, atual, rodada,
       });
+      if (row.sessionId) {
+        const atorAtual = ordem[atual] ?? null;
+        const participantes = row.participantes as ParticipanteResolvido[];
+        const nomeAtual = atorAtual
+          ? participantes.find((participante) => participante.atorId === atorAtual)?.nome ?? "Participante"
+          : "sem participante";
+        enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+          campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
+          conteudo: "EVENTO_PUBLICO_COMBATE: turno atualizado; rodada " + rodada +
+            "; participante da vez: " + nomeAtual + ".",
+        });
+      }
       return { encontro: row };
     });
     res.json(out);
@@ -738,6 +840,12 @@ combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, 
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encerrado", { encontroId: e.id });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.encerrado", row);
+      if (row.sessionId) {
+        enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+          campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
+          conteudo: "EVENTO_PUBLICO_COMBATE: encontro encerrado.",
+        });
+      }
       return { encontro: row, replay: false };
     });
     res.json(out);
