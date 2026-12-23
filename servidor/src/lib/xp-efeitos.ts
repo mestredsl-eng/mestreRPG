@@ -369,7 +369,10 @@ export function resumirContribuicaoEfeitosXp(
     }
   }
   const porPersonagem = new Map<string, { controle: number; suporte: number }>();
-  const acumuladoPorChaveRodada = new Map<string, number>();
+  // A política é aplicada em cada rodada, não sobre a soma final do efeito.
+  // Assim, stacks simultâneos acumulam, enquanto substituir/renovar evitam
+  // duplicidade na mesma rodada sem apagar contribuição de rodadas anteriores.
+  const porAlvoCriterioRodada = new Map<string, Map<number, number>>();
   for (const evento of aplicacoes) {
     const ultimo = porId.get(evento.effectId);
     const fim = encerrados.get(evento.effectId);
@@ -377,20 +380,29 @@ export function resumirContribuicaoEfeitosXp(
     const fimExclusivo = fim
       ? (fim.evento === "expirado" ? fim.rodada : fim.rodada + 1)
       : Math.min(rodadaFinal + 1, expiresAt);
-    const rodadasAtivas = Math.max(0, Math.min(rodadaFinal + 1, fimExclusivo) - evento.rodada);
-    if (rodadasAtivas === 0) continue;
-    const chave = [evento.sourceCharacterId, evento.targetCharacterId, evento.categoria, evento.effectKey].join("|");
-    const valor = evento.magnitude * rodadasAtivas;
-    const anterior = acumuladoPorChaveRodada.get(chave) ?? 0;
-    // Para políticas não acumulativas, refresh/replace nunca duplica XP.
-    acumuladoPorChaveRodada.set(chave,
-      evento.politicaAcumulo === "acumular" ? anterior + valor : Math.max(anterior, valor),
-    );
+    const fimLimitado = Math.min(rodadaFinal + 1, fimExclusivo);
+    if (fimLimitado <= evento.rodada) continue;
+    const chave = [
+      evento.sourceCharacterId,
+      evento.targetCharacterId,
+      evento.categoria,
+      evento.effectKey,
+    ].join("|");
+    const porRodada = porAlvoCriterioRodada.get(chave) ?? new Map<number, number>();
+    for (let rodada = evento.rodada; rodada < fimLimitado; rodada++) {
+      const anterior = porRodada.get(rodada) ?? 0;
+      porRodada.set(rodada, evento.politicaAcumulo === "acumular"
+        ? anterior + evento.magnitude
+        : Math.max(anterior, evento.magnitude));
+    }
+    porAlvoCriterioRodada.set(chave, porRodada);
   }
-  for (const [chave, valor] of acumuladoPorChaveRodada) {
+  for (const [chave, porRodada] of porAlvoCriterioRodada) {
     const [characterId, _targetCharacterId, categoria] = chave.split("|");
     const metrica = porPersonagem.get(characterId!) ?? { controle: 0, suporte: 0 };
-    metrica[categoria as "controle" | "suporte"] += valor;
+    let total = 0;
+    for (const magnitudeRodada of porRodada.values()) total += magnitudeRodada;
+    metrica[categoria as "controle" | "suporte"] += total;
     porPersonagem.set(characterId!, metrica);
   }
   return porPersonagem;
