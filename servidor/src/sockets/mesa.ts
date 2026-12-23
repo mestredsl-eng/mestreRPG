@@ -406,8 +406,10 @@ async function registrarChat(
             eq(chatMessages.campaignId, job.campaignId),
             eq(chatMessages.sessionId, job.sessionId),
           )).get();
+          const origemNarrativaPublica = origem?.kind === "texto" || origem?.kind === "acao";
+          const origemMecanicaPublica = origem?.kind === "rolagem";
           if (!origem || origem.visibility !== "publica" || !origem.authorId ||
-              (origem.kind !== "texto" && origem.kind !== "acao")) {
+              (!origemNarrativaPublica && !origemMecanicaPublica)) {
             throw new ErroTurnoMestreIAObsoleto("origem_revogada");
           }
 
@@ -418,7 +420,9 @@ async function registrarChat(
             eq(memberships.campaignId, job.campaignId),
             eq(memberships.userId, origem.authorId),
           )).get();
-          if (!membroOrigem || membroOrigem.status !== "ativo" || membroOrigem.role !== "jogador") {
+          const papelOrigemElegivel = membroOrigem?.role === "jogador" ||
+            (origemMecanicaPublica && membroOrigem?.role === "mestre");
+          if (!membroOrigem || membroOrigem.status !== "ativo" || !papelOrigemElegivel) {
             throw new ErroTurnoMestreIAObsoleto("membership_revogada");
           }
 
