@@ -148,7 +148,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     });
     assert.equal(resultado.parcelas[0].pontuacao, 8);
     assert.equal(resultado.parcelas[1].pontuacao, 3);
-    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [73, 27]);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [72, 28]);
     assert.equal(resultado.parcelas[0].valores.quantidade, 10);
     assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
     assert.equal(resultado.parcelas[0].valores.objetivos, 10,
@@ -206,6 +206,9 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       impactoTatico: 30,
       objetivos: 0,
       momentoCritico: 0,
+      controle: 0,
+      suporte: 0,
+      resultadoColetivo: 0,
     });
   });
 
@@ -275,11 +278,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       contribuicoes: [
         {
           membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
-          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
         },
         {
           membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
         },
       ],
     });
