@@ -127,7 +127,7 @@ const movimentoSchema = z.object({ requestId: requestIdCampo }).strict();
 const efeitoEncontroSchema = z.discriminatedUnion("operacao", [
   z.object({
     operacao: z.literal("aplicar"),
-    requestId: z.string().trim().min(8).max(100),
+    requestId: z.string().trim().min(8).max(80),
     actionRequestId: z.string().trim().min(1).max(160),
     efeitoKey: z.string().trim().min(1).max(120),
     targetCharacterId: z.string().trim().min(1).max(200),
@@ -928,7 +928,7 @@ function eventosEfeitoNaTx(tx: Tx, encounterId: string): EventoEfeitoXp[] {
     if (payload?.tipo !== "efeito_evento") continue;
     const parsed = eventoEfeitoXpSchema.safeParse(payload);
     if (!parsed.success || linha.requestId !== parsed.data.requestId
-      || linha.payloadHash !== hashEventoEfeitoXp(parsed.data)) {
+      || linha.payloadHash !== hashEventoEfeitoXp(payload)) {
       fail(409, "historico_efeitos_invalido");
     }
     eventos.push(parsed.data);
@@ -1515,7 +1515,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
       if (d.operacao === "remover") {
         const ativo = estado.ativos.find((efeito) => efeito.effectId === d.effectId);
         if (!ativo) fail(409, "efeito_nao_ativo");
-        novas.push(serializarEvento("removido", ativo, "remover:" + ativo.effectId, ativo.actionRequestId));
+        const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+        novas.push(serializarEvento("removido", dadosAtivos, "remover:" + ativo.effectId, ativo.actionRequestId));
       } else {
         const acao = buscarAcaoD10(d.actionRequestId);
         const acaoCategoria = typeof acao.categoria === "string" ? acao.categoria : "";
@@ -1547,8 +1548,9 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           if (acao.alvosEfeitoConfirmado && !Array.isArray(acao.alvosEfeitoConfirmado)) fail(422, "alvos_efeito_invalidos");
           if (Array.isArray(acao.alvosEfeitoConfirmado) && !acao.alvosEfeitoConfirmado.includes(ativo.targetCharacterId)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
           if (efeito.politicaAcumulo !== "renovar") fail(409, "politica_efeito_nao_permite_renovar");
+          const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
           const renovado = {
-            ...ativo,
+            ...dadosAtivos,
             evento: "renovado" as const,
             requestId: prefixoRequest + "renovar:" + ativo.effectId,
             solicitacaoHash,
@@ -1574,8 +1576,9 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               if (existentes.length === 1) {
                 const ativo = existentes[0]!;
                 if (ativo.sourceActorId !== atorOrigem) fail(403, "somente_origem_pode_renovar_efeito");
+                const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
                 novas.push(eventoEfeitoXpSchema.parse({
-                  ...ativo,
+                  ...dadosAtivos,
                   evento: "renovado",
                   requestId: prefixoRequest + "renovar:" + ativo.effectId,
                   solicitacaoHash,
