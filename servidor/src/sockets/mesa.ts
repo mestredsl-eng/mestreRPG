@@ -2811,6 +2811,10 @@ function socket_handlers(
                     || existente.sourceCharacterId !== metadadosEfeitoXp.sourceCharacterId) {
                     throw new Error("renovacao_de_efeito_exige_mesma_origem");
                   }
+                  if (existente.ruleSetId !== metadadosEfeitoXp.ruleSetId
+                    || existente.ruleSetFingerprint !== metadadosEfeitoXp.ruleSetFingerprint) {
+                    throw new Error("renovacao_de_efeito_exige_mesmo_ruleset");
+                  }
                   gravarEventoEfeito({
                     tipo: "efeito_renovado",
                     encounterId: encontroXp.id,
