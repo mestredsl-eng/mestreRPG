@@ -21131,6 +21131,28 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "reserved_context_enabled": {
+          "name": "reserved_context_enabled",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "reserved_context_consent_at": {
+          "name": "reserved_context_consent_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reserved_context_consent_by": {
+          "name": "reserved_context_consent_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -21181,6 +21203,19 @@
             "id"
           ],
           "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "ia_mestre_session_configs_reserved_context_consent_by_users_id_fk": {
+          "name": "ia_mestre_session_configs_reserved_context_consent_by_users_id_fk",
+          "tableFrom": "ia_mestre_session_configs",
+          "tableTo": "users",
+          "columnsFrom": [
+            "reserved_context_consent_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
