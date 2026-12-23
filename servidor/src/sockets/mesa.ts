@@ -2508,12 +2508,13 @@ function socket_handlers(
       await pausaTesteEmit(JSON.stringify(payload));
       // Compare-and-set: apenas uma requisição pode transicionar rolado→decidido.
       // Replay, decisão concorrente ou estado cancelado nunca reescrevem o resultado.
-      let gravacao: { changes: number };
+      let gravacao: { changes: number; encontroEfeitoAtualizadoId?: string | null };
       try {
         gravacao = db.transaction((tx) => {
           const [atual] = tx.select().from(tests).where(eq(tests.id, teste.id)).limit(1).all();
           if (!atual || atual.status !== "rolado") return { changes: 0 };
           const agora = new Date();
+          let encontroEfeitoAtualizadoId: string | null = null;
           const resultadoUpdate = tx.update(tests)
             .set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: agora })
             .where(and(eq(tests.id, atual.id), eq(tests.status, "rolado")))
@@ -2856,6 +2857,7 @@ function socket_handlers(
                   em: agora.toISOString(),
                 });
               }
+              encontroEfeitoAtualizadoId = encontroXp.id;
             }
 
             // Mantém no JSON apenas ações ainda pendentes/roladas e eventos
@@ -2870,7 +2872,7 @@ function socket_handlers(
           } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
             throw new Error("evidencia_exige_acao_vinculada_ao_encontro");
           }
-          return { changes: resultadoUpdate.changes };
+          return { changes: resultadoUpdate.changes, encontroEfeitoAtualizadoId };
         });
       } catch (e) {
         const motivo = e instanceof Error ? e.message : "falha";
@@ -2889,6 +2891,12 @@ function socket_handlers(
       // gancho determinístico PÓS-PRIMEIRA-GRAVAÇÃO: tests já foi
       // atualizado — o lease cobre emissões e registrarChat finais
       await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
+      if (gravacao.encontroEfeitoAtualizadoId && teste.sessionId) {
+        io.to(`sessao:${teste.sessionId}`).emit("mesa:efeitos:atualizados", {
+          campaignId: teste.campaignId,
+          encounterId: gravacao.encontroEfeitoAtualizadoId,
+        });
+      }
       const [char] = await db.select().from(characters).where(eq(characters.id, teste.characterId)).limit(1);
       const decisao = {
         testId: teste.id, sessionId: teste.sessionId, characterId: teste.characterId,
