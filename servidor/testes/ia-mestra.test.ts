@@ -328,7 +328,10 @@ const entradaTurnoTeste = {
   contextoPublico: {
     estadoNarrativo: "Os personagens estão em um arquivo antigo.",
     historico: [{ tipo: "sistema" as const, emissor: "Narrador", conteudo: "A chuva cai sobre a cidade." }],
-    personagensJogadores: [{ id: "char-jogador", nome: "Ariadne", jogador: "Jogador" }],
+    personagensJogadores: [{
+      id: "char-jogador", nome: "Ariadne", jogador: "Jogador",
+      capacidadesTestaveis: [{ campoId: "cap_1", nome: "Investigação" }],
+    }],
     npcsDisponiveis: [{ id: "npc-arquivista", nome: "Helena", resumoPublico: "Arquivista que trabalha no prédio." }],
     referenciasRegras: [{
       livro: "Vampire V20", sistema: "Vampire: The Masquerade", edicao: "V20", edicaoFonte: "V20", universo: "vampire_the_masquerade" as const,
@@ -346,6 +349,7 @@ const saidaTurnoTeste = {
   perguntaAosJogadores: "Você compara a marca com os registros do arquivo?",
   solicitacoesDeTeste: [{
     personagemId: "char-jogador",
+    campoId: "cap_1",
     acao: "Identificar a origem da marca no papel.",
     motivo: "A origem não é evidente pela inspeção inicial.",
     periciaSugerida: "Investigação",
@@ -454,7 +458,7 @@ test("runtime rejeita diálogos de NPCs fora da sessão e testes para PCs não p
   assert.throws(() => validarSaidaTurnoMestreIA({
     ...saidaTurnoTeste,
     solicitacoesDeTeste: [{
-      personagemId: "npc-arquivista", acao: "Atacar", motivo: "Combate",
+      personagemId: "npc-arquivista", campoId: "cap_1", acao: "Atacar", motivo: "Combate",
       periciaSugerida: null, visibilidade: "publica",
     }],
   }, entradaTurnoTeste), /personagem que não pertence/);
