@@ -1135,6 +1135,14 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       const snapshotInicialXp = capturarAvaliacaoXpRodadaNaTx(
         tx, campaignId, encontroId, participantes, dataComIdentidades, 1, "inicio_encontro",
       );
+      const capturaInicialEfeitos = new Date().toISOString();
+      const snapshotInicialEfeitos = {
+        versao: 1,
+        rodada: 1,
+        capturadaEm: capturaInicialEfeitos,
+        eventHash: hashEventoEfeitoXp([]),
+        ativos: [],
+      };
       const [row] = tx.insert(combatEncounters).values({
         id: encontroId, campaignId,
         nome: d.nome ?? null, estado: "ativo", rodada: 1,
@@ -1142,7 +1150,12 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
         participantes, local: d.local ?? null,
         requestId: d.requestId ?? null, payloadHash: hash,
         createdBy: req.usuario!.id,
-        data: { ...dataComIdentidades, __xpRodadas: [snapshotInicialXp], cicloIniciativaId: crypto.randomUUID() },
+        data: {
+          ...dataComIdentidades,
+          __xpRodadas: [snapshotInicialXp],
+          __xpEfeitosRodadas: [snapshotInicialEfeitos],
+          cicloIniciativaId: crypto.randomUUID(),
+        },
         createdAt: new Date(), updatedAt: new Date(),
       }).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.encontro_criado", {
@@ -1244,13 +1257,30 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       const { atual, deltaRodada } = avancarCursorEncontro(ordem, e.atual, d.acao, d.indice);
       const rodada = Math.max(1, e.rodada + deltaRodada);
       const dataAtual = (e.data ?? {}) as Record<string, unknown>;
-      const snapshotsAtuais = Array.isArray(dataAtual.__xpRodadas) ? dataAtual.__xpRodadas : [];
-      const snapshotDaRodada = snapshotsAtuais.some((valor) =>
-        objetoXp(valor)?.rodada === rodada,
-      );
-      const dataAtualizada = deltaRodada > 0 && !snapshotDaRodada
-        ? {
-            ...dataAtual,
+      let dataAtualizada = dataAtual;
+      const agora = new Date();
+      if (deltaRodada > 0) {
+        const eventosAntes = eventosEfeitoNaTx(tx, e.id);
+        const estadoAntes = projetarEfeitosXp(eventosAntes, e.rodada);
+        if (estadoAntes.invalidos.length) fail(409, "historico_efeitos_invalido");
+        const expiracoes = eventosExpiracaoEfeitosXp(estadoAntes.ativos, rodada, agora.toISOString());
+        for (const evento of expiracoes) anexarEventoEfeitoNaTx(tx, e.id, evento, agora);
+        const eventosDepois = [...eventosAntes, ...expiracoes];
+        const estadoNovaRodada = projetarEfeitosXp(eventosDepois, rodada);
+        if (estadoNovaRodada.invalidos.length) fail(409, "historico_efeitos_invalido");
+
+        const snapshotsAtuais = Array.isArray(dataAtual.__xpRodadas) ? dataAtual.__xpRodadas : [];
+        const snapshotDaRodada = snapshotsAtuais.some((valor) =>
+          objetoXp(valor)?.rodada === rodada,
+        );
+        const snapshotsEfeitos = Array.isArray(dataAtual.__xpEfeitosRodadas)
+          ? dataAtual.__xpEfeitosRodadas : [];
+        const snapshotEfeitoDaRodada = snapshotsEfeitos.some((valor) =>
+          objetoXp(valor)?.rodada === rodada,
+        );
+        dataAtualizada = {
+          ...dataAtual,
+          ...(snapshotDaRodada ? {} : {
             __xpRodadas: [
               ...snapshotsAtuais,
               capturarAvaliacaoXpRodadaNaTx(
@@ -1258,10 +1288,23 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
                 dataAtual, rodada, "inicio_rodada",
               ),
             ],
-          }
-        : dataAtual;
+          }),
+          ...(snapshotEfeitoDaRodada ? {} : {
+            __xpEfeitosRodadas: [
+              ...snapshotsEfeitos,
+              {
+                versao: 1,
+                rodada,
+                capturadaEm: agora.toISOString(),
+                eventHash: hashEventoEfeitoXp(eventosDepois),
+                ativos: estadoNovaRodada.ativos,
+              },
+            ],
+          }),
+        };
+      }
       const [row] = tx.update(combatEncounters).set({
-        atual, rodada, data: dataAtualizada, updatedAt: new Date(),
+        atual, rodada, data: dataAtualizada, updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.turno", {
         encontroId: e.id, acao: d.acao, atual, rodada,
