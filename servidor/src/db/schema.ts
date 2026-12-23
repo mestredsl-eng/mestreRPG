@@ -2841,7 +2841,7 @@ export const fireStationCrew = sqliteTable("fire_station_crew", {
     diasSemana: number[];
     inicioMinuto: number;
     fimMinuto: number;
-  }>().notNull().default({}),
+  }>().notNull(),
   status: text("status").notNull().default("ativo"), // ativo|afastado|desligado
   inicioMundoMs: integer("inicio_mundo_ms").notNull(),
   fimMundoMs: integer("fim_mundo_ms"),
