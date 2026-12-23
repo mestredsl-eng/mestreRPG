@@ -276,7 +276,7 @@ export default function Conta() {
           <p className="dica">Nenhum vínculo entre contas.</p>
         )}
         {vinculos !== null && vinculos.length > 0 && (
-          <div className="cartoes-registro">
+          <div className="lista-vinculos-conta">
             {vinculos.map((vinculo) => (
               <div className="registro-cartao" key={vinculo.id}>
                 <div className="registro-campo">
