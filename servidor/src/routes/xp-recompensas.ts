@@ -1631,6 +1631,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         } as const;
       }
 
+      const resumoEfeitosAtual = resumirEfeitosXpNaTx(tx, encontro);
+      if (!resumoEfeitosAtual
+        || typeof proposta.avaliacao.hashTrilhaEfeitos !== "string"
+        || resumoEfeitosAtual.hash !== proposta.avaliacao.hashTrilhaEfeitos
+        || resumoEfeitosAtual.possuiEventosCanonicos !== (proposta.avaliacao.possuiEfeitosCanonicos === true)) {
+        return {
+          tipo: "falha", status: 409, codigo: "trilha_efeitos_divergente",
+          erro: "A trilha de efeitos mudou ou perdeu integridade desde a proposta; gere nova proposta.",
+        } as const;
+      }
       const candidatosAtuais = candidatosIdentidadeAtuais;
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
@@ -1641,7 +1651,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
             erro: "A primeira participação de uma ficha não pode ser revalidada.",
           } as const;
         }
-        const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+        const indicadores = calcularIndicadoresComEfeitosXp(candidato.metrica, resumoEfeitosAtual, candidato.metrica.characterId);
         indicadoresAtuais[candidato.metrica.characterId] = indicadores;
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
