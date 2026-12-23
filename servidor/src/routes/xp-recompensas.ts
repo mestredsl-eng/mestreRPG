@@ -1055,7 +1055,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
-      const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+      // buscarDesafioNaTx já exige morte definitiva dentro da janela deste
+      // encontro (para vampiros, destruição do caixão no mesmo instante).
+      const indicadores = calcularIndicadoresAutomaticosXp({
+        ...candidato.metrica,
+        resultadoColetivoConfirmado: true,
+      });
       indicadoresAutomaticos[entrada.characterId] = indicadores;
       const sucessosCategoria = sucessosPorCategoriaXp(acoes, {
         characterId: candidato.metrica.characterId,
@@ -1068,10 +1073,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         characterId: candidato.metrica.characterId,
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
-          // Todos os critérios são server-owned. Vitória coletiva vale 10
-          // porque a proposta só existe após derrota definitiva do desafio.
+          // Todos os critérios são server-owned; vitória coletiva já vem
+          // calculada em indicadores após a validação da derrota definitiva.
           ...indicadores,
-          resultadoColetivo: 10,
         },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
@@ -1440,13 +1444,17 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
             erro: "A primeira participação de uma ficha não pode ser revalidada.",
           } as const;
         }
-        const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+        // O desafio é revalidado acima, novamente dentro deste encontro.
+        const indicadores = calcularIndicadoresAutomaticosXp({
+          ...candidato.metrica,
+          resultadoColetivoConfirmado: true,
+        });
         indicadoresAtuais[candidato.metrica.characterId] = indicadores;
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
           characterId: candidato.metrica.characterId,
           primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
-          valores: { ...indicadores, resultadoColetivo: 10 },
+          valores: { ...indicadores },
         });
       }
       const indicadoresPersistidos = proposta.avaliacao.indicadoresAutomaticos ?? {};
