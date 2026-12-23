@@ -368,6 +368,180 @@ export function resumirAcoesPersonagemXp(
   }
   return resumo;
 }
+/**
+ * Deriva dificuldade e risco sem intervenção manual, por retrato congelado da rodada.
+ *
+ * A comparação é relativa entre as médias dos grupos NPC/jogador:
+ * quantidade, progressão/tier, sobrevivência, capacidade ofensiva e capacidades
+ * especiais entram com o mesmo peso geométrico. Risco compara pressão ofensiva
+ * NPC com sobrevivência atual dos jogadores e considera desgaste de HP/ Sangue.
+ * O resultado é quantizado para a escala pública já usada pelo motor XP (0,5–2).
+ *
+ * O cálculo falha fechado quando falta grupo, HP ou ficha necessária; não
+ * transforma dado ausente em dificuldade neutra.
+ */
+const FATORES_AUTOMATICOS_XP = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2] as const;
+
+function somaSegura(valores: number[]): number {
+  const total = valores.reduce((soma, valor) => soma + valor, 0);
+  if (!Number.isFinite(total) || total <= 0) {
+    throw new Error("snapshot_xp_indice_combate_indisponivel");
+  }
+  return total;
+}
+
+function mediaPerfilXp(valores: number[]): number {
+  return somaSegura(valores) / valores.length;
+}
+
+function razaoXp(numerador: number, denominador: number): number {
+  if (!Number.isFinite(numerador) || numerador <= 0
+    || !Number.isFinite(denominador) || denominador <= 0) {
+    throw new Error("snapshot_xp_razao_combate_indisponivel");
+  }
+  return numerador / denominador;
+}
+
+function mediaGeometricaXp(razoes: number[]): number {
+  if (razoes.length === 0 || razoes.some((valor) => !Number.isFinite(valor) || valor <= 0)) {
+    throw new Error("snapshot_xp_razao_combate_indisponivel");
+  }
+  return Math.exp(razoes.reduce((soma, valor) => soma + Math.log(valor), 0) / razoes.length);
+}
+
+function fatorQuantizadoXp(razao: number): number {
+  if (!Number.isFinite(razao) || razao <= 0) {
+    throw new Error("snapshot_xp_fator_combate_indisponivel");
+  }
+  return FATORES_AUTOMATICOS_XP.reduce((maisProximo, atual) =>
+    Math.abs(atual - razao) < Math.abs(maisProximo - razao) ? atual : maisProximo,
+  );
+}
+
+function pontuacaoProgressaoXp(perfil: PerfilPersonagemXpRodada): number {
+  const estatisticas = perfil.progressao.estatisticas
+    .filter((item) => item.regraKind !== "defeito" && item.semantico !== "defeito")
+    .reduce((soma, item) => soma + item.valor, 0);
+  const geracao = perfil.geracao === null ? 0 : 1 / perfil.geracao;
+  const tier = ({ comum: 1, boss: 2, mvp: 3, deus: 4 } as const)[perfil.tier];
+  const valor = estatisticas + geracao + tier;
+  if (!Number.isFinite(valor) || valor <= 0) throw new Error("snapshot_xp_progressao_indisponivel");
+  return valor;
+}
+
+function protecaoEsperadaXp(dados: DadoProtecaoXp[]): number {
+  return dados.reduce((soma, dado) => soma + dado.quantidade * (dado.lados + 1) / 2, 0);
+}
+
+function pontuacaoSobrevivenciaXp(perfil: PerfilPersonagemXpRodada, usarHpAtual: boolean): number {
+  const hp = usarHpAtual ? perfil.sobrevivencia.hpAtual : perfil.sobrevivencia.hpMaximo;
+  if (hp === null || !Number.isFinite(hp) || hp < 0) {
+    throw new Error("snapshot_xp_hp_indisponivel_para_risco");
+  }
+  const protecao = protecaoEsperadaXp([
+    ...perfil.sobrevivencia.protecaoArmadura,
+    ...perfil.sobrevivencia.protecaoNatural,
+  ]);
+  const valor = Math.max(1, hp)
+    + perfil.sobrevivencia.poolEsquiva * 5.5
+    + protecao;
+  if (!Number.isFinite(valor) || valor <= 0) throw new Error("snapshot_xp_sobrevivencia_indisponivel");
+  return valor;
+}
+
+function pontuacaoOfensivaXp(perfil: PerfilPersonagemXpRodada): number {
+  const pools = Object.values(perfil.ofensiva.pools).reduce((soma, valor) => soma + valor, 0);
+  const armas = perfil.ofensiva.armas
+    .filter((arma) => arma.equipada)
+    .reduce((soma, arma) => soma + (arma.danoMaximo ?? 0) * arma.quantidade, 0);
+  const poderes = perfil.ofensiva.poderes.reduce((soma, poder) => soma + poder.valor, 0);
+  const valor = pools * 5.5 + armas + poderes;
+  if (!Number.isFinite(valor) || valor <= 0) {
+    throw new Error("snapshot_xp_ofensiva_indisponivel");
+  }
+  return valor;
+}
+
+function pontuacaoEspecialXp(perfil: PerfilPersonagemXpRodada): number {
+  const imunidades = perfil.capacidadesEspeciais.imunidadesConhecidas.length;
+  const fraquezas = perfil.capacidadesEspeciais.fraquezasConhecidas.length;
+  const poderes = perfil.capacidadesEspeciais.poderesAtivos.reduce((soma, poder) => soma + poder.valor, 0);
+  const valor = Math.max(0.5, 1 + imunidades + poderes - fraquezas);
+  if (!Number.isFinite(valor)) throw new Error("snapshot_xp_capacidade_especial_indisponivel");
+  return valor;
+}
+
+function pressaoSangueXp(perfis: PerfilPersonagemXpRodada[]): number {
+  const validos = perfis.filter((perfil) =>
+    perfil.recursos.sangueValido && perfil.recursos.sangueCapacidade !== null
+      && perfil.recursos.sangueSaldo !== null && perfil.recursos.sangueCapacidade > 0,
+  );
+  if (validos.length === 0) return 1;
+  return validos.reduce((soma, perfil) =>
+    soma + perfil.recursos.sangueCapacidade! / Math.max(1, perfil.recursos.sangueSaldo!), 0,
+  ) / validos.length;
+}
+
+export function calcularFatoresAutomaticosXpRodada(
+  snapshots: readonly SnapshotAvaliacaoXpRodada[],
+): Array<{ rodada: number; dificuldade: number; risco: number }> {
+  if (snapshots.length === 0) throw new Error("snapshots_xp_ausentes_para_calcular_fatores");
+  const ordenados = [...snapshots].sort((a, b) => a.rodada - b.rodada);
+  return ordenados.map((snapshot, indice) => {
+    if (!validarSnapshotAvaliacaoXpRodada(snapshot) || snapshot.rodada !== indice + 1) {
+      throw new Error("snapshot_xp_invalido_para_calcular_fatores");
+    }
+    const jogadores = snapshot.participantes.filter((perfil) => perfil.tipo === "jogador");
+    const npcs = snapshot.participantes.filter((perfil) => perfil.tipo === "npc");
+    if (jogadores.length === 0 || npcs.length === 0) {
+      throw new Error("snapshot_xp_grupos_combate_ausentes");
+    }
+
+    const media = (perfis: PerfilPersonagemXpRodada[], obter: (perfil: PerfilPersonagemXpRodada) => number) =>
+      mediaPerfilXp(perfis.map(obter));
+    const razaoQuantidade = razaoXp(npcs.length, jogadores.length);
+    const razaoProgressao = razaoXp(
+      media(npcs, pontuacaoProgressaoXp), media(jogadores, pontuacaoProgressaoXp),
+    );
+    const razaoSobrevivencia = razaoXp(
+      media(npcs, (perfil) => pontuacaoSobrevivenciaXp(perfil, false)),
+      media(jogadores, (perfil) => pontuacaoSobrevivenciaXp(perfil, false)),
+    );
+    const razaoOfensiva = razaoXp(
+      media(npcs, pontuacaoOfensivaXp), media(jogadores, pontuacaoOfensivaXp),
+    );
+    const razaoEspecial = razaoXp(
+      media(npcs, pontuacaoEspecialXp), media(jogadores, pontuacaoEspecialXp),
+    );
+    const dificuldadeBruta = mediaGeometricaXp([
+      razaoQuantidade, razaoProgressao, razaoSobrevivencia, razaoOfensiva, razaoEspecial,
+    ]);
+
+    const sobrevivenciaJogadores = somaSegura(jogadores.map((perfil) => pontuacaoSobrevivenciaXp(perfil, true)));
+    const ofensivaNpcs = somaSegura(npcs.map(pontuacaoOfensivaXp));
+    const desgasteHp = mediaPerfilXp(jogadores.map((perfil) => {
+      const maximo = perfil.sobrevivencia.hpMaximo;
+      const atual = perfil.sobrevivencia.hpAtual;
+      if (maximo === null || atual === null || maximo <= 0 || atual < 0) {
+        throw new Error("snapshot_xp_hp_indisponivel_para_risco");
+      }
+      return maximo / Math.max(1, atual);
+    }));
+    const riscoBruto = mediaGeometricaXp([
+      razaoXp(ofensivaNpcs, sobrevivenciaJogadores),
+      razaoQuantidade,
+      desgasteHp,
+      pressaoSangueXp(jogadores),
+    ]);
+
+    return {
+      rodada: snapshot.rodada,
+      dificuldade: fatorQuantizadoXp(dificuldadeBruta),
+      risco: fatorQuantizadoXp(riscoBruto),
+    };
+  });
+}
+
 /** Recalcula o hash e valida a forma do snapshot antes de ele alimentar XP. */
 export function validarSnapshotAvaliacaoXpRodada(valor: unknown): valor is SnapshotAvaliacaoXpRodada {
   const bruto = objeto(valor);
