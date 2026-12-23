@@ -14,6 +14,7 @@ import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
+  calcularFatoresAutomaticosXpRodada,
   combinarAcoesXpNormalizadas,
   validarSnapshotAvaliacaoXpRodada,
   type SnapshotAvaliacaoXpRodada,
@@ -199,14 +200,9 @@ const objeto = (valor: unknown): Record<string, unknown> | null =>
     ? valor as Record<string, unknown> : null;
 
 const numeroPositivo = z.number().finite().gt(0).max(1000);
-// Quantidade, impactoTatico, objetivos e momentoCritico são derivados no
-// servidor a partir de eventos/resoluções justificados do encontro. O cliente
-// só completa resultadoColetivo, que ainda exige avaliação contextual.
-const valoresComplementaresSchema = z.object({
-  resultadoColetivo: z.number().finite().min(0).max(10),
-}).strict();
-
-const fatorRodadaSchema = z.object({
+// Nenhum critério numérico é recebido do navegador: todos os sete valores
+// são derivados no servidor a partir dos snapshots e eventos verificáveis.
+const fatorRodadaLegadoSchema = z.object({
   rodada: z.number().int().min(1).max(1000),
   dificuldade: numeroPositivo,
   risco: numeroPositivo,
@@ -216,10 +212,10 @@ const proporSchema = z.object({
   requestId: z.string().trim().min(8).max(100),
   encontroId: z.string().trim().min(1).max(100),
   desafioCharacterId: z.string().trim().min(1).max(100),
-  fatoresRodada: z.array(fatorRodadaSchema).min(1).max(1000),
+  // Campo legado aceito para compatibilidade, mas nunca usado no cálculo.
+  fatoresRodada: z.array(fatorRodadaLegadoSchema).max(1000).optional(),
   contribuicoes: z.array(z.object({
     characterId: z.string().trim().min(1).max(100),
-    valores: valoresComplementaresSchema,
     justificativa: z.string().trim().min(1).max(1000),
   }).strict()).min(1).max(100),
 }).strict();
@@ -580,7 +576,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/config", requirePapel("mest
   return res.json({
     revisao: estado.revisao,
     configuracao: estado.configuracao,
-    criterios: ["quantidade", "impactoTatico", "objetivos", "momentoCritico", "resultadoColetivo"],
+    criterios: ["quantidade", "impactoTatico", "objetivos", "momentoCritico", "controle", "suporte", "resultadoColetivo"],
     calibracaoInicial: CALIBRACAO_INICIAL_XP_RECOMPENSA,
     fatoresRodadaPermitidos: FATORES_RODADA_XP_PERMITIDOS,
     exigeConfiguracaoExplicita: true,
@@ -984,8 +980,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         status: 409,
       } as const;
     }
-    if (dados.fatoresRodada.length !== encontro.rodada) {
-      return { erro: "Informe dificuldade e risco para todas as rodadas do encontro, sem lacunas", codigo: "fatores_rodada_incompletos", status: 409 } as const;
+    let fatoresRodada: FatorRodadaXp[];
+    try {
+      fatoresRodada = calcularFatoresAutomaticosXpRodada(avaliacaoXp.snapshots);
+    } catch (e) {
+      const codigo = e instanceof Error ? e.message : "avaliacao_xp_rodada_indisponivel";
+      return {
+        erro: "Não foi possível derivar dificuldade e risco com os dados congelados de todas as rodadas.",
+        codigo,
+        status: 409,
+      } as const;
     }
 
     const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
@@ -1024,9 +1028,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
         valores: {
           ...entrada.valores,
-          // Quantidade, impacto, objetivos e momento crítico vêm da evidência
-          // append-only calculada no servidor e sempre prevalecem sobre o cliente.
+          // Todos os critérios são server-owned. Vitória coletiva vale 10
+          // porque a proposta só existe após derrota definitiva do desafio.
           ...indicadores,
+          resultadoColetivo: 10,
         },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
@@ -1037,7 +1042,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       calculo = calcularRecompensaXp({
         tier: desafio.tier,
         configuracao: configValida.data,
-        fatoresRodada: dados.fatoresRodada,
+        fatoresRodada,
         contribuicoes,
       });
     } catch (e) {
