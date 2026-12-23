@@ -5,7 +5,7 @@ import { getDb } from "../db/index.js";
 import { characters, iaMestreSessionConfigs, iaMestreTurnJobs, sessions } from "../db/schema.js";
 import { adquirirOperacaoCampanha } from "../lib/io.js";
 import { npcExpostoPublicamente } from "../lib/npc-visibility.js";
-import { registrarChat } from "../sockets/mesa.js";
+import { registrarChat, solicitarTesteMestreIA } from "../sockets/mesa.js";
 import { montarContextoPublicoTurnoMestreIA, ErroContextoPublicoMestreIA } from "./contexto-publico.js";
 import { gerarDecisaoTurnoMestreIA, saidaTurnoMestreIASchema } from "./runtime.js";
 import { ErroProvedorIA, lerConfigProvedor } from "./provedor.js";
@@ -204,6 +204,33 @@ async function publicarResultado(
         adiarTurnoMestreIA({ jobId: job.id, workerId, codigo: "publicacao_bloqueada", atrasoMs: 5_000 });
         return false;
       }
+    }
+
+    // A IA só pode solicitar capacidades presentes na allowlist da ficha.
+    // O serviço da Mesa revalida ACL/estado e deriva o pool do valor atual;
+    // o modelo nunca escolhe dados, dificuldade, bônus ou resultado.
+    for (let indice = 0; indice < resultado.output.solicitacoesDeTeste.length; indice += 1) {
+      if (!leaseValido()) return false;
+      const solicitacao = resultado.output.solicitacoesDeTeste[indice]!;
+      const characterId = resultado.identificadores?.personagemIdPorAlias?.[solicitacao.personagemId];
+      const fieldId = resultado.identificadores?.campoIdPorAlias?.[solicitacao.personagemId]?.[solicitacao.campoId];
+      if (!characterId || !fieldId) {
+        throw new ErroProvedorIA("resposta_invalida", "A solicitação de teste não corresponde à allowlist persistida da ficha.");
+      }
+      await solicitarTesteMestreIA(io, {
+        campaignId: job.campaignId,
+        sessionId: job.sessionId,
+        jobId: job.id,
+        workerId,
+        sourceMessageId: job.sourceMessageId,
+        masterUserId: config.externalConsentBy,
+        characterId,
+        fieldId,
+        acao: solicitacao.acao,
+        motivo: solicitacao.motivo,
+        visibilidade: solicitacao.visibilidade,
+        indice,
+      });
     }
     return true;
   } finally {
