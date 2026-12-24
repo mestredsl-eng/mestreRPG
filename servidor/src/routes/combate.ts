@@ -128,10 +128,9 @@ const acaoLivreSchema = z.object({
     "interacao", "outro",
   ]),
   descricao: z.string().trim().min(3).max(500),
-  // Ação gratuita só entra na contribuição XP quando o Mestre confirma
-  // que houve impacto tático real; não cria dano/cura automaticamente.
-  // A tentativa livre é legítima mesmo sem efeito; o booleano separa
-  // quantidade de impacto mecânico confirmado.
+  // Ação livre é adjudicada pelo Mestre. Sem impacto confirmado, conta
+  // somente como tentativa legítima/quantidade; não cria dano ou cura.
+  // Com impacto, continua sem presumir qualquer delta mecânico.
   impactoTaticoConfirmado: z.boolean(),
   momentoCriticoConfirmado: z.boolean().optional(),
 }).strict().refine(
