@@ -901,6 +901,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           categoria: "suporte",
           descricao: "Ajudou um aliado a alcançar cobertura.",
           justificativaMestre: "Ajudou um aliado a alcançar cobertura.",
+          impactoTaticoConfirmado: true,
           estado: "decidida",
           rodada: 1,
           em: "2026-12-20T10:30:00.000Z",
