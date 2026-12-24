@@ -289,6 +289,7 @@ describe("combate — várias fichas de uma membership", () => {
       characterId: CHAR_A,
       categoria: "suporte",
       descricao: "Ajudou o aliado a alcançar uma posição protegida.",
+      impactoTaticoConfirmado: true,
     };
 
     const jogadorNaoPode = await requisicao("POST", pathAcao, dados, TOKEN_JOGADOR);

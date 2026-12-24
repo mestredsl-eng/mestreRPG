@@ -82,6 +82,13 @@ describe("vínculo consentido entre contas — N-XP-2", () => {
 
     const wrongAccount = await requisicao("POST", "/api/account-links/accept", { codigo }, TOKEN_C);
     assert.equal(wrongAccount.status, 404, "uma terceira conta não pode consumir o convite");
+    const inviterCannotAccept = await requisicao("POST", "/api/account-links/accept", { codigo }, TOKEN_A);
+    assert.equal(inviterCannotAccept.status, 404, "a conta que enviou o convite não pode aceitá-lo");
+    const codigoAdulterado = codigo.slice(0, -1) + (codigo.endsWith("A") ? "B" : "A");
+    const adulterado = await requisicao("POST", "/api/account-links/accept", { codigo: codigoAdulterado }, TOKEN_B);
+    assert.equal(adulterado.status, 404, "um segredo adulterado não pode localizar nem consumir o convite");
+    const semAutenticacao = await fetch(baseUrl + "/api/account-links");
+    assert.equal(semAutenticacao.status, 401, "listar vínculos exige autenticação");
 
     const aceito = await requisicao("POST", "/api/account-links/accept", { codigo }, TOKEN_B);
     assert.equal(aceito.status, 200, await aceito.clone().text());
@@ -110,6 +117,11 @@ describe("vínculo consentido entre contas — N-XP-2", () => {
     assert.equal(listaB.status, 200);
     const jsonB = await listaB.json() as { vinculos: Array<{ id: string; status: string }> };
     assert.equal(jsonB.vinculos[0]?.id, id);
+    const listaC = await requisicao("GET", "/api/account-links", undefined, TOKEN_C);
+    assert.equal(listaC.status, 200);
+    assert.deepEqual(await listaC.json(), { vinculos: [] }, "terceiros não podem enumerar vínculos alheios");
+    const revogarPorTerceiro = await requisicao("DELETE", "/api/account-links/" + id, undefined, TOKEN_C);
+    assert.equal(revogarPorTerceiro.status, 404, "terceiros não podem revogar vínculos alheios");
 
     const duplicado = await requisicao("POST", "/api/account-links/invitations", {
       username: "identity-b",
@@ -140,15 +152,76 @@ describe("vínculo consentido entre contas — N-XP-2", () => {
       .set({ expiresAt: new Date(Date.now() - 1000), updatedAt: new Date() })
       .where(eq(schema.accountIdentityLinks.id, convite.id)).run();
 
-    const expirado = await requisicao("POST", "/api/account-links/accept", { codigo: convite.codigo }, TOKEN_C);
-    assert.equal(expirado.status, 410);
+    const expiracoesConcorrentes = await Promise.all([
+      requisicao("POST", "/api/account-links/accept", { codigo: convite.codigo }, TOKEN_C),
+      requisicao("POST", "/api/account-links/accept", { codigo: convite.codigo }, TOKEN_C),
+    ]);
+    assert.deepEqual(expiracoesConcorrentes.map((resposta) => resposta.status), [410, 410]);
     const linhaExpirada = db.select().from(schema.accountIdentityLinks)
       .where(eq(schema.accountIdentityLinks.id, convite.id)).get();
     assert.equal(linhaExpirada?.status, "revogado");
     assert.ok(linhaExpirada?.revokedAt);
+    const auditoriasExpiracao = db.select().from(schema.auditLogs).all()
+      .filter((linha) => linha.action === "conta.vinculo.convite_expirado"
+        && (linha.detail as { linkId?: string } | null)?.linkId === convite.id);
+    assert.equal(auditoriasExpiracao.length, 1, "expiração concorrente deve gerar uma única auditoria");
 
     const reaproveitado = await requisicao("POST", "/api/account-links/accept", { codigo: convite.codigo }, TOKEN_C);
     assert.equal(reaproveitado.status, 410);
+  });
+
+  it("permite que a conta destinatária recuse um convite pendente com auditoria própria", async () => {
+    const criado = await requisicao("POST", "/api/account-links/invitations", {
+      username: "identity-c",
+    });
+    assert.equal(criado.status, 201, await criado.clone().text());
+    const { convite } = await criado.json() as { convite: { id: string; codigo: string } };
+
+    const recusado = await requisicao("DELETE", "/api/account-links/" + convite.id, undefined, TOKEN_C);
+    assert.equal(recusado.status, 200, await recusado.clone().text());
+    assert.deepEqual(await recusado.json(), {
+      ok: true, replay: false, vinculoId: convite.id, status: "revogado",
+    });
+    const linha = db.select().from(schema.accountIdentityLinks)
+      .where(eq(schema.accountIdentityLinks.id, convite.id)).get();
+    assert.equal(linha?.status, "revogado");
+    const auditoria = db.select().from(schema.auditLogs).all().filter((registro) =>
+      registro.action === "conta.vinculo.convite_recusado"
+      && (registro.detail as { linkId?: string } | null)?.linkId === convite.id);
+    assert.equal(auditoria.length, 1);
+    const aceitePosterior = await requisicao(
+      "POST", "/api/account-links/accept", { codigo: convite.codigo }, TOKEN_C,
+    );
+    assert.equal(aceitePosterior.status, 410);
+  });
+
+  it("serializa criações concorrentes para o mesmo par sem duplicar convite/auditoria", async () => {
+    const respostas = await Promise.all([
+      requisicao("POST", "/api/account-links/invitations", { username: "identity-c" }, TOKEN_A),
+      requisicao("POST", "/api/account-links/invitations", { username: "identity-c" }, TOKEN_A),
+    ]);
+    assert.deepEqual(respostas.map((resposta) => resposta.status).sort(), [201, 409]);
+    const vencedora = respostas.find((resposta) => resposta.status === 201);
+    assert.ok(vencedora);
+    const { convite } = await vencedora.json() as { convite: { id: string } };
+    const par = db.select().from(schema.accountIdentityLinks).all().filter((linha) =>
+      linha.userAId === USER_A && linha.userBId === USER_C
+      && ["pendente", "ativo"].includes(linha.status));
+    assert.equal(par.length, 1);
+    assert.equal(par[0]?.id, convite.id);
+    const auditorias = db.select().from(schema.auditLogs).all().filter((registro) =>
+      registro.action === "conta.vinculo.convite_criado"
+      && (registro.detail as { linkId?: string } | null)?.linkId === convite.id);
+    assert.equal(auditorias.length, 1);
+
+    const cancelado = await requisicao("DELETE", "/api/account-links/" + convite.id, undefined, TOKEN_A);
+    assert.equal(cancelado.status, 200);
+    assert.equal((await cancelado.json() as { status: string }).status, "revogado");
+    const auditoriaCancelamento = db.select().from(schema.auditLogs).all().filter((registro) =>
+      registro.action === "conta.vinculo.convite_cancelado"
+      && (registro.detail as { linkId?: string } | null)?.linkId === convite.id);
+    assert.equal(auditoriaCancelamento.length, 1,
+      "a conta remetente deve cancelar o convite pendente com evento próprio");
   });
 
   it("serializa dois aceites concorrentes sem duplicar trilha de aceite", async () => {

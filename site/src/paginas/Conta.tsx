@@ -110,15 +110,28 @@ export default function Conta() {
   };
 
   const revogarVinculo = async (vinculo: VinculoConta) => {
-    if (!window.confirm(`Revogar o vínculo com ${vinculo.outraConta?.username ?? "a outra conta"}? Propostas de XP já congeladas não serão alteradas; o vínculo deixará de valer para novas propostas.`)) return;
+    const convitePendente = vinculo.status === "pendente";
+    const recusar = convitePendente && vinculo.souDestinatario;
+    const acao = recusar ? "Recusar convite" : convitePendente ? "Cancelar convite" : "Revogar vínculo";
+    const confirmacao = recusar
+      ? `Recusar o convite de ${vinculo.outraConta?.username ?? "a outra conta"}? Nenhum vínculo será ativado.`
+      : convitePendente
+        ? `Cancelar o convite enviado para ${vinculo.outraConta?.username ?? "a outra conta"}?`
+        : `Revogar o vínculo com ${vinculo.outraConta?.username ?? "a outra conta"}? Propostas de XP já congeladas não serão alteradas; o vínculo deixará de valer para novas propostas.`;
+    if (!window.confirm(confirmacao)) return;
     setRevogandoVinculo(vinculo.id);
     setErroVinculo(null);
     try {
       await api.revogarVinculoConta(vinculo.id);
-      notificar("Vínculo revogado. Novas propostas usarão as contas separadamente.", "sucesso");
+      notificar(
+        recusar ? "Convite recusado. As contas continuam separadas."
+          : convitePendente ? "Convite cancelado. Nenhum vínculo foi ativado."
+            : "Vínculo revogado. Novas propostas usarão as contas separadamente.",
+        "sucesso",
+      );
       await carregarVinculos();
     } catch (err) {
-      setErroVinculo(err instanceof Error ? err.message : "Não foi possível revogar o vínculo.");
+      setErroVinculo(err instanceof Error ? err.message : `Não foi possível executar: ${acao.toLowerCase()}.`);
     } finally {
       setRevogandoVinculo(null);
     }
@@ -197,8 +210,11 @@ export default function Conta() {
         <h2>Contas vinculadas — proteção anti-farm de XP</h2>
         <p className="dica">
           Vincule outra conta somente quando as duas forem suas ou houver consentimento da outra pessoa.
-          O aceite precisa ser feito entrando na segunda conta. As contas vinculadas compartilham o limite
-          de uma ficha premiada por grupo de identidade nas propostas novas de XP.
+          O aceite precisa ser feito entrando na segunda conta. O vínculo é global à conta: vale para propostas
+          novas de XP em todas as campanhas em que ambas participem e compartilha somente o limite de uma ficha
+          premiada por grupo. Ele não libera acesso às campanhas, personagens ou dados privados da outra conta.
+          Convites podem ser recusados/cancelados e vínculos ativos podem ser revogados; propostas já congeladas
+          não são alteradas.
         </p>
         <form className="formulario" onSubmit={(e) => void criarConviteVinculo(e)}>
           <label>
@@ -260,7 +276,7 @@ export default function Conta() {
           <p className="dica">Nenhum vínculo entre contas.</p>
         )}
         {vinculos !== null && vinculos.length > 0 && (
-          <div className="cartoes-registro">
+          <div className="lista-vinculos-conta">
             {vinculos.map((vinculo) => (
               <div className="registro-cartao" key={vinculo.id}>
                 <div className="registro-campo">
@@ -287,7 +303,13 @@ export default function Conta() {
                       disabled={revogandoVinculo === vinculo.id}
                       onClick={() => void revogarVinculo(vinculo)}
                     >
-                      {revogandoVinculo === vinculo.id ? "Revogando…" : "Revogar vínculo"}
+                      {revogandoVinculo === vinculo.id
+                        ? vinculo.status === "pendente"
+                          ? vinculo.souDestinatario ? "Recusando…" : "Cancelando…"
+                          : "Revogando…"
+                        : vinculo.status === "pendente"
+                          ? vinculo.souDestinatario ? "Recusar convite" : "Cancelar convite"
+                          : "Revogar vínculo"}
                     </button>
                   </div>
                 )}

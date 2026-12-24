@@ -249,47 +249,52 @@ accountIdentityRouter.post("/accept", limiteAceitar, (req, res) => {
     return;
   }
 
-  const agora = new Date();
-  if (convite.expiresAt <= agora) {
-    db.transaction((tx) => {
-      tx.update(accountIdentityLinks).set({
+  const resultadoAceite = db.transaction((tx) => {
+    const agoraTransacao = new Date();
+    if (convite.expiresAt <= agoraTransacao) {
+      const expirado = tx.update(accountIdentityLinks).set({
         status: "revogado",
-        revokedAt: agora,
-        updatedAt: agora,
+        revokedAt: agoraTransacao,
+        updatedAt: agoraTransacao,
       }).where(and(
         eq(accountIdentityLinks.id, convite.id),
+        eq(accountIdentityLinks.recipientUserId, userId),
         eq(accountIdentityLinks.status, "pendente"),
       )).run();
-      registrarAuditoria(tx, userId, "conta.vinculo.convite_expirado", {
-        linkId: convite.id,
-        recipientUserId: userId,
-      }, agora);
-    });
-    res.status(410).json({ erro: "Convite expirado." });
-    return;
-  }
-
-  const aceito = db.transaction((tx) => {
+      if (expirado.changes === 1) {
+        registrarAuditoria(tx, userId, "conta.vinculo.convite_expirado", {
+          linkId: convite.id,
+          recipientUserId: userId,
+        }, agoraTransacao);
+      }
+      return "expirado" as const;
+    }
     const mudou = tx.update(accountIdentityLinks).set({
       status: "ativo",
-      acceptedAt: agora,
-      updatedAt: agora,
+      acceptedAt: agoraTransacao,
+      updatedAt: agoraTransacao,
     }).where(and(
       eq(accountIdentityLinks.id, convite.id),
       eq(accountIdentityLinks.recipientUserId, userId),
       eq(accountIdentityLinks.status, "pendente"),
-      gt(accountIdentityLinks.expiresAt, agora),
+      gt(accountIdentityLinks.expiresAt, agoraTransacao),
     )).run();
-
-    if (mudou.changes !== 1) return false;
+    if (mudou.changes !== 1) return "alterado" as const;
     registrarAuditoria(tx, userId, "conta.vinculo.aceito", {
       linkId: convite.id,
       invitedByUserId: convite.invitedByUserId,
-    }, agora);
-    return true;
+    }, agoraTransacao);
+    return "aceito" as const;
   });
-
-  if (!aceito) {
+  if (resultadoAceite === "expirado") {
+    res.status(410).json({ erro: "Convite expirado." });
+    return;
+  }
+  if (resultadoAceite === "aceito") {
+    res.json({ ok: true, replay: false, vinculoId: convite.id, status: "ativo" });
+    return;
+  }
+  if (resultadoAceite === "alterado") {
     const atual = db.select().from(accountIdentityLinks)
       .where(eq(accountIdentityLinks.id, convite.id)).get();
     if (atual?.status === "ativo") {
@@ -327,6 +332,9 @@ accountIdentityRouter.delete("/:linkId", limiteAceitar, (req, res) => {
 
   const agora = new Date();
   const revogado = db.transaction((tx) => {
+    const atual = tx.select().from(accountIdentityLinks)
+      .where(eq(accountIdentityLinks.id, link.id)).get();
+    if (!atual) return false;
     const mudou = tx.update(accountIdentityLinks).set({
       status: "revogado",
       revokedAt: agora,
@@ -337,15 +345,27 @@ accountIdentityRouter.delete("/:linkId", limiteAceitar, (req, res) => {
     )).run();
     if (mudou.changes !== 1) return false;
 
-    registrarAuditoria(tx, userId, "conta.vinculo.revogado", {
+    const acao = atual.status === "pendente"
+      ? atual.recipientUserId === userId
+        ? "conta.vinculo.convite_recusado"
+        : "conta.vinculo.convite_cancelado"
+      : "conta.vinculo.revogado";
+    registrarAuditoria(tx, userId, acao, {
       linkId: link.id,
-      outroUsuarioId: link.userAId === userId ? link.userBId : link.userAId,
-      statusAnterior: link.status,
+      outroUsuarioId: atual.userAId === userId ? atual.userBId : atual.userAId,
+      statusAnterior: atual.status,
     }, agora);
     return true;
   });
 
   if (!revogado) {
+    const atual = db.select().from(accountIdentityLinks)
+      .where(eq(accountIdentityLinks.id, link.id)).get();
+    if (atual?.status === "revogado"
+      && (atual.userAId === userId || atual.userBId === userId)) {
+      res.json({ ok: true, replay: true, vinculoId: link.id, status: "revogado" });
+      return;
+    }
     res.status(409).json({ erro: "O vínculo foi alterado por outra requisição." });
     return;
   }
