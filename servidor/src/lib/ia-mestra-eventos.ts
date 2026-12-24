@@ -6,9 +6,43 @@ import { chatMessages, iaMestreSessionConfigs, iaMestreTurnJobs, memberships, se
 const db = getDb();
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
+export type EventoPublicoMestreIA =
+  | "encontro_iniciado"
+  | "iniciativa_redefinida"
+  | "turno_atualizado"
+  | "encontro_encerrado"
+  | "ataque_sucesso"
+  | "ataque_sem_sucesso"
+  | "turnos_iniciados"
+  | "iniciativa_definida"
+  | "turno_avancado"
+  | "turno_anterior_restaurado"
+  | "turno_pulado"
+  | "ordem_turnos_atualizada";
+
+const RESUMOS_PUBLICOS: Record<EventoPublicoMestreIA, string> = {
+  encontro_iniciado: "EVENTO_PUBLICO_COMBATE: encontro iniciado.",
+  iniciativa_redefinida: "EVENTO_PUBLICO_COMBATE: iniciativa redefinida.",
+  turno_atualizado: "EVENTO_PUBLICO_COMBATE: turno atualizado.",
+  encontro_encerrado: "EVENTO_PUBLICO_COMBATE: encontro encerrado.",
+  ataque_sucesso: "EVENTO_PUBLICO_COMBATE: ataque bem-sucedido.",
+  ataque_sem_sucesso: "EVENTO_PUBLICO_COMBATE: ataque sem sucesso.",
+  turnos_iniciados: "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada.",
+  iniciativa_definida: "EVENTO_PUBLICO_COMBATE: iniciativa definida.",
+  turno_avancado: "EVENTO_PUBLICO_COMBATE: turno avançado.",
+  turno_anterior_restaurado: "EVENTO_PUBLICO_COMBATE: turno anterior restaurado.",
+  turno_pulado: "EVENTO_PUBLICO_COMBATE: turno pulado.",
+  ordem_turnos_atualizada: "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada.",
+};
+
+export function resumirEventoPublicoMestreIA(evento: EventoPublicoMestreIA): string {
+  return RESUMOS_PUBLICOS[evento];
+}
+
 /**
- * Persiste um evento público mínimo e seu job na mesma transação do motor
- * autoritativo. O payload nunca deve conter pools, posições ou dados privados.
+ * Persiste somente um código de evento convertido em frase fixa e seu job
+ * na mesma transação do motor autoritativo. O chamador nunca fornece texto
+ * livre: nomes, IDs, pools, posições, armas e dados táticos não entram aqui.
  */
 export function enfileirarEventoCombatePublicoParaMestreIATx(
   tx: Tx,
@@ -16,12 +50,9 @@ export function enfileirarEventoCombatePublicoParaMestreIATx(
     campaignId: string;
     sessionId: string;
     authorId: string;
-    conteudo: string;
+    evento: EventoPublicoMestreIA;
   },
 ): string | null {
-  const conteudo = input.conteudo.trim().slice(0, 2000);
-  if (!conteudo) return null;
-
   const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
     eq(sessions.id, input.sessionId),
     eq(sessions.campaignId, input.campaignId),
@@ -51,7 +82,7 @@ export function enfileirarEventoCombatePublicoParaMestreIATx(
     sessionId: input.sessionId,
     authorId: input.authorId,
     kind: "rolagem",
-    content: conteudo,
+    content: resumirEventoPublicoMestreIA(input.evento),
     visibility: "publica",
     createdAt: agora,
   }).run();
@@ -80,26 +111,26 @@ export type AcaoTurnoMesaMestreIA =
   | "iniciar" | "iniciativa" | "avancar" | "voltar"
   | "pular" | "definirOrdem" | "encerrar";
 
-/**
- * Traduz somente o tipo da transição de turno para um evento narrativo público.
- * Não recebe nomes, ordem, IDs, dados ou estrutura tática, evitando que uma
- * iniciativa com participantes ocultos seja projetada para o contexto da IA.
- */
-export function resumirEventoTurnoMesaMestreIA(acao: AcaoTurnoMesaMestreIA): string {
+export function tipoEventoTurnoMesaMestreIA(acao: AcaoTurnoMesaMestreIA): EventoPublicoMestreIA {
   switch (acao) {
     case "iniciativa":
-      return "EVENTO_PUBLICO_COMBATE: iniciativa definida.";
+      return "iniciativa_definida";
     case "iniciar":
-      return "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada.";
+      return "turnos_iniciados";
     case "encerrar":
-      return "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada.";
+      return "encontro_encerrado";
     case "definirOrdem":
-      return "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada.";
+      return "ordem_turnos_atualizada";
     case "avancar":
-      return "EVENTO_PUBLICO_COMBATE: turno avançado.";
+      return "turno_avancado";
     case "voltar":
-      return "EVENTO_PUBLICO_COMBATE: turno anterior restaurado.";
+      return "turno_anterior_restaurado";
     case "pular":
-      return "EVENTO_PUBLICO_COMBATE: turno pulado.";
+      return "turno_pulado";
   }
+}
+
+/** Mantém uma representação fixa para logs/testes, sem aceitar detalhes táticos. */
+export function resumirEventoTurnoMesaMestreIA(acao: AcaoTurnoMesaMestreIA): string {
+  return resumirEventoPublicoMestreIA(tipoEventoTurnoMesaMestreIA(acao));
 }

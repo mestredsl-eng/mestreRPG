@@ -893,7 +893,7 @@ test("limite horário da autonomia bloqueia nova chamada externa sem bloquear re
   }
 });
 
-test("encontro de combate vinculado à sessão envia somente resumo público do ataque à IA", async () => {
+test("encontro vinculado envia código público do ataque sem identidade ou detalhe tático à IA", async () => {
   const { enfileirarResultadoCombateParaMestreIATx } = await import("../src/routes/combate.js");
   const { eq } = await import("drizzle-orm");
   const sessionId = "ses-ia-combat-bridge";
@@ -949,12 +949,14 @@ test("encontro de combate vinculado à sessão envia somente resumo público do 
   assert.equal(message?.kind, "rolagem");
   assert.equal(message?.visibility, "publica");
   assert.equal(message?.sessionId, sessionId);
-  assert.ok(message?.content.includes("Ariadne atacou Caçador usando Faca de caça."));
-  assert.ok(message?.content.includes("sucesso no ataque"));
-  assert.ok(message?.content.includes("Dano final aplicado: 2."));
-  assert.equal(message?.content.includes("SEGREDO_DA_CENA"), false);
-  assert.equal(message?.content.includes("Teste interno"), false);
-  assert.equal(message?.content.includes("pool"), false);
+  assert.equal(message?.content, "EVENTO_PUBLICO_COMBATE: ataque bem-sucedido.");
+  for (const dadoNaoPermitido of [
+    "Ariadne", "Caçador", "Faca de caça", "player:mem-ia-player",
+    "npc:npc-ia-public", "Dano final", "SEGREDO_DA_CENA",
+    "Teste interno", "pool", "ajusteDados",
+  ]) {
+    assert.equal(message?.content.includes(dadoNaoPermitido), false, dadoNaoPermitido);
+  }
 
   const [job] = await db.select().from(schema.iaMestreTurnJobs).where(
     eq(schema.iaMestreTurnJobs.sourceMessageId, messageId!),
@@ -963,6 +965,30 @@ test("encontro de combate vinculado à sessão envia somente resumo público do 
   assert.equal(job?.sessionId, sessionId);
   db.delete(schema.iaMestreTurnJobs).where(eq(schema.iaMestreTurnJobs.id, job!.id)).run();
   db.delete(schema.chatMessages).where(eq(schema.chatMessages.id, messageId!)).run();
+
+  const falhaSemDano = db.transaction((tx) => enfileirarResultadoCombateParaMestreIATx(tx, {
+    campaignId: CAMPAIGN,
+    sessionId,
+    authorId: MASTER,
+    resolucao: {
+      ...resolucao,
+      resultado: {
+        ...resolucao.resultado,
+        sucesso: false,
+        dano: { final: 0 },
+      },
+    },
+  }));
+  assert.ok(falhaSemDano);
+  const [mensagemFalha] = await db.select().from(schema.chatMessages)
+    .where(eq(schema.chatMessages.id, falhaSemDano!)).limit(1);
+  assert.equal(mensagemFalha?.content, "EVENTO_PUBLICO_COMBATE: ataque sem sucesso.");
+  const [jobFalha] = await db.select().from(schema.iaMestreTurnJobs).where(
+    eq(schema.iaMestreTurnJobs.sourceMessageId, falhaSemDano!),
+  ).limit(1);
+  assert.ok(jobFalha);
+  db.delete(schema.iaMestreTurnJobs).where(eq(schema.iaMestreTurnJobs.id, jobFalha.id)).run();
+  db.delete(schema.chatMessages).where(eq(schema.chatMessages.id, falhaSemDano!)).run();
 
   const semAutonomia = db.transaction((tx) => enfileirarResultadoCombateParaMestreIATx(tx, {
     campaignId: CAMPAIGN,

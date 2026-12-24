@@ -9,7 +9,7 @@ import { and, desc, eq } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, characters, combatEncounters, equipmentEntries, inventoryEntries, sheetVersions,
-  sessions, memberships, chatMessages, iaMestreSessionConfigs, iaMestreTurnJobs,
+  sessions,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -410,77 +410,13 @@ export function enfileirarResultadoCombateParaMestreIATx(
     resolucao: ResolucaoGravada;
   },
 ): string | null {
-  const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
-    eq(sessions.id, input.sessionId),
-    eq(sessions.campaignId, input.campaignId),
-  )).get();
-  if (!sessao || sessao.status !== "ativa") return null;
-
-  const config = tx.select({ status: iaMestreSessionConfigs.status })
-    .from(iaMestreSessionConfigs).where(and(
-      eq(iaMestreSessionConfigs.sessionId, input.sessionId),
-      eq(iaMestreSessionConfigs.campaignId, input.campaignId),
-    )).get();
-  if (config?.status !== "ativa") return null;
-
-  const autor = tx.select({ role: memberships.role, status: memberships.status })
-    .from(memberships).where(and(
-      eq(memberships.campaignId, input.campaignId),
-      eq(memberships.userId, input.authorId),
-    )).get();
-  if (!autor || autor.status !== "ativo" || (autor.role !== "mestre" && autor.role !== "jogador")) return null;
-
-  const publico = resolucaoPublica(input.resolucao, false) as ResolucaoGravada;
-  const resultado: { sucesso?: unknown; dano?: { final?: unknown } | null } =
-    publico.resultado && typeof publico.resultado === "object"
-      ? publico.resultado as { sucesso?: unknown; dano?: { final?: unknown } | null }
-      : {};
-  const sucesso = resultado.sucesso === true;
-  const danoFinal = typeof resultado.dano?.final === "number" && Number.isFinite(resultado.dano.final)
-    ? Math.max(0, resultado.dano.final)
-    : 0;
-  const arma = publico.arma.rotulo ?? publico.arma.tipo;
-  const conteudo = [
-    "RESULTADO_PUBLICO_COMBATE:",
-    publico.atacante.nome + " atacou " + publico.alvo.nome + " usando " + arma + ".",
-    sucesso ? "O motor oficial registrou sucesso no ataque." : "O motor oficial registrou que o ataque não teve sucesso.",
-    danoFinal > 0 ? "Dano final aplicado: " + danoFinal + "." : "Nenhum dano final foi aplicado.",
-  ].join(" ");
-
-  const agora = new Date();
-  const sourceMessageId = crypto.randomUUID();
-  const [mensagem] = tx.insert(chatMessages).values({
-    id: sourceMessageId,
+  const resultado = input.resolucao.resultado as { sucesso?: unknown } | null | undefined;
+  return enfileirarEventoCombatePublicoParaMestreIATx(tx, {
     campaignId: input.campaignId,
     sessionId: input.sessionId,
     authorId: input.authorId,
-    kind: "rolagem",
-    content: conteudo,
-    visibility: "publica",
-    createdAt: agora,
-  }).returning({ id: chatMessages.id }).all();
-  if (!mensagem) return null;
-
-  tx.insert(iaMestreTurnJobs).values({
-    id: crypto.randomUUID(),
-    campaignId: input.campaignId,
-    sessionId: input.sessionId,
-    sourceMessageId: mensagem.id,
-    status: "pendente",
-    attemptCount: 0,
-    providerCallCount: 0,
-    lastProviderCallAt: null,
-    availableAt: agora,
-    leaseOwner: null,
-    leaseExpiresAt: null,
-    resultJson: null,
-    errorCode: null,
-    createdAt: agora,
-    updatedAt: agora,
-    completedAt: null,
-  }).onConflictDoNothing().run();
-
-  return mensagem.id;
+    evento: resultado?.sucesso === true ? "ataque_sucesso" : "ataque_sem_sucesso",
+  });
 }
 
 /** Ator da vez = ordem[atual]. Jogador só age quando a vez é dele. */
@@ -607,12 +543,9 @@ combateRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) => {
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.encontro", row);
       if (row.sessionId) {
-        const ordemPublica = ordem.map((atorId) =>
-          participantes.find((participante) => participante.atorId === atorId)?.nome ?? "Participante");
         enfileirarEventoCombatePublicoParaMestreIATx(tx, {
           campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
-          conteudo: "EVENTO_PUBLICO_COMBATE: encontro iniciado; rodada 1; ordem de iniciativa: " +
-            ordemPublica.join(" → ") + ".",
+          evento: "encontro_iniciado",
         });
       }
       return { encontro: row, replay: false };
@@ -685,13 +618,9 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
       });
       eventoCombate(tx, campaignId, req.usuario!.id, "combate.iniciativa", row);
       if (row.sessionId) {
-        const participantes = row.participantes as ParticipanteResolvido[];
-        const ordemPublica = (row.ordem as string[]).map((atorId) =>
-          participantes.find((participante) => participante.atorId === atorId)?.nome ?? "Participante");
         enfileirarEventoCombatePublicoParaMestreIATx(tx, {
           campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
-          conteudo: "EVENTO_PUBLICO_COMBATE: iniciativa redefinida; rodada 1; nova ordem: " +
-            ordemPublica.join(" → ") + ".",
+          evento: "iniciativa_redefinida",
         });
       }
       return { encontro: row, replay: false };
@@ -724,15 +653,9 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
         encontroId: e.id, acao: d.acao, atual, rodada,
       });
       if (row.sessionId) {
-        const atorAtual = ordem[atual] ?? null;
-        const participantes = row.participantes as ParticipanteResolvido[];
-        const nomeAtual = atorAtual
-          ? participantes.find((participante) => participante.atorId === atorAtual)?.nome ?? "Participante"
-          : "sem participante";
         enfileirarEventoCombatePublicoParaMestreIATx(tx, {
           campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
-          conteudo: "EVENTO_PUBLICO_COMBATE: turno atualizado; rodada " + rodada +
-            "; participante da vez: " + nomeAtual + ".",
+          evento: "turno_atualizado",
         });
       }
       return { encontro: row };
@@ -773,7 +696,7 @@ combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, 
       if (row.sessionId) {
         enfileirarEventoCombatePublicoParaMestreIATx(tx, {
           campaignId, sessionId: row.sessionId, authorId: req.usuario!.id,
-          conteudo: "EVENTO_PUBLICO_COMBATE: encontro encerrado.",
+          evento: "encontro_encerrado",
         });
       }
       return { encontro: row, replay: false };

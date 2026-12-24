@@ -589,23 +589,38 @@ test("geração de turno usa Structured Outputs específico sem alterar o contra
   }
 });
 
-test("resumos de turnos para Mestre IA não expõem ordem, nomes ou dados táticos", async () => {
-  const { resumirEventoTurnoMesaMestreIA } = await import("../src/lib/ia-mestra-eventos.js");
+test("todos os eventos de combate usam resumos fixos sem nomes, IDs ou dados táticos", async () => {
+  const {
+    resumirEventoTurnoMesaMestreIA,
+    tipoEventoTurnoMesaMestreIA,
+    resumirEventoPublicoMestreIA,
+  } = await import("../src/lib/ia-mestra-eventos.js");
   const casos = [
-    ["iniciativa", "EVENTO_PUBLICO_COMBATE: iniciativa definida."],
-    ["iniciar", "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada."],
-    ["avancar", "EVENTO_PUBLICO_COMBATE: turno avançado."],
-    ["voltar", "EVENTO_PUBLICO_COMBATE: turno anterior restaurado."],
-    ["pular", "EVENTO_PUBLICO_COMBATE: turno pulado."],
-    ["definirOrdem", "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada."],
-    ["encerrar", "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada."],
+    ["iniciativa", "iniciativa_definida", "EVENTO_PUBLICO_COMBATE: iniciativa definida."],
+    ["iniciar", "turnos_iniciados", "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada."],
+    ["avancar", "turno_avancado", "EVENTO_PUBLICO_COMBATE: turno avançado."],
+    ["voltar", "turno_anterior_restaurado", "EVENTO_PUBLICO_COMBATE: turno anterior restaurado."],
+    ["pular", "turno_pulado", "EVENTO_PUBLICO_COMBATE: turno pulado."],
+    ["definirOrdem", "ordem_turnos_atualizada", "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada."],
+    ["encerrar", "encontro_encerrado", "EVENTO_PUBLICO_COMBATE: encontro encerrado."],
   ] as const;
-  for (const [acao, esperado] of casos) {
+  for (const [acao, evento, esperado] of casos) {
+    assert.equal(tipoEventoTurnoMesaMestreIA(acao), evento);
     const resumo = resumirEventoTurnoMesaMestreIA(acao);
     assert.equal(resumo, esperado);
-    assert.equal(resumo.includes("Ariadne"), false);
-    assert.equal(resumo.includes("Helena"), false);
-    assert.equal(resumo.includes("pool"), false);
-    assert.equal(resumo.includes("dado"), false);
+  }
+
+  const eventosCombate = [
+    "encontro_iniciado", "iniciativa_redefinida", "turno_atualizado",
+    "encontro_encerrado", "ataque_sucesso", "ataque_sem_sucesso",
+  ] as const;
+  for (const evento of eventosCombate) {
+    const resumo = resumirEventoPublicoMestreIA(evento);
+    for (const dadoPrivado of [
+      "Ariadne", "Helena", "Caçador", "Faca de caça",
+      "player:", "npc:", "pool", "dado", "posição", "dano final",
+    ]) {
+      assert.equal(resumo.toLowerCase().includes(dadoPrivado.toLowerCase()), false);
+    }
   }
 });

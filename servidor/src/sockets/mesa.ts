@@ -23,7 +23,7 @@ import {
 } from "../lib/d10.js";
 import { npcFichaVisivel, npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { ErroTurnoMestreIAObsoleto } from "../ia-mestra/fila-turnos.js";
-import { enfileirarEventoCombatePublicoParaMestreIATx, resumirEventoTurnoMesaMestreIA } from "../lib/ia-mestra-eventos.js";
+import { enfileirarEventoCombatePublicoParaMestreIATx, tipoEventoTurnoMesaMestreIA } from "../lib/ia-mestra-eventos.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
   lerVtt, nevoaPadrao, tracoRevelarValido, donosDosTokens, hpManualValido,
@@ -2702,7 +2702,7 @@ function socket_handlers(
 
       const atualId = state.ativo && state.atual !== undefined && state.atual >= 0 ? state.ordem[state.atual] : null;
       const rotulo = atualId ? state.iniciativa?.find((r) => r.atorId === atualId)?.nome ?? await rotuloAtor(atualId) : null;
-      const resumoEventoIA = resumirEventoTurnoMesaMestreIA(payload.acao);
+      const tipoEventoIA = tipoEventoTurnoMesaMestreIA(payload.acao);
       await pausaTesteEmit(JSON.stringify(payload));
       db.transaction((tx) => {
         tx.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() })
@@ -2716,7 +2716,7 @@ function socket_handlers(
               campaignId: ctx.sessao.campaignId,
               sessionId: ctx.sessao.id,
               authorId: u.id,
-              conteudo: resumoEventoIA,
+              evento: tipoEventoIA,
             });
           });
         } catch (error) {
