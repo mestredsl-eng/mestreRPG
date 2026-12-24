@@ -4,6 +4,10 @@
  * evidência explicável para uma proposta que o Mestre ainda deverá aprovar.
  */
 import { atorIdJogador } from "./combate-identidade.js";
+import {
+  reconstruirEfeitosCombate,
+  type EventoEfeitoCombate,
+} from "./combate-efeitos.js";
 
 export interface ParticipanteEncontro {
   atorId: string;
@@ -193,6 +197,7 @@ export interface ContextoEncontroXp {
   inicio: Date;
   fim: Date;
   rodadas: number;
+  encontroId?: string;
 }
 
 /**
@@ -564,8 +569,18 @@ export function resumirContribuicaoCombate(
     }
   }
 
-  const acoesBrutas = Array.isArray(acoesEntrada) ? acoesEntrada : [];
-  const acoesLidas = Array.isArray(acoesEntrada) ? acoesBrutas.length : acoesEntrada == null ? 0 : 1;
+  const acoesTodasBrutas = Array.isArray(acoesEntrada) ? acoesEntrada : [];
+  const acoesLidas = Array.isArray(acoesEntrada) ? acoesTodasBrutas.length : acoesEntrada == null ? 0 : 1;
+  const acoesBrutas: unknown[] = [];
+  const eventosEfeitoBrutos: Objeto[] = [];
+  for (const bruto of acoesTodasBrutas) {
+    const item = objeto(bruto);
+    if (item && typeof item.tipo === "string" && item.tipo.startsWith("efeito_")) {
+      eventosEfeitoBrutos.push(item);
+    } else {
+      acoesBrutas.push(bruto);
+    }
+  }
   const acoesPorId = new Map<string, string>();
   // Uma chave de marco só pode contribuir uma vez no encontro; após conclusão,
   // nenhum outro avanço/conclusão do mesmo objetivo volta a pontuar.
@@ -761,8 +776,12 @@ export function resumirContribuicaoCombate(
       const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
       const contagemPoder = poderKey ? metrica.poderesPorKey[poderKey] ?? 0 : 0;
       const contagemPoderRodada = poderKey ? resumoRodada.poderesPorKey[poderKey] ?? 0 : 0;
-      const alvosControle = categoria === "controle" ? alvosEfeitoConfirmado.length : 0;
-      const alvosSuporte = categoria === "suporte" ? alvosEfeitoConfirmado.length : 0;
+      // Ações marcadas com a nova versão usam exclusivamente eventos do
+      // ciclo canônico. A contagem antiga permanece apenas para registros
+      // históricos sem marcador, preservando a reprodução de encontros antigos.
+      const usaCicloCanonico = acao?.efeitoLifecycleVersion === 1;
+      const alvosControle = !usaCicloCanonico && categoria === "controle" ? alvosEfeitoConfirmado.length : 0;
+      const alvosSuporte = !usaCicloCanonico && categoria === "suporte" ? alvosEfeitoConfirmado.length : 0;
       if (!Number.isSafeInteger(contagemCategoria + 1)
         || !Number.isSafeInteger(contagemCategoriaRodada + 1)
         || !Number.isSafeInteger(metrica.testesAcao + 1)
@@ -816,6 +835,108 @@ export function resumirContribuicaoCombate(
     if (!metrica.primeiraAcaoEm || em < metrica.primeiraAcaoEm) metrica.primeiraAcaoEm = em;
     if (!metrica.ultimaAcaoEm || em > metrica.ultimaAcaoEm) metrica.ultimaAcaoEm = em;
     acoesContadas++;
+  }
+
+  // Eventos canônicos de efeito vêm somente do ledger normalizado (que
+  // valida requestId + payloadHash antes de chegar aqui). Eles são ligados
+  // novamente ao D10 de origem para impedir que um evento isolado credite XP.
+  if (eventosEfeitoBrutos.length > 0) {
+    try {
+      const encontroIdEventos = texto(eventosEfeitoBrutos[0]?.encounterId);
+      if (!contexto || !Number.isSafeInteger(contexto.rodadas) || contexto.rodadas < 1
+        || !encontroIdEventos) {
+        throw new Error("contexto_efeitos_ausente");
+      }
+      for (const evento of eventosEfeitoBrutos) {
+        if (!texto(evento.hash) || !instanteIsoCanonico(evento.em)
+          || evento.encounterId !== encontroIdEventos) {
+          throw new Error("evento_efeito_sem_integridade");
+        }
+      }
+
+      const estadosEfeito = reconstruirEfeitosCombate(
+        eventosEfeitoBrutos as unknown as EventoEfeitoCombate[],
+        contexto.rodadas,
+      );
+      const acoesTeste = acoesBrutas
+        .map(objeto)
+        .filter((acao): acao is Objeto => !!acao && acao.tipo === "teste");
+      const paresPontuados = new Set<string>();
+
+      const identidadeCorresponde = (
+        participante: ParticipanteEncontro | undefined,
+        atorId: string,
+        characterId: string,
+      ): boolean => {
+        if (!participante) return false;
+        if (participante.tipo === "npc") {
+          return participante.refId === characterId && atorId === "npc:" + characterId;
+        }
+        return participante.characterId
+          ? participante.characterId === characterId
+            && atorId === atorIdJogador(participante.refId, characterId)
+          : participante.refId === atorId;
+      };
+
+      for (const estado of estadosEfeito) {
+        const origem = acoesTeste.find((acao) =>
+          acao.testId === estado.testId
+          && acao.atorId === estado.sourceActorId
+          && acao.characterId === estado.sourceCharacterId
+          && acao.encounterId === estado.encounterId
+          && acao.poderKey === estado.effectKey
+          && acao.efeitoLifecycleVersion === 1
+          && acao.categoria === estado.categoriaAcao
+          && ["acerto", "acerto_critico"].includes(String(acao.outcomeMestre ?? "")),
+        );
+        const alvosDaOrigem = estado.estado === "resistido"
+          ? origem?.alvosEfeitoResistido
+          : origem?.alvosEfeitoConfirmado;
+        if (!origem || !Array.isArray(alvosDaOrigem)
+          || !alvosDaOrigem.includes(estado.targetCharacterId)) {
+          throw new Error("efeito_sem_teste_d10_de_origem");
+        }
+
+        const fonte = porAtor.get(estado.sourceActorId);
+        const alvo = porAtor.get(estado.targetActorId);
+        if (!fonte || !alvo
+          || !identidadeCorresponde(fonte, estado.sourceActorId, estado.sourceCharacterId)
+          || !identidadeCorresponde(alvo, estado.targetActorId, estado.targetCharacterId)) {
+          throw new Error("identidade_efeito_fora_do_snapshot");
+        }
+        if (estado.estado === "resistido"
+          || (estado.categoria !== "controle" && estado.categoria !== "suporte")) continue;
+
+        const fimEfetivo = estado.encerradoNaRodada === null
+          ? Math.min(contexto.rodadas, estado.expiraAposRodada)
+          : Math.min(estado.encerradoNaRodada, estado.expiraAposRodada, contexto.rodadas);
+        for (let rodada = estado.aplicadoNaRodada; rodada <= fimEfetivo; rodada++) {
+          const chave = [
+            estado.categoria,
+            estado.targetCharacterId,
+            rodada,
+          ].join(":");
+          if (paresPontuados.has(chave)) continue;
+          paresPontuados.add(chave);
+
+          const metrica = adicionarMapa(metricas, estado.sourceCharacterId, fonte, estado.sourceCharacterId);
+          const resumoRodada = metricasDaRodada(rodada);
+          if (estado.categoria === "controle") {
+            metrica.alvosControleConfirmados++;
+            resumoRodada.alvosControleConfirmados++;
+          } else if (estado.categoria === "suporte") {
+            metrica.alvosSuporteConfirmados++;
+            resumoRodada.alvosSuporteConfirmados++;
+          }
+          if (!metrica.rodadas.includes(rodada)) metrica.rodadas.push(rodada);
+          registrarAtuante(rodada, estado.sourceCharacterId);
+        }
+      }
+    } catch {
+      // Um evento sem D10 de origem, identidade de snapshot ou sequência
+      // válida torna a evidência incompleta; nunca é silenciosamente ignorado.
+      acoesInvalidas++;
+    }
   }
 
   const motivoIncompleto = resolucoesInvalidas > 0

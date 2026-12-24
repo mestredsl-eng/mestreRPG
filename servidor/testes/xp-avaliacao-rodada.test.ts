@@ -230,6 +230,42 @@ describe("N-XP-1 — snapshots factuais e históricos por rodada", () => {
     assert.equal(legadoCorrompido.invalidas, true);
   });
 
+  it("rejeita eventos de efeito com sequência divergente ou hash lógico adulterado", () => {
+    const baseEvento = {
+      tipo: "efeito_expirado",
+      encounterId: "encounter-1",
+      requestId: "efeito:expirar:encounter-1:effect-1:2",
+      sequence: 7,
+      rodada: 2,
+      effectId: "effect-1",
+      em: "2026-12-23T10:00:00.000Z",
+    };
+    const evento = {
+      ...baseEvento,
+      hash: createHash("sha256").update(JSON.stringify(baseEvento)).digest("hex"),
+    };
+    const payloadHash = createHash("sha256").update(JSON.stringify(evento)).digest("hex");
+    const sequenciaDivergente = combinarAcoesXpNormalizadas([], [{
+      requestId: evento.requestId,
+      payloadHash,
+      payload: evento,
+      sequence: 8,
+    }]);
+    assert.equal(sequenciaDivergente.invalidas, true);
+    assert.deepEqual(sequenciaDivergente.acoes, [null]);
+
+    const hashLogicoInvalido = { ...evento, hash: "0".repeat(64) };
+    const hashExternoCorreto = createHash("sha256").update(JSON.stringify(hashLogicoInvalido)).digest("hex");
+    const adulterado = combinarAcoesXpNormalizadas([], [{
+      requestId: hashLogicoInvalido.requestId,
+      payloadHash: hashExternoCorreto,
+      payload: hashLogicoInvalido,
+      sequence: hashLogicoInvalido.sequence,
+    }]);
+    assert.equal(adulterado.invalidas, true);
+    assert.deepEqual(adulterado.acoes, [null]);
+  });
+
   it("registra tentativas D10 legítimas sem efeito, categoria, gasto e oportunidade da rodada", () => {
     const resumo = resumirAcoesPersonagemXp({
       characterId: "char-1",

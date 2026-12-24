@@ -4,7 +4,8 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt,
+  type ElementoRegra, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -15,6 +16,11 @@ import MesaDadosArea from "../MesaDadosArea";
 import type { ItemDadoMesa } from "../MesaDados3D";
 import { efeitoDaClasse, classificarD10, rotuloClasseD10, faceExibida, type ClasseD10 } from "../convencaoD10";
 import { ModalConfirmar } from "../Modal";
+import {
+  reconstruirEfeitosCombate,
+  type EstadoEfeitoCombate,
+  type EventoEfeitoCombate,
+} from "../../../servidor/src/lib/combate-efeitos.ts";
 import { IndicadorConexao } from "../ConexaoSocket";
 import PainelSangue from "../PainelSangue";
 import { criarFilaMestreVoice } from "../lib/mestreVoice";
@@ -63,6 +69,50 @@ const ROTULO_CATEGORIA_ACAO = new Map(CATEGORIAS_ACAO.map((c) => [c.valor, c.rot
 function rotuloCategoriaAcao(categoria: string | null | undefined): string | null {
   if (!categoria) return null;
   return ROTULO_CATEGORIA_ACAO.get(categoria) ?? categoria;
+}
+
+function efeitoCanonicoDoTeste(teste: TesteMesa, elementos: ElementoRegra[]) {
+  const skillRef = teste.skillRef && typeof teste.skillRef === "object" && !Array.isArray(teste.skillRef)
+    ? teste.skillRef as Record<string, unknown> : {};
+  const regra = skillRef.regra && typeof skillRef.regra === "object" && !Array.isArray(skillRef.regra)
+    ? skillRef.regra as Record<string, unknown> : {};
+  const key = typeof skillRef.elementoKey === "string" ? skillRef.elementoKey
+    : regra.kind === "poder" && typeof regra.key === "string" ? regra.key : null;
+  if (!key) return null;
+  const poder = elementos.find((elemento) => elemento.kind === "poder" && elemento.key === key);
+  const efeito = poder?.definition?.efeitoCombate;
+  if (!efeito || !Array.isArray(efeito.magnitudesPermitidas)
+    || !Number.isSafeInteger(efeito.duracaoMaximaRodadas)) return null;
+  return { poderKey: key, efeito };
+}
+
+function efeitosAtivosDoEncontro(encontro: EncontroCombateMesa): {
+  efeitos: EstadoEfeitoCombate[];
+  erro: boolean;
+} {
+  const dataEncontro = encontro.data ?? {};
+  if (dataEncontro.__xpAcoesNormalizadasInvalidas === true) {
+    return { efeitos: [], erro: true };
+  }
+  const acoes = Array.isArray(dataEncontro.acoes) ? dataEncontro.acoes : [];
+  const eventos = acoes
+    .filter((acao): acao is Record<string, unknown> =>
+      !!acao && typeof acao === "object" && !Array.isArray(acao)
+      && typeof (acao as Record<string, unknown>).tipo === "string"
+      && String((acao as Record<string, unknown>).tipo).startsWith("efeito_"),
+    )
+    .sort((a, b) => Number(a.sequence) - Number(b.sequence));
+  if (eventos.length === 0) return { efeitos: [], erro: false };
+  try {
+    const estados = reconstruirEfeitosCombate(eventos as unknown as EventoEfeitoCombate[], encontro.rodada);
+    return {
+      efeitos: estados.filter((estado) =>
+        estado.estado === "ativo" && encontro.rodada <= estado.expiraAposRodada),
+      erro: false,
+    };
+  } catch {
+    return { efeitos: [], erro: true };
+  }
 }
 
 interface Props {
@@ -202,6 +252,29 @@ function PainelEncontrosCombate({
   const [selecionados, setSelecionados] = useState<string[]>([]);
   const [salvando, setSalvando] = useState(false);
   const [operacaoEncontro, setOperacaoEncontro] = useState<string | null>(null);
+  const [motivosRemocaoEfeito, setMotivosRemocaoEfeito] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    let socket: ReturnType<typeof getSocket>;
+    try {
+      socket = getSocket();
+    } catch {
+      return;
+    }
+    const efeitosAtualizados = (evento: { campaignId?: string; encounterId?: string }) => {
+      if (evento?.campaignId !== campaignId || !evento.encounterId) return;
+      void api.listarEncontrosCombate(campaignId)
+        .then((resposta) => {
+          const atualizado = resposta.encontros.find((item) => item.id === evento.encounterId);
+          if (atualizado) aoAtualizado(atualizado);
+        })
+        .catch(() => undefined);
+    };
+    socket.on("mesa:efeitos:atualizados", efeitosAtualizados);
+    return () => {
+      socket.off("mesa:efeitos:atualizados", efeitosAtualizados);
+    };
+  }, [campaignId, aoAtualizado]);
 
   const elegiveis = personagens.filter((p) =>
     p.status === "aprovada"
@@ -262,6 +335,32 @@ function PainelEncontrosCombate({
       aoAtualizado(resposta.encontro);
     } catch (erro) {
       aoErro(erro instanceof Error ? erro.message : "Não foi possível avançar a rodada.");
+    } finally {
+      setOperacaoEncontro(null);
+    }
+  };
+
+  const removerEfeito = async (encontro: EncontroCombateMesa, efeito: EstadoEfeitoCombate) => {
+    if (operacaoEncontro) return;
+    const motivo = (motivosRemocaoEfeito[efeito.effectId] ?? "").trim();
+    if (motivo.length < 3) {
+      aoErro("Informe um motivo com pelo menos 3 caracteres para remover o efeito.");
+      return;
+    }
+    setOperacaoEncontro(encontro.id);
+    try {
+      const resposta = await api.removerEfeitoCombate(campaignId, encontro.id, efeito.effectId, {
+        requestId: crypto.randomUUID(),
+        motivo,
+      });
+      aoAtualizado(resposta.encontro);
+      setMotivosRemocaoEfeito((atuais) => {
+        const proximo = { ...atuais };
+        delete proximo[efeito.effectId];
+        return proximo;
+      });
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível remover o efeito.");
     } finally {
       setOperacaoEncontro(null);
     }
@@ -333,6 +432,45 @@ function PainelEncontrosCombate({
                   : " · Sem turno definido"}
               </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
+              {(() => {
+                const resumoEfeitos = efeitosAtivosDoEncontro(encontro);
+                return (
+                  <div className="lista-meta" style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 8, marginTop: 8 }}>
+                    <strong>Efeitos ativos ({resumoEfeitos.efeitos.length})</strong>
+                    {resumoEfeitos.erro && <p className="erro">Não foi possível reconstruir o ledger de efeitos. A remoção foi bloqueada por segurança.</p>}
+                    {resumoEfeitos.efeitos.map((efeito) => (
+                      <div key={efeito.effectId} className="linha-meta" style={{ borderTop: "1px solid var(--borda, #8885)", paddingTop: 6 }}>
+                        <p className="meta">
+                          <strong>{efeito.effectKey}</strong> · {efeito.categoria} · {efeito.magnitude} {efeito.unidade}
+                          {efeito.modificadorD10
+                            ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude} dado(s)`
+                            : ""}
+                          {" · alvo: " + (personagens.find((p) => p.id === efeito.targetCharacterId)?.name ?? efeito.targetCharacterId)}
+                          {" · expira após rodada " + efeito.expiraAposRodada}
+                        </p>
+                        <label>Motivo da remoção
+                          <input
+                            value={motivosRemocaoEfeito[efeito.effectId] ?? ""}
+                            maxLength={500}
+                            onChange={(e) => setMotivosRemocaoEfeito((atuais) => ({
+                              ...atuais, [efeito.effectId]: e.target.value,
+                            }))}
+                            placeholder="Justifique o encerramento do efeito"
+                          />
+                        </label>
+                        <button type="button" className="secundario"
+                          disabled={operacaoEncontro !== null || resumoEfeitos.erro
+                            || (motivosRemocaoEfeito[efeito.effectId] ?? "").trim().length < 3}
+                          onClick={() => void removerEfeito(encontro, efeito)}>
+                          Remover efeito
+                        </button>
+                      </div>
+                    ))}
+                    {!resumoEfeitos.erro && resumoEfeitos.efeitos.length === 0
+                      && <p className="meta">Nenhum efeito ativo nesta rodada.</p>}
+                  </div>
+                );
+              })()}
               {encontro.estado === "ativo" && <FormularioAcaoLivreEncontro campaignId={campaignId} encontro={encontro} personagens={personagens} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
               <div className="linha linha-botoes">
                 <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
@@ -369,7 +507,8 @@ interface RolagemMesa {
   /** "dano" quando o lançamento livre foi no modo dano. */
   modo?: string | null;
   ts: number;
-  vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean } | null;
+  vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados?: number; excecaoMestre?: boolean } | null;
+  modificadorEfeitosDados?: number;
   dadosOriginais?: number;
   d10?: {
     positivos?: number; negativos?: number; minimo: number; lancados: number;
@@ -756,6 +895,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   const [destinoPriv, setDestinoPriv] = useState("");
   const [rolagens, setRolagens] = useState<RolagemMesa[]>([]);
   const [minimoD10, setMinimoD10] = useState(6);
+  const [elementosRegras, setElementosRegras] = useState<ElementoRegra[]>([]);
   // Preferências individuais de visibilidade (Issue #147) — compartilhadas
   // com o PainelDados para que os toggles afetem Mesa e painel juntos.
   const prefsDados = usePreferenciasDados();
@@ -807,7 +947,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     const seq = permSeqRef.current;
     void (async () => {
       try {
-        const [msgs, tes, est, mem, pers, regras] = await Promise.all([
+        const [msgs, tes, est, mem, pers, configRegras, efeitosCombate] = await Promise.all([
           api.listarMensagens(campaignId, sessao.id),
           api.listarTestes(campaignId, sessao.id),
           api.obterEstadoMesa(campaignId, sessao.id),
@@ -816,6 +956,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
             ? Promise.resolve({ personagens: [] as PersonagemResumo[] })
             : api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
           api.obterConfigRegras(campaignId).catch(() => null),
+          api.listarEfeitosCombate(campaignId).catch(() => ({ elementos: [] as ElementoRegra[] })),
         ]);
         // geração superada → rebusca com a seq vigente (mesmo motivo de
         // recarregarFiltrado/recarregarPersonagens)
@@ -827,8 +968,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setSessaoAtual(est.sessao);
         setMembros(mem);
         setPersonagens(pers.personagens);
-        const minD10 = regras?.config?.dados?.d10SucessoMinimo;
+        const minD10 = configRegras?.config?.dados?.d10SucessoMinimo;
         if (typeof minD10 === "number") setMinimoD10(minD10);
+        setElementosRegras(Array.isArray(efeitosCombate?.elementos) ? efeitosCombate.elementos : []);
         const eu = mem.find((m) => m.ehEu);
         if (eu) setMeuUserId(eu.userId);
       } catch (e) { reportarErro(e instanceof Error ? e.message : "Erro ao carregar mesa"); }
@@ -996,7 +1138,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setRolagens((r) => [...r, { id: `aviso-${t.id}`, dados: [], lados: [t.dados?.lados ?? 20], total: null, motivo: (t as { rotulo?: string }).rotulo ?? "Teste solicitado", autor: t.requestedBy, ts: Date.now() }]);
       }
     };
-    const aoRolagem = (r: { id: string; sessionId?: string; testId?: string; characterId?: string | null; characterName?: string | null; dados?: number[]; grupos?: { lados: number; resultados: number[] }[]; total: number; lados?: number; count?: number; rolador?: string; papel?: string | null; solicitante?: string | null; campo?: Record<string, string> | null; motivo?: string | null; visibility?: string; privado?: unknown; userId?: string; alvo?: number | null; createdAt?: string; vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean } | null; dadosOriginais?: number; d10?: { positivos?: number; negativos?: number; minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: { valor: number; face: number; classe: ClasseD10; sucesso: boolean }[] } | null; modo?: string | null }) => {
+    const aoRolagem = (r: { id: string; sessionId?: string; testId?: string; characterId?: string | null; characterName?: string | null; dados?: number[]; grupos?: { lados: number; resultados: number[] }[]; total: number; lados?: number; count?: number; rolador?: string; papel?: string | null; solicitante?: string | null; campo?: Record<string, string> | null; motivo?: string | null; visibility?: string; privado?: unknown; userId?: string; alvo?: number | null; createdAt?: string; vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados?: number; excecaoMestre?: boolean } | null; modificadorEfeitosDados?: number; dadosOriginais?: number; d10?: { positivos?: number; negativos?: number; minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: { valor: number; face: number; classe: ClasseD10; sucesso: boolean }[] } | null; modo?: string | null }) => {
       // Isolamento por sessão (auditoria #149): o usuário pode ter duas
       // sessões abertas — eventos privados chegam por usuario:<id> e um
       // listener de OUTRA sessão não pode exibir rolagem que não é dela.
@@ -1027,7 +1169,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         total: r.total, motivo: r.motivo ?? null, autor: r.rolador, ts: Date.now(),
         papel: r.papel ?? null, solicitante: r.solicitante ?? null,
         personagem: r.characterName ?? null, campo: r.campo ?? null, livre: !r.testId, modo: r.modo ?? null,
-        vitalidade: r.vitalidade ?? null, dadosOriginais: r.dadosOriginais, d10: r.d10 ?? null,
+        vitalidade: r.vitalidade ?? null, modificadorEfeitosDados: r.modificadorEfeitosDados ?? 0,
+        dadosOriginais: r.dadosOriginais, d10: r.d10 ?? null,
       }]);
     };
     const aoDecisao = (d: { testId: string; sessionId?: string; characterId?: string | null; outcome: string; nota?: string | null; characterName?: string; visibility?: string; privado?: unknown }) => {
@@ -1595,6 +1738,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
               {testesPendentes.map((t) => {
                 const ehDono = souDonoTeste(t);
                 const podeAgir = ehMestreAtual || ehDono;
+                const efeitoD10 = efeitoCanonicoDoTeste(t, elementosRegras);
                 const participantesEncontro = t.encontroId
                   ? encontrosCombate.find((encontro) => encontro.id === t.encontroId)?.participantes ?? []
                   : [];
@@ -1640,14 +1784,44 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                           </select>
                         )}
                         {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
-                          <label style={{ minWidth: 220 }}>
-                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
-                            <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
-                              {alvosEfeitoElegiveis.map((p) => (
-                                <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
-                              ))}
-                            </select>
-                          </label>
+                          <>
+                            <label style={{ minWidth: 220 }}>
+                              {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
+                              <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
+                                {alvosEfeitoElegiveis.map((p) => (
+                                  <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
+                                ))}
+                              </select>
+                            </label>
+                            {efeitoD10?.efeito && (
+                              <>
+                                <label style={{ minWidth: 220 }}>
+                                  Alvos resistentes
+                                  <select id={`alvos-resistidos-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens que resistiram ao efeito">
+                                    {alvosEfeitoElegiveis.map((p) => (
+                                      <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  Magnitude ({efeitoD10.efeito.unidade})
+                                  <select id={`magnitude-efeito-${t.id}`} defaultValue="">
+                                    <option value="" disabled>Escolha a magnitude</option>
+                                    {efeitoD10.efeito.magnitudesPermitidas.map((valor) => (
+                                      <option key={valor} value={String(valor)}>{valor}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  Duração (rodadas)
+                                  <input id={`duracao-efeito-${t.id}`} type="number" min="1"
+                                    max={efeitoD10.efeito.duracaoMaximaRodadas} step="1"
+                                    defaultValue={efeitoD10.efeito.duracaoMaximaRodadas} />
+                                </label>
+                                <p className="meta">Poder: {efeitoD10.poderKey} · máximo {efeitoD10.efeito.duracaoMaximaRodadas} rodada(s) · política: {efeitoD10.efeito.politicaEmpilhamento}.</p>
+                              </>
+                            )}
+                          </>
                         )}
                         {ehMestreAtual && !!t.encontroId && t.acaoCategoria === "objetivo" && (
                           <>
@@ -1687,6 +1861,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               const alvosEfeitoConfirmado = seletorAlvos
                                 ? Array.from(seletorAlvos.selectedOptions).map((opcao) => opcao.value)
                                 : [];
+                              const seletorResistidos = document.getElementById(`alvos-resistidos-${t.id}`) as HTMLSelectElement | null;
+                              const alvosEfeitoResistido = seletorResistidos
+                                ? Array.from(seletorResistidos.selectedOptions).map((opcao) => opcao.value)
+                                : [];
+                              const alvosEfeitoTodos = [...alvosEfeitoConfirmado, ...alvosEfeitoResistido];
                               const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
                               const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
                               const objetivoId = ((document.getElementById(`objetivo-id-${t.id}`) as HTMLInputElement | null)?.value ?? "").trim();
@@ -1694,8 +1873,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               const idsObjetivoValidos = /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(objetivoId)
                                 && /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(marcoId);
                               const momentoCriticoConfirmado = (document.getElementById(`momento-critico-${t.id}`) as HTMLInputElement | null)?.checked === true;
-                              if (alvosEfeitoConfirmado.length > 20) {
-                                reportarErro("É possível confirmar no máximo 20 alvos por ação.");
+                              if (alvosEfeitoTodos.length > 20) {
+                                reportarErro("É possível selecionar no máximo 20 alvos entre afetados e resistentes.");
                                 return;
                               }
                               if (resultadoObjetivo && !idsObjetivoValidos) {
@@ -1706,13 +1885,37 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                 reportarErro("Selecione avanço ou conclusão antes de preencher os IDs do objetivo.");
                                 return;
                               }
-                              if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo || momentoCriticoConfirmado) && !nota?.trim()) {
+                              if (alvosEfeitoConfirmado.some((id) => alvosEfeitoResistido.includes(id))) {
+                                reportarErro("Um personagem não pode estar afetado e resistente ao mesmo efeito.");
+                                return;
+                              }
+                              if (alvosEfeitoTodos.length > 0 && !["acerto", "acerto_critico"].includes(sel.value)) {
+                                reportarErro("Só um D10 bem-sucedido pode aplicar ou confirmar resistência a um efeito.");
+                                return;
+                              }
+                              let parametrosEfeito: { magnitude: number; duracaoRodadas: number } | undefined;
+                              if (efeitoD10?.efeito && alvosEfeitoTodos.length > 0) {
+                                const magnitudeTexto = (document.getElementById(`magnitude-efeito-${t.id}`) as HTMLSelectElement | null)?.value ?? "";
+                                const duracaoTexto = (document.getElementById(`duracao-efeito-${t.id}`) as HTMLInputElement | null)?.value ?? "";
+                                const magnitude = Number(magnitudeTexto);
+                                const duracaoRodadas = Number(duracaoTexto);
+                                if (!magnitudeTexto || !efeitoD10.efeito.magnitudesPermitidas.includes(magnitude)
+                                  || !Number.isSafeInteger(duracaoRodadas) || duracaoRodadas < 1
+                                  || duracaoRodadas > efeitoD10.efeito.duracaoMaximaRodadas) {
+                                  reportarErro("Escolha uma magnitude permitida e uma duração dentro do limite do Poder.");
+                                  return;
+                                }
+                                parametrosEfeito = { magnitude, duracaoRodadas };
+                              }
+                              if ((alvosEfeitoTodos.length > 0 || resultadoObjetivo || momentoCriticoConfirmado) && !nota?.trim()) {
                                 reportarErro("Justifique a confirmação do efeito, do avanço/conclusão do objetivo ou do momento crítico.");
                                 return;
                               }
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
                                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(alvosEfeitoResistido.length > 0 ? { alvosEfeitoResistido } : {}),
+                                ...(parametrosEfeito ? { efeito: parametrosEfeito } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
                               }, (r: { ok?: boolean; erro?: string; codigo?: string; retryAfterMs?: number }) => {
@@ -1821,6 +2024,12 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       {r.vitalidade.penalidadeDados > 0 && ` (−${r.vitalidade.penalidadeDados} dado${r.vitalidade.penalidadeDados > 1 ? "s" : ""})`}
                       {` — ${r.vitalidade.dadosOriginais}d → ${r.vitalidade.dadosFinais}d`}
                       {r.vitalidade.excecaoMestre && " · exceção do mestre"}
+                    </p>
+                  )}
+                  {r.modificadorEfeitosDados !== undefined && r.modificadorEfeitosDados !== 0 && (
+                    <p className="meta">
+                      Modificador de efeitos persistentes: {r.modificadorEfeitosDados > 0 ? "+" : "−"}
+                      {Math.abs(r.modificadorEfeitosDados)} dado(s)
                     </p>
                   )}
                   {r.d10 && (
