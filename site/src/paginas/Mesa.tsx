@@ -114,6 +114,10 @@ function FormularioAcaoLivreEncontro({
       aoErro("Descreva a ação tática livre (mínimo de 3 caracteres).");
       return;
     }
+    if (!impactoTaticoConfirmado) {
+      aoErro("Ação gratuita só conta quando o Mestre confirma impacto tático real. Para tentativa sem efeito que consome a ação do turno, use o registro de ação legítima.");
+      return;
+    }
     setSalvando(true);
     try {
       const resposta = await api.registrarAcaoLivreCombate(campaignId, encontro.id, {
@@ -121,7 +125,7 @@ function FormularioAcaoLivreEncontro({
         characterId,
         categoria,
         descricao: descricao.trim(),
-        impactoTaticoConfirmado,
+        impactoTaticoConfirmado: true,
         momentoCriticoConfirmado,
       });
       aoAtualizado(resposta.encontro);
@@ -139,7 +143,7 @@ function FormularioAcaoLivreEncontro({
     <form className="formulario lista-meta" onSubmit={(e) => void registrar(e)}
       style={{ borderTop: "1px solid var(--borda, #8885)", marginTop: 8, paddingTop: 8 }}>
       <strong>Registrar ação tática livre — rodada {encontro.rodada}</strong>
-      <p className="meta">Use quando uma ação legítima do personagem não exigir D10. A tentativa conta em Quantidade mesmo sem efeito; marque impacto tático somente quando houver consequência mecânica observável e confirmada. Sem impacto, não soma dano, cura, Controle, Suporte nem momento crítico.</p>
+      <p className="meta">Use quando uma ação gratuita do personagem não consumir a ação principal. Só registre para XP quando o Mestre confirmar impacto tático real; a ação não presume dano, cura, Controle, Suporte nem consequência mecânica automática.</p>
       <label>Ficha participante
         <select value={characterId} onChange={(e) => setCharacterId(e.target.value)} required>
           <option value="">Selecione a ficha</option>
@@ -162,18 +166,13 @@ function FormularioAcaoLivreEncontro({
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={impactoTaticoConfirmado}
-          onChange={(e) => {
-            const confirmado = e.target.checked;
-            setImpactoTaticoConfirmado(confirmado);
-            if (!confirmado) setMomentoCriticoConfirmado(false);
-          }} />
-        Impacto tático real confirmado pelo Mestre (desmarcado = tentativa sem efeito, só em Quantidade)
+          onChange={(e) => setImpactoTaticoConfirmado(e.target.checked)} />
+        Impacto tático real confirmado pelo Mestre (obrigatório para ação gratuita contar no XP)
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={momentoCriticoConfirmado}
-          disabled={!impactoTaticoConfirmado}
           onChange={(e) => setMomentoCriticoConfirmado(e.target.checked)} />
-        Momento crítico (exige impacto tático confirmado; a descrição será usada como justificativa)
+        Momento crítico (a descrição será usada como justificativa)
       </label>
       <button type="submit" disabled={salvando || elegiveis.length === 0 || !characterId || descricao.trim().length < 3}>
         {salvando ? "Registrando…" : "Confirmar ação livre"}
