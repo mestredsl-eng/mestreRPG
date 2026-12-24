@@ -600,7 +600,7 @@ test("resumos de turnos para Mestre IA não expõem ordem, nomes ou dados tátic
     ["definirOrdem", "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada."],
     ["encerrar", "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada."],
   ] as const;
-  for ( (const [acao, esperado] of casos) ) {
+  for (const [acao, esperado] of casos) {
     const resumo = resumirEventoTurnoMesaMestreIA(acao);
     assert.equal(resumo, esperado);
     assert.equal(resumo.includes("Ariadne"), false);
