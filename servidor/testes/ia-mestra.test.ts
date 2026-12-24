@@ -588,3 +588,24 @@ test("geração de turno usa Structured Outputs específico sem alterar o contra
     }
   }
 });
+
+test("resumos de turnos para Mestre IA não expõem ordem, nomes ou dados táticos", async () => {
+  const { resumirEventoTurnoMesaMestreIA } = await import("../src/lib/ia-mestra-eventos.js");
+  const casos = [
+    ["iniciativa", "EVENTO_PUBLICO_COMBATE: iniciativa definida."],
+    ["iniciar", "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada."],
+    ["avancar", "EVENTO_PUBLICO_COMBATE: turno avançado."],
+    ["voltar", "EVENTO_PUBLICO_COMBATE: turno anterior restaurado."],
+    ["pular", "EVENTO_PUBLICO_COMBATE: turno pulado."],
+    ["definirOrdem", "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada."],
+    ["encerrar", "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada."],
+  ] as const;
+  for ( (const [acao, esperado] of casos) ) {
+    const resumo = resumirEventoTurnoMesaMestreIA(acao);
+    assert.equal(resumo, esperado);
+    assert.equal(resumo.includes("Ariadne"), false);
+    assert.equal(resumo.includes("Helena"), false);
+    assert.equal(resumo.includes("pool"), false);
+    assert.equal(resumo.includes("dado"), false);
+  }
+});
