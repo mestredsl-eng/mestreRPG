@@ -215,8 +215,7 @@ export interface MetricasObservadasXp {
   testesAcao: number;
   testesAcaoBemSucedidos: number;
   acoesLivres: number;
-  /** Ações livres legítimas sem efeito tático confirmado (contam só em quantidade). */
-  acoesLivresSemImpacto: number;
+  acoesLegitimas: number;
   acoesPorCategoria: Record<string, number>;
   sucessosPorCategoria: Record<string, number>;
   acoesObjetivoD10ComSucesso: number;
@@ -347,7 +346,7 @@ export interface EvidenciaEncontroXp {
   motivoFatoresAutomaticos: string | null;
   evidenciaPorRodada: {
     rodada: number; ataques: number; defesas: number; testesAcao: number;
-    testesAcaoBemSucedidos: number; acoesLivres: number; acoesLivresSemImpacto: number;
+    testesAcaoBemSucedidos: number; acoesLivres: number; acoesLegitimas: number;
     acoesPorCategoria: Record<string, number>;
     sucessosPorCategoria: Record<string, number>;
     movimentos: number; etapasD10: number;
@@ -902,7 +901,7 @@ export const api = {
     { method: "POST", body: JSON.stringify(dados) }),
   registrarAcaoLivreCombate: (cid: string, encontroId: string, dados: {
     requestId: string; characterId: string; categoria: string; descricao: string;
-    impactoTaticoConfirmado: boolean; momentoCriticoConfirmado?: boolean;
+    impactoTaticoConfirmado: true; momentoCriticoConfirmado?: boolean;
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
     { method: "POST", body: JSON.stringify(dados) }),
