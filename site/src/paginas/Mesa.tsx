@@ -947,7 +947,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
     const seq = permSeqRef.current;
     void (async () => {
       try {
-        const [msgs, tes, est, mem, pers, regras] = await Promise.all([
+        const [msgs, tes, est, mem, pers, configRegras, efeitosCombate] = await Promise.all([
           api.listarMensagens(campaignId, sessao.id),
           api.listarTestes(campaignId, sessao.id),
           api.obterEstadoMesa(campaignId, sessao.id),
@@ -955,7 +955,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
           papelRef.current === "espectador"
             ? Promise.resolve({ personagens: [] as PersonagemResumo[] })
             : api.listarPersonagens(campaignId).catch(() => ({ personagens: [] as PersonagemResumo[] })),
-          api.obterRegras(campaignId).catch(() => null),
+          api.obterConfigRegras(campaignId).catch(() => null),
+          api.listarEfeitosCombate(campaignId).catch(() => ({ elementos: [] as ElementoRegra[] })),
         ]);
         // geração superada → rebusca com a seq vigente (mesmo motivo de
         // recarregarFiltrado/recarregarPersonagens)
@@ -967,9 +968,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setSessaoAtual(est.sessao);
         setMembros(mem);
         setPersonagens(pers.personagens);
-        const minD10 = regras?.config?.dados?.d10SucessoMinimo;
+        const minD10 = configRegras?.config?.dados?.d10SucessoMinimo;
         if (typeof minD10 === "number") setMinimoD10(minD10);
-        setElementosRegras(Array.isArray(regras?.elementos) ? regras.elementos : []);
+        setElementosRegras(Array.isArray(efeitosCombate?.elementos) ? efeitosCombate.elementos : []);
         const eu = mem.find((m) => m.ehEu);
         if (eu) setMeuUserId(eu.userId);
       } catch (e) { reportarErro(e instanceof Error ? e.message : "Erro ao carregar mesa"); }
