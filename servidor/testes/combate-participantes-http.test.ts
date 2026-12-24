@@ -279,10 +279,22 @@ describe("combate — várias fichas de uma membership", () => {
     const criar = await requisicao("POST", base, {
       requestId: "combate-acao-livre-criar-0001",
       nome: "Ação livre confirmada",
-      participantes: [{ tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A }],
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_B },
+      ],
     });
     assert.equal(criar.status, 201, await criar.clone().text());
-    const { encontro } = await criar.json() as { encontro: { id: string } };
+    const { encontro } = await criar.json() as {
+      encontro: {
+        id: string; ordem: string[]; atual: number | null;
+        participantes: { atorId: string; characterId?: string }[];
+      };
+    };
+    const atorDaVez = encontro.atual === null ? undefined : encontro.ordem[encontro.atual];
+    const fichaDaVez = encontro.participantes.find((p) => p.atorId === atorDaVez)?.characterId;
+    assert.ok(fichaDaVez === CHAR_A || fichaDaVez === CHAR_B,
+      "o encontro deve preservar qual das duas fichas está na vez");
     const pathAcao = base + "/" + encontro.id + "/acoes-livres";
     const dados = {
       requestId: "acao-livre-http-0001",
@@ -296,7 +308,7 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(jogadorNaoPode.status, 403, await jogadorNaoPode.clone().text());
 
     const fichaForaDoEncontro = await requisicao("POST", pathAcao, {
-      ...dados, requestId: "acao-livre-http-fora-0001", characterId: CHAR_B,
+      ...dados, requestId: "acao-livre-http-fora-0001", characterId: CHAR_OUTRO,
     });
     assert.equal(fichaForaDoEncontro.status, 422, await fichaForaDoEncontro.clone().text());
 
@@ -366,7 +378,8 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(eventoLegitimo?.tipo, "acao_legitima");
     assert.equal(eventoLegitimo?.impactoTaticoConfirmado, false);
     assert.equal(eventoLegitimo?.categoria, "social");
-    assert.equal(eventoLegitimo?.characterId, CHAR_A);
+    assert.equal(eventoLegitimo?.characterId, fichaDaVez,
+      "o Mestre adjudica a tentativa para a ficha realmente na vez, mesmo quando a membership tem várias fichas");
     const atorDoJogador = String(eventoLegitimo?.atorId);
     assert.equal(corpoLegitima.encontro.data.economia.porAtor[atorDoJogador]?.acao, true,
       "o evento sem efeito consome a ação principal do ator naquela rodada");
