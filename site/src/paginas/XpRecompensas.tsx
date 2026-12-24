@@ -287,8 +287,10 @@ export default function XpRecompensas({ campaignId }: Props) {
     setErro(null);
     try {
       await api.rejeitarPropostaRecompensaXp(campaignId, encontroId, crypto.randomUUID(), motivo);
-      setMensagem("Proposta rejeitada sem alterar XP.");
+      // Aguarda o histórico refletir a rejeição antes de confirmar ao Mestre.
+      // Isso evita que o cartão ainda apareça pendente após a mensagem de sucesso.
       await recarregar();
+      setMensagem("Proposta rejeitada sem alterar XP.");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível rejeitar a proposta");
     } finally {
