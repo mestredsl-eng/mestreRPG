@@ -783,6 +783,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
       acoesLivres: item.metrica.acoesLivres,
+      acoesLivresSemImpacto: item.metrica.acoesLivresSemImpacto,
       acoesPorCategoria: item.metrica.acoesPorCategoria,
       sucessosPorCategoria: sucessosPorCategoriaXp(acoes, {
         characterId: item.metrica.characterId,
@@ -863,7 +864,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       const rodada = i + 1;
       const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesLivresSemImpacto: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
         objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
