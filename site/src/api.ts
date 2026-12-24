@@ -191,6 +191,10 @@ export interface EncontroCombateMesa {
   }[];
   ordem: string[];
   atual: number | null;
+  /** Dados privados presentes apenas na projeção Mestre; usados para refletir economia da rodada. */
+  data?: {
+    economia?: { rodada: number; porAtor: Record<string, { acao?: boolean; movimento?: boolean; reacao?: boolean }> };
+  };
 }
 
 export interface EncontroRecompensaXp {
@@ -904,6 +908,11 @@ export const api = {
     impactoTaticoConfirmado: true; momentoCriticoConfirmado?: boolean;
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  registrarAcaoLegitimaCombate: (cid: string, encontroId: string, dados: {
+    requestId: string; categoria: string; descricao: string;
+  }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-legitimas`,
     { method: "POST", body: JSON.stringify(dados) }),
   encerrarEncontroCombate: (cid: string, encontroId: string, requestId: string) =>
     requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
