@@ -3,7 +3,7 @@
 Target release: v1.1.4  
 Refs #522, #286
 
-> **Escopo atual da PR (#567): cálculo integral dos sete critérios observáveis e fatores de rodada automatizados.** Configuração por campanha, proposta, ajuste/rejeição/aprovação e concessão idempotente pelo ledger canônico continuam Mestre-only. O servidor deriva quantidade, HP, objetivos, momentos críticos, alvos de Controle/Suporte, resultado coletivo, dificuldade e risco a partir de ações append-only, snapshots íntegros e derrota definitiva do desafio. O navegador envia somente justificativa contextual. Efeitos sem modelo canônico continuam sem intensidade ou duração presumidas.
+> **Escopo atual da PR (#567): cálculo integral dos sete critérios observáveis e fatores de rodada automatizados.** Configuração por campanha, proposta, ajuste/rejeição/aprovação e concessão idempotente pelo ledger canônico continuam Mestre-only. O servidor deriva quantidade, HP, objetivos, momentos críticos, alvos de Controle/Suporte, resultado coletivo, dificuldade e risco a partir de ações append-only, snapshots íntegros e derrota definitiva do desafio. O navegador envia apenas IDs estáveis de objetivo/marco e justificativa contextual; as métricas permanecem server-owned. Efeitos sem modelo canônico continuam sem intensidade ou duração presumidas.
 
 ## Objetivo
 Calcular uma recompensa sugerida pelo sistema para desafios Boss/MVP/DEUS, mas só conceder XP após confirmação explícita do Mestre, usando a progressão e o ledger atuais.
@@ -275,9 +275,10 @@ O total é arredondado segundo a regra configurada. O rateio entre personagens u
 
 ## Avanço e conclusão de objetivos confirmados pelo Mestre — PR #567
 
-- Na decisão de um teste D10 vinculado ao encontro e classificado como `objetivo`, o Mestre pode registrar `avanco` ou `conclusao`, sempre acompanhado de justificativa.
-- O servidor aceita essa declaração apenas com resultado D10 `acerto` ou `acerto_critico`, preserva-a no evento append-only do encontro e rejeita categoria divergente, falha ou justificativa ausente.
-- A avaliação XP apresenta contagens separadas de avanços e objetivos concluídos por personagem e rodada. Esses eventos alimentam o critério `objetivos` automaticamente, com normalização relativa ao maior total do encontro. Cada evento de avanço ou conclusão validado conta como uma unidade. Da mesma forma, eventos com `momentoCriticoConfirmado` e justificativa alimentam o critério `momentoCritico`; cada marcação válida conta como uma unidade. Nenhuma das contagens presume magnitude, complexidade ou gravidade, nem multiplica eventos por coeficientes arbitrários.
+- Na decisão de um teste D10 vinculado ao encontro e classificado como `objetivo`, o Mestre pode registrar `avanco` ou `conclusao`, sempre acompanhado de justificativa, ID estável do objetivo e ID único do marco (minúsculas, números, ponto, hífen, dois-pontos ou sublinhado; até 80 caracteres).
+- O servidor aceita essa declaração apenas com resultado D10 `acerto` ou `acerto_critico`, preserva os IDs no evento append-only e rejeita categoria divergente, falha, justificativa ausente ou identificadores parciais/malformados.
+- O mesmo par objetivo/marco só pode ser registrado uma vez por encontro, mesmo depois que a ação sai do JSON pendente e passa ao ledger normalizado. Após a conclusão de um objetivo, novos avanços ou conclusões desse objetivo são recusados. A validação ocorre dentro da transação que efetiva a decisão D10.
+- A avaliação XP apresenta contagens separadas de avanços e objetivos concluídos por personagem e rodada. Eventos com IDs estáveis alimentam o critério `objetivos` sem duplicar marcos; eventos históricos sem IDs continuam legíveis para compatibilidade. Da mesma forma, eventos com `momentoCriticoConfirmado` e justificativa alimentam o critério `momentoCritico`; cada marcação válida conta como uma unidade. Nenhuma das contagens presume magnitude, complexidade ou gravidade, nem multiplica eventos por coeficientes arbitrários.
 
 
 ## Plano de conclusão — atualização 2026-12-22

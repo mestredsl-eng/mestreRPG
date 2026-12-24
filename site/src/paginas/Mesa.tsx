@@ -1650,14 +1650,25 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                           </label>
                         )}
                         {ehMestreAtual && !!t.encontroId && t.acaoCategoria === "objetivo" && (
-                          <label style={{ minWidth: 190 }}>
-                            Resultado do objetivo
-                            <select id={`resultado-objetivo-${t.id}`} defaultValue="">
-                              <option value="">Somente ação/rolagem</option>
-                              <option value="avanco">Avanço confirmado</option>
-                              <option value="conclusao">Objetivo concluído</option>
-                            </select>
-                          </label>
+                          <>
+                            <label style={{ minWidth: 190 }}>
+                              Resultado do objetivo
+                              <select id={`resultado-objetivo-${t.id}`} defaultValue="">
+                                <option value="">Somente ação/rolagem</option>
+                                <option value="avanco">Avanço confirmado</option>
+                                <option value="conclusao">Objetivo concluído</option>
+                              </select>
+                            </label>
+                            <label style={{ minWidth: 190 }}>
+                              ID estável do objetivo
+                              <input id={`objetivo-id-${t.id}`} placeholder="ex.: reator-central" maxLength={80} autoComplete="off" />
+                            </label>
+                            <label style={{ minWidth: 190 }}>
+                              ID único deste marco
+                              <input id={`marco-id-${t.id}`} placeholder="ex.: abrir-acesso" maxLength={80} autoComplete="off" />
+                            </label>
+                            <span className="meta">Reutilize o mesmo ID para o objetivo e use um marco diferente em cada avanço. O servidor bloqueia marcos repetidos e ações após a conclusão.</span>
+                          </>
                         )}
                         {ehMestreAtual && (
                           <>
@@ -1678,9 +1689,21 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                 : [];
                               const seletorObjetivo = document.getElementById(`resultado-objetivo-${t.id}`) as HTMLSelectElement | null;
                               const resultadoObjetivo = seletorObjetivo?.value as "" | "avanco" | "conclusao" | undefined;
+                              const objetivoId = ((document.getElementById(`objetivo-id-${t.id}`) as HTMLInputElement | null)?.value ?? "").trim();
+                              const marcoId = ((document.getElementById(`marco-id-${t.id}`) as HTMLInputElement | null)?.value ?? "").trim();
+                              const idsObjetivoValidos = /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(objetivoId)
+                                && /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(marcoId);
                               const momentoCriticoConfirmado = (document.getElementById(`momento-critico-${t.id}`) as HTMLInputElement | null)?.checked === true;
                               if (alvosEfeitoConfirmado.length > 20) {
                                 reportarErro("É possível confirmar no máximo 20 alvos por ação.");
+                                return;
+                              }
+                              if (resultadoObjetivo && !idsObjetivoValidos) {
+                                reportarErro("Informe o ID estável do objetivo e o ID único do marco. Use minúsculas, números, ponto, hífen, dois-pontos ou sublinhado (até 80 caracteres).");
+                                return;
+                              }
+                              if (!resultadoObjetivo && (objetivoId || marcoId)) {
+                                reportarErro("Selecione avanço ou conclusão antes de preencher os IDs do objetivo.");
                                 return;
                               }
                               if ((alvosEfeitoConfirmado.length > 0 || resultadoObjetivo || momentoCriticoConfirmado) && !nota?.trim()) {
@@ -1690,11 +1713,18 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
                                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
-                                ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
+                                ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
-                              }, (r: { ok?: boolean; codigo?: string; retryAfterMs?: number }) => {
+                              }, (r: { ok?: boolean; erro?: string; codigo?: string; retryAfterMs?: number }) => {
                                 const espera = retryAfterDoAck(r);
-                                if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); }
+                                if (espera !== null) { const msg = avisoRateLimit(espera); if (msg) reportarErro(msg); return; }
+                                if (r?.ok === false) {
+                                  const mensagens: Record<string, string> = {
+                                    marco_objetivo_ja_registrado: "Este marco já foi registrado neste encontro. Use outro marco ou revise o registro anterior.",
+                                    objetivo_ja_concluido: "Este objetivo já foi concluído; não é possível registrar novos avanços.",
+                                  };
+                                  reportarErro((r.codigo && mensagens[r.codigo]) || r.erro || "Não foi possível registrar a decisão do teste.");
+                                }
                               });
                             }}>Confirmar</button>
                           </>

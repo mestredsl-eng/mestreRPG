@@ -106,6 +106,12 @@ export interface ResultadoContribuicaoCombate {
 }
 
 type Objeto = Record<string, unknown>;
+
+/** IDs estáveis de objetivo/marco: lowercase para deduplicação reproduzível. */
+export function identificadorObjetivoXpValido(value: unknown): value is string {
+  return typeof value === "string" && /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(value);
+}
+
 const objeto = (v: unknown): Objeto | null =>
   v && typeof v === "object" && !Array.isArray(v) ? v as Objeto : null;
 const texto = (v: unknown): string | null => typeof v === "string" && v.length ? v : null;
@@ -561,6 +567,10 @@ export function resumirContribuicaoCombate(
   const acoesBrutas = Array.isArray(acoesEntrada) ? acoesEntrada : [];
   const acoesLidas = Array.isArray(acoesEntrada) ? acoesBrutas.length : acoesEntrada == null ? 0 : 1;
   const acoesPorId = new Map<string, string>();
+  // Uma chave de marco só pode contribuir uma vez no encontro; após conclusão,
+  // nenhum outro avanço/conclusão do mesmo objetivo volta a pontuar.
+  const marcosObjetivoRegistrados = new Set<string>();
+  const objetivosConcluidos = new Set<string>();
   let acoesContadas = 0;
   let acoesDuplicadas = 0;
   let acoesInvalidas = Array.isArray(acoesEntrada) || acoesEntrada == null ? 0 : 1;
@@ -577,17 +587,24 @@ export function resumirContribuicaoCombate(
     const categoriaAcao = texto(acao?.categoria);
     const outcomeAcao = texto(acao?.outcomeMestre) ?? texto(acao?.faixa);
     const resultadoObjetivo = texto(acao?.resultadoObjetivo);
+    const objetivoId = acao?.objetivoId;
+    const marcoId = acao?.marcoId;
+    const idsObjetivoAusentes = objetivoId === undefined && marcoId === undefined;
+    const idsObjetivoValidos = identificadorObjetivoXpValido(objetivoId)
+      && identificadorObjetivoXpValido(marcoId);
     const momentoCriticoValido = acao?.momentoCriticoConfirmado === undefined
       || acao.momentoCriticoConfirmado === false
       || (acao.momentoCriticoConfirmado === true
         && !!texto(acao?.justificativaMestre)
         && (tipo === "teste" || tipo === "acao_livre"));
     const resultadoObjetivoValido = acao?.resultadoObjetivo === undefined
-      || (["avanco", "conclusao"].includes(resultadoObjetivo ?? "")
+      ? idsObjetivoAusentes
+      : (["avanco", "conclusao"].includes(resultadoObjetivo ?? "")
         && categoriaAcao === "objetivo"
         && !!texto(acao?.justificativaMestre)
         && tipo === "teste"
-        && ["acerto", "acerto_critico"].includes(outcomeAcao ?? ""));
+        && ["acerto", "acerto_critico"].includes(outcomeAcao ?? "")
+        && (idsObjetivoAusentes || idsObjetivoValidos));
     const categoriaAcaoLivreValida = typeof acao?.categoria === "string"
       && ["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social",
         "exploracao", "combate", "cura", "controle", "suporte", "objetivo", "interacao", "outro"]
@@ -676,6 +693,19 @@ export function resumirContribuicaoCombate(
       continue;
     }
     acoesPorId.set(requestId, hash);
+
+    if (resultadoObjetivo && idsObjetivoValidos) {
+      const idObjetivoValido = objetivoId as string;
+      const idMarcoValido = marcoId as string;
+      const chaveMarco = JSON.stringify([idObjetivoValido, idMarcoValido]);
+      if (marcosObjetivoRegistrados.has(chaveMarco)
+        || objetivosConcluidos.has(idObjetivoValido)) {
+        acoesInvalidas++;
+        continue;
+      }
+      marcosObjetivoRegistrados.add(chaveMarco);
+      if (resultadoObjetivo === "conclusao") objetivosConcluidos.add(idObjetivoValido);
+    }
 
     if (tipo === "acao_livre" && acao?.impactoTaticoConfirmado !== true) {
       // Eventos legados sem confirmação explícita permanecem no histórico,
