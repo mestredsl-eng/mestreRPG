@@ -181,6 +181,75 @@ function FormularioAcaoLivreEncontro({
   );
 }
 
+
+function FormularioAcaoLegitimaEncontro({
+  campaignId,
+  encontro,
+  atorId,
+  aoAtualizado,
+  aoErro,
+}: {
+  campaignId: string;
+  encontro: EncontroCombateMesa;
+  atorId: string;
+  aoAtualizado: (encontro: EncontroCombateMesa) => void;
+  aoErro: (mensagem: string) => void;
+}) {
+  const [categoria, setCategoria] = useState("interacao");
+  const [descricao, setDescricao] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const economia = encontro.data?.economia;
+  const acaoJaUsada = economia?.rodada === encontro.rodada
+    && economia.porAtor[atorId]?.acao === true;
+  const atorAtual = encontro.participantes.find((p) => p.atorId === atorId);
+
+  const registrar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (salvando || acaoJaUsada) return;
+    if (descricao.trim().length < 3) {
+      aoErro("Descreva a tentativa legítima (mínimo de 3 caracteres).");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const resposta = await api.registrarAcaoLegitimaCombate(campaignId, encontro.id, {
+        requestId: crypto.randomUUID(),
+        categoria,
+        descricao: descricao.trim(),
+      });
+      aoAtualizado(resposta.encontro);
+      setDescricao("");
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível registrar a ação principal.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <form className="formulario lista-meta" onSubmit={(e) => void registrar(e)}
+      style={{ borderTop: "1px solid var(--borda, #8885)", marginTop: 8, paddingTop: 8 }}>
+      <strong>Ação principal sem efeito — rodada {encontro.rodada}</strong>
+      <p className="meta">
+        {atorAtual?.nome ?? "Ator da vez"} · Use apenas para uma tentativa não-D10 permitida pelas regras que consumiu a ação principal, mas falhou ou não produziu efeito. Conta somente em Quantidade e consome a ação desta rodada. Ataques, testes D10 e movimentos devem usar seus registros próprios.
+      </p>
+      <label>Categoria
+        <select value={categoria} onChange={(e) => setCategoria(e.target.value)} required>
+          {CATEGORIAS_ACAO.map((item) => <option key={item.valor} value={item.valor}>{item.rotulo}</option>)}
+        </select>
+      </label>
+      <label>Descrição / adjudicação do Mestre
+        <textarea value={descricao} maxLength={500} rows={2}
+          onChange={(e) => setDescricao(e.target.value)}
+          placeholder="Ex.: tentou abrir a porta trancada, mas a fechadura não cedeu." required />
+      </label>
+      <button type="submit" disabled={salvando || acaoJaUsada || descricao.trim().length < 3}>
+        {salvando ? "Registrando…" : acaoJaUsada ? "Ação principal já consumida nesta rodada" : "Registrar tentativa sem efeito"}
+      </button>
+    </form>
+  );
+}
+
 function PainelEncontrosCombate({
   campaignId,
   personagens,
