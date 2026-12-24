@@ -22,8 +22,10 @@ export interface MetricaContribuicao {
   ataquesBemSucedidos: number;
   /** Testes de ação TEST-1 vinculados explicitamente ao encontro. */
   testesAcao: number;
-  /** Ações táticas livres registradas e confirmadas pelo Mestre. */
+  /** Ações livres legítimas registradas pelo Mestre, com ou sem efeito. */
   acoesLivres: number;
+  /** Subconjunto de ações livres sem impacto tático confirmado; conta só quantidade. */
+  acoesLivresSemImpacto: number;
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
@@ -67,6 +69,7 @@ export interface MetricaContribuicaoRodada {
   testesAcao: number;
   testesAcaoBemSucedidos: number;
   acoesLivres: number;
+  acoesLivresSemImpacto: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
   poderesPorKey: Record<string, number>;
@@ -157,6 +160,7 @@ function adicionarMapa(
     testesAcao: 0,
     testesAcaoBemSucedidos: 0,
     acoesLivres: 0,
+    acoesLivresSemImpacto: 0,
     acoesPorCategoria: {},
     poderesUsados: 0,
     poderesPorKey: {},
@@ -266,7 +270,7 @@ export function resumirContribuicaoCombate(
     if (!atual) {
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesLivresSemImpacto: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
         objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
@@ -707,9 +711,9 @@ export function resumirContribuicaoCombate(
       if (resultadoObjetivo === "conclusao") objetivosConcluidos.add(idObjetivoValido);
     }
 
-    if (tipo === "acao_livre" && acao?.impactoTaticoConfirmado !== true) {
-      // Eventos legados sem confirmação explícita permanecem no histórico,
-      // mas não pontuam: o registro antigo não prova impacto tático real.
+    if (tipo === "acao_livre" && typeof acao?.impactoTaticoConfirmado !== "boolean") {
+      // Eventos antigos sem decisão explícita sobre impacto permanecem no
+      // histórico, mas não provam sequer se a tentativa foi adjudicada.
       continue;
     }
 
@@ -729,8 +733,11 @@ export function resumirContribuicaoCombate(
       const categoria = acao?.categoria as string;
       const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
       const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
+      const semImpacto = acao?.impactoTaticoConfirmado === false;
       if (!Number.isSafeInteger(metrica.acoesLivres + 1)
         || !Number.isSafeInteger(resumoRodada.acoesLivres + 1)
+        || !Number.isSafeInteger(metrica.acoesLivresSemImpacto + (semImpacto ? 1 : 0))
+        || !Number.isSafeInteger(resumoRodada.acoesLivresSemImpacto + (semImpacto ? 1 : 0))
         || !Number.isSafeInteger(metrica.objetivosAvancados + (resultadoObjetivo === "avanco" ? 1 : 0))
         || !Number.isSafeInteger(metrica.objetivosConcluidos + (resultadoObjetivo === "conclusao" ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.objetivosAvancados + (resultadoObjetivo === "avanco" ? 1 : 0))
@@ -744,6 +751,10 @@ export function resumirContribuicaoCombate(
       }
       metrica.acoesLivres++;
       resumoRodada.acoesLivres++;
+      if (semImpacto) {
+        metrica.acoesLivresSemImpacto++;
+        resumoRodada.acoesLivresSemImpacto++;
+      }
       if (resultadoObjetivo === "avanco") { metrica.objetivosAvancados++; resumoRodada.objetivosAvancados++; }
       if (resultadoObjetivo === "conclusao") { metrica.objetivosConcluidos++; resumoRodada.objetivosConcluidos++; }
       if (acao?.momentoCriticoConfirmado === true) { metrica.momentosCriticosConfirmados++; resumoRodada.momentosCriticosConfirmados++; }
