@@ -668,6 +668,8 @@ try {
       t("jogador vincula ação TEST-1 ao encontro", pedido?.ok === true && typeof pedido.id === "string",
         JSON.stringify(pedido).slice(0, 180));
       if (pedido?.ok === true && typeof pedido.id === "string") {
+        // O ID externo identifica o pedido; o ledger de ações usa a chave canônica do encontro.
+        const requestIdAcaoPersistidaPersistida = `teste:${encontroId}:${pedido.id}`;
         await sono(700);
         const rolagem = await emitir(sockM, "mesa:teste:rolar", {
           testId: pedido.id,
@@ -702,7 +704,7 @@ try {
               linhaAcao = linhasAcoes.find((linha) => {
                 try {
                   const payload = JSON.parse(linha.payload);
-                  return payload?.testId === pedido.id || linha.request_id === requestIdAcao;
+                  return payload?.testId === pedido.id || linha.request_id === requestIdAcaoPersistida;
                 } catch { return false; }
               });
               acaoPersistida = linhaAcao ? JSON.parse(linhaAcao.payload) : null;
@@ -712,9 +714,9 @@ try {
               : null;
             t("decisão D10 gravada append-only com sequência/requestId/hash", !!linhaAcao
               && Number.isSafeInteger(linhaAcao.sequence)
-              && linhaAcao.request_id === requestIdAcao
+              && linhaAcao.request_id === requestIdAcaoPersistida
               && linhaAcao.payload_hash === hashAcao
-              && acaoPersistida?.requestId === requestIdAcao
+              && acaoPersistida?.requestId === requestIdAcaoPersistida
               && acaoPersistida?.testId === pedido.id,
               JSON.stringify(linhaAcao ?? null).slice(0, 220));
             t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
@@ -729,7 +731,7 @@ try {
             const acoesDetalheD10 = leituraEncontroD10.json?.encontro?.data?.acoes;
             t("detalhe do encontro hidrata decisões D10 append-only para o Mestre",
               leituraEncontroD10.status === 200 && Array.isArray(acoesDetalheD10)
-                && acoesDetalheD10.some((item) => item?.requestId === requestIdAcao),
+                && acoesDetalheD10.some((item) => item?.requestId === requestIdAcaoPersistida),
               JSON.stringify(acoesDetalheD10).slice(-220));
             const leituraListaD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros`,
@@ -738,7 +740,7 @@ try {
               ?.find((item) => item.id === encontroId)?.data?.acoes;
             t("lista de encontros hidrata decisões D10 em lote",
               leituraListaD10.status === 200 && Array.isArray(acoesListaD10)
-                && acoesListaD10.some((item) => item?.requestId === requestIdAcao),
+                && acoesListaD10.some((item) => item?.requestId === requestIdAcaoPersistida),
               JSON.stringify(acoesListaD10).slice(-220));
 
             const evidenciaXp = await req(BASE, "GET",
@@ -754,7 +756,7 @@ try {
             const dbAdulterar = abrirDb(BANCO);
             try {
               dbAdulterar.prepare("update combat_encounter_actions set payload_hash='hash-forjado' where encounter_id=? and request_id=?")
-                .run(encontroId, requestIdAcao);
+                .run(encontroId, requestIdAcaoPersistida);
             } finally { dbAdulterar.close(); }
             const evidenciaAdulterada = await req(BASE, "GET",
               `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
