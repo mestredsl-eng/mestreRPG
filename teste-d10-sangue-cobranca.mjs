@@ -668,6 +668,8 @@ try {
       t("jogador vincula ação TEST-1 ao encontro", pedido?.ok === true && typeof pedido.id === "string",
         JSON.stringify(pedido).slice(0, 180));
       if (pedido?.ok === true && typeof pedido.id === "string") {
+        // O ID externo identifica o pedido; o ledger de ações usa a chave canônica do encontro.
+        const requestIdAcaoPersistidaPersistida = `teste:${encontroId}:${pedido.id}`;
         await sono(700);
         const rolagem = await emitir(sockM, "mesa:teste:rolar", {
           testId: pedido.id,
@@ -702,7 +704,7 @@ try {
               linhaAcao = linhasAcoes.find((linha) => {
                 try {
                   const payload = JSON.parse(linha.payload);
-                  return payload?.testId === pedido.id || linha.request_id === requestIdAcao;
+                  return payload?.testId === pedido.id || linha.request_id === requestIdAcaoPersistida;
                 } catch { return false; }
               });
               acaoPersistida = linhaAcao ? JSON.parse(linhaAcao.payload) : null;
