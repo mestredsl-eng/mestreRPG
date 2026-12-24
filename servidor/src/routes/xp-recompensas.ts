@@ -524,7 +524,8 @@ function participantesComEvidencia(
       || metrica.danoAbsorvido > 0
       || metrica.movimentos > 0
       || metrica.testesAcao > 0
-      || metrica.acoesLivres > 0;
+      || metrica.acoesLivres > 0
+      || metrica.acoesLegitimas > 0;
     if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
@@ -783,7 +784,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
       acoesLivres: item.metrica.acoesLivres,
-      acoesLivresSemImpacto: item.metrica.acoesLivresSemImpacto,
+      acoesLegitimas: item.metrica.acoesLegitimas,
       acoesPorCategoria: item.metrica.acoesPorCategoria,
       sucessosPorCategoria: sucessosPorCategoriaXp(acoes, {
         characterId: item.metrica.characterId,
@@ -799,7 +800,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       municaoConsumida: item.metrica.municaoConsumida,
       municoesPorTipo: item.metrica.municoesPorTipo,
       evidenciaContribuicaoMinima: {
-        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao + item.metrica.acoesLivres,
+        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao
+          + item.metrica.acoesLivres + item.metrica.acoesLegitimas,
         reacao: item.metrica.defesasTentadas,
         movimento: item.metrica.movimentos,
         sangueConsumido: item.metrica.sangueGasto,
@@ -864,7 +866,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       const rodada = i + 1;
       const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesLivres: 0, acoesLivresSemImpacto: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesLegitimas: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
         objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
