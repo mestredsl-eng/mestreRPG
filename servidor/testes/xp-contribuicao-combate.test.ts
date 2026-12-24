@@ -733,6 +733,39 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.metricasPorRodada.find((r) => r.rodada === 2)?.testesAcaoBemSucedidos, 0);
   });
 
+  it("conta tentativa D10 legítima que falha sem criar impacto tático", () => {
+    const acao = {
+      requestId: "teste:encontro-1:interacao-sem-efeito",
+      hash: "hash-interacao-sem-efeito",
+      atorId: "membership-j1",
+      characterId: "char-j1",
+      tipo: "teste",
+      testId: "interacao-sem-efeito",
+      categoria: "interacao",
+      estado: "decidida",
+      faixa: "acerto",
+      outcomeMestre: "erro",
+      sangueGasto: 0,
+      rodada: 1,
+      em: "2026-12-14T12:09:45.000Z",
+    };
+    const resumo = resumirContribuicaoCombate(participantes, [], [acao], contextoEncontroXp);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesContadas, 1, "a tentativa consumiu uma oportunidade legítima");
+    assert.equal(jogador?.testesAcao, 1);
+    assert.equal(jogador?.testesAcaoBemSucedidos, 0, "a decisão final de falha prevalece sobre a faixa sugerida");
+    assert.deepEqual(calcularIndicadoresAutomaticosXp(jogador!), {
+      quantidade: 1,
+      impactoTatico: 0,
+      objetivos: 0,
+      momentoCritico: 0,
+      controle: 0,
+      suporte: 0,
+      resultadoColetivo: 0,
+    }, "a tentativa sem efeito recebe contribuição por quantidade, sem inventar impacto");
+  });
+
   it("rejeita cura registrada sem alvo e sem decisão final de sucesso", () => {
     const acao = {
       requestId: "teste:encontro-1:teste-cura-sem-alvo",
