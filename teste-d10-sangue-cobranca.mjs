@@ -668,6 +668,9 @@ try {
       t("jogador vincula ação TEST-1 ao encontro", pedido?.ok === true && typeof pedido.id === "string",
         JSON.stringify(pedido).slice(0, 180));
       if (pedido?.ok === true && typeof pedido.id === "string") {
+        // TEST-1 usa o ID interno canônico do encontro para o evento XP;
+        // o requestId do cliente identifica apenas a solicitação do teste.
+        const requestIdAcaoPersistida = `teste:${encontroId}:${pedido.id}`;
         await sono(700);
         const rolagem = await emitir(sockM, "mesa:teste:rolar", {
           testId: pedido.id,
@@ -698,7 +701,7 @@ try {
               acoesJsonRestantes = Array.isArray(data.acoes) ? data.acoes : [];
               linhaAcao = dbAcao.prepare(
                 "select sequence, request_id, payload_hash, payload from combat_encounter_actions where encounter_id=? and request_id=?",
-              ).get(encontroId, requestIdAcao);
+              ).get(encontroId, requestIdAcaoPersistida);
               acaoPersistida = linhaAcao ? JSON.parse(linhaAcao.payload) : null;
             } finally { dbAcao.close(); }
             const hashAcao = acaoPersistida
@@ -706,9 +709,9 @@ try {
               : null;
             t("decisão D10 gravada append-only com sequência/requestId/hash", !!linhaAcao
               && linhaAcao.sequence === 0
-              && linhaAcao.request_id === requestIdAcao
+              && linhaAcao.request_id === requestIdAcaoPersistida
               && linhaAcao.payload_hash === hashAcao
-              && acaoPersistida?.requestId === requestIdAcao,
+              && acaoPersistida?.requestId === requestIdAcaoPersistida,
               JSON.stringify(linhaAcao ?? null).slice(0, 220));
             t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
             t("evento do encontro preserva a chave canônica do Poder", acaoPersistida?.poderKey === "poder_fogo",
@@ -722,7 +725,7 @@ try {
             const acoesDetalheD10 = leituraEncontroD10.json?.encontro?.data?.acoes;
             t("detalhe do encontro hidrata decisões D10 append-only para o Mestre",
               leituraEncontroD10.status === 200 && Array.isArray(acoesDetalheD10)
-                && acoesDetalheD10.some((item) => item?.requestId === requestIdAcao),
+                && acoesDetalheD10.some((item) => item?.requestId === requestIdAcaoPersistida),
               JSON.stringify(acoesDetalheD10 ?? null).slice(-220));
             const leituraListaD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros`,
@@ -731,7 +734,7 @@ try {
               ?.find((item) => item.id === encontroId)?.data?.acoes;
             t("lista de encontros hidrata decisões D10 em lote",
               leituraListaD10.status === 200 && Array.isArray(acoesListaD10)
-                && acoesListaD10.some((item) => item?.requestId === requestIdAcao),
+                && acoesListaD10.some((item) => item?.requestId === requestIdAcaoPersistida),
               JSON.stringify(acoesListaD10 ?? null).slice(-220));
 
             const evidenciaXp = await req(BASE, "GET",
@@ -747,7 +750,7 @@ try {
             const dbAdulterar = abrirDb(BANCO);
             try {
               dbAdulterar.prepare("update combat_encounter_actions set payload_hash='hash-forjado' where encounter_id=? and request_id=?")
-                .run(encontroId, requestIdAcao);
+                .run(encontroId, requestIdAcaoPersistida);
             } finally { dbAdulterar.close(); }
             const evidenciaAdulterada = await req(BASE, "GET",
               `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
@@ -860,11 +863,23 @@ try {
         });
       };
 
+      const avancarRodadaObjetivo = async (etapa) => {
+        const resposta = await req(BASE, "POST",
+          `/campaigns/${c.campId}/encontros/${encontroObjetivosId}/turno`,
+          { cookie: c.cookieMestre, body: { acao: "avancar" } });
+        const rodadaAtual = resposta.json?.encontro?.rodada;
+        t(`rodada avançada antes de ${etapa}`, resposta.status === 200
+          && Number.isSafeInteger(rodadaAtual) && rodadaAtual >= 2,
+          `status=${resposta.status} rodada=${rodadaAtual ?? "?"} ${JSON.stringify(resposta.json).slice(0, 140)}`);
+        return resposta.status === 200;
+      };
+
       const primeiroMarco = await pedirAcaoObjetivo("Abrir acesso ao reator");
       const primeiroResultado = await resolverMarco(primeiroMarco, "avanco", "abrir-acesso");
       t("primeiro avanço confirmado e persistido", primeiroResultado?.ok === true,
         JSON.stringify(primeiroResultado).slice(0, 200));
 
+      await avancarRodadaObjetivo("tentativa de repetir o marco");
       const marcoRepetido = await pedirAcaoObjetivo("Tentar registrar novamente a abertura");
       const repeticao = await resolverMarco(marcoRepetido, "avanco", "abrir-acesso");
       t("marco repetido recusado com código específico",
@@ -884,11 +899,13 @@ try {
           `status=${statusTeste} eventos=${eventosGravados}`);
       }
 
+      await avancarRodadaObjetivo("conclusão do objetivo");
       const marcoConclusao = await pedirAcaoObjetivo("Desarmar o núcleo");
       const conclusao = await resolverMarco(marcoConclusao, "conclusao", "desarmar-nucleo");
       t("conclusão única do objetivo aceita", conclusao?.ok === true,
         JSON.stringify(conclusao).slice(0, 200));
 
+      await avancarRodadaObjetivo("tentativa após conclusão");
       const marcoDepoisConclusao = await pedirAcaoObjetivo("Verificar o selo após a conclusão");
       const depoisConclusao = await resolverMarco(marcoDepoisConclusao, "avanco", "verificar-selo");
       t("avanço depois de conclusão recusado",
