@@ -22,10 +22,10 @@ export interface MetricaContribuicao {
   ataquesBemSucedidos: number;
   /** Testes de ação TEST-1 vinculados explicitamente ao encontro. */
   testesAcao: number;
-  /** Ações livres legítimas registradas pelo Mestre, com ou sem efeito. */
+  /** Ações táticas gratuitas confirmadas pelo Mestre com impacto real. */
   acoesLivres: number;
-  /** Subconjunto de ações livres sem impacto tático confirmado; conta só quantidade. */
-  acoesLivresSemImpacto: number;
+  /** Ações principais legítimas adjudicadas sem efeito tático. */
+  acoesLegitimas: number;
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
@@ -69,7 +69,7 @@ export interface MetricaContribuicaoRodada {
   testesAcao: number;
   testesAcaoBemSucedidos: number;
   acoesLivres: number;
-  acoesLivresSemImpacto: number;
+  acoesLegitimas: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
   poderesPorKey: Record<string, number>;
@@ -160,7 +160,7 @@ function adicionarMapa(
     testesAcao: 0,
     testesAcaoBemSucedidos: 0,
     acoesLivres: 0,
-    acoesLivresSemImpacto: 0,
+    acoesLegitimas: 0,
     acoesPorCategoria: {},
     poderesUsados: 0,
     poderesPorKey: {},
@@ -270,7 +270,7 @@ export function resumirContribuicaoCombate(
     if (!atual) {
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesLivres: 0, acoesLivresSemImpacto: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesLegitimas: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
         objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
@@ -614,12 +614,25 @@ export function resumirContribuicaoCombate(
         "exploracao", "combate", "cura", "controle", "suporte", "objetivo", "interacao", "outro"]
         .includes(acao.categoria);
     const descricaoAcaoLivre = texto(acao?.descricao);
+    const acaoLegitimaValida = tipo === "acao_legitima"
+      && requestId?.startsWith("acao-legitima:")
+      && acao?.estado === "decidida" && categoriaAcaoLivreValida
+      && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
+      && texto(acao?.justificativaMestre) === descricaoAcaoLivre
+      && acao?.impactoTaticoConfirmado === false
+      && acao?.momentoCriticoConfirmado !== true
+      && acao?.alvosEfeitoConfirmado === undefined
+      && acao?.curaAplicada === undefined
+      && acao?.sangueGasto === undefined
+      && acao?.poderKey === undefined
+      && resultadoObjetivoValido
+      && momentoCriticoValido;
     const acaoLivreValida = tipo === "acao_livre"
       && requestId?.startsWith("acao-livre:")
       && acao?.estado === "decidida" && categoriaAcaoLivreValida
       && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
       && texto(acao?.justificativaMestre) === descricaoAcaoLivre
-      && (acao?.impactoTaticoConfirmado === undefined || typeof acao.impactoTaticoConfirmado === "boolean")
+      && acao?.impactoTaticoConfirmado === true
       && (acao?.momentoCriticoConfirmado !== true || acao.impactoTaticoConfirmado === true)
       && resultadoObjetivoValido
       && momentoCriticoValido;
@@ -648,11 +661,12 @@ export function resumirContribuicaoCombate(
 
     if (!acao || !requestId || !hash || !atorId || !characterId || !participante
       || !identidadeValida
-      || (tipo !== "movimento" && tipo !== "teste" && tipo !== "acao_livre")
+      || (tipo !== "movimento" && tipo !== "teste" && tipo !== "acao_livre" && tipo !== "acao_legitima")
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
       || !instanteNaJanelaDoEncontro(em ?? "", rodada as number, contexto)
       || (tipo === "movimento" && !requestId.startsWith("movimento:"))
       || (tipo === "acao_livre" && !acaoLivreValida)
+      || (tipo === "acao_legitima" && !acaoLegitimaValida)
       || (tipo === "teste" && (
         !requestId.startsWith("teste:") || !texto(acao?.testId)
         || acao?.estado !== "decidida"
@@ -711,12 +725,6 @@ export function resumirContribuicaoCombate(
       if (resultadoObjetivo === "conclusao") objetivosConcluidos.add(idObjetivoValido);
     }
 
-    if (tipo === "acao_livre" && typeof acao?.impactoTaticoConfirmado !== "boolean") {
-      // Eventos antigos sem decisão explícita sobre impacto permanecem no
-      // histórico, mas não provam sequer se a tentativa foi adjudicada.
-      continue;
-    }
-
     const metrica = adicionarMapa(metricas, characterId, participante, characterId);
     const rodadaValida = rodada as number;
     const resumoRodada = metricasDaRodada(rodadaValida);
@@ -729,15 +737,27 @@ export function resumirContribuicaoCombate(
       }
       metrica.movimentos++;
       resumoRodada.movimentos++;
+    } else if (tipo === "acao_legitima") {
+      const categoria = acao?.categoria as string;
+      const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
+      const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
+      if (!Number.isSafeInteger(metrica.acoesLegitimas + 1)
+        || !Number.isSafeInteger(resumoRodada.acoesLegitimas + 1)
+        || !Number.isSafeInteger(contagemCategoria + 1)
+        || !Number.isSafeInteger(contagemCategoriaRodada + 1)) {
+        acoesInvalidas++;
+        continue;
+      }
+      metrica.acoesLegitimas++;
+      resumoRodada.acoesLegitimas++;
+      metrica.acoesPorCategoria[categoria] = contagemCategoria + 1;
+      resumoRodada.acoesPorCategoria[categoria] = contagemCategoriaRodada + 1;
     } else if (tipo === "acao_livre") {
       const categoria = acao?.categoria as string;
       const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
       const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
-      const semImpacto = acao?.impactoTaticoConfirmado === false;
       if (!Number.isSafeInteger(metrica.acoesLivres + 1)
         || !Number.isSafeInteger(resumoRodada.acoesLivres + 1)
-        || !Number.isSafeInteger(metrica.acoesLivresSemImpacto + (semImpacto ? 1 : 0))
-        || !Number.isSafeInteger(resumoRodada.acoesLivresSemImpacto + (semImpacto ? 1 : 0))
         || !Number.isSafeInteger(metrica.objetivosAvancados + (resultadoObjetivo === "avanco" ? 1 : 0))
         || !Number.isSafeInteger(metrica.objetivosConcluidos + (resultadoObjetivo === "conclusao" ? 1 : 0))
         || !Number.isSafeInteger(resumoRodada.objetivosAvancados + (resultadoObjetivo === "avanco" ? 1 : 0))
@@ -751,10 +771,6 @@ export function resumirContribuicaoCombate(
       }
       metrica.acoesLivres++;
       resumoRodada.acoesLivres++;
-      if (semImpacto) {
-        metrica.acoesLivresSemImpacto++;
-        resumoRodada.acoesLivresSemImpacto++;
-      }
       if (resultadoObjetivo === "avanco") { metrica.objetivosAvancados++; resumoRodada.objetivosAvancados++; }
       if (resultadoObjetivo === "conclusao") { metrica.objetivosConcluidos++; resumoRodada.objetivosConcluidos++; }
       if (acao?.momentoCriticoConfirmado === true) { metrica.momentosCriticosConfirmados++; resumoRodada.momentosCriticosConfirmados++; }
