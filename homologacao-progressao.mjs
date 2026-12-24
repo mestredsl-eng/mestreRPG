@@ -509,6 +509,7 @@ try {
     t("aprovação pelo navegador lança exatamente a parcela ajustada no ledger",
       saldoAprovado - saldoInicial === ajustado,
       `antes=${saldoInicial} depois=${saldoAprovado} parcela=${ajustado}`);
+    await cardAprovacao.getByText(/^Concedidos .+ em /).waitFor({ state: "visible", timeout: 15000 });
     t("proposta aprovada mostra o total concedido no histórico",
       (await cardAprovacao.textContent())?.includes("Concedidos") === true
         && (await cardAprovacao.textContent())?.includes("APROVADA") === true);
