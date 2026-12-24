@@ -162,7 +162,11 @@ function FormularioAcaoLivreEncontro({
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={impactoTaticoConfirmado}
-          onChange={(e) => setImpactoTaticoConfirmado(e.target.checked)} />
+          onChange={(e) => {
+            const confirmado = e.target.checked;
+            setImpactoTaticoConfirmado(confirmado);
+            if (!confirmado) setMomentoCriticoConfirmado(false);
+          }} />
         Impacto tático real confirmado pelo Mestre (desmarcado = tentativa sem efeito, só em Quantidade)
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
