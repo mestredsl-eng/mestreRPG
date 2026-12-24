@@ -32,6 +32,10 @@ try {
     const db = abrirDb(BANCO);
     try { return db.prepare(query).all(...args); } finally { db.close(); }
   };
+  const sql1 = (query, ...args) => {
+    const db = abrirDb(BANCO);
+    try { return db.prepare(query).get(...args); } finally { db.close(); }
+  };
   const exec = (query, ...args) => {
     const db = abrirDb(BANCO);
     try { return db.prepare(query).run(...args); } finally { db.close(); }
