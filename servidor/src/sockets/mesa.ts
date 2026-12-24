@@ -30,6 +30,7 @@ import {
   FAIXAS_RESULTADO_D10, CATEGORIAS_ACAO_D10,
   type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
 } from "../lib/d10.js";
+import { identificadorObjetivoXpValido } from "../lib/xp-contribuicao-combate.js";
 import { npcFichaVisivel } from "../lib/npc-visibility.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
@@ -2403,7 +2404,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; alvosEfeitoResistido?: string[]; efeito?: { magnitude?: number; duracaoRodadas?: number }; resultadoObjetivo?: "avanco" | "conclusao"; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; alvosEfeitoResistido?: string[]; efeito?: { magnitude?: number; duracaoRodadas?: number }; resultadoObjetivo?: "avanco" | "conclusao"; objetivoId?: string; marcoId?: string; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       const outcomeDecisao = payload.outcome;
@@ -2486,6 +2487,19 @@ function socket_handlers(
       }
       const alvosEfeitoTodos = [...alvosEfeitoConfirmado, ...alvosEfeitoResistido];
       const resultadoObjetivo = payload.resultadoObjetivo;
+      const objetivoIdBruto: unknown = payload.objetivoId;
+      const marcoIdBruto: unknown = payload.marcoId;
+      if (resultadoObjetivo !== undefined
+        && (!identificadorObjetivoXpValido(objetivoIdBruto) || !identificadorObjetivoXpValido(marcoIdBruto))) {
+        cb?.({ ok: false, erro: "Informe IDs estáveis e únicos para o objetivo e o marco concluído (minúsculas, números, ponto, hífen, dois-pontos ou sublinhado; até 80 caracteres)." });
+        return;
+      }
+      if (resultadoObjetivo === undefined && (objetivoIdBruto !== undefined || marcoIdBruto !== undefined)) {
+        cb?.({ ok: false, erro: "Selecione avanço ou conclusão antes de informar os IDs do objetivo e do marco." });
+        return;
+      }
+      const objetivoId = resultadoObjetivo !== undefined ? objetivoIdBruto as string : undefined;
+      const marcoId = resultadoObjetivo !== undefined ? marcoIdBruto as string : undefined;
       const momentoCriticoBruto: unknown = payload.momentoCriticoConfirmado;
       if (momentoCriticoBruto !== undefined && typeof momentoCriticoBruto !== "boolean") {
         cb?.({ ok: false, erro: "Marcação de momento crítico inválida" });
@@ -2542,6 +2556,32 @@ function socket_handlers(
             const dadosEncontroXp = encontroXp.data && typeof encontroXp.data === "object" && !Array.isArray(encontroXp.data)
               ? encontroXp.data as Record<string, unknown> : {};
             const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
+            if (resultadoObjetivo !== undefined && objetivoId && marcoId) {
+              // O mesmo marco é único no encontro, mesmo depois de sair do JSON
+              // pendente e migrar para o ledger append-only. Um objetivo concluído
+              // também não aceita novos avanços nem uma segunda conclusão.
+              const acoesNormalizadasXp = tx.select({ payload: combatEncounterActions.payload })
+                .from(combatEncounterActions)
+                .where(eq(combatEncounterActions.encounterId, encontroXp.id))
+                .all()
+                .map((linha) => linha.payload);
+              const historicoObjetivosXp = [...acoesXp, ...acoesNormalizadasXp];
+              const registrosObjetivoXp = historicoObjetivosXp.flatMap((valor) => {
+                if (!valor || typeof valor !== "object" || Array.isArray(valor)) return [];
+                const registro = valor as Record<string, unknown>;
+                return registro.requestId === requestIdXp ? [] : [registro];
+              });
+              if (registrosObjetivoXp.some((registro) =>
+                registro.objetivoId === objetivoId
+                && registro.marcoId === marcoId
+                && (registro.resultadoObjetivo === "avanco" || registro.resultadoObjetivo === "conclusao"))) {
+                throw new Error("marco_objetivo_ja_registrado");
+              }
+              if (registrosObjetivoXp.some((registro) =>
+                registro.objetivoId === objetivoId && registro.resultadoObjetivo === "conclusao")) {
+                throw new Error("objetivo_ja_concluido");
+              }
+            }
             let acaoFinalXp: Record<string, unknown> | null = null;
             type MetadadosEfeitoXp = {
               definicao: DefinicaoEfeitoCombate;
@@ -2693,7 +2733,7 @@ function socket_handlers(
                   efeitoMagnitudeConfirmada: parametrosEfeito?.magnitude,
                   efeitoDuracaoRodadas: parametrosEfeito?.duracaoRodadas,
                 } : {}),
-                ...(resultadoObjetivo ? { resultadoObjetivo } : {}),
+                ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
                 ...(momentoCriticoBruto === true ? { momentoCriticoConfirmado: true } : {}),
               };
               return acaoFinalXp;
