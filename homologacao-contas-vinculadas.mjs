@@ -109,7 +109,7 @@ try {
   sec("A conta destinatária pode recusar um novo convite");
   await boxA.getByLabel("Username da outra conta").fill(cenario.jogadores.b.username);
   await boxA.getByRole("button", { name: "Criar convite de vínculo" }).click();
-  await pageA.getByText("Convite de vínculo criado. Envie o código à outra conta para ela aceitar.").waitFor({ timeout: 10000 });
+  await pageA.getByText("Convite de vínculo criado. Envie o código à outra conta para ela aceitar.").last().waitFor({ timeout: 10000 });
   await boxB.getByRole("button", { name: "Atualizar vínculos" }).click();
   const convitePendenteB = boxB.locator(".registro-cartao")
     .filter({ hasText: "Aguardando aceite" }).first();
