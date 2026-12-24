@@ -200,7 +200,7 @@ function FormularioAcaoLegitimaEncontro({
   const [salvando, setSalvando] = useState(false);
   const economia = encontro.data?.economia;
   const acaoJaUsada = economia?.rodada === encontro.rodada
-    && economia.porAtor[atorId]?.acao === true;
+    && economia.porAtor?.[atorId]?.acao === true;
   const atorAtual = encontro.participantes.find((p) => p.atorId === atorId);
 
   const registrar = async (evento: FormEvent) => {
