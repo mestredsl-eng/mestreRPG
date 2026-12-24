@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, encerrarServidor, limparDir, req,
+  criarCenario, ativarMundoVivo, abrirDb, encerrarServidor, limparDir, req,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-mapa-cena-ui");
@@ -1518,6 +1518,61 @@ try {
   t("imagem ausente impede renderização de rotas, lugares, personagens e pistas",
     await pageMestre.locator(".mapa-cena-svg").count() === 0
       && await pageMestre.locator(".mapa-cena-ponto").count() === 0);
+
+  // O relógio do mundo deve congelar de verdade em pausa e voltar do estado
+  // persistido na retomada, sem aceitar avanços enquanto a campanha está pausada.
+  const sessaoMundoVivo = await ativarMundoVivo(BASE, c.cookieMestre, c.campId);
+  t("cenário de homologação ativa campanha e sessão para testar o relógio",
+    typeof sessaoMundoVivo === "string" && sessaoMundoVivo.length > 0);
+  const relogioAtivo = await req(BASE, "GET", `/campaigns/${c.campId}/relogio`, {
+    cookie: c.cookieMestre,
+  });
+  t("relógio está ativo antes da pausa", relogioAtivo.status === 200
+    && relogioAtivo.json?.vivo === true);
+  const avancarAntesPausa = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: crypto.randomUUID() },
+    });
+  t("campanha ativa aceita avanço de mundo", avancarAntesPausa.status === 200
+    && avancarAntesPausa.json?.ok === true);
+
+  const pausarCampanha = await req(BASE, "PATCH", `/campaigns/${c.campId}`, {
+    cookie: c.cookieMestre, body: { status: "pausada" },
+  });
+  const relogioPausado = await req(BASE, "GET", `/campaigns/${c.campId}/relogio`, {
+    cookie: c.cookieMestre,
+  });
+  t("pausar a campanha congela o relógio persistido",
+    pausarCampanha.status === 200 && relogioPausado.status === 200
+      && relogioPausado.json?.vivo === false);
+  const avancarDurantePausa = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: crypto.randomUUID() },
+    });
+  t("campanha pausada rejeita avanço sem alterar o mundo",
+    avancarDurantePausa.status === 409
+      && avancarDurantePausa.json?.erro === "mundo_inativo");
+
+  const retomarCampanha = await req(BASE, "PATCH", `/campaigns/${c.campId}`, {
+    cookie: c.cookieMestre, body: { status: "andamento" },
+  });
+  const relogioRetomado = await req(BASE, "GET", `/campaigns/${c.campId}/relogio`, {
+    cookie: c.cookieMestre,
+  });
+  t("retomada reabre o relógio sem catch-up do período pausado",
+    retomarCampanha.status === 200 && relogioRetomado.status === 200
+      && relogioRetomado.json?.vivo === true
+      && relogioRetomado.json?.mundoAgora >= relogioPausado.json?.mundoAgora);
+  const avancarAposRetomada = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: crypto.randomUUID() },
+    });
+  t("campanha retomada aceita novo avanço do mundo",
+    avancarAposRetomada.status === 200 && avancarAposRetomada.json?.ok === true);
+
   await pageMestre.unroute(padraoImagemMapa);
   await ctxMestre.close();
 } finally {
