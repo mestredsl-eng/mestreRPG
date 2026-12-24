@@ -3,7 +3,7 @@ import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getDb } from "../db/index.js";
-import { auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
+import { accountIdentityLinks, auditLogs, campaigns, characters, combatEncounters, combatEncounterResolutions, combatEncounterActions, memberships, users, xpLotes } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { pontosSelados } from "../lib/pontos.js";
@@ -12,6 +12,7 @@ import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -188,6 +189,12 @@ interface PropostaXpPersistida {
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
     janelaEvidencia: { inicio: string; fim: string; rodadas: number };
     hashEvidenciaCombate: string;
+    /** Mapa congelado de ficha para grupo de contas consentidas na criação da proposta. */
+    identidadesAntiFarmPorFicha?: Record<string, string>;
+    hashIdentidadesAntiFarm?: string;
+    /** Hashes dos titulares históricos das memberships, para detectar transferência de membership após a proposta. */
+    titularesMembershipPorFicha?: Record<string, string>;
+    hashTitularesMembership?: string;
   };
   calculo: ResultadoCalculoXpRecompensa;
   parcelasAjustadas?: Array<{ membershipId: string; characterId: string; quantidade: number }>;
@@ -532,6 +539,61 @@ function participantesComEvidencia(
     );
     return vinculo ? [{ metrica, membershipId: vinculo.refId }] : [];
   });
+}
+
+/**
+ * Congela o grupo anti-farm de cada ficha usando somente memberships reais
+ * da campanha e arestas de conta explicitamente aceitas. Os IDs de grupo são
+ * hashes derivados do representante do componente, evitando expor IDs de
+ * conta no retrato de XP. Retorna null se faltar membership histórica.
+ */
+interface SnapshotIdentidadeAntiFarm {
+  gruposPorFicha: Record<string, string>;
+  titularesPorFicha: Record<string, string>;
+}
+
+function mapearIdentidadesAntiFarm(
+  tx: Tx,
+  campaignId: string,
+  candidatos: Array<{ membershipId: string; metrica: { characterId: string } }>,
+): SnapshotIdentidadeAntiFarm | null {
+  const membershipIds = [...new Set(candidatos.map((candidato) => candidato.membershipId))];
+  if (membershipIds.length === 0) return { gruposPorFicha: {}, titularesPorFicha: {} };
+  const linhasMembership = tx.select({
+    id: memberships.id,
+    userId: memberships.userId,
+  }).from(memberships).where(and(
+    inArray(memberships.id, membershipIds),
+    eq(memberships.campaignId, campaignId),
+  )).all();
+  if (linhasMembership.length !== membershipIds.length) return null;
+
+  const vinculosAtivos = tx.select({
+    userAId: accountIdentityLinks.userAId,
+    userBId: accountIdentityLinks.userBId,
+    status: accountIdentityLinks.status,
+  }).from(accountIdentityLinks).where(eq(accountIdentityLinks.status, "ativo")).all();
+
+  const gruposPorUsuario = resolverGruposIdentidadeContas(
+    linhasMembership.map((linha) => linha.userId),
+    vinculosAtivos,
+  );
+  const porMembership = new Map(linhasMembership.map((linha) => [linha.id, linha]));
+  const grupos: Record<string, string> = {};
+  const titulares: Record<string, string> = {};
+  for (const candidato of candidatos) {
+    const membership = porMembership.get(candidato.membershipId);
+    const grupo = membership ? gruposPorUsuario.get(membership.userId) : undefined;
+    if (!membership || !grupo) return null;
+    grupos[candidato.metrica.characterId] = hashPayload({ identidadeConta: grupo });
+    // Não armazena ID de conta em claro na proposta: só o hash estável
+    // necessário para invalidar a aprovação se a membership mudar de dono.
+    titulares[candidato.metrica.characterId] = hashPayload({ titularMembership: membership.userId });
+  }
+  return {
+    gruposPorFicha: Object.fromEntries(Object.entries(grupos).sort(([a], [b]) => a.localeCompare(b))),
+    titularesPorFicha: Object.fromEntries(Object.entries(titulares).sort(([a], [b]) => a.localeCompare(b))),
+  };
 }
 
 function sucessosPorCategoriaXp(
@@ -1034,6 +1096,20 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
 
     const candidatos = participantesComEvidencia(snapshot, metricas.participantes);
+    const snapshotIdentidadeAntiFarm = mapearIdentidadesAntiFarm(tx, campaignId, candidatos);
+    if (!snapshotIdentidadeAntiFarm
+      || Object.keys(snapshotIdentidadeAntiFarm.gruposPorFicha).length !== candidatos.length
+      || Object.keys(snapshotIdentidadeAntiFarm.titularesPorFicha).length !== candidatos.length) {
+      return {
+        erro: "Não foi possível congelar a relação membership→conta para aplicar o anti-farm com segurança.",
+        codigo: "identidade_antifarm_indisponivel",
+        status: 409,
+      } as const;
+    }
+    const identidadesAntiFarmPorFicha = snapshotIdentidadeAntiFarm.gruposPorFicha;
+    const titularesMembershipPorFicha = snapshotIdentidadeAntiFarm.titularesPorFicha;
+    const hashIdentidadesAntiFarm = hashPayload(identidadesAntiFarmPorFicha);
+    const hashTitularesMembership = hashPayload(titularesMembershipPorFicha);
     const idsEsperados = new Set(candidatos.map((p) => p.metrica.characterId));
     const idsRecebidos = new Set(dados.contribuicoes.map((p) => p.characterId));
     if (idsRecebidos.size !== dados.contribuicoes.length
@@ -1055,10 +1131,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
-      // buscarDesafioNaTx já exige morte definitiva dentro da janela deste
-      // encontro (para vampiros, destruição do caixão no mesmo instante).
       const indicadores = calcularIndicadoresAutomaticosXp({
         ...candidato.metrica,
+        // O desafio foi validado no servidor, nesta transação, como derrota definitiva.
         resultadoColetivoConfirmado: true,
       });
       indicadoresAutomaticos[entrada.characterId] = indicadores;
@@ -1071,12 +1146,9 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       contribuicoes.push({
         membershipId: candidato.membershipId,
         characterId: candidato.metrica.characterId,
+        grupoAntiFarmId: identidadesAntiFarmPorFicha[candidato.metrica.characterId],
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
-        valores: {
-          // Todos os critérios são server-owned; vitória coletiva já vem
-          // calculada em indicadores após a validação da derrota definitiva.
-          ...indicadores,
-        },
+        valores: { ...indicadores },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
     }
@@ -1121,6 +1193,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         acoesObjetivoComSucesso,
         janelaEvidencia,
         hashEvidenciaCombate,
+        identidadesAntiFarmPorFicha,
+        hashIdentidadesAntiFarm,
+        titularesMembershipPorFicha,
+        hashTitularesMembership,
         snapshotsRodada: avaliacaoXp.snapshots.map((snapshot) => ({
           rodada: snapshot.rodada,
           hash: snapshot.hash,
@@ -1142,6 +1218,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       configuracaoRevisao: estadoConfig.revisao,
       origemAvaliacao: proposta.avaliacao.origem,
       hashEvidenciaCombate,
+      hashIdentidadesAntiFarm,
+      hashTitularesMembership,
       indicadoresAutomaticos,
       acoesObjetivoComSucesso,
     }, agora);
@@ -1400,6 +1478,65 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       return { tipo: "falha", status: 409, codigo: "desafio_xp_divergente", erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
     }
 
+    const candidatosIdentidadeAtuais = participantesComEvidencia(
+      participantesDoSnapshot(encontro.participantes),
+      evidenciaCombateAtual.participantes,
+    );
+    const snapshotIdentidadeAtual = mapearIdentidadesAntiFarm(tx, campaignId, candidatosIdentidadeAtuais);
+    if (!snapshotIdentidadeAtual
+      || Object.keys(snapshotIdentidadeAtual.gruposPorFicha).length !== candidatosIdentidadeAtuais.length
+      || Object.keys(snapshotIdentidadeAtual.titularesPorFicha).length !== candidatosIdentidadeAtuais.length) {
+      return {
+        tipo: "falha", status: 409, codigo: "identidade_antifarm_indisponivel",
+        erro: "Não foi possível revalidar as contas das memberships; aprovação bloqueada.",
+      } as const;
+    }
+    const identidadesAtuais = snapshotIdentidadeAtual.gruposPorFicha;
+    const titularesAtuais = snapshotIdentidadeAtual.titularesPorFicha;
+
+    let identidadesAntiFarmPorFichaAtivas = identidadesAtuais;
+    const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
+    if (identidadesPersistidas) {
+      const idsEsperados = candidatosIdentidadeAtuais
+        .map((candidato) => candidato.metrica.characterId).sort();
+      const idsPersistidos = Object.keys(identidadesPersistidas).sort();
+      const mapaValido = idsEsperados.length === idsPersistidos.length
+        && idsEsperados.every((id, indice) => id === idsPersistidos[indice])
+        && Object.values(identidadesPersistidas).every((valor) => typeof valor === "string" && valor.length > 0);
+      const mapaCanonico = Object.fromEntries(
+        Object.entries(identidadesPersistidas).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      if (!mapaValido
+        || typeof proposta.avaliacao.hashIdentidadesAntiFarm !== "string"
+        || hashPayload(mapaCanonico) !== proposta.avaliacao.hashIdentidadesAntiFarm) {
+        return {
+          tipo: "falha", status: 409, codigo: "identidade_antifarm_divergente",
+          erro: "O retrato congelado de identidade anti-farm perdeu integridade; aprovação bloqueada.",
+        } as const;
+      }
+      const titularesPersistidos = objeto(proposta.avaliacao.titularesMembershipPorFicha);
+      const idsTitularesEsperados = candidatosIdentidadeAtuais
+        .map((candidato) => candidato.metrica.characterId).sort();
+      if (!titularesPersistidos
+        || Object.keys(titularesPersistidos).sort().join("\u0000") !== idsTitularesEsperados.join("\u0000")
+        || typeof proposta.avaliacao.hashTitularesMembership !== "string"
+        || hashPayload(Object.fromEntries(Object.entries(titularesPersistidos).sort(([a], [b]) => a.localeCompare(b))))
+          !== proposta.avaliacao.hashTitularesMembership
+        || hashPayload(Object.fromEntries(Object.entries(titularesAtuais).sort(([a], [b]) => a.localeCompare(b))))
+          !== proposta.avaliacao.hashTitularesMembership) {
+        return {
+          tipo: "falha", status: 409, codigo: "titular_membership_divergente",
+          erro: "A conta proprietária de uma membership mudou desde a proposta; gere uma nova proposta de XP.",
+        } as const;
+      }
+      identidadesAntiFarmPorFichaAtivas = mapaCanonico as Record<string, string>;
+    } else {
+      return {
+        tipo: "falha", status: 409, codigo: "identidade_antifarm_ausente",
+        erro: "A proposta não possui retrato congelado de identidade anti-farm; gere uma nova proposta antes de aprovar.",
+      } as const;
+    }
+
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
     // íntegros. Ajustes manuais de parcelas não alteram a base; fatores,
     // indicadores e cálculo persistidos adulterados não podem chegar ao ledger.
@@ -1431,10 +1568,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         } as const;
       }
 
-      const metricasAtuais = evidenciaCombateAtual.participantes;
-      const candidatosAtuais = participantesComEvidencia(
-        participantesDoSnapshot(encontro.participantes), metricasAtuais,
-      );
+      const candidatosAtuais = candidatosIdentidadeAtuais;
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
       for (const candidato of candidatosAtuais) {
@@ -1444,15 +1578,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
             erro: "A primeira participação de uma ficha não pode ser revalidada.",
           } as const;
         }
-        // O desafio é revalidado acima, novamente dentro deste encontro.
         const indicadores = calcularIndicadoresAutomaticosXp({
           ...candidato.metrica,
+          // A derrota definitiva foi revalidada acima dentro da transação.
           resultadoColetivoConfirmado: true,
         });
         indicadoresAtuais[candidato.metrica.characterId] = indicadores;
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
           characterId: candidato.metrica.characterId,
+          grupoAntiFarmId: identidadesAntiFarmPorFichaAtivas[candidato.metrica.characterId],
           primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
           valores: { ...indicadores },
         });
@@ -1502,6 +1637,14 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || new Set(parcelas.map((p) => p.characterId)).size !== parcelas.length
       || new Set(parcelas.map((p) => p.membershipId)).size !== parcelas.length) {
       return { tipo: "falha", status: 409, erro: "Rateio ajustado inválido ou com mais de uma ficha por jogador" } as const;
+    }
+    const gruposAntiFarmRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivas[parcela.characterId]);
+    if (gruposAntiFarmRateados.some((grupo) => typeof grupo !== "string" || !grupo)
+      || new Set(gruposAntiFarmRateados).size !== gruposAntiFarmRateados.length) {
+      return {
+        tipo: "falha", status: 409, codigo: "rateio_antifarm_duplicado",
+        erro: "O rateio tenta premiar mais de uma ficha de contas vinculadas; a aprovação foi bloqueada.",
+      } as const;
     }
 
     const planos: Array<{ characterId: string; membershipId: string; quantidade: number; dados: Record<string, unknown> }> = [];

@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
+      - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
       - docs/v114-exp1-celulas-secretas # base empilhada da PR #563 (N-VIVO-5)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
@@ -263,6 +265,10 @@ jobs:
         run: npx tsx --test servidor/testes/xp-contribuicao-combate.test.ts
       - name: Testes do cálculo/configuração de recompensas XP (N-XP-1)
         run: npx tsx --test servidor/testes/xp-recompensas.test.ts
+      - name: Testes unitários de identidade cross-account (N-XP-2)
+        run: npx tsx --test servidor/testes/identidade-contas.test.ts
+      - name: Homologação HTTP/SQLite de vínculos entre contas (N-XP-2)
+        run: npx tsx --test servidor/testes/account-links-http.test.ts
       - name: Simulações determinísticas de distribuição XP (N-XP-3)
         run: npx tsx --test servidor/testes/xp-recompensas-simulacao.test.ts
       - name: Homologação HTTP/SQLite do fluxo de recompensas XP (N-XP-1)
@@ -663,6 +669,7 @@ jobs:
             homologacao-patrimonio.mjs
             homologacao-patrimonio-permissoes.mjs
             homologacao-sessoes.mjs
+            homologacao-contas-vinculadas.mjs
             teste-realtime-paginas.mjs
             homologacao-pacotes-forjados.mjs
             teste-wcag-avaliador-297.mjs

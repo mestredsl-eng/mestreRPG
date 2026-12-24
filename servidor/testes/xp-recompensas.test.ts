@@ -528,3 +528,51 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     );
   });
 });
+
+
+describe("N-XP-2 — uma recompensa por grupo de contas consentidas", () => {
+  it("seleciona só a maior contribuição entre memberships de contas vinculadas", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        {
+          ...contribuicao("membership-a", "character-a", 8, "2026-12-19T10:00:00.000Z"),
+          grupoAntiFarmId: "grupo-consentido-1",
+        },
+        {
+          ...contribuicao("membership-b", "character-b", 3, "2026-12-19T10:01:00.000Z"),
+          grupoAntiFarmId: "grupo-consentido-1",
+        },
+        {
+          ...contribuicao("membership-c", "character-c", 5, "2026-12-19T10:02:00.000Z"),
+          grupoAntiFarmId: "grupo-consentido-2",
+        },
+      ],
+    });
+
+    assert.equal(resultado.parcelas.length, 2);
+    assert.deepEqual(
+      resultado.parcelas.map((parcela) => parcela.characterId).sort(),
+      ["character-a", "character-c"],
+    );
+    assert.equal(resultado.personagensDescartadosPorMembership.length, 1);
+    assert.equal(resultado.personagensDescartadosPorMembership[0]?.membershipId, "membership-b");
+    assert.equal(resultado.personagensDescartadosPorMembership[0]?.selecionadoCharacterId, "character-a");
+    assert.equal(resultado.parcelas.reduce((total, parcela) => total + parcela.quantidade, 0), resultado.totalXp);
+  });
+
+  it("mantém fallback por membership para contribuições antigas sem grupo anti-farm", () => {
+    const resultado = calcularRecompensaXp({
+      tier: "boss",
+      configuracao,
+      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      contribuicoes: [
+        contribuicao("membership-a", "character-a", 8, "2026-12-19T10:00:00.000Z"),
+        contribuicao("membership-b", "character-b", 3, "2026-12-19T10:01:00.000Z"),
+      ],
+    });
+    assert.equal(resultado.parcelas.length, 2);
+  });
+});

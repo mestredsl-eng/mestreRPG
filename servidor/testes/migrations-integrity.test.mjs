@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import Database from "better-sqlite3";
 import { validarPastaMigracoes } from "../scripts/validar-migrations.mjs";
 import { substituirArquivoAtomico } from "../scripts/arquivo-atomico.mjs";
 import { copiarArtefatoNovo } from "../scripts/copiar-artefato-novo.mjs";
@@ -14,6 +15,95 @@ import {
   exigirSemPublicacaoPendente,
 } from "../scripts/recuperar-publicacao-migrations.mjs";
 
+
+
+test("migration 0112 aplica em SQLite descartável, preserva FKs/checks/índices e histórico", (t) => {
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  db.pragma("foreign_keys = ON");
+  db.exec("CREATE TABLE users (id TEXT PRIMARY KEY NOT NULL);");
+  db.prepare("INSERT INTO users (id) VALUES (?)").run("user-a");
+  db.prepare("INSERT INTO users (id) VALUES (?)").run("user-b");
+  db.prepare("INSERT INTO users (id) VALUES (?)").run("user-c");
+
+  const sql = fs.readFileSync(
+    new URL("../migrations/0112_account_identity_links.sql", import.meta.url), "utf8",
+  );
+  db.exec(sql);
+
+  const colunas = db.prepare("PRAGMA table_info(account_identity_links)").all();
+  assert.ok(colunas.some((coluna) => coluna.name === "token_hash" && coluna.notnull === 1));
+  const fks = db.prepare("PRAGMA foreign_key_list(account_identity_links)").all();
+  assert.equal(fks.length, 4);
+  assert.ok(fks.every((fk) => fk.table === "users" && fk.on_delete === "CASCADE"));
+
+  const indices = db.prepare("PRAGMA index_list(account_identity_links)").all();
+  const token = indices.find((indice) => indice.name === "account_identity_links_token_idx");
+  const parAberto = indices.find((indice) => indice.name === "account_identity_links_open_pair_idx");
+  assert.equal(token?.unique, 1);
+  assert.equal(parAberto?.unique, 1);
+  assert.equal(parAberto?.partial, 1);
+  assert.ok(indices.some((indice) => indice.name === "account_identity_links_user_a_idx"));
+  assert.ok(indices.some((indice) => indice.name === "account_identity_links_user_b_idx"));
+
+  const inserir = db.prepare(`
+    INSERT INTO account_identity_links (
+      id, user_a_id, user_b_id, invited_by_user_id, recipient_user_id,
+      token_hash, status, expires_at, accepted_at, revoked_at, created_at, updated_at
+    ) VALUES (
+      @id, @userA, @userB, @invitedBy, @recipient,
+      @tokenHash, @status, @expiresAt, NULL, NULL, @createdAt, @updatedAt
+    )
+  `);
+  const linkBase = {
+    userA: "user-a", userB: "user-b", invitedBy: "user-a", recipient: "user-b",
+    status: "pendente", expiresAt: 10_000, createdAt: 1_000, updatedAt: 1_000,
+  };
+  inserir.run({ ...linkBase, id: "link-a-b", tokenHash: "token-hash-a-b" });
+  assert.throws(
+    () => inserir.run({ ...linkBase, id: "link-a-b-dup", tokenHash: "token-hash-dup" }),
+    /UNIQUE constraint failed/,
+    "somente um convite/vínculo aberto por par",
+  );
+  assert.throws(
+    () => inserir.run({
+      ...linkBase, id: "link-par-invertido", userA: "user-b", userB: "user-a",
+      invitedBy: "user-a", recipient: "user-b", tokenHash: "token-invertido",
+    }),
+    /CHECK constraint failed/,
+    "o par precisa ser ordenado e os participantes precisam corresponder",
+  );
+  assert.throws(
+    () => inserir.run({ ...linkBase, id: "link-status-invalido", status: "aceito", tokenHash: "token-status" }),
+    /CHECK constraint failed/,
+    "somente os estados documentados são aceitos",
+  );
+  assert.throws(
+    () => inserir.run({
+      ...linkBase, id: "link-fk-invalida", userB: "user-unknown",
+      recipient: "user-unknown", tokenHash: "token-fk",
+    }),
+    /FOREIGN KEY constraint failed/,
+    "ambas as contas precisam existir",
+  );
+
+  db.prepare("UPDATE account_identity_links SET status='ativo', accepted_at=2000 WHERE id='link-a-b'").run();
+  assert.throws(
+    () => inserir.run({ ...linkBase, id: "link-par-ativo", tokenHash: "token-par-ativo", status: "pendente" }),
+    /UNIQUE constraint failed/,
+    "par ativo continua único",
+  );
+  db.prepare("UPDATE account_identity_links SET status='revogado', revoked_at=3000 WHERE id='link-a-b'").run();
+  inserir.run({ ...linkBase, id: "link-a-b-novo", tokenHash: "token-hash-a-b-novo" });
+  const historico = db.prepare(
+    "SELECT id, status FROM account_identity_links WHERE user_a_id='user-a' AND user_b_id='user-b' ORDER BY created_at, id",
+  ).all();
+  assert.deepEqual(historico, [
+    { id: "link-a-b", status: "revogado" },
+    { id: "link-a-b-novo", status: "pendente" },
+  ], "revogar preserva a linha histórica e permite um novo convite");
+  assert.equal(db.pragma("foreign_key_check").length, 0);
+});
 
 test("snapshots v7 persistem defaults inteiros como números para o Drizzle 0.31.11", () => {
   for (const nome of ["0107_snapshot.json", "0108_snapshot.json"]) {
