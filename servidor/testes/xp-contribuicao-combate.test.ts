@@ -1055,7 +1055,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumoMovimento.acoesContadas, 1);
   });
 
-  it("conta ação livre somente após confirmação de impacto tático real pelo Mestre", () => {
+  it("conta ação livre com impacto confirmado e preserva os indicadores mecânicos separados", () => {
     const resumo = resumirContribuicaoCombate(participantes, [], [acaoLivreValida()], contextoEncontroXp);
     const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
     const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
@@ -1070,7 +1070,39 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(rodada?.acoesPorCategoria.combate, 1);
   });
 
-  it("rejeita ação livre sem descrição, confirmação, categoria ou prefixo", () => {
+  it("conta tentativa livre sem impacto apenas em Quantidade e preserva eventos legados não adjudicados", () => {
+    const semImpacto = resumirContribuicaoCombate(participantes, [], [
+      acaoLivreValida({
+        requestId: "acao-livre:encontro-1:tentativa-sem-efeito",
+        impactoTaticoConfirmado: false,
+      }),
+      acaoLivreValida({
+        requestId: "acao-livre:encontro-1:registro-legado",
+        impactoTaticoConfirmado: undefined,
+      }),
+    ], contextoEncontroXp);
+    const jogador = semImpacto.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = semImpacto.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(semImpacto.completa, true);
+    assert.equal(semImpacto.motivoIncompleto, null);
+    assert.equal(semImpacto.acoesContadas, 1,
+      "a tentativa explicitamente adjudicada conta, mas o registro histórico sem decisão não conta");
+    assert.equal(jogador?.acoesLivres, 1);
+    assert.equal(jogador?.acoesLivresSemImpacto, 1);
+    assert.equal(jogador?.acoesPorCategoria.combate, 1);
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(jogador?.danoAbsorvido, 0);
+    assert.equal(jogador?.curaAplicada, 0);
+    assert.equal(jogador?.momentosCriticosConfirmados, 0);
+    assert.equal(rodada?.acoesLivres, 1);
+    assert.equal(rodada?.acoesLivresSemImpacto, 1);
+    assert.deepEqual(calcularIndicadoresAutomaticosXp(jogador!), {
+      quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+      controle: 0, suporte: 0, resultadoColetivo: 0,
+    });
+  });
+
+  it("rejeita ação livre sem descrição, confirmação explícita, categoria ou prefixo", () => {
     const resumo = resumirContribuicaoCombate(participantes, [], [
       acaoLivreValida({ descricao: "" }),
       acaoLivreValida({ justificativaMestre: undefined }),
@@ -1083,17 +1115,14 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.acoesInvalidas, 5);
     assert.equal(resumo.acoesContadas, 0);
 
-    const semImpacto = resumirContribuicaoCombate(participantes, [], [
-      acaoLivreValida({ requestId: "acao-livre:encontro-1:sem-impacto", impactoTaticoConfirmado: false }),
+    const historica = resumirContribuicaoCombate(participantes, [], [
       acaoLivreValida({ requestId: "acao-livre:encontro-1:historica", impactoTaticoConfirmado: undefined }),
     ], contextoEncontroXp);
-    const jogador = semImpacto.participantes.find((p) => p.characterId === "char-j1");
-    assert.equal(semImpacto.completa, false,
-      "sem ação com impacto confirmado, não existe evidência elegível para rateio");
-    assert.equal(semImpacto.motivoIncompleto, "nenhuma_resolucao");
-    assert.equal(semImpacto.acoesContadas, 0);
-    assert.equal(jogador?.acoesLivres ?? 0, 0,
-      "ações gratuitas sem confirmação explícita de impacto, inclusive históricas, não pontuam");
+    assert.equal(historica.completa, false,
+      "sem ação explicitamente adjudicada, o histórico antigo não comprova contribuição");
+    assert.equal(historica.motivoIncompleto, "nenhuma_resolucao");
+    assert.equal(historica.acoesContadas, 0);
+    assert.equal(historica.participantes.length, 0);
   });
 
   const acaoTesteComAlvos = (overrides: Record<string, unknown> = {}) => ({
