@@ -1397,7 +1397,7 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     // mínimas na mesma transação e podem ser consumidos sem dados táticos.
     await parar?.();
     parar = null;
-    const { enfileirarEventoCombatePublicoParaMestreIATx } = await import("../src/routes/combate.js");
+    const { enfileirarEventoCombatePublicoParaMestreIATx } = await import("../src/lib/ia-mestra-eventos.js");
     const eventoIniciativaId = db.transaction((tx) =>
       enfileirarEventoCombatePublicoParaMestreIATx(tx, {
         campaignId: CAMPAIGN, sessionId, authorId: MASTER,
