@@ -709,13 +709,13 @@ try {
               && linhaAcao.request_id === requestIdAcao
               && linhaAcao.payload_hash === hashAcao
               && acaoPersistida?.requestId === requestIdAcao,
-              JSON.stringify(linhaAcao).slice(0, 220));
+              JSON.stringify(linhaAcao ?? null).slice(0, 220));
             t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
             t("evento do encontro preserva a chave canônica do Poder", acaoPersistida?.poderKey === "poder_fogo",
-              JSON.stringify(acaoPersistida).slice(0, 220));
+              JSON.stringify(acaoPersistida ?? null).slice(0, 220));
             t("evento distingue Poder usado de Sangue gasto", acaoPersistida?.poderKey === "poder_fogo"
               && acaoPersistida?.sangueGasto === 0 && acaoPersistida?.estado === "decidida",
-              JSON.stringify(acaoPersistida).slice(0, 220));
+              JSON.stringify(acaoPersistida ?? null).slice(0, 220));
             const leituraEncontroD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros/${encontroId}`,
               { cookie: c.cookieMestre });
@@ -723,7 +723,7 @@ try {
             t("detalhe do encontro hidrata decisões D10 append-only para o Mestre",
               leituraEncontroD10.status === 200 && Array.isArray(acoesDetalheD10)
                 && acoesDetalheD10.some((item) => item?.requestId === requestIdAcao),
-              JSON.stringify(acoesDetalheD10).slice(-220));
+              JSON.stringify(acoesDetalheD10 ?? null).slice(-220));
             const leituraListaD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros`,
               { cookie: c.cookieMestre });
@@ -732,7 +732,7 @@ try {
             t("lista de encontros hidrata decisões D10 em lote",
               leituraListaD10.status === 200 && Array.isArray(acoesListaD10)
                 && acoesListaD10.some((item) => item?.requestId === requestIdAcao),
-              JSON.stringify(acoesListaD10).slice(-220));
+              JSON.stringify(acoesListaD10 ?? null).slice(-220));
 
             const evidenciaXp = await req(BASE, "GET",
               `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
