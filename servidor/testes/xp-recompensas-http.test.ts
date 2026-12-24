@@ -1606,6 +1606,18 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(resultadoAprovacao.totalXp, xpEsperado);
     assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, xpEsperado);
 
+    // A listagem Mestre deve recuperar a confirmação persistida, inclusive
+    // o total concedido, para que o painel não dependa da resposta efêmera do POST.
+    const historicoAposAprovacao = await requisicao("GET", base + "/propostas?limite=50");
+    assert.equal(historicoAposAprovacao.status, 200, await historicoAposAprovacao.clone().text());
+    const propostasHistorico = (await historicoAposAprovacao.json() as {
+      propostas: Array<{ encontroId: string; proposta: { status: string; aprovacao?: { totalXp: number } } }>;
+    }).propostas;
+    const propostaHistoricoAprovada = propostasHistorico.find((item) => item.encontroId === ENCONTRO_ID);
+    assert.equal(propostaHistoricoAprovada?.proposta.status, "aprovada");
+    assert.equal(propostaHistoricoAprovada?.proposta.aprovacao?.totalXp, xpEsperado,
+      "listagem precisa preservar no histórico o total que foi efetivamente concedido");
+
     const personagemAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
     const dadosAtualizados = personagemAtualizado?.data as Record<string, unknown>;
