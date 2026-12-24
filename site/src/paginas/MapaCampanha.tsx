@@ -244,7 +244,10 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
       const quantidadePaginas = Math.max(alvoPaginasJogadores, alvoPaginasNpcs);
 
       for (let indice = 0; indice < quantidadePaginas; indice += 1) {
-        const [pagina, paginaNpcs] = await Promise.all([
+        const paginas: [
+          Awaited<ReturnType<typeof api.listarPersonagens>> | null,
+          Awaited<ReturnType<typeof api.mapaPopulacaoMestre>> | null,
+        ] = await Promise.all([
           indice < alvoPaginasJogadores && jogadoresTemMais
             ? api.listarPersonagens(campaignId, false, {
                 tipo: "jogador",
@@ -259,6 +262,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
               })
             : Promise.resolve(null),
         ]);
+        const [pagina, paginaNpcs] = paginas;
         if (minhaGeracao !== geracaoPersonagens.current) return;
 
         if (pagina) {
