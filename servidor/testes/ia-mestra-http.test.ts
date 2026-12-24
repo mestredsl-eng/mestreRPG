@@ -1427,13 +1427,13 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     const eventoIniciativaId = db.transaction((tx) =>
       enfileirarEventoCombatePublicoParaMestreIATx(tx, {
         campaignId: CAMPAIGN, sessionId, authorId: MASTER,
-        conteudo: "EVENTO_PUBLICO_COMBATE: ordem de iniciativa definida: Ariadne → Helena.",
+        evento: "iniciativa_definida",
       }),
     );
     const eventoTurnoId = db.transaction((tx) =>
       enfileirarEventoCombatePublicoParaMestreIATx(tx, {
         campaignId: CAMPAIGN, sessionId, authorId: MASTER,
-        conteudo: "EVENTO_PUBLICO_COMBATE: rodada 2; participante da vez: Ariadne.",
+        evento: "turno_atualizado",
       }),
     );
     assert.ok(eventoIniciativaId);
@@ -1443,7 +1443,14 @@ test("consumidor real executa geração, persiste a decisão e publica somente a
     assert.equal(eventosCombate.length, 1);
     assert.equal(eventosCombate[0]?.kind, "rolagem");
     assert.equal(eventosCombate[0]?.visibility, "publica");
-    assert.equal(eventosCombate[0]?.content.includes("SEGREDO_CAMPANHA_MESTRE"), false);
+    assert.equal(eventosCombate[0]?.content, "EVENTO_PUBLICO_COMBATE: iniciativa definida.");
+    for (const dadoPrivado of ["Ariadne", "Helena", "ordem", "player:", "npc:", "pool"]) {
+      assert.equal(eventosCombate[0]?.content.includes(dadoPrivado), false);
+    }
+    const mensagensTurno = await db.select().from(schema.chatMessages)
+      .where(eq(schema.chatMessages.id, eventoTurnoId!));
+    assert.equal(mensagensTurno.length, 1);
+    assert.equal(mensagensTurno[0]?.content, "EVENTO_PUBLICO_COMBATE: turno atualizado.");
     const jobsCombate = await db.select().from(schema.iaMestreTurnJobs)
       .where(eq(schema.iaMestreTurnJobs.sourceMessageId, eventoTurnoId!));
     assert.equal(jobsCombate.length, 1);
