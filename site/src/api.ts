@@ -733,6 +733,8 @@ export const api = {
     requisicao<RegrasCampanha>(`/campaigns/${cid}/regras`),
   obterConfigRegras: (cid: string) =>
     requisicao<{ config: ConfigRegrasLeitura }>(`/campaigns/${cid}/regras/config`),
+  listarEfeitosCombate: (cid: string) =>
+    requisicao<{ elementos: ElementoRegra[] }>(`/campaigns/${cid}/regras/efeitos-combate`),
   listarAcervoCampanha: (cid: string) =>
     requisicao<{ livros: LivroAcervoCampanha[] }>("/campaigns/" + cid + "/regras/acervo"),
   aplicarLivroAcervo: (cid: string, bookId: string, decisoes: Record<string, DecisaoAcervo>, estadoToken: string) =>
