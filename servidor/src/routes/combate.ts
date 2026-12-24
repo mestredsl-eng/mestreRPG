@@ -130,9 +130,14 @@ const acaoLivreSchema = z.object({
   descricao: z.string().trim().min(3).max(500),
   // Ação gratuita só entra na contribuição XP quando o Mestre confirma
   // que houve impacto tático real; não cria dano/cura automaticamente.
-  impactoTaticoConfirmado: z.literal(true),
+  // A tentativa livre é legítima mesmo sem efeito; o booleano separa
+  // quantidade de impacto mecânico confirmado.
+  impactoTaticoConfirmado: z.boolean(),
   momentoCriticoConfirmado: z.boolean().optional(),
-}).strict();
+}).strict().refine(
+  (acao) => acao.impactoTaticoConfirmado || acao.momentoCriticoConfirmado !== true,
+  { path: ["momentoCriticoConfirmado"], message: "Momento crítico exige impacto tático confirmado" },
+);
 
 interface EconomiaRodada {
   rodada: number;
