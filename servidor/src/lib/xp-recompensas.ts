@@ -45,6 +45,8 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   defesasTentadas: number;
   testesAcao: number;
   acoesLivres?: number;
+  /** Ações principais legítimas registradas sem impacto tático (falha/sem efeito). */
+  acoesLegitimas?: number;
   movimentos: number;
   danoAplicado: number;
   danoAbsorvido: number;
@@ -62,7 +64,10 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   /** Só verdadeiro depois de o servidor validar a derrota definitiva do desafio no encontro. */
   resultadoColetivoConfirmado?: boolean;
 }): IndicadoresAutomaticosXp {
-  const contagens = [metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao, metrica.acoesLivres ?? 0, metrica.movimentos];
+  const contagens = [
+    metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao,
+    metrica.acoesLivres ?? 0, metrica.acoesLegitimas ?? 0, metrica.movimentos,
+  ];
   const impactos = [metrica.danoAplicado, metrica.danoAbsorvido, metrica.curaAplicada];
   const objetivos = [metrica.objetivosAvancados ?? 0, metrica.objetivosConcluidos ?? 0];
   const momentosCriticos = [metrica.momentosCriticosConfirmados ?? 0];
