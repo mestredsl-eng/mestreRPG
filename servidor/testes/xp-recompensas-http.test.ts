@@ -900,7 +900,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       evidencia: { acoesContadas: number };
       evidenciaPorRodada: {
         rodada: number; ataques: number; defesas: number; testesAcao: number;
-        testesAcaoBemSucedidos: number; momentosCriticosConfirmados: number; acoesPorCategoria: Record<string, number>;
+        testesAcaoBemSucedidos: number; acoesLivres: number; acoesLegitimas: number;
+        momentosCriticosConfirmados: number; acoesPorCategoria: Record<string, number>;
         sucessosPorCategoria: Record<string, number>;
         movimentos: number; etapasD10: number; danoAplicado: number;
         danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
@@ -912,6 +913,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         characterId: string;
         indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
         metricasObservadas: {
+          acoesLivres: number; acoesLegitimas: number;
           acoesPorCategoria: Record<string, number>;
           sucessosPorCategoria: Record<string, number>;
           acoesObjetivoD10ComSucesso: number;
@@ -943,6 +945,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       suporte: 0,
       resultadoColetivo: 0,
     });
+    assert.equal(participanteXp?.metricasObservadas.acoesLegitimas, 0);
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
     assert.equal(participanteXp?.metricasObservadas.acoesObjetivoD10ComSucesso, 1);
@@ -956,7 +959,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1,
-      acoesLivres: 0, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 },
+      acoesLivres: 0, acoesLegitimas: 0,
+      acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 },
       poderesUsados: 1, poderesPorKey: { celeridade: 1 }, movimentos: 1, etapasD10: 1,
       danoAplicado: 30, danoAbsorvido: 0, curaAplicada: 0,
       alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
