@@ -11,6 +11,7 @@ export type EventoPublicoMestreIA =
   | "iniciativa_redefinida"
   | "turno_atualizado"
   | "encontro_encerrado"
+  | "turnos_encerrados"
   | "ataque_sucesso"
   | "ataque_sem_sucesso"
   | "turnos_iniciados"
@@ -25,6 +26,7 @@ const RESUMOS_PUBLICOS: Record<EventoPublicoMestreIA, string> = {
   iniciativa_redefinida: "EVENTO_PUBLICO_COMBATE: iniciativa redefinida.",
   turno_atualizado: "EVENTO_PUBLICO_COMBATE: turno atualizado.",
   encontro_encerrado: "EVENTO_PUBLICO_COMBATE: encontro encerrado.",
+  turnos_encerrados: "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada.",
   ataque_sucesso: "EVENTO_PUBLICO_COMBATE: ataque bem-sucedido.",
   ataque_sem_sucesso: "EVENTO_PUBLICO_COMBATE: ataque sem sucesso.",
   turnos_iniciados: "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada.",
@@ -36,7 +38,9 @@ const RESUMOS_PUBLICOS: Record<EventoPublicoMestreIA, string> = {
 };
 
 export function resumirEventoPublicoMestreIA(evento: EventoPublicoMestreIA): string {
-  return RESUMOS_PUBLICOS[evento];
+  const resumo = RESUMOS_PUBLICOS[evento];
+  if (!resumo) throw new TypeError("Evento público da IA Mestra inválido.");
+  return resumo;
 }
 
 /**
@@ -118,7 +122,7 @@ export function tipoEventoTurnoMesaMestreIA(acao: AcaoTurnoMesaMestreIA): Evento
     case "iniciar":
       return "turnos_iniciados";
     case "encerrar":
-      return "encontro_encerrado";
+      return "turnos_encerrados";
     case "definirOrdem":
       return "ordem_turnos_atualizada";
     case "avancar":
