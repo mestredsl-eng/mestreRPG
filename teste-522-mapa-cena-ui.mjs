@@ -240,7 +240,7 @@ try {
     // População maior que a primeira página: os dois alvos reais ficam
     // depois de 100 NPCs filler na ordenação keyset, para a busca UI provar
     // que consulta o servidor em toda a campanha e não só filtra memória.
-    for (let i = 0; i < 105; i++) {
+    for (let i = 0; i < 505; i++) {
       inserirNpc.run(
         `0-filler-${String(i).padStart(3, "0")}`,
         c.campId, c.membMestre, null, `NPC Filler ${i}`,
