@@ -632,7 +632,7 @@ export function resumirContribuicaoCombate(
       && acao?.estado === "decidida" && categoriaAcaoLivreValida
       && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
       && texto(acao?.justificativaMestre) === descricaoAcaoLivre
-      && acao?.impactoTaticoConfirmado === true
+      && (acao?.impactoTaticoConfirmado === undefined || acao.impactoTaticoConfirmado === true)
       && (acao?.momentoCriticoConfirmado !== true || acao.impactoTaticoConfirmado === true)
       && resultadoObjetivoValido
       && momentoCriticoValido;
@@ -723,6 +723,12 @@ export function resumirContribuicaoCombate(
       }
       marcosObjetivoRegistrados.add(chaveMarco);
       if (resultadoObjetivo === "conclusao") objetivosConcluidos.add(idObjetivoValido);
+    }
+
+    if (tipo === "acao_livre" && acao?.impactoTaticoConfirmado !== true) {
+      // Eventos históricos sem confirmação explícita de impacto permanecem
+      // auditáveis, mas ações gratuitas não contam sem consequência real.
+      continue;
     }
 
     const metrica = adicionarMapa(metricas, characterId, participante, characterId);
