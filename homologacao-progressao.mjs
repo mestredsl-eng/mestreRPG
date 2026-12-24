@@ -1,9 +1,12 @@
 // Homologação de navegador — Issue #124: painel de progressão XP na ficha.
-// Cobre: saldo e histórico visíveis, preço calculado pelo servidor,
-// compra com confirmação em dois passos, erro de saldo insuficiente,
-// concessão de XP pelo mestre na UI, atualização em tempo real via
-// socket e responsividade do painel.
+// Cobre progressão tradicional e a jornada Mestre de Recompensas XP:
+// configuração, evidência de encontro, proposta, ajuste, aprovação,
+// rejeição, saldo canônico e ACL da interface.
 import { chromium } from "playwright";
+import Database from "better-sqlite3";
+import { randomUUID } from "node:crypto";
+import { atorIdJogador } from "./servidor/dist/lib/combate-identidade.js";
+import { acoesRodadaXpVazias, criarSnapshotAvaliacaoXpRodada } from "./servidor/dist/lib/xp-avaliacao-rodada.js";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
@@ -33,6 +36,29 @@ const ESTRUTURA = {
   }],
   pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} },
 };
+
+function perfilSnapshotXpUi(atorId, characterId, nome, tipo, tier) {
+  return {
+    atorId, characterId, nome, tipo, tier,
+    geracao: null,
+    especie: "H",
+    progressao: { estatisticas: [], geracao: null, tier },
+    sobrevivencia: {
+      hpMaximo: 30, hpAtual: 30, vitalidadeNivel: 0, vitalidadeNome: null,
+      penalidadeVitalidade: null, bloqueiaAcoes: null, poolEsquiva: 1,
+      defesaGenerica: true, protecaoArmadura: [], protecaoNatural: [],
+    },
+    ofensiva: { pools: { combate: 2 }, armas: [], poderes: [] },
+    recursos: {
+      sangueSaldo: 0, sangueCapacidade: 0, sangueValido: true, municoes: [],
+      acoes: acoesRodadaXpVazias(),
+    },
+    capacidadesEspeciais: {
+      imunidadesConhecidas: [], fraquezasConhecidas: [], naturezaOculta: null,
+      emTorpor: false, caixaoDestruido: false, poderesAtivos: [], defeitos: [],
+    },
+  };
+}
 
 try {
   proc = subirServidor(porta, { banco: BANCO, arquivos: ARQ, backups: BKS });
@@ -309,6 +335,199 @@ try {
     const painel = pg.locator(".progressao-xp");
     t("painel visível em viewport mobile", await painel.isVisible());
     t("tabela de elementos renderizada", await painel.locator("table.tabela").isVisible());
+    await ctx.close();
+  }
+
+  sec("N-XP-1 — jornada real do Mestre: configurar, propor, ajustar, aprovar e rejeitar");
+  {
+    const reaprovarFicha = await req(BASE, "PATCH", `/characters/${CHAR}`, {
+      cookie: ids.cm, body: { status: "aprovada" },
+    });
+    t("ficha participante aprovada para receber recompensa", reaprovarFicha.status === 200,
+      `status=${reaprovarFicha.status} ${JSON.stringify(reaprovarFicha.json).slice(0, 160)}`);
+
+    const semearEncontrosXpUi = () => {
+      const banco = new Database(BANCO);
+      banco.pragma("busy_timeout = 5000");
+      try {
+        const mestre = banco.prepare(
+          "select id, user_id from memberships where campaign_id=? and role='mestre' and status='ativo' limit 1",
+        ).get(ids.camp);
+        if (!mestre || !ids.j1.membershipId) throw new Error("memberships do cenário XP não encontradas");
+        const atorJogador = atorIdJogador(ids.j1.membershipId, CHAR);
+        const criarEncontro = banco.transaction((indice, nome) => {
+          const encontroId = randomUUID();
+          const npcId = "npc-xp-ui-" + randomUUID();
+          const atorNpc = "npc:" + npcId;
+          const inicioMs = Date.now() - 6 * 60_000 + indice * 2 * 60_000;
+          const inicio = new Date(inicioMs);
+          const acaoEm = new Date(inicioMs + 60_000);
+          const morte = new Date(inicioMs + 90_000);
+          const fim = new Date(inicioMs + 120_000);
+          const inicioIso = inicio.toISOString();
+          const acaoIso = acaoEm.toISOString();
+          const morteIso = morte.toISOString();
+          const fimIso = fim.toISOString();
+
+          const dataNpc = {
+            __npcTier: "boss",
+            __morte: [{ em: morteIso, causa: "Derrotado na homologação da interface XP", revertidaEm: null }],
+          };
+          banco.prepare(`
+            insert into characters
+              (id, campaign_id, membership_id, name, data, overrides, status, is_npc, created_at, updated_at)
+            values (?, ?, ?, ?, ?, '{}', 'aprovada', 1, ?, ?)
+          `).run(npcId, ids.camp, mestre.id, nome.replace("Encontro", "Boss"), JSON.stringify(dataNpc), inicioMs, morte.getTime());
+
+          const participantes = [
+            { atorId: atorJogador, nome: "Herói Prog", tipo: "jogador", refId: ids.j1.membershipId, characterId: CHAR },
+            { atorId: atorNpc, nome: nome.replace("Encontro", "Boss"), tipo: "npc", refId: npcId },
+          ];
+          const snapshot = criarSnapshotAvaliacaoXpRodada({
+            rodada: 1,
+            capturadaEm: inicioIso,
+            origem: "inicio_encontro",
+            participantes: [
+              perfilSnapshotXpUi(atorJogador, CHAR, "Herói Prog", "jogador", "comum"),
+              perfilSnapshotXpUi(atorNpc, npcId, nome.replace("Encontro", "Boss"), "npc", "boss"),
+            ],
+          });
+          const resolucao = {
+            requestId: "atk-xp-ui-" + encontroId,
+            hash: "hash-atk-xp-ui-" + encontroId,
+            em: morteIso,
+            rodada: 1,
+            atacante: { atorId: atorJogador, nome: "Herói Prog", characterId: CHAR },
+            alvo: { atorId: atorNpc, nome: nome.replace("Encontro", "Boss"), characterId: npcId },
+            resultado: {
+              sucesso: true,
+              testes: [{ etapa: "armas_de_fogo", passou: true, pool: 2 }],
+              defesa: { teste: null, esquivou: false, motivo: null },
+              imunidade: false,
+              dano: { quantidade: 1, lados: 20, resultados: [30], bruto: 30, protecao: 0, final: 30 },
+            },
+            danoHp: { antes: 30, depois: 0, morte: true, morteEm: morteIso },
+            arma: { tipo: "arma_fogo", entryId: "arma-xp-ui" },
+          };
+          const acaoD10Falha = {
+            requestId: `teste:${encontroId}:d10-sem-efeito`,
+            hash: "hash-d10-sem-efeito-" + encontroId,
+            atorId: atorJogador,
+            characterId: CHAR,
+            tipo: "teste",
+            testId: "d10-sem-efeito-" + encontroId,
+            categoria: "interacao",
+            estado: "decidida",
+            faixa: "acerto",
+            outcomeMestre: "erro",
+            sangueGasto: 0,
+            rodada: 1,
+            em: acaoIso,
+          };
+          const dados = {
+            resolucoes: [resolucao],
+            acoes: [acaoD10Falha],
+            __xpPersonagens: { [atorJogador]: CHAR, [atorNpc]: npcId },
+            __xpRodadas: [snapshot],
+          };
+          banco.prepare(`
+            insert into combat_encounters
+              (id, campaign_id, nome, estado, rodada, iniciativa, ordem, atual,
+               participantes, local, request_id, payload_hash, created_by, data, created_at, updated_at)
+            values (?, ?, ?, 'encerrado', 1, '[]', ?, 0, ?, null, null, null, ?, ?, ?, ?)
+          `).run(
+            encontroId, ids.camp, nome, JSON.stringify([atorJogador, atorNpc]),
+            JSON.stringify(participantes), mestre.user_id, JSON.stringify(dados), inicioMs, fim.getTime(),
+          );
+          return { id: encontroId, bossId: npcId, nome };
+        });
+        return [
+          criarEncontro(0, "Encontro XP — aprovação"),
+          criarEncontro(1, "Encontro XP — rejeição"),
+        ];
+      } finally {
+        banco.close();
+      }
+    };
+
+    const encontrosXp = semearEncontrosXpUi();
+    const saldoXpAtual = () => {
+      const banco = new Database(BANCO);
+      try {
+        const linha = banco.prepare("select data from characters where id=?").get(CHAR);
+        return Number(JSON.parse(linha?.data ?? "{}").__xp?.saldo ?? 0);
+      } finally { banco.close(); }
+    };
+
+    const saldoInicial = saldoXpAtual();
+    const { ctx, pg } = await novaPagina(ids.cm);
+    await abrirCampanha(pg);
+    const abaXp = pg.getByRole("tab", { name: "Recompensas XP" });
+    await abaXp.click();
+    await pg.getByRole("heading", { name: "Recompensas de XP — configuração da campanha" }).waitFor({ state: "visible" });
+
+    const salvarConfiguracao = pg.getByRole("button", { name: "Salvar configuração", exact: true });
+    await salvarConfiguracao.waitFor({ state: "visible" });
+    await salvarConfiguracao.click();
+    await pg.getByText(/Configuração salva e versionada/).waitFor({ state: "visible", timeout: 15000 });
+    t("Mestre salva e versiona os sete pesos e as bases da campanha", true);
+
+    const selecionarEncontro = pg.getByLabel("Encontro", { exact: true });
+    await selecionarEncontro.selectOption(encontrosXp[0].id);
+    await pg.getByText(/Integridade das resoluções: completa/).waitFor({ state: "visible", timeout: 15000 });
+    t("UI apresenta evidência e snapshots íntegros do encontro", true);
+    await pg.getByLabel("Desafio derrotado").selectOption(encontrosXp[0].bossId);
+    await pg.getByLabel("Justificativa da avaliação").fill("Participou do combate, tentou uma interação legítima e contribuiu para a derrota definitiva do Boss.");
+    await pg.getByRole("button", { name: "Calcular e apresentar proposta ao Mestre" }).click();
+    await pg.getByText(/Proposta calculada e apresentada na lista para revisão do Mestre/).waitFor({ state: "visible", timeout: 15000 });
+
+    const cardAprovacao = pg.locator("article").filter({
+      has: pg.getByRole("heading", { name: encontrosXp[0].nome, exact: true }),
+    }).first();
+    await cardAprovacao.waitFor({ state: "visible", timeout: 15000 });
+    const campoXp = cardAprovacao.getByLabel("XP para esta ficha");
+    const calculado = Number(await campoXp.inputValue());
+    const ajustado = calculado > 1 ? calculado - 1 : calculado;
+    await campoXp.fill(String(ajustado));
+    await cardAprovacao.getByLabel("Motivo do ajuste (obrigatório para salvar ajuste)").fill(
+      "Homologação Playwright: ajuste Mestre antes da concessão.",
+    );
+    await cardAprovacao.getByRole("button", { name: "Salvar ajuste" }).click();
+    await pg.getByText("Ajuste salvo. O saldo de XP continua inalterado até aprovação.", { exact: true })
+      .waitFor({ state: "visible", timeout: 15000 });
+    t("Mestre ajusta a parcela com justificativa antes da aprovação", true);
+    t("proposta e ajuste não alteram o saldo de XP", saldoXpAtual() === saldoInicial);
+
+    pg.once("dialog", (dialog) => { void dialog.accept(); });
+    await cardAprovacao.getByRole("button", { name: "Aprovar e conceder XP" }).click();
+    await pg.getByText("XP concedido e registrado no histórico canônico.", { exact: true })
+      .waitFor({ state: "visible", timeout: 15000 });
+    const saldoAprovado = saldoXpAtual();
+    t("aprovação pelo navegador lança exatamente a parcela ajustada no ledger",
+      saldoAprovado - saldoInicial === ajustado,
+      `antes=${saldoInicial} depois=${saldoAprovado} parcela=${ajustado}`);
+    t("proposta aprovada mostra o total concedido no histórico",
+      (await cardAprovacao.textContent())?.includes("Concedidos") === true
+        && (await cardAprovacao.textContent())?.includes("APROVADA") === true);
+
+    await selecionarEncontro.selectOption(encontrosXp[1].id);
+    await pg.getByText(/Integridade das resoluções: completa/).waitFor({ state: "visible", timeout: 15000 });
+    await pg.getByLabel("Desafio derrotado").selectOption(encontrosXp[1].bossId);
+    await pg.getByLabel("Justificativa da avaliação").fill("Proposta de homologação separada para validar rejeição pelo Mestre.");
+    await pg.getByRole("button", { name: "Calcular e apresentar proposta ao Mestre" }).click();
+    await pg.getByText(/Proposta calculada e apresentada na lista para revisão do Mestre/).waitFor({ state: "visible", timeout: 15000 });
+    const cardRejeicao = pg.locator("article").filter({
+      has: pg.getByRole("heading", { name: encontrosXp[1].nome, exact: true }),
+    }).first();
+    await cardRejeicao.waitFor({ state: "visible", timeout: 15000 });
+    await cardRejeicao.getByLabel("Motivo da rejeição").fill("Homologação Playwright: Mestre rejeita esta proposta.");
+    await cardRejeicao.getByRole("button", { name: "Rejeitar" }).click();
+    await pg.getByText("Proposta rejeitada sem alterar XP.", { exact: true })
+      .waitFor({ state: "visible", timeout: 15000 });
+    t("Mestre rejeita proposta pelo navegador e registra o motivo",
+      (await cardRejeicao.textContent())?.includes("REJEITADA") === true
+        && (await cardRejeicao.textContent())?.includes("Mestre rejeita esta proposta") === true);
+    t("rejeição não altera o saldo já concedido", saldoXpAtual() === saldoAprovado);
     await ctx.close();
   }
 
