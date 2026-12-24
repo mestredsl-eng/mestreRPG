@@ -2707,12 +2707,24 @@ function socket_handlers(
       db.transaction((tx) => {
         tx.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() })
           .where(eq(turns.id, t.id)).run();
-        enfileirarEventoCombatePublicoParaMestreIATx(tx, {
-          campaignId: ctx.sessao.campaignId,
-          sessionId: ctx.sessao.id,
-          authorId: u.id,
-          conteudo: resumoEventoIA,
-        });
+        // A ponte narrativa é best-effort: um erro ao gravar o job não pode
+        // desfazer a mudança mecânica autoritativa dos turnos. O savepoint
+        // impede também que uma mensagem sintética parcial fique órfã.
+        try {
+          tx.transaction((eventoTx) => {
+            enfileirarEventoCombatePublicoParaMestreIATx(eventoTx, {
+              campaignId: ctx.sessao.campaignId,
+              sessionId: ctx.sessao.id,
+              authorId: u.id,
+              conteudo: resumoEventoIA,
+            });
+          });
+        } catch (error) {
+          console.error(
+            "[IA Mestra] Não foi possível enfileirar o evento público de turnos.",
+            error instanceof Error ? error.message : "Falha desconhecida.",
+          );
+        }
       });
       // O estado dos turnos, o evento público mínimo e o job durável são
       // confirmados juntos; a IA nunca recebe a estrutura tática interna.
