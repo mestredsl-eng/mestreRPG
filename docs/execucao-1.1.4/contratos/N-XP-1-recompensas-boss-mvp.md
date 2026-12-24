@@ -136,10 +136,10 @@ Regras de proteção:
 
 ### Ações contabilizadas
 - Só contam ações realizadas durante o combate; preparação pré-combate não entra na contribuição.
-- Contam ações ofensivas e não ofensivas, incluindo movimentação, esquiva, defesa, interação e ações táticas.
+- Contam ações ofensivas e não ofensivas, incluindo movimentação, esquiva, defesa, interação e ações táticas. Tentativa principal legítima sem efeito conta quando consome a oportunidade de ação da rodada e é adjudicada pelo Mestre; ação gratuita sem efeito não conta.
 - Toda tentativa legítima conta mesmo sem efeito, com contribuição mínima maior que zero. Uma tentativa legítima é permitida pelas regras, consome uma ação/oportunidade real, usa o recurso exigido quando aplicável e tem alvo/objetivo válido. Tentativas repetidas também contam quando cada execução é permitida.
 - Cada participante selecionado com ao menos uma ação/oportunidade legítima recebe o piso de 1 XP, mesmo quando a pontuação ponderada resulta em zero. O restante do total é distribuído proporcionalmente aos sete critérios; se o total for menor que o número de participantes elegíveis, a proposta bloqueia sem exceder a recompensa nem criar XP.
-- Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam.
+- Ações gratuitas contam quando produzem impacto tático real, mesmo sem consumir ação/oportunidade ou recurso. Ações gratuitas sem impacto tático real não pontuam. Para tentativas sem efeito que consomem a ação principal, o Mestre usa o evento separado de ação legítima; o servidor valida a vez, impede segunda ação principal na mesma rodada e grava consumo econômico junto ao evento append-only.
 
 ### Resoluções técnicas complementares — sem nova decisão de regra
 
@@ -152,7 +152,7 @@ Regras de proteção:
 
 
 ### Parâmetros ainda não adjudicados
-- Para tentativas legítimas sem efeito, o motor garante 1 XP por participante elegível. O piso é aplicado depois de selecionar uma ficha por membership e antes de distribuir o restante pelo método dos maiores restos. Ações gratuitas sem impacto tático confirmado continuam sem pontuação; não há criação de XP. Se o total for insuficiente para cobrir todos os pisos, a proposta retorna `total_insuficiente_contribuicao_minima`.
+- Para tentativas principais legítimas sem efeito, o motor garante 1 XP por participante elegível. O piso é aplicado depois de selecionar uma ficha por membership e antes de distribuir o restante pelo método dos maiores restos. Ações gratuitas sem impacto tático confirmado continuam sem pontuação; não há criação de XP. Se o total for insuficiente para cobrir todos os pisos, a proposta retorna `total_insuficiente_contribuicao_minima`.
 - Os sete critérios — quantidade, impacto de HP, objetivos, momento crítico, Controle, Suporte e resultado coletivo — têm **pesos configuráveis pelo Mestre em cada campanha**. Os pesos são não negativos, a soma precisa ser positiva e a comparação é proporcional. Configurações antigas recebem peso zero em Controle/Suporte até o Mestre salvar nova revisão.
 - **[SUPERSEDIDO pela calibração de 2026-12-22 e pela implementação atual da PR #567]** O texto histórico desta seção dizia que valores/faixas e arredondamento ainda não estavam definidos. A configuração executável atual usa bases iniciais editáveis Boss/MVP/DEUS = 100/150/250 XP, multiplicadores globais de dificuldade/risco = 1, regra de arredondamento round e pesos iniciais versionados para os sete critérios. Esses valores só entram em vigor depois de o Mestre salvar a configuração da campanha; não são defaults aplicados silenciosamente. O histórico foi preservado para rastreabilidade, mas não representa o estado atual.
 - Permanecem configuráveis por campanha os valores absolutos das bases e os multiplicadores globais por tier, dificuldade e risco. Continua pendente o modelo canônico que registre intensidade, duração, alvo, origem e expiração de cada efeito temporário de Controle/Suporte; sem esse evento, o XP usa somente a contagem de alvos confirmados, sem presumir magnitude.
@@ -273,6 +273,14 @@ O total é arredondado segundo a regra configurada. O rateio entre personagens u
 - O sumarizador só conta a ação livre com `impactoTaticoConfirmado = true`; preserva categoria/rodada e inclui participação no critério automático de quantidade. Ações históricas sem esse campo continuam auditáveis, mas são ignoradas no rateio sem presumir impacto nem bloquear outras contribuições.
 - A ação livre só é aceita para XP quando o Mestre confirma explicitamente `impactoTaticoConfirmado = true`; sem essa confirmação, a rota rejeita o registro e a ação não pontua. O evento não cria dano, cura, absorção, alvo afetado ou sucesso de objetivo. A descrição é a justificativa auditável do impacto tático reconhecido; qualquer consequência mecânica precisa ser registrada pelo sistema próprio correspondente.
 
+
+## Tentativas principais legítimas sem efeito — PR #567
+
+- O Mestre pode registrar uma tentativa não-D10 permitida pelas regras quando ela consome a ação principal do ator da vez, mesmo que a resolução não produza efeito.
+- A rota Mestre-only valida o encontro ativo, o ator corrente, a ficha congelada, o estado de torpor e a economia da rodada. Uma ação principal já consumida bloqueia novo registro naquela rodada; o próprio evento marca o consumo na mesma transação.
+- O evento usa tipo próprio `acao_legitima`, categoria, descrição/justificativa, rodada, ator e ficha, requestId idempotente e hash append-only. O Mestre não pode escolher outro personagem fora da vez nem indicar impacto, dano, cura, alvos, Controle, Suporte, objetivo ou momento crítico neste tipo de evento.
+- O sumarizador inclui a tentativa somente no critério Quantidade e na contribuição mínima; impacto tático e os demais critérios permanecem zero. A tela exibe separadamente as tentativas principais sem efeito.
+- A rota de ação tática gratuita permanece separada: só pontua quando o Mestre confirma impacto tático real. Ações gratuitas sem impacto não são convertidas em XP.
 
 ## Avanço e conclusão de objetivos confirmados pelo Mestre — PR #567
 
