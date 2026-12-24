@@ -128,15 +128,21 @@ const acaoLivreSchema = z.object({
     "interacao", "outro",
   ]),
   descricao: z.string().trim().min(3).max(500),
-  // Ação livre é adjudicada pelo Mestre. Sem impacto confirmado, conta
-  // somente como tentativa legítima/quantidade; não cria dano ou cura.
-  // Com impacto, continua sem presumir qualquer delta mecânico.
-  impactoTaticoConfirmado: z.boolean(),
+  // Ação realmente gratuita só pontua quando o Mestre confirma impacto.
+  // Tentativas sem efeito que consomem a ação principal usam a rota própria.
+  impactoTaticoConfirmado: z.literal(true),
   momentoCriticoConfirmado: z.boolean().optional(),
-}).strict().refine(
-  (acao) => acao.impactoTaticoConfirmado || acao.momentoCriticoConfirmado !== true,
-  { path: ["momentoCriticoConfirmado"], message: "Momento crítico exige impacto tático confirmado" },
-);
+}).strict();
+
+const acaoLegitimaSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  categoria: z.enum([
+    "conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho",
+    "social", "exploracao", "combate", "cura", "controle", "suporte", "objetivo",
+    "interacao", "outro",
+  ]),
+  descricao: z.string().trim().min(3).max(500),
+}).strict();
 
 interface EconomiaRodada {
   rodada: number;
@@ -1186,6 +1192,100 @@ combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, 
 });
 
 
+
+// Tentativa legítima sem efeito — consome a ação principal da vez.
+ // Somente o Mestre adjudica e descreve; o servidor valida ator, ficha,
+ // rodada, economia, torpor e grava evento append-only idempotente.
+combateRouter.post("/:encontroId/acoes-legitimas", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = acaoLegitimaSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const actionRequestId = "acao-legitima:" + d.requestId;
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      const dados = objetoXp(encontro.data) ?? {};
+      if (dados.__xpEvidenciaImportadaNaoVerificada === true) fail(409, "evidencia_importada_nao_verificada");
+
+      const existente = tx.select().from(combatEncounterActions).where(and(
+        eq(combatEncounterActions.encounterId, encontro.id),
+        eq(combatEncounterActions.requestId, actionRequestId),
+      )).limit(1).get();
+      if (existente) {
+        const payload = objetoXp(existente.payload);
+        const hashPayload = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : null;
+        const hashReplay = payload && typeof payload.atorId === "string"
+          && typeof payload.characterId === "string" && Number.isSafeInteger(payload.rodada)
+          ? hashRequest(req.membership!.id, {
+              encontroId: encontro.id, atorId: payload.atorId, characterId: payload.characterId,
+              categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+              rodada: payload.rodada,
+            })
+          : null;
+        if (!payload || existente.payloadHash !== hashPayload || payload.hash !== hashReplay
+          || payload.tipo !== "acao_legitima" || payload.categoria !== d.categoria || payload.descricao !== d.descricao) {
+          fail(409, "request_id_acao_legitima_divergente");
+        }
+        return { encontro, replay: true };
+      }
+
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const atorId = atorDaVez(encontro);
+      if (!atorId) fail(409, "sem_vez");
+      const participantes = encontro.participantes as ParticipanteResolvido[];
+      const participante = participantes.find((p) => p.atorId === atorId);
+      if (!participante) fail(422, "participante_invalido");
+      const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante, encontro.data);
+      if (!ficha) fail(422, "ficha_indisponivel");
+      if (Object.prototype.hasOwnProperty.call(ficha.dadosRow, "__vampiro")) {
+        const estadoVampiro = lerEstadoVampiro(ficha.dadosRow);
+        if (!estadoVampiro || estadoVampiro.torporDentroCaixao) fail(409, "vampiro_em_torpor_imovel");
+      }
+
+      const economia = economiaNaTx(encontro);
+      const uso = economia.porAtor[atorId] ?? {};
+      if (uso.acao) fail(409, "acao_ja_usada");
+
+      const agora = new Date();
+      const hash = hashRequest(req.membership!.id, {
+        encontroId: encontro.id, atorId, characterId: ficha.characterId,
+        categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+        rodada: encontro.rodada,
+      });
+      const acao = {
+        requestId: actionRequestId, hash, atorId, characterId: ficha.characterId,
+        tipo: "acao_legitima", categoria: d.categoria, descricao: d.descricao,
+        justificativaMestre: d.descricao, estado: "decidida",
+        impactoTaticoConfirmado: false, rodada: encontro.rodada, em: agora.toISOString(),
+      };
+      const payloadHash = createHash("sha256").update(JSON.stringify(acao)).digest("hex");
+      const ultima = tx.select({ sequence: combatEncounterActions.sequence })
+        .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, encontro.id))
+        .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+      tx.insert(combatEncounterActions).values({
+        encounterId: encontro.id, sequence: (ultima?.sequence ?? -1) + 1,
+        requestId: actionRequestId, payloadHash, payload: acao, createdAt: agora,
+      }).run();
+
+      economia.porAtor[atorId] = { ...uso, acao: true };
+      const [atualizado] = tx.update(combatEncounters).set({
+        data: { ...dados, economia }, updatedAt: agora,
+      }).where(eq(combatEncounters.id, encontro.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.acao_legitima_sem_efeito", {
+        encontroId: encontro.id, atorId, characterId: ficha.characterId,
+        categoria: d.categoria, rodada: encontro.rodada, requestId: actionRequestId,
+        impactoTaticoConfirmado: false, acaoPrincipalConsumida: true,
+      });
+      return { encontro: atualizado, replay: false };
+    });
+    res.json({ encontro: encontroPublico(out.encontro, true), replay: out.replay });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
+  }
+});
 
  // Ação tática livre — confirmação exclusiva do Mestre, sem teste D10.
  // Registra quantidade/participação; não presume consequência mecânica.
