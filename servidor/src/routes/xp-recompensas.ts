@@ -1583,6 +1583,65 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       return { tipo: "falha", status: 409, codigo: "desafio_xp_divergente", erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
     }
 
+    const candidatosIdentidadeAtuais = participantesComEvidencia(
+      participantesDoSnapshot(encontro.participantes),
+      evidenciaCombateAtual.participantes,
+    );
+    const snapshotIdentidadeAtual = mapearIdentidadesAntiFarm(tx, campaignId, candidatosIdentidadeAtuais);
+    if (!snapshotIdentidadeAtual
+      || Object.keys(snapshotIdentidadeAtual.gruposPorFicha).length !== candidatosIdentidadeAtuais.length
+      || Object.keys(snapshotIdentidadeAtual.titularesPorFicha).length !== candidatosIdentidadeAtuais.length) {
+      return {
+        tipo: "falha", status: 409, codigo: "identidade_antifarm_indisponivel",
+        erro: "Não foi possível revalidar as contas das memberships; aprovação bloqueada.",
+      } as const;
+    }
+    const identidadesAtuais = snapshotIdentidadeAtual.gruposPorFicha;
+    const titularesAtuais = snapshotIdentidadeAtual.titularesPorFicha;
+
+    let identidadesAntiFarmPorFichaAtivas = identidadesAtuais;
+    const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
+    if (identidadesPersistidas) {
+      const idsEsperados = candidatosIdentidadeAtuais
+        .map((candidato) => candidato.metrica.characterId).sort();
+      const idsPersistidos = Object.keys(identidadesPersistidas).sort();
+      const mapaValido = idsEsperados.length === idsPersistidos.length
+        && idsEsperados.every((id, indice) => id === idsPersistidos[indice])
+        && Object.values(identidadesPersistidas).every((valor) => typeof valor === "string" && valor.length > 0);
+      const mapaCanonico = Object.fromEntries(
+        Object.entries(identidadesPersistidas).sort(([a], [b]) => a.localeCompare(b)),
+      );
+      if (!mapaValido
+        || typeof proposta.avaliacao.hashIdentidadesAntiFarm !== "string"
+        || hashPayload(mapaCanonico) !== proposta.avaliacao.hashIdentidadesAntiFarm) {
+        return {
+          tipo: "falha", status: 409, codigo: "identidade_antifarm_divergente",
+          erro: "O retrato congelado de identidade anti-farm perdeu integridade; aprovação bloqueada.",
+        } as const;
+      }
+      const titularesPersistidos = objeto(proposta.avaliacao.titularesMembershipPorFicha);
+      const idsTitularesEsperados = candidatosIdentidadeAtuais
+        .map((candidato) => candidato.metrica.characterId).sort();
+      if (!titularesPersistidos
+        || Object.keys(titularesPersistidos).sort().join("\u0000") !== idsTitularesEsperados.join("\u0000")
+        || typeof proposta.avaliacao.hashTitularesMembership !== "string"
+        || hashPayload(Object.fromEntries(Object.entries(titularesPersistidos).sort(([a], [b]) => a.localeCompare(b))))
+          !== proposta.avaliacao.hashTitularesMembership
+        || hashPayload(Object.fromEntries(Object.entries(titularesAtuais).sort(([a], [b]) => a.localeCompare(b))))
+          !== proposta.avaliacao.hashTitularesMembership) {
+        return {
+          tipo: "falha", status: 409, codigo: "titular_membership_divergente",
+          erro: "A conta proprietária de uma membership mudou desde a proposta; gere uma nova proposta de XP.",
+        } as const;
+      }
+      identidadesAntiFarmPorFichaAtivas = mapaCanonico as Record<string, string>;
+    } else {
+      return {
+        tipo: "falha", status: 409, codigo: "identidade_antifarm_ausente",
+        erro: "A proposta não possui retrato congelado de identidade anti-farm; gere uma nova proposta antes de aprovar.",
+      } as const;
+    }
+
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
     // íntegros. Ajustes manuais de parcelas não alteram a base; fatores,
     // indicadores e cálculo persistidos adulterados não podem chegar ao ledger.
@@ -1615,44 +1674,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
         } as const;
       }
 
-      const metricasAtuais = evidenciaCombateAtual.participantes;
-      const candidatosAtuais = participantesComEvidencia(
-        participantesDoSnapshot(encontro.participantes), metricasAtuais,
-      );
-      const snapshotIdentidadeAtual = mapearIdentidadesAntiFarm(tx, campaignId, candidatosAtuais);
-      if (!snapshotIdentidadeAtual
-        || Object.keys(snapshotIdentidadeAtual.gruposPorFicha).length !== candidatosAtuais.length
-        || Object.keys(snapshotIdentidadeAtual.titularesPorFicha).length !== candidatosAtuais.length) {
-        return {
-          tipo: "falha", status: 409, codigo: "identidade_antifarm_indisponivel",
-          erro: "Não foi possível revalidar as contas das memberships; aprovação bloqueada.",
-        } as const;
-      }
-      const identidadesAntiFarmPorFichaAtivas = snapshotIdentidadeAtual.gruposPorFicha;
+      const candidatosAtuais = candidatosIdentidadeAtuais;
       identidadesAntiFarmPorFichaAtivasParaRateio = identidadesAntiFarmPorFichaAtivas;
-      const titularesAtuais = snapshotIdentidadeAtual.titularesPorFicha;
-      const identidadesPersistidas = objeto(proposta.avaliacao.identidadesAntiFarmPorFicha);
-      const titularesPersistidos = objeto(proposta.avaliacao.titularesMembershipPorFicha);
-      const ordenarMapa = (mapa: Record<string, unknown>) =>
-        Object.fromEntries(Object.entries(mapa).sort(([a], [b]) => a.localeCompare(b)));
-      const idsIdentidadeEsperados = candidatosAtuais.map((c) => c.metrica.characterId).sort();
-      const mapaPersistidoValido = (mapa: Record<string, unknown> | null) =>
-        !!mapa
-        && Object.keys(mapa).sort().join("\\u0000") === idsIdentidadeEsperados.join("\\u0000")
-        && Object.values(mapa).every((valor) => typeof valor === "string" && valor.length > 0);
-      if (!mapaPersistidoValido(identidadesPersistidas)
-        || !mapaPersistidoValido(titularesPersistidos)
-        || typeof proposta.avaliacao.hashIdentidadesAntiFarm !== "string"
-        || typeof proposta.avaliacao.hashTitularesMembership !== "string"
-        || hashPayload(ordenarMapa(identidadesPersistidas!)) !== proposta.avaliacao.hashIdentidadesAntiFarm
-        || hashPayload(ordenarMapa(titularesPersistidos!)) !== proposta.avaliacao.hashTitularesMembership
-        || hashPayload(ordenarMapa(identidadesAntiFarmPorFichaAtivas)) !== proposta.avaliacao.hashIdentidadesAntiFarm
-        || hashPayload(ordenarMapa(titularesAtuais)) !== proposta.avaliacao.hashTitularesMembership) {
-        return {
-          tipo: "falha", status: 409, codigo: "identidade_antifarm_divergente",
-          erro: "O vínculo entre contas, a titularidade das memberships ou seu retrato congelado mudou desde a proposta; gere nova proposta.",
-        } as const;
-      }
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
       for (const candidato of candidatosAtuais) {
