@@ -129,7 +129,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     cursor?: string, acumular = false, geracaoExplicita?: number,
   ) => {
     // Uma recarga raiz (por exemplo, após restaurar a campanha) invalida
-    // respostas antigas; eventos comuns de Socket.IO usam o merge abaixo.
+    // respostas antigas; eventos comuns revalidam as páginas já carregadas.
     const minhaGeracao = geracaoExplicita
       ?? (acumular ? geracaoPersonagens.current : ++geracaoPersonagens.current);
     if (!acumular) {
