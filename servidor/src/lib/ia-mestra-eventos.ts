@@ -75,3 +75,31 @@ export function enfileirarEventoCombatePublicoParaMestreIATx(
   }).run();
   return sourceMessageId;
 }
+
+export type AcaoTurnoMesaMestreIA =
+  | "iniciar" | "iniciativa" | "avancar" | "voltar"
+  | "pular" | "definirOrdem" | "encerrar";
+
+/**
+ * Traduz somente o tipo da transição de turno para um evento narrativo público.
+ * Não recebe nomes, ordem, IDs, dados ou estrutura tática, evitando que uma
+ * iniciativa com participantes ocultos seja projetada para o contexto da IA.
+ */
+export function resumirEventoTurnoMesaMestreIA(acao: AcaoTurnoMesaMestreIA): string {
+  switch (acao) {
+    case "iniciativa":
+      return "EVENTO_PUBLICO_COMBATE: iniciativa definida.";
+    case "iniciar":
+      return "EVENTO_PUBLICO_COMBATE: sequência de turnos iniciada.";
+    case "encerrar":
+      return "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada.";
+    case "definirOrdem":
+      return "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada.";
+    case "avancar":
+      return "EVENTO_PUBLICO_COMBATE: turno avançado.";
+    case "voltar":
+      return "EVENTO_PUBLICO_COMBATE: turno anterior restaurado.";
+    case "pular":
+      return "EVENTO_PUBLICO_COMBATE: turno pulado.";
+  }
+}
