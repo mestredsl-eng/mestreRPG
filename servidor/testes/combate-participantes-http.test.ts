@@ -340,33 +340,56 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(db.select().from(schema.combatEncounterActions)
       .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all().length, 1);
 
-    const tentativaSemImpacto = {
-      ...dados,
-      requestId: "acao-livre-http-sem-impacto-0001",
-      descricao: "Tentou fechar a passagem, mas não conseguiu impedir a entrada.",
-      impactoTaticoConfirmado: false,
-    };
-    const semImpactoComMomentoCritico = await requisicao("POST", pathAcao, {
-      ...tentativaSemImpacto, momentoCriticoConfirmado: true,
+    const tentativaLivreSemImpacto = await requisicao("POST", pathAcao, {
+      ...dados, requestId: "acao-livre-http-sem-impacto-0001", impactoTaticoConfirmado: false,
     });
-    assert.equal(semImpactoComMomentoCritico.status, 400,
-      "tentativa sem impacto não pode ser marcada como momento crítico");
+    assert.equal(tentativaLivreSemImpacto.status, 400,
+      "ação gratuita sem impacto não pode ser convertida em contribuição");
 
-    const respostaSemImpacto = await requisicao("POST", pathAcao, tentativaSemImpacto);
-    assert.equal(respostaSemImpacto.status, 200, await respostaSemImpacto.clone().text());
-    const corpoSemImpacto = await respostaSemImpacto.json() as {
-      replay: boolean;
-      encontro: { data: { acoes: Record<string, unknown>[] } };
+    const pathLegitima = base + "/" + encontro.id + "/acoes-legitimas";
+    const acaoLegitima = {
+      requestId: "acao-principal-http-sem-efeito-0001",
+      categoria: "social",
+      descricao: "Tentou convencer o guarda, mas não conseguiu.",
     };
-    assert.equal(corpoSemImpacto.replay, false);
-    const acaoSemImpacto = corpoSemImpacto.encontro.data.acoes.find((item) =>
-      item.requestId === "acao-livre:" + tentativaSemImpacto.requestId);
-    assert.equal(acaoSemImpacto?.impactoTaticoConfirmado, false);
-    assert.equal(acaoSemImpacto?.tipo, "acao_livre");
+    const jogadorNaoPodeAdjudicar = await requisicao("POST", pathLegitima, acaoLegitima, TOKEN_JOGADOR);
+    assert.equal(jogadorNaoPodeAdjudicar.status, 403, await jogadorNaoPodeAdjudicar.clone().text());
+
+    const respostaLegitima = await requisicao("POST", pathLegitima, acaoLegitima);
+    assert.equal(respostaLegitima.status, 200, await respostaLegitima.clone().text());
+    const corpoLegitima = await respostaLegitima.json() as {
+      replay: boolean; encontro: { data: { acoes: Record<string, unknown>[]; economia: { porAtor: Record<string, { acao?: boolean }> } } };
+    };
+    assert.equal(corpoLegitima.replay, false);
+    const idLegitimo = "acao-legitima:" + acaoLegitima.requestId;
+    const eventoLegitimo = corpoLegitima.encontro.data.acoes.find((item) => item.requestId === idLegitimo);
+    assert.equal(eventoLegitimo?.tipo, "acao_legitima");
+    assert.equal(eventoLegitimo?.impactoTaticoConfirmado, false);
+    assert.equal(eventoLegitimo?.categoria, "social");
+    assert.equal(eventoLegitimo?.characterId, CHAR_A);
+    const atorDoJogador = String(eventoLegitimo?.atorId);
+    assert.equal(corpoLegitima.encontro.data.economia.porAtor[atorDoJogador]?.acao, true,
+      "o evento sem efeito consome a ação principal do ator naquela rodada");
+
+    const replayLegitima = await requisicao("POST", pathLegitima, acaoLegitima);
+    assert.equal(replayLegitima.status, 200, await replayLegitima.clone().text());
+    assert.equal((await replayLegitima.json() as { replay: boolean }).replay, true);
+
+    const divergenteLegitima = await requisicao("POST", pathLegitima, {
+      ...acaoLegitima, descricao: "Tentativa diferente com o mesmo requestId.",
+    });
+    assert.equal(divergenteLegitima.status, 409, await divergenteLegitima.clone().text());
+
+    const segundaAcaoDaRodada = await requisicao("POST", pathLegitima, {
+      ...acaoLegitima, requestId: "acao-principal-http-repetida-0001",
+    });
+    assert.equal(segundaAcaoDaRodada.status, 409, await segundaAcaoDaRodada.clone().text(),
+      "uma segunda ação principal não pode ser registrada na mesma rodada");
 
     const acoesFinais = db.select().from(schema.combatEncounterActions)
       .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all();
     assert.equal(acoesFinais.length, 2);
+    assert.equal(acoesFinais[1]?.requestId, idLegitimo);
     assert.equal(acoesFinais[1]?.payloadHash,
       createHash("sha256").update(JSON.stringify(acoesFinais[1]?.payload)).digest("hex"));
   });
