@@ -1236,8 +1236,12 @@ combateRouter.post("/:encontroId/acoes-legitimas", requirePapel("mestre"), async
       const participantes = encontro.participantes as ParticipanteResolvido[];
       const participante = participantes.find((p) => p.atorId === atorId);
       if (!participante) fail(422, "participante_invalido");
+      const identidadesCongeladas = objetoXp(dados.__xpPersonagens) ?? {};
+      if (typeof identidadesCongeladas[atorId] !== "string") {
+        fail(422, "identidade_da_ficha_nao_congelada");
+      }
       const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante, encontro.data);
-      if (!ficha) fail(422, "ficha_indisponivel");
+      if (!ficha || ficha.characterId !== identidadesCongeladas[atorId]) fail(422, "ficha_indisponivel");
       if (Object.prototype.hasOwnProperty.call(ficha.dadosRow, "__vampiro")) {
         const estadoVampiro = lerEstadoVampiro(ficha.dadosRow);
         if (!estadoVampiro || estadoVampiro.torporDentroCaixao) fail(409, "vampiro_em_torpor_imovel");
