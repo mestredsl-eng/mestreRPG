@@ -14,6 +14,7 @@ import {
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
+import { enfileirarEventoCombatePublicoParaMestreIATx } from "../lib/ia-mestra-eventos.js";
 import {
   avancarCursorEncontro, auditNaTx, encontroPorRequestIdNaTx,
   hashRequest, resolverParticipantesNaTx, rolarOrdemIniciativa,
@@ -393,77 +394,6 @@ function resolucaoPublica(resolucao: unknown, ehMestre: boolean): unknown {
     copia.motivo = "ataque_bloqueado";
   }
   return copia;
-}
-
-/**
- * Enfileira um evento mecânico público mínimo do encontro para o Mestre IA.
- * A gravação do evento e do job ocorre na mesma transação do motor de combate.
- * Nunca recebe cena tática, pools, posições privadas ou dados brutos.
- */
-export function enfileirarEventoCombatePublicoParaMestreIATx(
-  tx: Tx,
-  input: {
-    campaignId: string;
-    sessionId: string;
-    authorId: string;
-    conteudo: string;
-  },
-): string | null {
-  const conteudo = input.conteudo.trim().slice(0, 2000);
-  if (!conteudo) return null;
-
-  const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
-    eq(sessions.id, input.sessionId),
-    eq(sessions.campaignId, input.campaignId),
-  )).get();
-  if (!sessao || sessao.status !== "ativa") return null;
-
-  const config = tx.select({ status: iaMestreSessionConfigs.status })
-    .from(iaMestreSessionConfigs).where(and(
-      eq(iaMestreSessionConfigs.sessionId, input.sessionId),
-      eq(iaMestreSessionConfigs.campaignId, input.campaignId),
-    )).get();
-  if (config?.status !== "ativa") return null;
-
-  const autor = tx.select({ role: memberships.role, status: memberships.status })
-    .from(memberships).where(and(
-      eq(memberships.campaignId, input.campaignId),
-      eq(memberships.userId, input.authorId),
-    )).get();
-  if (!autor || autor.status !== "ativo" ||
-      (autor.role !== "mestre" && autor.role !== "jogador")) return null;
-
-  const agora = new Date();
-  const sourceMessageId = crypto.randomUUID();
-  tx.insert(chatMessages).values({
-    id: sourceMessageId,
-    campaignId: input.campaignId,
-    sessionId: input.sessionId,
-    authorId: input.authorId,
-    kind: "rolagem",
-    content: conteudo,
-    visibility: "publica",
-    createdAt: agora,
-  }).run();
-  tx.insert(iaMestreTurnJobs).values({
-    id: crypto.randomUUID(),
-    campaignId: input.campaignId,
-    sessionId: input.sessionId,
-    sourceMessageId,
-    status: "pendente",
-    attemptCount: 0,
-    providerCallCount: 0,
-    lastProviderCallAt: null,
-    availableAt: agora,
-    leaseOwner: null,
-    leaseExpiresAt: null,
-    resultJson: null,
-    errorCode: null,
-    createdAt: agora,
-    updatedAt: agora,
-    completedAt: null,
-  }).run();
-  return sourceMessageId;
 }
 
 /**
