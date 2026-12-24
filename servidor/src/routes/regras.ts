@@ -471,6 +471,39 @@ regrasRouter.get("/config", requirePapel("mestre", "jogador", "espectador"), asy
   res.json({ config });
 });
 
+/** GET /api/campaigns/:campaignId/regras/efeitos-combate — somente poderes com efeito D10 ativo. */
+regrasRouter.get("/efeitos-combate", requirePapel("mestre", "jogador", "espectador"), async (req, res) => {
+  const [ruleset] = await db.select({ id: ruleSets.id })
+    .from(ruleSets)
+    .where(and(eq(ruleSets.campaignId, req.params.campaignId), eq(ruleSets.isActive, true)))
+    .limit(1);
+  if (!ruleset) return res.json({ elementos: [] });
+
+  // Seleciona apenas Poderes do ruleset ativo; não carrega configuração nem
+  // definições de outros tipos para a tela da Mesa.
+  const linhas = await db.select({
+    id: ruleDefinitions.id,
+    kind: ruleDefinitions.kind,
+    key: ruleDefinitions.key,
+    name: ruleDefinitions.name,
+    category: ruleDefinitions.category,
+    parentKey: ruleDefinitions.parentKey,
+    definition: ruleDefinitions.definition,
+    createdAt: ruleDefinitions.createdAt,
+    updatedAt: ruleDefinitions.updatedAt,
+  }).from(ruleDefinitions)
+    .where(and(eq(ruleDefinitions.ruleSetId, ruleset.id), eq(ruleDefinitions.kind, "poder")));
+
+  const elementos = linhas
+    .map((linha) => ({ ...linha, definition: definicaoElementoSchema.parse(linha.definition ?? {}) }))
+    .filter((elemento) => {
+      const efeito = elemento.definition.efeitoCombate;
+      return !!efeito && Array.isArray(efeito.magnitudesPermitidas)
+        && Number.isSafeInteger(efeito.duracaoMaximaRodadas);
+    });
+  res.json({ elementos });
+});
+
 /** PUT /api/campaigns/:campaignId/regras/config — configuração de pontos e aprovação (mestre) */
 regrasRouter.put("/config", requirePapel("mestre"), async (req, res) => {
   const body = configRegrasSchema.partial().safeParse(req.body);
