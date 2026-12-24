@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/exp2-evidencias-independencia # base empilhada da PR #635 (EXP-2)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
       - docs/v114-exp1-celulas-secretas # base empilhada da PR #563 (N-VIVO-5)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
@@ -194,6 +195,8 @@ jobs:
         run: npx tsx servidor/testes/socket-rate-limit.test.ts
       - name: Testes unitários da iniciativa
         run: npm run test:iniciativa --workspace servidor
+      - name: Testes unitários e homologação HTTP da IA Mestra (PR #636)
+        run: npm run test:ia-mestra --workspace servidor
       - name: Testes unitários da régua VTT (#125)
         run: npm run test:regua --workspace servidor
       - name: Testes unitários da convenção D10

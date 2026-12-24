@@ -616,6 +616,33 @@ export const sessions = sqliteTable("sessions", {
   uniqueIndex("sessions_campaign_number_idx").on(t.campaignId, t.number),
 ]);
 
+// Planejamento narrativo privado da IA Mestra. Não é fonte de verdade do mundo
+// nem substitui sessões, diário, timeline ou memória individual de NPC.
+export const iaNarrativeItems = sqliteTable("ia_narrative_items", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").references(() => sessions.id, { onDelete: "set null" }),
+  ownerId: text("owner_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  category: text("category").notNull(),
+  title: text("title").notNull(),
+  content: text("content").notNull(),
+  universe: text("universe"),
+  edition: text("edition"),
+  status: text("status").notNull().default("pendente"),
+  sourceRefs: text("source_refs", { mode: "json" }).notNull().default([]),
+  metadata: text("metadata", { mode: "json" }).notNull().default({}),
+  version: integer("version").notNull().default(1),
+  approvedBy: text("approved_by").references(() => users.id, { onDelete: "set null" }),
+  approvedAt: integer("approved_at", { mode: "timestamp_ms" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("ia_narrative_items_campaign_status_updated_idx").on(t.campaignId, t.status, t.updatedAt),
+  index("ia_narrative_items_owner_idx").on(t.ownerId, t.campaignId, t.updatedAt),
+  index("ia_narrative_items_session_idx").on(t.campaignId, t.sessionId),
+]);
+
 // Controle de turnos (spec §14) — estado atual da rodada em JSON
 export const turns = sqliteTable("turns", {
   id: id(),
@@ -646,6 +673,51 @@ export const chatMessages = sqliteTable("chat_messages", {
   index("chat_campaign_idx").on(t.campaignId, t.createdAt),
   index("chat_messages_campaign_session_created_idx").on(t.campaignId, t.sessionId, t.createdAt, t.id),
 ]);
+
+// Configuração explícita do narrador autônomo por sessão. Ausência de linha
+// mantém a autonomia desligada; o consentimento externo fica auditável.
+export const iaMestreSessionConfigs = sqliteTable("ia_mestre_session_configs", {
+  sessionId: text("session_id").primaryKey().references(() => sessions.id, { onDelete: "cascade" }),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("ativa"),
+  universe: text("universe").notNull(),
+  edition: text("edition").notNull(),
+  externalConsentAt: integer("external_consent_at", { mode: "timestamp_ms" }).notNull(),
+  externalConsentBy: text("external_consent_by").notNull().references(() => users.id, { onDelete: "cascade" }),
+  reservedContextEnabled: integer("reserved_context_enabled", { mode: "boolean" }).notNull().default(false),
+  reservedContextConsentAt: integer("reserved_context_consent_at", { mode: "timestamp_ms" }),
+  reservedContextConsentBy: text("reserved_context_consent_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("ia_mestre_session_configs_campaign_status_idx").on(t.campaignId, t.status),
+]);
+
+// Fila durável: uma mensagem de origem só pode gerar um job por sessão.
+export const iaMestreTurnJobs = sqliteTable("ia_mestre_turn_jobs", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  sessionId: text("session_id").notNull().references(() => sessions.id, { onDelete: "cascade" }),
+  sourceMessageId: text("source_message_id").notNull().references(() => chatMessages.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("pendente"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  providerCallCount: integer("provider_call_count").notNull().default(0),
+  lastProviderCallAt: integer("last_provider_call_at", { mode: "timestamp_ms" }),
+  availableAt: integer("available_at", { mode: "timestamp_ms" }).notNull(),
+  leaseOwner: text("lease_owner"),
+  leaseExpiresAt: integer("lease_expires_at", { mode: "timestamp_ms" }),
+  resultJson: text("result_json", { mode: "json" }),
+  errorCode: text("error_code"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  completedAt: integer("completed_at", { mode: "timestamp_ms" }),
+}, (t) => [
+  uniqueIndex("ia_mestre_turn_jobs_session_source_idx").on(t.sessionId, t.sourceMessageId),
+  index("ia_mestre_turn_jobs_claim_idx").on(t.status, t.availableAt, t.createdAt),
+  index("ia_mestre_turn_jobs_session_status_idx").on(t.sessionId, t.status, t.createdAt),
+  index("ia_mestre_turn_jobs_campaign_provider_window_idx").on(t.campaignId, t.lastProviderCallAt),
+]);
+
 
 // Rolagens de dados (spec §12) — resultado gravado no servidor, imutável para o jogador
 export const rolls = sqliteTable("rolls", {
@@ -3208,6 +3280,9 @@ export const prisonRecords = sqliteTable("prison_records", {
 export const combatEncounters = sqliteTable("combat_encounters", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  // Opcional: encontros seguem independentes da Mesa, mas podem se vincular
+  // explicitamente a uma sessão para integração narrativa autorizada.
+  sessionId: text("session_id").references(() => sessions.id, { onDelete: "set null" }),
   nome: text("nome"),
   // rascunho|ativo|encerrado
   estado: text("estado").notNull().default("ativo"),
@@ -3231,6 +3306,7 @@ export const combatEncounters = sqliteTable("combat_encounters", {
 }, (t) => [
   uniqueIndex("combat_encounters_request_idx").on(t.campaignId, t.requestId).where(sql`request_id IS NOT NULL`),
   index("combat_encounters_estado_idx").on(t.campaignId, t.estado),
+  index("combat_encounters_session_idx").on(t.sessionId),
 ]);
 
 // ---------- Contadores de mortes H/MH/V/L (v1.1.4, contrato docs/CONTRATO-CONTADORES-MORTES.md) ----------

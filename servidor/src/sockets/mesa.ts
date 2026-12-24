@@ -1,11 +1,12 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { and, eq, inArray, sql, getTableColumns } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files,
+  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, sheetTemplates, files,
+  iaMestreSessionConfigs, iaMestreTurnJobs,
 } from "../db/schema.js";
-import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
+import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, campoVisivelPara, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
 import { agendarAutosave } from "../lib/autosave.js";
 import { permissoesDe } from "../lib/permissoes.js";
@@ -20,7 +21,9 @@ import {
   FAIXAS_RESULTADO_D10, CATEGORIAS_ACAO_D10,
   type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
 } from "../lib/d10.js";
-import { npcFichaVisivel } from "../lib/npc-visibility.js";
+import { npcFichaVisivel, npcExpostoPublicamente } from "../lib/npc-visibility.js";
+import { ErroTurnoMestreIAObsoleto } from "../ia-mestra/fila-turnos.js";
+import { enfileirarEventoCombatePublicoParaMestreIATx, tipoEventoTurnoMesaMestreIA } from "../lib/ia-mestra-eventos.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
   lerVtt, nevoaPadrao, tracoRevelarValido, donosDosTokens, hpManualValido,
@@ -334,6 +337,7 @@ async function registrarChat(
     kind?: string; content: string; visibility?: string;
     recipients?: string[]; clientId?: string;
     speakerCharacterId?: string | null; speakerName?: string | null; speakerGender?: "feminina" | "masculina" | null;
+    autonomiaTurno?: { jobId: string; workerId: string };
   }
 ) {
   const id = opts.clientId && /^[0-9a-f-]{36}$/i.test(opts.clientId) ? opts.clientId : randomUUID();
@@ -354,15 +358,135 @@ async function registrarChat(
     // completar o ciclo (o restore espera por ela na drenagem)
     if (!reutiliza && barreiraRestauracaoAtiva(opts.campaignId)) return null;
     try {
-      await db.insert(chatMessages).values({
-        id, campaignId: opts.campaignId, sessionId: opts.sessionId ?? null,
-        authorId: opts.authorId ?? null, kind: opts.kind ?? "texto",
-        content: opts.content, visibility: opts.visibility ?? "publica",
-        recipients: opts.recipients ?? null,
-        speakerCharacterId: opts.speakerCharacterId ?? null,
-        speakerName: opts.speakerName ?? null,
-        speakerGender: opts.speakerGender ?? null,
-        createdAt: new Date(),
+      // Grava mensagem e job no mesmo commit SQLite para não confirmar
+      // uma mensagem elegível sem evento durável correspondente.
+      db.transaction((tx) => {
+        const createdAt = new Date();
+        if (opts.autonomiaTurno) {
+          const { jobId, workerId } = opts.autonomiaTurno;
+          if (!opts.sessionId || opts.authorId || (opts.visibility ?? "publica") !== "publica") {
+            throw new ErroTurnoMestreIAObsoleto("publicacao_ia_invalida");
+          }
+
+          const job = tx.select().from(iaMestreTurnJobs).where(and(
+            eq(iaMestreTurnJobs.id, jobId),
+            eq(iaMestreTurnJobs.campaignId, opts.campaignId),
+            eq(iaMestreTurnJobs.sessionId, opts.sessionId),
+            eq(iaMestreTurnJobs.status, "processando"),
+            eq(iaMestreTurnJobs.leaseOwner, workerId),
+            gt(iaMestreTurnJobs.leaseExpiresAt, createdAt),
+          )).get();
+          if (!job) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
+
+          const config = tx.select({ status: iaMestreSessionConfigs.status })
+            .from(iaMestreSessionConfigs).where(and(
+              eq(iaMestreSessionConfigs.sessionId, job.sessionId),
+              eq(iaMestreSessionConfigs.campaignId, job.campaignId),
+            )).get();
+          if (!config || config.status === "encerrada") {
+            throw new ErroTurnoMestreIAObsoleto("autonomia_encerrada");
+          }
+          if (config.status !== "ativa") throw new ErroTurnoMestreIAObsoleto("autonomia_pausada");
+
+          const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+            eq(sessions.id, job.sessionId),
+            eq(sessions.campaignId, job.campaignId),
+          )).get();
+          if (!sessao || sessao.status === "encerrada") {
+            throw new ErroTurnoMestreIAObsoleto("sessao_encerrada");
+          }
+          if (sessao.status !== "ativa") throw new ErroTurnoMestreIAObsoleto("sessao_pausada");
+
+          const origem = tx.select({
+            id: chatMessages.id,
+            authorId: chatMessages.authorId,
+            kind: chatMessages.kind,
+            visibility: chatMessages.visibility,
+          }).from(chatMessages).where(and(
+            eq(chatMessages.id, job.sourceMessageId),
+            eq(chatMessages.campaignId, job.campaignId),
+            eq(chatMessages.sessionId, job.sessionId),
+          )).get();
+          const origemNarrativaPublica = origem?.kind === "texto" || origem?.kind === "acao";
+          const origemMecanicaPublica = origem?.kind === "rolagem";
+          if (!origem || origem.visibility !== "publica" || !origem.authorId ||
+              (!origemNarrativaPublica && !origemMecanicaPublica)) {
+            throw new ErroTurnoMestreIAObsoleto("origem_revogada");
+          }
+
+          const membroOrigem = tx.select({
+            role: memberships.role,
+            status: memberships.status,
+          }).from(memberships).where(and(
+            eq(memberships.campaignId, job.campaignId),
+            eq(memberships.userId, origem.authorId),
+          )).get();
+          const papelOrigemElegivel = membroOrigem?.role === "jogador" ||
+            (origemMecanicaPublica && membroOrigem?.role === "mestre");
+          if (!membroOrigem || membroOrigem.status !== "ativo" || !papelOrigemElegivel) {
+            throw new ErroTurnoMestreIAObsoleto("membership_revogada");
+          }
+
+          if (opts.speakerCharacterId) {
+            const npc = tx.select({
+              id: characters.id,
+              name: characters.name,
+              data: characters.data,
+              isNpc: characters.isNpc,
+              status: characters.status,
+            }).from(characters).where(and(
+              eq(characters.id, opts.speakerCharacterId),
+              eq(characters.campaignId, job.campaignId),
+              eq(characters.isNpc, true),
+            )).get();
+            if (!npc || !npcExpostoPublicamente(npc)) {
+              throw new ErroTurnoMestreIAObsoleto("npc_revogado");
+            }
+          }
+        }
+        tx.insert(chatMessages).values({
+          id, campaignId: opts.campaignId, sessionId: opts.sessionId ?? null,
+          authorId: opts.authorId ?? null, kind: opts.kind ?? "texto",
+          content: opts.content, visibility: opts.visibility ?? "publica",
+          recipients: opts.recipients ?? null,
+          speakerCharacterId: opts.speakerCharacterId ?? null,
+          speakerName: opts.speakerName ?? null,
+          speakerGender: opts.speakerGender ?? null,
+          createdAt,
+        }).run();
+
+        const kind = opts.kind ?? "texto";
+        const visibility = opts.visibility ?? "publica";
+        const eventoNarrativoPublico = kind === "texto" || kind === "acao";
+        const resultadoMecanicoPublico = kind === "rolagem";
+        if (opts.sessionId && opts.authorId && visibility === "publica" &&
+            (eventoNarrativoPublico || resultadoMecanicoPublico)) {
+          const membership = tx.select({ id: memberships.id, role: memberships.role })
+            .from(memberships).where(and(
+              eq(memberships.campaignId, opts.campaignId),
+              eq(memberships.userId, opts.authorId!),
+              eq(memberships.status, "ativo"),
+            )).get();
+          const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+            eq(sessions.id, opts.sessionId), eq(sessions.campaignId, opts.campaignId),
+          )).get();
+          const config = tx.select({ status: iaMestreSessionConfigs.status })
+            .from(iaMestreSessionConfigs).where(and(
+              eq(iaMestreSessionConfigs.sessionId, opts.sessionId),
+              eq(iaMestreSessionConfigs.campaignId, opts.campaignId),
+            )).get();
+          const autorElegivel = eventoNarrativoPublico
+            ? membership?.role === "jogador"
+            : membership?.role === "jogador" || membership?.role === "mestre";
+          if (autorElegivel && sessao?.status === "ativa" && config?.status === "ativa") {
+            tx.insert(iaMestreTurnJobs).values({
+              id: randomUUID(), campaignId: opts.campaignId, sessionId: opts.sessionId,
+              sourceMessageId: id, status: "pendente", attemptCount: 0, availableAt: createdAt,
+              leaseOwner: null, leaseExpiresAt: null, resultJson: null, errorCode: null,
+              createdAt, updatedAt: createdAt, completedAt: null,
+            }).onConflictDoNothing().run();
+          }
+        }
       });
     } catch (e) {
       if (String(e).includes("UNIQUE")) {
@@ -381,6 +505,278 @@ async function registrarChat(
     return msg;
   } finally {
     liberar?.(); // no-op quando o lease é do contexto ALS (wrapper libera)
+  }
+}
+
+function uuidDeterministicoMesa(valor: string): string {
+  const bytes = createHash("sha256").update(valor).digest().subarray(0, 16);
+  bytes[6] = (bytes[6]! & 0x0f) | 0x50;
+  bytes[8] = (bytes[8]! & 0x3f) | 0x80;
+  const hex = bytes.toString("hex");
+  return hex.slice(0, 8) + "-" + hex.slice(8, 12) + "-" + hex.slice(12, 16) + "-" + hex.slice(16, 20) + "-" + hex.slice(20);
+}
+
+/**
+ * Ponte allowlisted entre a decisão narrativa e o motor de testes existente.
+ * Só cria um desafio pendente: pool derivado da ficha, D10 fixo, sem alvo,
+ * bônus ou resultado enviados pelo modelo. Poderes e campos especiais ficam
+ * fora desta allowlist até passarem por seus validadores mecânicos próprios.
+ */
+export async function solicitarTesteMestreIA(
+  io: SocketIOServer,
+  input: {
+    campaignId: string;
+    sessionId: string;
+    jobId: string;
+    workerId: string;
+    sourceMessageId: string;
+    masterUserId: string;
+    characterId: string;
+    fieldId: string;
+    acao: string;
+    motivo: string;
+    visibilidade: "publica" | "privada";
+    indice: number;
+  },
+): Promise<{ testId: string; duplicado: boolean }> {
+  const liberar = adquirirOperacaoCampanha(input.campaignId);
+  if (!liberar) throw new ErroTurnoMestreIAObsoleto("campanha_em_restauracao");
+
+  const requestId = uuidDeterministicoMesa("ia-mestra-test:" + input.jobId + ":" + input.indice);
+  const chatClientId = uuidDeterministicoMesa("ia-mestra-test-chat:" + input.jobId + ":" + input.indice);
+  const agora = new Date();
+
+  try {
+    const persistido = db.transaction((tx) => {
+      const job = tx.select().from(iaMestreTurnJobs).where(and(
+        eq(iaMestreTurnJobs.id, input.jobId),
+        eq(iaMestreTurnJobs.campaignId, input.campaignId),
+        eq(iaMestreTurnJobs.sessionId, input.sessionId),
+        eq(iaMestreTurnJobs.status, "processando"),
+        eq(iaMestreTurnJobs.leaseOwner, input.workerId),
+        gt(iaMestreTurnJobs.leaseExpiresAt, agora),
+        eq(iaMestreTurnJobs.sourceMessageId, input.sourceMessageId),
+      )).get();
+      if (!job) throw new ErroTurnoMestreIAObsoleto("lease_obsoleto");
+
+      const config = tx.select().from(iaMestreSessionConfigs).where(and(
+        eq(iaMestreSessionConfigs.sessionId, input.sessionId),
+        eq(iaMestreSessionConfigs.campaignId, input.campaignId),
+        eq(iaMestreSessionConfigs.status, "ativa"),
+      )).get();
+      if (!config) throw new ErroTurnoMestreIAObsoleto("autonomia_pausada");
+
+      const sessao = tx.select({ status: sessions.status }).from(sessions).where(and(
+        eq(sessions.id, input.sessionId),
+        eq(sessions.campaignId, input.campaignId),
+      )).get();
+      if (!sessao || sessao.status !== "ativa") throw new ErroTurnoMestreIAObsoleto("sessao_pausada");
+
+      const mestre = tx.select({ role: memberships.role, status: memberships.status })
+        .from(memberships).where(and(
+          eq(memberships.campaignId, input.campaignId),
+          eq(memberships.userId, input.masterUserId),
+        )).get();
+      if (!mestre || mestre.status !== "ativo" || mestre.role !== "mestre" ||
+          config.externalConsentBy !== input.masterUserId) {
+        throw new ErroTurnoMestreIAObsoleto("consentimento_mestre_revogado");
+      }
+
+      const origem = tx.select({
+        authorId: chatMessages.authorId,
+        visibility: chatMessages.visibility,
+        kind: chatMessages.kind,
+      }).from(chatMessages).where(and(
+        eq(chatMessages.id, job.sourceMessageId),
+        eq(chatMessages.campaignId, input.campaignId),
+        eq(chatMessages.sessionId, input.sessionId),
+      )).get();
+      if (!origem || origem.visibility !== "publica" || !origem.authorId ||
+          (origem.kind !== "texto" && origem.kind !== "acao" && origem.kind !== "rolagem")) {
+        throw new ErroTurnoMestreIAObsoleto("origem_revogada");
+      }
+      // A membership do autor da origem precisa continuar ativa no mesmo
+      // commit que cria o desafio. A validação do contexto antes da chamada
+      // ao modelo não elimina a corrida de uma revogação ocorrida depois.
+      const autorOrigem = tx.select({
+        role: memberships.role,
+        status: memberships.status,
+      }).from(memberships).where(and(
+        eq(memberships.campaignId, input.campaignId),
+        eq(memberships.userId, origem.authorId),
+      )).get();
+      const origemMecanica = origem.kind === "rolagem";
+      const papelOrigemElegivel = autorOrigem?.role === "jogador" ||
+        (origemMecanica && autorOrigem?.role === "mestre");
+      if (!autorOrigem || autorOrigem.status !== "ativo" || !papelOrigemElegivel) {
+        throw new ErroTurnoMestreIAObsoleto("origem_revogada");
+      }
+
+      const personagem = tx.select().from(characters).where(and(
+        eq(characters.id, input.characterId),
+        eq(characters.campaignId, input.campaignId),
+        eq(characters.isNpc, false),
+        inArray(characters.status, ["aprovada", "reaberta"]),
+      )).get();
+      if (!personagem) throw new ErroTurnoMestreIAObsoleto("personagem_revogado");
+
+      const dono = tx.select({
+        id: memberships.id,
+        userId: memberships.userId,
+        role: memberships.role,
+        status: memberships.status,
+      }).from(memberships).where(and(
+        eq(memberships.id, personagem.membershipId),
+        eq(memberships.campaignId, input.campaignId),
+      )).get();
+      if (!dono || dono.status !== "ativo" || dono.role !== "jogador") {
+        throw new ErroTurnoMestreIAObsoleto("membership_personagem_revogada");
+      }
+
+      if (!personagem.templateVersionId) throw new ErroTurnoMestreIAObsoleto("ficha_sem_estrutura");
+      const versao = tx.select({ structure: sheetVersions.structure }).from(sheetVersions)
+        .innerJoin(sheetTemplates, eq(sheetVersions.templateId, sheetTemplates.id))
+        .where(and(
+          eq(sheetVersions.id, personagem.templateVersionId),
+          or(isNull(sheetTemplates.campaignId), eq(sheetTemplates.campaignId, input.campaignId)),
+        )).get();
+      const estrutura = versao ? estruturaFichaSchema.safeParse(versao.structure) : null;
+      if (!estrutura?.success) throw new ErroTurnoMestreIAObsoleto("estrutura_ficha_invalida");
+
+      const campo = mapaCampos(estrutura.data).get(input.fieldId);
+      if (!campo || !campoElegivelParaTeste(campo) ||
+          campo.semantico === "poder" || campo.regraKind === "poder" || campo.regra?.kind === "poder") {
+        throw new ErroTurnoMestreIAObsoleto("capacidade_fora_allowlist");
+      }
+      const dadosFicha = personagem.data && typeof personagem.data === "object" && !Array.isArray(personagem.data)
+        ? personagem.data as Record<string, unknown>
+        : {};
+      const overrides = personagem.overrides && typeof personagem.overrides === "object" && !Array.isArray(personagem.overrides)
+        ? personagem.overrides as Record<string, { visibilidade?: "todos" | "dono_mestre" | "mestre" | "selecionados"; destinatarios?: string[] }>
+        : {};
+      if (!campoVisivelPara(campo, overrides[campo.id], false, true, dono.userId, dono.id)) {
+        throw new ErroTurnoMestreIAObsoleto("capacidade_visibilidade_revogada");
+      }
+      const valorCampo = dadosFicha[campo.id];
+      if (typeof valorCampo !== "number" || !Number.isFinite(valorCampo) || valorCampo < 0) {
+        throw new ErroTurnoMestreIAObsoleto("capacidade_sem_valor_atual");
+      }
+      let bonusEspecie = 0;
+      try {
+        const regras = carregarRegrasSincrono(tx, input.campaignId);
+        if (regras) bonusEspecie = bonusTestesLobisomem(estrutura.data, dadosFicha, regras.config.sangue);
+      } catch {
+        // Mesma política do fluxo oficial: falha da leitura de regras não
+        // concede bônus derivado; o pool base permanece autoritativo.
+        bonusEspecie = 0;
+      }
+      const positivos = Math.round(valorCampo + bonusEspecie);
+      const dadosCount = Math.min(30, Math.max(0, positivos));
+      const secao = estrutura.data.secoes.find((item) => item.campos.some((def) => def.id === campo.id))?.titulo ?? null;
+      const skillRef = {
+        campoId: campo.id,
+        rotulo: campo.label,
+        tipo: campo.tipo,
+        semantico: campo.semantico,
+        ...(campo.categoria ? { categoria: campo.categoria } : {}),
+        ...(secao ? { secao } : {}),
+      };
+
+      const existente = tx.select().from(tests).where(and(
+        eq(tests.campaignId, input.campaignId),
+        eq(tests.requestId, requestId),
+      )).get();
+      if (existente) {
+        if (existente.sessionId !== input.sessionId || existente.characterId !== personagem.id ||
+            existente.requestedBy !== input.masterUserId) {
+          throw new ErroTurnoMestreIAObsoleto("request_id_em_conflito");
+        }
+        return { testId: existente.id, character: personagem, dono, skillRef, dadosCount, duplicado: true };
+      }
+
+      tx.insert(tests).values({
+        id: requestId,
+        campaignId: input.campaignId,
+        sessionId: input.sessionId,
+        characterId: personagem.id,
+        requestedBy: input.masterUserId,
+        skillRef,
+        modifiers: { bonus: bonusEspecie, malus: 0, valorCampo, positivos },
+        diceCount: dadosCount,
+        diceSides: 10,
+        target: null,
+        status: "pendente",
+        visibility: input.visibilidade,
+        requestId,
+        acao: input.acao.trim().slice(0, 200),
+        acaoCategoria: null,
+        oponenteRef: null,
+        createdAt: agora,
+        updatedAt: agora,
+      }).onConflictDoNothing().run();
+
+      const criado = tx.select().from(tests).where(and(
+        eq(tests.campaignId, input.campaignId),
+        eq(tests.requestId, requestId),
+      )).get();
+      if (!criado) throw new ErroTurnoMestreIAObsoleto("falha_persistencia_teste");
+      return { testId: criado.id, character: personagem, dono, skillRef, dadosCount, duplicado: false };
+    });
+
+    const nomeAutor = await nomeUsuario(input.masterUserId);
+    const payloadBase = {
+      id: persistido.testId,
+      sessionId: input.sessionId,
+      characterId: persistido.character.id,
+      characterName: persistido.character.name,
+      requestedByName: nomeAutor,
+      rotulo: (persistido.skillRef as { rotulo: string }).rotulo,
+      skillRef: persistido.skillRef,
+      status: "pendente",
+      createdAt: agora,
+      acao: input.acao.trim().slice(0, 200),
+      acaoCategoria: null,
+      oponenteRef: null,
+      visibility: input.visibilidade,
+      requestId,
+    };
+    const pool = { positivos: persistido.dadosCount, negativos: 0, dadosLados: 10 };
+    const dados = { lados: 10, count: persistido.dadosCount };
+    const mestres = await mestresDaCampanha(input.campaignId);
+
+    if (input.visibilidade === "privada") {
+      const payloadDono = { ...payloadBase, dados, pool, privado: true };
+      await emitirPrivadoCampanha(input.campaignId, [persistido.dono.userId], "mesa:teste", payloadDono);
+      await emitirPrivadoCampanha(input.campaignId, mestres, "mesa:teste", {
+        ...payloadDono, alvo: null,
+      }, ["mestre"]);
+    } else {
+      io.to(`sessao:${input.sessionId}`).emit("mesa:teste", { ...payloadBase, dados, pool });
+      io.to(`usuario:${persistido.dono.userId}`).emit("mesa:teste", {
+        ...payloadBase, dados, pool, privado: false,
+      });
+      await emitirPrivadoCampanha(input.campaignId, mestres, "mesa:teste", {
+        ...payloadBase, alvo: null, dados, pool, privado: false,
+      }, ["mestre"]);
+    }
+    await emitirPrivadoCampanha(input.campaignId, mestres, "mesa:teste:detalhe", {
+      id: persistido.testId, alvo: null, dados, pool, visibility: "privada",
+    }, ["mestre"]);
+
+    const chat = await registrarChat(io, {
+      campaignId: input.campaignId,
+      sessionId: input.sessionId,
+      authorId: input.masterUserId,
+      kind: "teste",
+      content: `Mestre IA solicitou teste para ${persistido.character.name}: "${input.acao.trim().slice(0, 200)}" (${(persistido.skillRef as { rotulo: string }).rotulo}) — ${input.motivo.trim().slice(0, 300)}`,
+      visibility: input.visibilidade,
+      recipients: input.visibilidade === "privada" ? [persistido.dono.userId] : undefined,
+      clientId: chatClientId,
+    });
+    if (!chat) throw new ErroTurnoMestreIAObsoleto("publicacao_teste_bloqueada");
+    return { testId: persistido.testId, duplicado: persistido.duplicado };
+  } finally {
+    liberar();
   }
 }
 
@@ -2304,14 +2700,36 @@ function socket_handlers(
           cb?.({ ok: false, erro: "Ação inválida" }); return;
       }
 
-      await pausaTesteEmit(JSON.stringify(payload));
-      await db.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() }).where(eq(turns.id, t.id));
-      // gancho determinístico PÓS-PRIMEIRA-GRAVAÇÃO: turns persistido —
-      // o lease cobre emissão e registrarChat finais
-      await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
-      io.to(`sessao:${payload.sessionId}`).emit("mesa:turnos", { sessionId: payload.sessionId, turnos: state });
       const atualId = state.ativo && state.atual !== undefined && state.atual >= 0 ? state.ordem[state.atual] : null;
       const rotulo = atualId ? state.iniciativa?.find((r) => r.atorId === atualId)?.nome ?? await rotuloAtor(atualId) : null;
+      const tipoEventoIA = tipoEventoTurnoMesaMestreIA(payload.acao);
+      await pausaTesteEmit(JSON.stringify(payload));
+      db.transaction((tx) => {
+        tx.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() })
+          .where(eq(turns.id, t.id)).run();
+        // A ponte narrativa é best-effort: um erro ao gravar o job não pode
+        // desfazer a mudança mecânica autoritativa dos turnos. O savepoint
+        // impede também que uma mensagem sintética parcial fique órfã.
+        try {
+          tx.transaction((eventoTx) => {
+            enfileirarEventoCombatePublicoParaMestreIATx(eventoTx, {
+              campaignId: ctx.sessao.campaignId,
+              sessionId: ctx.sessao.id,
+              authorId: u.id,
+              evento: tipoEventoIA,
+            });
+          });
+        } catch (error) {
+          console.error(
+            "[IA Mestra] Não foi possível enfileirar o evento público de turnos.",
+            error instanceof Error ? error.message : "Falha desconhecida.",
+          );
+        }
+      });
+      // O estado dos turnos, o evento público mínimo e o job durável são
+      // confirmados juntos; a IA nunca recebe a estrutura tática interna.
+      await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
+      io.to(`sessao:${payload.sessionId}`).emit("mesa:turnos", { sessionId: payload.sessionId, turnos: state });
       await registrarChat(io, {
         campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id, authorId: u.id,
         kind: "evento",

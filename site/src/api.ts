@@ -134,8 +134,77 @@ async function requisicao<T>(caminho: string, opcoes: RequestInit = {}): Promise
   return corpo as T;
 }
 
+export interface IAMestraItem {
+  id: string; campaignId: string; sessionId: string | null; ownerId: string;
+  kind: "rascunho" | "memoria"; category: string; title: string; content: string;
+  universe: string | null; edition: string | null;
+  status: "pendente" | "aprovado" | "rejeitado" | string;
+  sourceRefs: string[]; metadata: Record<string, unknown>; version: number;
+  approvedBy: string | null; approvedAt: string | null; createdAt: string; updatedAt: string;
+}
+export interface IAMestraGeracao {
+  mode: "campanha" | "enredo" | "cena" | "npc" | "rumor" | "pista" | "consequencia" | "resumo" | "desfecho";
+  prompt: string; sessionId?: string; characterId?: string; npcKnowledgeFacts?: string[];
+  universe: "vampire_the_masquerade" | "werewolf_the_apocalypse" | "original";
+  edition: "V3" | "Revised" | "V20" | "V5" | "W20" | "W5" | "original";
+  tone?: string; consent: true;
+}
+
+export type IAMestraAutonomiaAcao = "ativar" | "pausar" | "retomar" | "encerrar" | "revogar_contexto_reservado";
+export interface IAMestraAutonomiaConfig {
+  sessionId: string;
+  campaignId: string;
+  status: "ativa" | "pausada" | "encerrada";
+  universe: IAMestraGeracao["universe"];
+  edition: IAMestraGeracao["edition"];
+  externalConsentAt: string;
+  externalConsentBy: string;
+  reservedContextEnabled: boolean;
+  reservedContextConsentAt: string | null;
+  reservedContextConsentBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+export interface IAMestraAutonomia {
+  sessao: { id: string; status: string };
+  configuracao: IAMestraAutonomiaConfig | null;
+  uso: {
+    turnosConsumidosUltimaHora: number;
+    jobsPendentes: number;
+    limiteTurnosHora: number;
+  };
+}
 export const api = {
   health: () => requisicao<HealthStatus>("/health"),
+  iaMestraListar: (campaignId: string) =>
+    requisicao<{ itens: IAMestraItem[] }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra`),
+  iaMestraObterAutonomia: (campaignId: string, sessionId: string) =>
+    requisicao<IAMestraAutonomia>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`),
+  iaMestraListarNotasPrivadas: (campaignId: string, sessionId: string) =>
+    requisicao<{ notasPrivadas: { turnoId: string; nota: string; criadaEm: string | null }[] }>(
+      `/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}/notas`,
+    ),
+  iaMestraAtualizarAutonomia: (
+    campaignId: string,
+    sessionId: string,
+    dados: { acao: "ativar"; universo: IAMestraGeracao["universe"]; edicao: IAMestraGeracao["edition"]; consentimentoEnvioExterno: true; consentimentoContextoReservado?: boolean }
+      | { acao: "pausar" | "retomar" | "encerrar" | "revogar_contexto_reservado" },
+  ) => requisicao<{ ok: boolean; estado: "ativa" | "pausada" | "encerrada" }>(
+    `/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/autonomia/${encodeURIComponent(sessionId)}`,
+    { method: "POST", body: JSON.stringify(dados) },
+  ),
+  iaMestraGerar: (campaignId: string, dados: IAMestraGeracao) =>
+    requisicao<{ item: IAMestraItem }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/gerar`, { method: "POST", body: JSON.stringify(dados) }),
+  iaMestraEditar: (campaignId: string, itemId: string, dados: { title: string; content: string }) =>
+    requisicao<{ item: IAMestraItem }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/${encodeURIComponent(itemId)}`, { method: "PATCH", body: JSON.stringify(dados) }),
+  iaMestraAprovar: (campaignId: string, itemId: string) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/${encodeURIComponent(itemId)}/aprovar`, { method: "POST" }),
+  iaMestraRejeitar: (campaignId: string, itemId: string) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/${encodeURIComponent(itemId)}/rejeitar`, { method: "POST" }),
+  iaMestraSalvarMemoria: (campaignId: string, itemId: string) =>
+    requisicao<{ item: IAMestraItem }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/${encodeURIComponent(itemId)}/memoria`, { method: "POST" }),
+  iaMestraExcluir: (campaignId: string, itemId: string) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${encodeURIComponent(campaignId)}/ia-mestra/${encodeURIComponent(itemId)}`, { method: "DELETE" }),
 
   setup: (dados: { username: string; password: string; displayName?: string; email?: string }) =>
     requisicao<{ ok: boolean }>("/auth/setup", { method: "POST", body: JSON.stringify(dados) }),
