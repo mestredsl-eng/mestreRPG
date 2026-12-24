@@ -1036,6 +1036,20 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     ...overrides,
   });
 
+  const acaoLegitimaValida = (overrides: Record<string, unknown> = {}) => ({
+    requestId: "acao-legitima:encontro-1:principal-1",
+    hash: "hash-acao-legitima",
+    atorId: "membership-j1",
+    characterId: "char-j1",
+    tipo: "acao_legitima",
+    categoria: "social",
+    descricao: "Tentou convencer o guarda, mas não conseguiu.",
+    justificativaMestre: "Tentou convencer o guarda, mas não conseguiu.",
+    impactoTaticoConfirmado: false,
+    estado: "decidida", rodada: 1, em: "2026-12-14T12:03:30.000Z",
+    ...overrides,
+  });
+
   it("aceita resoluções e ações dentro do período e das rodadas do encontro", () => {
     const resumoAtaque = resumirContribuicaoCombate(
       participantes,
@@ -1070,32 +1084,27 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(rodada?.acoesPorCategoria.combate, 1);
   });
 
-  it("conta tentativa livre sem impacto apenas em Quantidade e preserva eventos legados não adjudicados", () => {
-    const semImpacto = resumirContribuicaoCombate(participantes, [], [
+  it("conta ação principal legítima sem efeito somente quando adjudicada e separa ação gratuita", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [], [
+      acaoLegitimaValida(),
       acaoLivreValida({
-        requestId: "acao-livre:encontro-1:tentativa-sem-efeito",
-        impactoTaticoConfirmado: false,
-      }),
-      acaoLivreValida({
-        requestId: "acao-livre:encontro-1:registro-legado",
+        requestId: "acao-livre:encontro-1:legada-sem-impacto",
         impactoTaticoConfirmado: undefined,
       }),
     ], contextoEncontroXp);
-    const jogador = semImpacto.participantes.find((p) => p.characterId === "char-j1");
-    const rodada = semImpacto.metricasPorRodada.find((p) => p.rodada === 1);
-    assert.equal(semImpacto.completa, true);
-    assert.equal(semImpacto.motivoIncompleto, null);
-    assert.equal(semImpacto.acoesContadas, 1,
-      "a tentativa explicitamente adjudicada conta, mas o registro histórico sem decisão não conta");
-    assert.equal(jogador?.acoesLivres, 1);
-    assert.equal(jogador?.acoesLivresSemImpacto, 1);
-    assert.equal(jogador?.acoesPorCategoria.combate, 1);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesContadas, 1);
+    assert.equal(jogador?.acoesLegitimas, 1);
+    assert.equal(jogador?.acoesLivres, 0,
+      "ação gratuita histórica sem impacto confirmado não pontua");
+    assert.equal(jogador?.acoesPorCategoria.social, 1);
     assert.equal(jogador?.danoAplicado, 0);
     assert.equal(jogador?.danoAbsorvido, 0);
     assert.equal(jogador?.curaAplicada, 0);
     assert.equal(jogador?.momentosCriticosConfirmados, 0);
-    assert.equal(rodada?.acoesLivres, 1);
-    assert.equal(rodada?.acoesLivresSemImpacto, 1);
+    assert.equal(rodada?.acoesLegitimas, 1);
     assert.deepEqual(calcularIndicadoresAutomaticosXp(jogador!), {
       quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
       controle: 0, suporte: 0, resultadoColetivo: 0,
@@ -1109,10 +1118,11 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       acaoLivreValida({ categoria: "inexistente" }),
       acaoLivreValida({ requestId: "teste:acao-livre-4" }),
       acaoLivreValida({ impactoTaticoConfirmado: "sim" }),
+      acaoLivreValida({ impactoTaticoConfirmado: false }),
     ], contextoEncontroXp);
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
-    assert.equal(resumo.acoesInvalidas, 5);
+    assert.equal(resumo.acoesInvalidas, 6);
     assert.equal(resumo.acoesContadas, 0);
 
     const historica = resumirContribuicaoCombate(participantes, [], [
