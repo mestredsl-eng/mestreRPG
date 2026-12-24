@@ -412,8 +412,10 @@ try {
           const acaoD10Falha = {
             requestId: `teste:${encontroId}:d10-sem-efeito`,
             hash: "hash-d10-sem-efeito-" + encontroId,
-            atorId: atorJogador,
-            characterId: CHAR,
+            // O Boss realiza a tentativa sem efeito antes de ser derrotado;
+            // o jogador usa sua ação da rodada somente no ataque letal.
+            atorId: atorNpc,
+            characterId: npcId,
             tipo: "teste",
             testId: "d10-sem-efeito-" + encontroId,
             categoria: "interacao",
