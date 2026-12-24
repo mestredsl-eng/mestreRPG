@@ -2975,6 +2975,88 @@ export const fireDispatchCrew = sqliteTable("fire_dispatch_crew", {
   index("fire_dispatch_crew_dispatch_idx").on(t.campaignId, t.dispatchId, t.status),
 ]);
 
+// RESGATE-5: perfis ambientais explícitos, ocorrências de incêndio e zonas de risco.
+export const firePlaceProfiles = sqliteTable("fire_place_profiles", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  placeId: text("place_id").notNull().references(() => worldPlaces.id, { onDelete: "restrict" }),
+  cargaCombustivel: integer("carga_combustivel").notNull().default(0), // 0..100; sem perfil não há propagação
+  resistenciaIgnicao: integer("resistencia_ignicao").notNull().default(100), // 0..100
+  geracaoFumaca: integer("geracao_fumaca").notNull().default(0), // 0..5
+  geracaoCalor: integer("geracao_calor").notNull().default(0), // 0..5
+  geracaoGases: integer("geracao_gases").notNull().default(0), // 0..5
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_place_profiles_place_idx").on(t.campaignId, t.placeId),
+  index("fire_place_profiles_campaign_fuel_idx").on(t.campaignId, t.cargaCombustivel),
+  check("fire_place_profiles_fuel_range", sql`carga_combustivel BETWEEN 0 AND 100`),
+  check("fire_place_profiles_ignition_range", sql`resistencia_ignicao BETWEEN 0 AND 100`),
+  check("fire_place_profiles_smoke_range", sql`geracao_fumaca BETWEEN 0 AND 5`),
+  check("fire_place_profiles_heat_range", sql`geracao_calor BETWEEN 0 AND 5`),
+  check("fire_place_profiles_gas_range", sql`geracao_gases BETWEEN 0 AND 5`),
+]);
+
+export const fireRouteProfiles = sqliteTable("fire_route_profiles", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  routeId: text("route_id").notNull().references(() => worldRoutes.id, { onDelete: "restrict" }),
+  propagacaoFogo: integer("propagacao_fogo").notNull().default(0), // 0..100
+  propagacaoFumaca: integer("propagacao_fumaca").notNull().default(0),
+  propagacaoCalor: integer("propagacao_calor").notNull().default(0),
+  propagacaoGases: integer("propagacao_gases").notNull().default(0),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_route_profiles_route_idx").on(t.campaignId, t.routeId),
+  index("fire_route_profiles_campaign_idx").on(t.campaignId, t.id),
+  check("fire_route_profiles_fire_range", sql`propagacao_fogo BETWEEN 0 AND 100`),
+  check("fire_route_profiles_smoke_range", sql`propagacao_fumaca BETWEEN 0 AND 100`),
+  check("fire_route_profiles_heat_range", sql`propagacao_calor BETWEEN 0 AND 100`),
+  check("fire_route_profiles_gas_range", sql`propagacao_gases BETWEEN 0 AND 100`),
+]);
+
+export const fireIncidents = sqliteTable("fire_incidents", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  emergencyCallId: text("emergency_call_id").notNull().references(() => emergencyCalls.id, { onDelete: "cascade" }),
+  placeId: text("place_id").notNull().references(() => worldPlaces.id, { onDelete: "restrict" }),
+  status: text("status").notNull().default("ativo"), // ativo|contido|extinto|encerrado
+  intensidade: integer("intensidade").notNull().default(1), // 1..5
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  ultimoTickMundoMs: integer("ultimo_tick_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms"),
+  data: text("data", { mode: "json" }).notNull().default({}), // chamadas relacionadas, origem/causa não confirmada
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_incidents_call_idx").on(t.campaignId, t.emergencyCallId),
+  index("fire_incidents_active_tick_idx").on(t.campaignId, t.status, t.ultimoTickMundoMs, t.id),
+  index("fire_incidents_place_status_idx").on(t.campaignId, t.placeId, t.status),
+  check("fire_incidents_intensity_range", sql`intensidade BETWEEN 1 AND 5`),
+]);
+
+export const fireHazards = sqliteTable("fire_hazards", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  fireIncidentId: text("fire_incident_id").notNull().references(() => fireIncidents.id, { onDelete: "cascade" }),
+  placeId: text("place_id").notNull().references(() => worldPlaces.id, { onDelete: "restrict" }),
+  tipo: text("tipo").notNull(), // fogo|fumaca|calor|gases
+  nivel: integer("nivel").notNull(),
+  primeiroMundoMs: integer("primeiro_mundo_ms").notNull(),
+  atualizadoMundoMs: integer("atualizado_mundo_ms").notNull(),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_hazards_incident_place_type_idx").on(t.campaignId, t.fireIncidentId, t.placeId, t.tipo),
+  index("fire_hazards_place_idx").on(t.campaignId, t.placeId, t.tipo, t.nivel),
+  index("fire_hazards_incident_type_tick_idx").on(t.campaignId, t.fireIncidentId, t.tipo, t.atualizadoMundoMs),
+  check("fire_hazards_level_range", sql`nivel BETWEEN 1 AND 5`),
+]);
+
 export const transitRoutes = sqliteTable("transit_routes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),

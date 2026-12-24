@@ -22,6 +22,7 @@ import {
 } from "../lib/emergencia.js";
 import { passageiroDoUsuarioNaTx } from "../lib/corridas.js";
 import { liberarDespachoIncendioNaTx, marcarIncendioEmCampoNaTx } from "../lib/resgate-despacho.js";
+import { criarIncendioReportadoNaTx, definirEstadoIncendioNaTx } from "../lib/incendios.js";
 
 const db = getDb();
 export const emergenciaRouter = Router({ mergeParams: true });
@@ -205,6 +206,10 @@ emergenciaRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) =
         createdAt: agora, updatedAt: agora,
       }).run();
       let [call] = tx.select().from(emergencyCalls).where(eq(emergencyCalls.id, id)).all();
+      if (d.tipo === "incendio") {
+        criarIncendioReportadoNaTx(tx, call, mundoMs);
+        [call] = tx.select().from(emergencyCalls).where(eq(emergencyCalls.id, id)).all();
+      }
       eventoEmergencia(tx, campaignId, "emergencia.chamado", call);
       // Despacho imediato NaTx (mesmo padrão das corridas): operadora
       // ausente/ambígua/sem conta ou NPC ocupado → fica 'aberto' e o
@@ -369,6 +374,13 @@ emergenciaRouter.post("/:callId/resolver", requirePapel("mestre"), (req, res) =>
         inArray(emergencyCalls.status, ["despachado", "em_campo"]),
       )).returning().all();
       if (!atualizada.length) fail(409, "chamada_encerrada");
+      if (d.resultado === "controlado") {
+        definirEstadoIncendioNaTx(tx, call, "contido", mundoMs, d.motivo);
+      } else if (d.resultado === "falso_alarme") {
+        definirEstadoIncendioNaTx(tx, call, "extinto", mundoMs, d.motivo);
+      } else if (d.resultado === "encerrado_manual") {
+        definirEstadoIncendioNaTx(tx, call, "encerrado", mundoMs, d.motivo);
+      }
       ratearCustoEmergenciaNaTx(tx, atualizada[0], req.usuario!.id ?? null);
       const final = tx.select().from(emergencyCalls).where(eq(emergencyCalls.id, call.id)).get()!;
       eventoEmergencia(tx, campaignId, "emergencia.resolvido", final);
