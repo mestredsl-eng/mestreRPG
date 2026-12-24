@@ -28,13 +28,22 @@ try {
   await ativarMundoVivo(BASE, cookieMestre, campId);
   const R = (method, path, options = {}) =>
     req(BASE, method, "/campaigns/" + campId + path, options);
+  const normalizarLinhaSql = (linha) => Object.fromEntries(
+    Object.entries(linha).map(([chave, valor]) => [
+      chave.replace(/_([a-z])/g, (_match, letra) => letra.toUpperCase()),
+      valor,
+    ]),
+  );
   const sql = (query, ...args) => {
     const db = abrirDb(BANCO);
-    try { return db.prepare(query).all(...args); } finally { db.close(); }
+    try { return db.prepare(query).all(...args).map(normalizarLinhaSql); } finally { db.close(); }
   };
   const sql1 = (query, ...args) => {
     const db = abrirDb(BANCO);
-    try { return db.prepare(query).get(...args); } finally { db.close(); }
+    try {
+      const linha = db.prepare(query).get(...args);
+      return linha ? normalizarLinhaSql(linha) : undefined;
+    } finally { db.close(); }
   };
   const exec = (query, ...args) => {
     const db = abrirDb(BANCO);
