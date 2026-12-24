@@ -1539,9 +1539,7 @@ function socket_handlers(
             const uso = porAtorAtual[participante.atorId] ?? {};
             if (uso.acao === true) throw new Error("acao_ja_utilizada_nesta_rodada");
             const porAtor = { ...porAtorAtual, [participante.atorId]: { ...uso, acao: true } };
-            const requestIdAcao = typeof payload.requestId === "string" && payload.requestId.trim().length > 0
-              ? payload.requestId.trim()
-              : "teste:" + encontro.id + ":" + id;
+            const requestIdAcao = "teste:" + encontro.id + ":" + id;
             const categoria = acaoCategoriaTxt || "outro";
             const payloadHashAcao = createHash("sha256").update(JSON.stringify({
               encontroId: encontro.id, testId: id, atorId: participante.atorId,
