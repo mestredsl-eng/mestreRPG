@@ -400,9 +400,11 @@ describe("combate — várias fichas de uma membership", () => {
       "uma segunda ação principal não pode ser registrada na mesma rodada");
 
     const acoesFinais = db.select().from(schema.combatEncounterActions)
-      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all();
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all()
+      .sort((a, b) => a.sequence - b.sequence);
     assert.equal(acoesFinais.length, 2);
-    assert.equal(acoesFinais[1]?.requestId, idLegitimo);
+    assert.equal(acoesFinais[1]?.requestId, idLegitimo,
+      "a ordenação explícita por sequência deve preservar a segunda ação principal sem efeito");
     assert.equal(acoesFinais[1]?.payloadHash,
       createHash("sha256").update(JSON.stringify(acoesFinais[1]?.payload)).digest("hex"));
   });
