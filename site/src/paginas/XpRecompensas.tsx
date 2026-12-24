@@ -380,12 +380,11 @@ export default function XpRecompensas({ campaignId }: Props) {
         {encontrosComEvidenciaNaoVerificavel > 0 && (
           <p className="erro">{encontrosComEvidenciaNaoVerificavel} encontro(s) importado(s) de backup carregado(s) nesta lista são mantidos no histórico, mas não podem gerar novas propostas de XP porque a origem das evidências não pode ser verificada. Use “Carregar mais encontros” para consultar páginas anteriores.</p>
         )}
-        <label>Encontro
-          <select value={encontroId} onChange={(e) => void selecionarEncontro(e.target.value)} disabled={!configuracao}>
+        <label htmlFor="xp-encontro">Encontro</label>
+        <select id="xp-encontro" value={encontroId} onChange={(e) => void selecionarEncontro(e.target.value)} disabled={!configuracao}>
             <option value="">Selecione um encontro encerrado</option>
             {encontrosDisponiveis.map((encontro) => <option key={encontro.id} value={encontro.id}>{encontro.nome} — {encontro.rodada} rodada(s)</option>)}
-          </select>
-        </label>
+        </select>
         {temMaisEncontros && (
           <button type="button" disabled={carregandoMaisEncontros || carregando}
             onClick={() => void carregarMaisEncontros()}>
@@ -422,16 +421,15 @@ export default function XpRecompensas({ campaignId }: Props) {
                 </details>
               ))}
             </div>
-            <label>Desafio derrotado
-              <select value={desafioId} onChange={(e) => setDesafioId(e.target.value)} required>
+            <label htmlFor="xp-desafio">Desafio derrotado</label>
+            <select id="xp-desafio" value={desafioId} onChange={(e) => setDesafioId(e.target.value)} required>
                 <option value="">Selecione um NPC Boss/MVP/DEUS derrotado</option>
                 {evidencia.desafios.map((d) => (
                   <option key={d.characterId} value={d.characterId} disabled={!d.derrotadoDefinitivamente}>
                     {d.nome} — {d.tier.toUpperCase()} {d.derrotadoDefinitivamente ? "" : "(ainda não derrotado)"}
                   </option>
                 ))}
-              </select>
-            </label>
+            </select>
             <h3>Dificuldade e risco automáticos por rodada</h3>
             <p className="meta">O servidor calcula cada rodada pelos retratos congelados: quantidade de NPCs/jogadores, tier e progressão, HP, esquiva e proteção, pools e armas equipadas, poderes, imunidades/fraquezas, desgaste de HP e reserva de Sangue. Compara as médias NPC/jogador, combina as razões geometricamente e quantiza na escala 0,50–2,00 já usada pelo motor. Nenhum fator é digitado pelo navegador; os valores calculados ficam congelados e auditáveis na proposta.</p>
             {evidencia.fatoresAutomaticosDisponiveis ? (
