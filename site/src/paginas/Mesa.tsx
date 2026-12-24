@@ -403,6 +403,8 @@ function PainelEncontrosCombate({
               </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
               {encontro.estado === "ativo" && <FormularioAcaoLivreEncontro campaignId={campaignId} encontro={encontro} personagens={personagens} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
+              {encontro.estado === "ativo" && atorAtual
+                && <FormularioAcaoLegitimaEncontro campaignId={campaignId} encontro={encontro} atorId={atorAtual} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
               <div className="linha linha-botoes">
                 <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
                   onClick={() => void atualizarTurno(encontro, "voltar")}>Voltar turno</button>
