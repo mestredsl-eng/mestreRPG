@@ -304,8 +304,11 @@ export default function XpRecompensas({ campaignId }: Props) {
     setErro(null);
     try {
       const resultado = await api.aprovarPropostaRecompensaXp(campaignId, encontroId, crypto.randomUUID());
-      setMensagem(resultado.replay ? "Aprovação já havia sido processada; nenhum XP duplicado." : "XP concedido e registrado no histórico canônico.");
+      // Só anuncia a confirmação depois que a lista foi relida do servidor.
+      // Assim o status APROVADA e o total concedido já aparecem no cartão
+      // quando a mensagem de sucesso fica visível.
       await recarregar();
+      setMensagem(resultado.replay ? "Aprovação já havia sido processada; nenhum XP duplicado." : "XP concedido e registrado no histórico canônico.");
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não foi possível aprovar a proposta");
     } finally {
