@@ -404,7 +404,7 @@ try {
               testes: [{ etapa: "armas_de_fogo", passou: true, pool: 2 }],
               defesa: { teste: null, esquivou: false, motivo: null },
               imunidade: false,
-              dano: { quantidade: 1, lados: 20, resultados: [30], bruto: 30, protecao: 0, final: 30 },
+              dano: { quantidade: 2, lados: 20, resultados: [20, 10], bruto: 30, protecao: 0, final: 30 },
             },
             danoHp: { antes: 30, depois: 0, morte: true, morteEm: morteIso },
             arma: { tipo: "arma_fogo", entryId: "arma-xp-ui" },
