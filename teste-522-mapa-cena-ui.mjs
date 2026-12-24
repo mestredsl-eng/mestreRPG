@@ -1370,6 +1370,42 @@ try {
   await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).waitFor({ timeout: 10000 });
   t("Mestre pode usar NPC oculto como referência da cena",
     await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).count() === 1);
+
+  // Regressão: um NPC já carregado fora da primeira página muda de nome.
+  // O evento do mapa deve revalidar todas as páginas abertas, sem reiniciar
+  // o cursor nem manter a cópia antiga no seletor.
+  const nomeNpcAtualizado = "NPC Oculto Atualizado após paginação";
+  const dbAtualizacaoNpcPaginado = abrirDb(BANCO);
+  try {
+    dbAtualizacaoNpcPaginado.prepare(
+      "update characters set name=?,updated_at=? where id=? and campaign_id=?",
+    ).run(nomeNpcAtualizado, Date.now(), npcSecreto, c.campId);
+  } finally {
+    dbAtualizacaoNpcPaginado.close();
+  }
+  const eventoAtualizacaoPaginaPosterior = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarA }),
+    },
+  );
+  t("alteração real em NPC fora da primeira página dispara o evento de atualização",
+    eventoAtualizacaoPaginaPosterior.status === 200);
+  await pageMestre.waitForFunction(({ id, nome }) => {
+    const label = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"));
+    const select = label?.querySelector("select");
+    const opcao = select?.querySelector(`option[value="${id}"]`);
+    return opcao?.textContent?.includes(nome) === true;
+  }, { id: npcSecreto, nome: nomeNpcAtualizado }, { timeout: 15000 });
+  t("Socket.IO atualiza NPC de página posterior e preserva o restante da paginação",
+    await seletorReferencia.locator(`option[value="${npcSecreto}"]`).textContent()
+      .then((texto) => texto?.includes(nomeNpcAtualizado) === true)
+      && await pageMestre.getByRole("button", {
+        name: "Carregar mais personagens", exact: true,
+      }).isEnabled());
   t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
   // Regressão real: geometria de caminho sem mapa associado nunca pode
   // aparecer sobre o painel vazio (mapaId=null).
