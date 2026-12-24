@@ -668,8 +668,9 @@ try {
       t("jogador vincula ação TEST-1 ao encontro", pedido?.ok === true && typeof pedido.id === "string",
         JSON.stringify(pedido).slice(0, 180));
       if (pedido?.ok === true && typeof pedido.id === "string") {
-        // O ID externo identifica o pedido; o ledger de ações usa a chave canônica do encontro.
-        const requestIdAcaoPersistidaPersistida = `teste:${encontroId}:${pedido.id}`;
+        // TEST-1 usa o ID interno canônico do encontro para o evento XP;
+        // o requestId do cliente identifica apenas a solicitação do teste.
+        const requestIdAcaoPersistida = `teste:${encontroId}:${pedido.id}`;
         await sono(700);
         const rolagem = await emitir(sockM, "mesa:teste:rolar", {
           testId: pedido.id,
