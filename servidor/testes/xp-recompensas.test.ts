@@ -60,6 +60,23 @@ describe("N-XP-1 — indicadores automáticos de contribuição", () => {
     }), { quantidade: 15, impactoTatico: 21, objetivos: 3, momentoCritico: 2, controle: 3, suporte: 4, resultadoColetivo: 0 });
   });
 
+  it("atribui vitória coletiva somente quando o servidor confirma a derrota definitiva", () => {
+    const base = {
+      ataquesRegistrados: 1, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+    };
+    assert.equal(calcularIndicadoresAutomaticosXp(base).resultadoColetivo, 0);
+    assert.equal(calcularIndicadoresAutomaticosXp({
+      ...base, resultadoColetivoConfirmado: false,
+    }).resultadoColetivo, 0);
+    assert.equal(calcularIndicadoresAutomaticosXp({
+      ...base, resultadoColetivoConfirmado: true,
+    }).resultadoColetivo, 10);
+    assert.throws(() => calcularIndicadoresAutomaticosXp({
+      ...base, resultadoColetivoConfirmado: "sim" as unknown as boolean,
+    }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_invalida");
+  });
+
   it("usa apenas avanços/conclusões explicitamente confirmados para o critério Objetivos", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 2, movimentos: 0,
@@ -148,7 +165,7 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     });
     assert.equal(resultado.parcelas[0].pontuacao, 8);
     assert.equal(resultado.parcelas[1].pontuacao, 3);
-    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [73, 27]);
+    assert.deepEqual(resultado.parcelas.map((p) => p.quantidade), [72, 28]);
     assert.equal(resultado.parcelas[0].valores.quantidade, 10);
     assert.equal(resultado.parcelas[1].valores.impactoTatico, 5);
     assert.equal(resultado.parcelas[0].valores.objetivos, 10,
@@ -206,6 +223,9 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       impactoTatico: 30,
       objetivos: 0,
       momentoCritico: 0,
+      controle: 0,
+      suporte: 0,
+      resultadoColetivo: 0,
     });
   });
 
@@ -275,11 +295,11 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
       contribuicoes: [
         {
           membershipId: "m1", characterId: "c1", primeiraParticipacaoEm: "2026-12-19T10:00:00.000Z",
-          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 3, suporte: 0, resultadoColetivo: 0 },
         },
         {
           membershipId: "m2", characterId: "c2", primeiraParticipacaoEm: "2026-12-19T10:01:00.000Z",
-          valores: { quantidade: 0, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
+          valores: { quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0, controle: 1, suporte: 0, resultadoColetivo: 0 },
         },
       ],
     });
