@@ -23,7 +23,7 @@ import {
 } from "../lib/d10.js";
 import { npcFichaVisivel, npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { ErroTurnoMestreIAObsoleto } from "../ia-mestra/fila-turnos.js";
-import { enfileirarEventoCombatePublicoParaMestreIATx } from "../lib/ia-mestra-eventos.js";
+import { enfileirarEventoCombatePublicoParaMestreIATx, resumirEventoTurnoMesaMestreIA } from "../lib/ia-mestra-eventos.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
   lerVtt, nevoaPadrao, tracoRevelarValido, donosDosTokens, hpManualValido,
@@ -2702,16 +2702,7 @@ function socket_handlers(
 
       const atualId = state.ativo && state.atual !== undefined && state.atual >= 0 ? state.ordem[state.atual] : null;
       const rotulo = atualId ? state.iniciativa?.find((r) => r.atorId === atualId)?.nome ?? await rotuloAtor(atualId) : null;
-      const ordemPublica = (state.iniciativa ?? []).map((resultado) => resultado.nome).filter(Boolean).slice(0, 50);
-      const resumoEventoIA = payload.acao === "iniciativa"
-        ? "EVENTO_PUBLICO_COMBATE: iniciativa definida; ordem pública: " + ordemPublica.join(" → ") + "."
-        : payload.acao === "iniciar"
-          ? "EVENTO_PUBLICO_COMBATE: turnos iniciados" + (rotulo ? "; primeiro participante: " + rotulo : "") + "."
-          : payload.acao === "encerrar"
-            ? "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada."
-            : payload.acao === "definirOrdem"
-              ? "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada" + (rotulo ? "; próximo participante: " + rotulo : "") + "."
-              : "EVENTO_PUBLICO_COMBATE: turno atualizado" + (rotulo ? "; participante da vez: " + rotulo : "") + ".";
+      const resumoEventoIA = resumirEventoTurnoMesaMestreIA(payload.acao);
       await pausaTesteEmit(JSON.stringify(payload));
       db.transaction((tx) => {
         tx.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() })
