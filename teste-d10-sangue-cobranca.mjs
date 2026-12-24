@@ -839,7 +839,7 @@ try {
         t("ação D10 de objetivo vinculada", pedido?.ok === true && typeof pedido.id === "string",
           JSON.stringify(pedido).slice(0, 180));
         return pedido?.ok === true && typeof pedido.id === "string"
-          ? { testId: pedido.id, requestId }
+          ? { testId: pedido.id, requestId, requestIdEvento: `teste:${encontroObjetivosId}:${pedido.id}` }
           : null;
       };
       const resolverMarco = async (acao, resultadoObjetivo, marcoId) => {
@@ -893,7 +893,7 @@ try {
           statusTeste = dbRepeticao.prepare("select status from tests where id=?").get(marcoRepetido.testId)?.status;
           eventosGravados = dbRepeticao.prepare(
             "select count(*) n from combat_encounter_actions where encounter_id=? and request_id=?",
-          ).get(encontroObjetivosId, marcoRepetido.requestId)?.n;
+          ).get(encontroObjetivosId, marcoRepetido.requestIdEvento)?.n;
         } finally { dbRepeticao.close(); }
         t("repetição não decide o teste nem grava evento", statusTeste === "rolado" && eventosGravados === 0,
           `status=${statusTeste} eventos=${eventosGravados}`);
@@ -919,7 +919,7 @@ try {
           statusTeste = dbConclusao.prepare("select status from tests where id=?").get(marcoDepoisConclusao.testId)?.status;
           eventosGravados = dbConclusao.prepare(
             "select count(*) n from combat_encounter_actions where encounter_id=? and request_id=?",
-          ).get(encontroObjetivosId, marcoDepoisConclusao.requestId)?.n;
+          ).get(encontroObjetivosId, marcoDepoisConclusao.requestIdEvento)?.n;
         } finally { dbConclusao.close(); }
         t("evento pós-conclusão não altera o ledger", statusTeste === "rolado" && eventosGravados === 0,
           `status=${statusTeste} eventos=${eventosGravados}`);
