@@ -754,7 +754,7 @@ try {
         if (atrasarProxima) { atrasarProxima = false; await new Promise((r) => setTimeout(r, 2500)); }
         await route.continue();
       });
-      const sel = page.locator(".formulario select").first();
+      const sel = page.locator(".formulario select").nth(1);
       // A (do mestre, dono real) primeiro — sua lista fica pendente;
       // troca para B (do J1 — mestre NÃO é dono) antes dela resolver.
       await sel.selectOption(CHARM);
@@ -788,7 +788,7 @@ try {
     if (await sessaoRow.count()) {
       await sessaoRow.click();
       await page.waitForTimeout(1200);
-      const sel = page.locator(".formulario select").first();
+      const sel = page.locator(".formulario select").nth(1);
       const painel = page.locator(".painel-sangue-leitura");
       // 1) CHARM é do próprio mestre → com a lista OK, Descansar aparece
       await sel.selectOption(CHARM);
