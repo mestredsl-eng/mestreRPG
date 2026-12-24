@@ -887,8 +887,9 @@ try {
   t("UI. troca de tipo durante paginação não deixa Carregar mais bloqueado",
     await botaoMaisAposCorrida.isEnabled(), await botaoMaisAposCorrida.textContent());
   await botaoMaisAposCorrida.click();
-  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
-    ?.querySelectorAll("option").some((option) => (option.textContent ?? "").includes("NPC Página 2 Alvo")),
+  await pM.waitForFunction(() => Array.from(
+    [...document.querySelectorAll("form.formulario select")][1]?.querySelectorAll("option") ?? [],
+  ).some((option) => (option.textContent ?? "").includes("NPC Página 2 Alvo")),
     null, { timeout: 15000 });
   await pM.unroute(rotaPaginaNpc);
   await selTipo.selectOption("jogador");
