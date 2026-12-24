@@ -743,6 +743,13 @@
       "when": 1797790200000,
       "tag": "0107_resgate_frota_recursos",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "7",
+      "when": 1797790800000,
+      "tag": "0108_resgate_despacho_guarnicao",
+      "breakpoints": true
     }
   ]
 }

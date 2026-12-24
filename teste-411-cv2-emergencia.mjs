@@ -120,7 +120,7 @@ try {
   t("sem personagem → 422/404", [400, 404, 422].includes(rSemChar.status), `${rSemChar.status}`);
 
   sec("C — NPC ocupado: 2º chamado fica 'aberto' até 1º resolver");
-  const r2 = await novoChamado({ tipo: "incendio", descricao: "Incendio na loja", requestId: "cv2-sm-chamado2" });
+  const r2 = await novoChamado({ tipo: "medica", descricao: "Segundo pedido médico", requestId: "cv2-sm-chamado2" });
   const call2 = cidCall(r2);
   t("2º chamado criado sem NPC livre → status aberto", r2.json?.chamada?.status === "aberto" && !r2.json?.chamada?.despachadoParaId,
     JSON.stringify(r2.json?.chamada).slice(0, 200));
@@ -142,7 +142,7 @@ try {
   }
   const call1Fim = sql1("select status, fim_mundo_ms, data from emergency_calls where id=?", call1);
   t("call1 resolvida após 3 ticks", call1Fim?.status === "resolvido" && call1Fim?.fim_mundo_ms != null, JSON.stringify(call1Fim).slice(0, 200));
-  // call2: no 1º avanço ficou aberto→despachado (NPC livre agora);
+  // call2 medica: no 1º avanço ficou aberto→despachado (NPC livre agora);
   // ticks seguintes contam — após os 3 avanços pode estar em_campo.
   const call2Meio = sql1("select status, despachado_para_id from emergency_calls where id=?", call2);
   t("call2 despachada quando NPC liberou", ["despachado", "em_campo", "resolvido"].includes(call2Meio?.status) && call2Meio?.despachado_para_id === npcId,
@@ -161,7 +161,7 @@ try {
   for (let i = 4; i <= 6; i++) await avancar(1, `cv2-sm-tick-${i}`);
   const call2Fim = sql1("select status, data from emergency_calls where id=?", call2);
   t("call2 resolvida", call2Fim?.status === "resolvido", JSON.stringify(call2Fim).slice(0, 160));
-  // custo incendio=4000 do erário também
+  // custo medica=1500 do erário também
   const erarioFim = sql1("select balance_cents from financial_accounts where id=?", erarioId)?.balance_cents;
   t("erário total -5500 (1500+4000)", erarioFim === erarioAntes - 5500, `erario=${erarioFim} esperado=${erarioAntes - 5500}`);
 

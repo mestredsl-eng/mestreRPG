@@ -7,6 +7,7 @@ on:
       # Bases para a cadeia RESGATE-2 → RESGATE-3 → RESGATE-4.
       - feat/resgate-2-bases-equipes-turnos
       - feat/resgate-3-frota-recursos
+      - feat/resgate-4-despacho-bombeiros
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)

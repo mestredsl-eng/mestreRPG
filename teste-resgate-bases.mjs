@@ -2,7 +2,7 @@
 // Integração HTTP usando banco SQLite descartável; não toca no banco de campanha.
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, req, encerrarServidor, limparDir,
+  criarCenario, ativarMundoVivo, abrirDb, req, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -25,11 +25,25 @@ try {
   const cookieMestre = c.cookieMestre;
   const membMestre = c.membMestre;
   const jogador = c.jogadores.j1;
+  await ativarMundoVivo(BASE, cookieMestre, campId);
   const R = (method, path, options = {}) =>
     req(BASE, method, "/campaigns/" + campId + path, options);
+  const normalizarLinhaSql = (linha) => Object.fromEntries(
+    Object.entries(linha).map(([chave, valor]) => [
+      chave.replace(/_([a-z])/g, (_match, letra) => letra.toUpperCase()),
+      valor,
+    ]),
+  );
   const sql = (query, ...args) => {
     const db = abrirDb(BANCO);
-    try { return db.prepare(query).all(...args); } finally { db.close(); }
+    try { return db.prepare(query).all(...args).map(normalizarLinhaSql); } finally { db.close(); }
+  };
+  const sql1 = (query, ...args) => {
+    const db = abrirDb(BANCO);
+    try {
+      const linha = db.prepare(query).get(...args);
+      return linha ? normalizarLinhaSql(linha) : undefined;
+    } finally { db.close(); }
   };
   const exec = (query, ...args) => {
     const db = abrirDb(BANCO);
@@ -392,6 +406,265 @@ try {
     recursosFinais.status === 200 && saldoFinalBase === 415 && saldoFinalViatura === 0,
     JSON.stringify(recursosFinais.json).slice(0, 320));
 
+  console.log("\n== RESGATE-4: despacho de incêndio por guarnição, viatura, água e NAV ==");
+  const escalaPlantao = {
+    diasSemana: [1, 2, 3, 4, 5, 6, 7],
+    inicioMinuto: 0,
+    fimMinuto: 1440,
+  };
+  const chefeIncendio = c.novoPersonagem(membMestre, "Chefe de Guarnição Teste");
+  const motoristaIncendio = c.novoPersonagem(membMestre, "Motorista de Guarnição Teste");
+  exec("update characters set is_npc=1 where id in (?,?)", chefeIncendio, motoristaIncendio);
+
+  const equipeChefe = await R("POST", "/resgate/bases/" + baseB + "/equipe", {
+    cookie: cookieMestre,
+    body: {
+      characterId: chefeIncendio, funcao: "chefe_guarnicao",
+      qualificacoes: ["combate_estrutural"], escala: escalaPlantao,
+      requestId: "resgate4-chefe-incendio",
+    },
+  });
+  t("designa chefe NPC qualificado para combate estrutural", equipeChefe.status === 201,
+    JSON.stringify(equipeChefe.json));
+
+  const equipeMotorista = await R("POST", "/resgate/bases/" + baseB + "/equipe", {
+    cookie: cookieMestre,
+    body: {
+      characterId: motoristaIncendio, funcao: "motorista",
+      qualificacoes: [], escala: escalaPlantao,
+      requestId: "resgate4-motorista-incendio",
+    },
+  });
+  t("designa motorista NPC em turno compatível", equipeMotorista.status === 201,
+    JSON.stringify(equipeMotorista.json));
+
+  const vinculoViaturaIncendio = await R("POST", "/resgate/bases/" + baseB + "/viaturas", {
+    cookie: cookieMestre,
+    body: {
+      vehicleId: viaturaId, funcao: "combate",
+      qualificacoes: ["auto_bomba"], requestId: "resgate4-viatura-incendio",
+    },
+  });
+  const vinculoIncendioId = vinculoViaturaIncendio.json?.viaturaId;
+  t("vincula viatura empresarial operacional à base", vinculoViaturaIncendio.status === 201 &&
+    !!vinculoIncendioId, JSON.stringify(vinculoViaturaIncendio.json));
+
+  const aguaEmbarcada = await R("POST", "/resgate/bases/" + baseB + "/recursos", {
+    cookie: cookieMestre,
+    body: {
+      codigo: "agua", nome: "Água", unidade: "litro", quantidade: 10,
+      vehicleId: viaturaId, motivo: "Carga sintética para homologação",
+      requestId: "resgate4-agua-embarque",
+    },
+  });
+  const stockAguaIncendio = aguaEmbarcada.json?.recurso?.id;
+  t("viatura possui água embarcada em estoque físico", aguaEmbarcada.status === 201 &&
+    aguaEmbarcada.json?.recurso?.quantidade === 10 && !!stockAguaIncendio,
+    JSON.stringify(aguaEmbarcada.json));
+
+  const rotaFisicaId = crypto.randomUUID();
+  const agoraRota = Date.now();
+  exec(
+    "insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,geometria,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    rotaFisicaId, campId, placeB, placeA, "rua", "bidirecional", "livre",
+    "publica", "[]", 0, agoraRota, agoraRota,
+  );
+  t("grafo físico contém conexão real entre base e ocorrência",
+    sql1("select id from world_routes where id=? and campaign_id=?", rotaFisicaId, campId)?.id === rotaFisicaId);
+
+  const incendio1 = await R("POST", "/emergencias", {
+    cookie: cookieMestre,
+    body: {
+      tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeA,
+      descricao: "Foco de incêndio sintético para homologação",
+      requestId: "resgate4-incendio-01",
+    },
+  });
+  const callIncendio1 = incendio1.json?.chamada?.id;
+  t("chamado de incêndio despacha guarnição especializada", incendio1.status === 201 &&
+    incendio1.json?.chamada?.status === "despachado" &&
+    incendio1.json?.chamada?.despachadoParaId === chefeIncendio,
+    JSON.stringify(incendio1.json).slice(0, 400));
+
+  const despacho1 = callIncendio1
+    ? sql1("select * from fire_dispatches where campaign_id=? and emergency_call_id=?", campId, callIncendio1)
+    : null;
+  t("despacho persiste base, viatura, água e snapshot da rota",
+    !!despacho1 && despacho1.stationVehicleId === vinculoIncendioId &&
+    despacho1.waterStockId === stockAguaIncendio &&
+    JSON.parse(despacho1.routeIds).includes(rotaFisicaId),
+    JSON.stringify(despacho1).slice(0, 400));
+
+  const reservas1 = sql(
+    "select * from fire_dispatch_crew where campaign_id=? and dispatch_id=? and status='reservado'",
+    campId, despacho1?.id,
+  );
+  t("despacho reserva chefe e motorista sem duplicá-los", reservas1.length === 2 &&
+    reservas1.some((x) => x.characterId === chefeIncendio) &&
+    reservas1.some((x) => x.characterId === motoristaIncendio));
+
+  const incendio2 = await R("POST", "/emergencias", {
+    cookie: cookieMestre,
+    body: {
+      tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeA,
+      descricao: "Segundo chamado concorrente",
+      requestId: "resgate4-incendio-02",
+    },
+  });
+  const callIncendio2 = incendio2.json?.chamada?.id;
+  t("segundo incêndio aguarda enquanto equipe e viatura estão reservadas",
+    incendio2.status === 201 && incendio2.json?.chamada?.status === "aberto" &&
+    !incendio2.json?.chamada?.despachadoParaId,
+    JSON.stringify(incendio2.json).slice(0, 300));
+
+  const consumoDuranteDespacho = await R("POST",
+    "/resgate/bases/" + baseB + "/recursos/" + stockAguaIncendio + "/consumir", {
+      cookie: cookieMestre,
+      body: { quantidade: 1, motivo: "Tentativa fora da operação", requestId: "resgate4-agua-bloqueio" },
+    });
+  t("estoque embarcado fica protegido contra consumo externo durante despacho",
+    consumoDuranteDespacho.status === 409, JSON.stringify(consumoDuranteDespacho.json));
+
+  const transferenciaDuranteDespacho = await R("POST",
+    "/resgate/bases/" + baseB + "/recursos/" + stockAguaIncendio + "/transferir", {
+      cookie: cookieMestre,
+      body: { quantidade: 1, motivo: "Tentativa de retirada externa", requestId: "resgate4-transfer-bloqueio" },
+    });
+  t("estoque da viatura não pode ser transferido durante despacho",
+    transferenciaDuranteDespacho.status === 409, JSON.stringify(transferenciaDuranteDespacho.json));
+
+  const equipeEmOperacao = await R("PATCH",
+    "/resgate/bases/" + baseB + "/equipe/" + equipeChefe.json?.equipeId, {
+      cookie: cookieMestre, body: { status: "afastado" },
+    });
+  t("não afasta integrante enquanto está reservado no despacho", equipeEmOperacao.status === 409,
+    JSON.stringify(equipeEmOperacao.json));
+
+  const viaturaEmOperacao = await R("PATCH",
+    "/resgate/bases/" + baseB + "/viaturas/" + vinculoIncendioId, {
+      cookie: cookieMestre, body: { status: "manutencao" },
+    });
+  t("não altera viatura enquanto está em operação", viaturaEmOperacao.status === 409,
+    JSON.stringify(viaturaEmOperacao.json));
+
+  const baseEmOperacao = await R("PATCH", "/resgate/bases/" + baseB, {
+    cookie: cookieMestre, body: { status: "extinto" },
+  });
+  t("não extingue base com operação de incêndio em andamento", baseEmOperacao.status === 409,
+    JSON.stringify(baseEmOperacao.json));
+
+  const chegada = await R("POST", "/emergencias/" + callIncendio1 + "/chegada", {
+    cookie: cookieMestre,
+    body: { requestId: "resgate4-chegada-01", motivo: "Chegada confirmada pelo Mestre" },
+  });
+  t("Mestre confirma chegada e muda chamado para em_campo",
+    chegada.status === 200 && chegada.json?.chamada?.status === "em_campo",
+    JSON.stringify(chegada.json).slice(0, 300));
+
+  const avancoIncendio = await R("POST", "/relogio/avancar", {
+    cookie: cookieMestre,
+    body: { tipo: "periodo", periodo: { horas: 4 }, comandoId: "resgate4-avanco-sem-resolucao" },
+  });
+  const depoisAvancoIncendio = sql1("select status from emergency_calls where id=?", callIncendio1);
+  t("incêndio não é resolvido automaticamente por três ticks genéricos",
+    avancoIncendio.status === 200 && depoisAvancoIncendio?.status === "em_campo",
+    JSON.stringify({ avanco: avancoIncendio.status, chamada: depoisAvancoIncendio }));
+
+  const resolverIncendio = await R("POST", "/emergencias/" + callIncendio1 + "/resolver", {
+    cookie: cookieMestre,
+    body: {
+      resultado: "controlado", motivo: "Encerramento manual do teste",
+      requestId: "resgate4-resolver-01",
+    },
+  });
+  t("Mestre encerra ocorrência e libera os recursos", resolverIncendio.status === 200 &&
+    resolverIncendio.json?.chamada?.status === "resolvido",
+    JSON.stringify(resolverIncendio.json).slice(0, 300));
+
+  const despachoEncerrado = sql1("select status from fire_dispatches where id=?", despacho1?.id);
+  const reservasLiberadas = sql(
+    "select status from fire_dispatch_crew where campaign_id=? and dispatch_id=?",
+    campId, despacho1?.id,
+  );
+  t("resolução conclui despacho e libera toda a guarnição",
+    despachoEncerrado?.status === "concluido" && reservasLiberadas.length === 2 &&
+    reservasLiberadas.every((x) => x.status === "liberado"));
+
+  const despacho2Retry = await R("POST", "/emergencias", {
+    cookie: cookieMestre,
+    body: {
+      tipo: "incendio", characterId: jogadorVoluntarioId, placeId: placeA,
+      descricao: "Retentativa depois da liberação da guarnição",
+      requestId: "resgate4-incendio-03",
+    },
+  });
+  const callIncendio3 = despacho2Retry.json?.chamada?.id;
+  t("chamada mais nova aguarda a chamada antiga do mesmo lugar (FIFO)",
+    despacho2Retry.status === 201 && despacho2Retry.json?.chamada?.status === "aberto",
+    JSON.stringify(despacho2Retry.json).slice(0, 300));
+
+  const avancoFifo1 = await R("POST", "/relogio/avancar", {
+    cookie: cookieMestre,
+    body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "resgate4-fifo-01" },
+  });
+  const despacho2 = callIncendio2
+    ? sql1("select * from fire_dispatches where campaign_id=? and emergency_call_id=?", campId, callIncendio2)
+    : null;
+  const call2AposFila = callIncendio2
+    ? sql1("select status from emergency_calls where id=?", callIncendio2)
+    : null;
+  t("relógio despacha primeiro a chamada antiga da fila",
+    avancoFifo1.status === 200 && call2AposFila?.status === "despachado" && !!despacho2,
+    JSON.stringify({ status: avancoFifo1.status, call: call2AposFila }));
+
+  const cancelarIncendio2 = await R("POST", "/emergencias/" + callIncendio2 + "/cancelar", {
+    cookie: cookieMestre,
+    body: { requestId: "resgate4-cancelar-02", motivo: "Teste FIFO: liberar chamada antiga" },
+  });
+  const despacho2Final = despacho2
+    ? sql1("select status from fire_dispatches where id=?", despacho2.id)
+    : null;
+  const reservas2 = despacho2
+    ? sql("select status from fire_dispatch_crew where campaign_id=? and dispatch_id=?", campId, despacho2.id)
+    : [];
+  t("cancelar chamada antiga libera sua equipe e viatura",
+    cancelarIncendio2.status === 200 &&
+    cancelarIncendio2.json?.chamada?.status === "cancelado" &&
+    despacho2Final?.status === "cancelado" &&
+    reservas2.length === 2 && reservas2.every((x) => x.status === "liberado"),
+    JSON.stringify(cancelarIncendio2.json).slice(0, 300));
+
+  const avancoFifo2 = await R("POST", "/relogio/avancar", {
+    cookie: cookieMestre,
+    body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: "resgate4-fifo-02" },
+  });
+  const despacho3 = callIncendio3
+    ? sql1("select * from fire_dispatches where campaign_id=? and emergency_call_id=?", campId, callIncendio3)
+    : null;
+  const call3AposFila = callIncendio3
+    ? sql1("select status from emergency_calls where id=?", callIncendio3)
+    : null;
+  t("chamada seguinte recebe a equipe somente após liberação da anterior",
+    avancoFifo2.status === 200 && call3AposFila?.status === "despachado" && !!despacho3,
+    JSON.stringify({ status: avancoFifo2.status, call: call3AposFila }));
+
+  const cancelarIncendio3 = await R("POST", "/emergencias/" + callIncendio3 + "/cancelar", {
+    cookie: cookieMestre,
+    body: { requestId: "resgate4-cancelar-03", motivo: "Teste de liberação por cancelamento" },
+  });
+  const dispatch3Final = despacho3
+    ? sql1("select status from fire_dispatches where id=?", despacho3.id)
+    : null;
+  const reservas3 = despacho3
+    ? sql("select status from fire_dispatch_crew where campaign_id=? and dispatch_id=?", campId, despacho3.id)
+    : [];
+  t("cancelamento também libera guarnição e viatura da chamada seguinte",
+    cancelarIncendio3.status === 200 &&
+    cancelarIncendio3.json?.chamada?.status === "cancelado" &&
+    dispatch3Final?.status === "cancelado" &&
+    reservas3.length === 2 && reservas3.every((x) => x.status === "liberado"),
+    JSON.stringify(cancelarIncendio3.json).slice(0, 300));
+
   console.log("\n== estado operacional e histórico ==");
   r = await R("PATCH", "/resgate/bases/" + baseA, {
     cookie: cookieMestre, body: { status: "suspenso" },
@@ -428,7 +701,7 @@ try {
   t("auditoria registra criação, alterações e designação",
     sql("select action from audit_logs where campaign_id=? and action like 'resgate.%'", campId).length >= 4);
 
-  console.log("\nRESGATE-2: " + pass + " passaram, " + fail + " falharam");
+  console.log("\nRESGATE-4 (inclui RESGATE-2/3): " + pass + " passaram, " + fail + " falharam");
   if (fail) process.exitCode = 1;
 } finally {
   await encerrarServidor(proc);
