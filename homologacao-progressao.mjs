@@ -474,11 +474,12 @@ try {
     await pg.getByText(/Configuração salva e versionada/).waitFor({ state: "visible", timeout: 15000 });
     t("Mestre salva e versiona os sete pesos e as bases da campanha", true);
 
-    const selecionarEncontro = pg.getByLabel("Encontro", { exact: true });
+    const selecionarEncontro = pg.locator("#xp-encontro");
+    await selecionarEncontro.waitFor({ state: "visible", timeout: 15000 });
     await selecionarEncontro.selectOption(encontrosXp[0].id);
     await pg.getByText(/Integridade das resoluções: completa/).waitFor({ state: "visible", timeout: 15000 });
     t("UI apresenta evidência e snapshots íntegros do encontro", true);
-    await pg.getByLabel("Desafio derrotado").selectOption(encontrosXp[0].bossId);
+    await pg.locator("#xp-desafio").selectOption(encontrosXp[0].bossId);
     await pg.getByLabel("Justificativa da avaliação").fill("Participou do combate, tentou uma interação legítima e contribuiu para a derrota definitiva do Boss.");
     await pg.getByRole("button", { name: "Calcular e apresentar proposta ao Mestre" }).click();
     await pg.getByText(/Proposta calculada e apresentada na lista para revisão do Mestre/).waitFor({ state: "visible", timeout: 15000 });
@@ -514,7 +515,7 @@ try {
 
     await selecionarEncontro.selectOption(encontrosXp[1].id);
     await pg.getByText(/Integridade das resoluções: completa/).waitFor({ state: "visible", timeout: 15000 });
-    await pg.getByLabel("Desafio derrotado").selectOption(encontrosXp[1].bossId);
+    await pg.locator("#xp-desafio").selectOption(encontrosXp[1].bossId);
     await pg.getByLabel("Justificativa da avaliação").fill("Proposta de homologação separada para validar rejeição pelo Mestre.");
     await pg.getByRole("button", { name: "Calcular e apresentar proposta ao Mestre" }).click();
     await pg.getByText(/Proposta calculada e apresentada na lista para revisão do Mestre/).waitFor({ state: "visible", timeout: 15000 });
