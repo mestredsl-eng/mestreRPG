@@ -528,6 +528,10 @@ try {
     await cardRejeicao.getByRole("button", { name: "Rejeitar" }).click();
     await pg.getByText("Proposta rejeitada sem alterar XP.", { exact: true })
       .waitFor({ state: "visible", timeout: 15000 });
+    await cardRejeicao.getByText("REJEITADA", { exact: true })
+      .waitFor({ state: "visible", timeout: 15000 });
+    await cardRejeicao.getByText(/Rejeitada: Homologação Playwright: Mestre rejeita esta proposta\./)
+      .waitFor({ state: "visible", timeout: 15000 });
     t("Mestre rejeita proposta pelo navegador e registra o motivo",
       (await cardRejeicao.textContent())?.includes("REJEITADA") === true
         && (await cardRejeicao.textContent())?.includes("Mestre rejeita esta proposta") === true);
