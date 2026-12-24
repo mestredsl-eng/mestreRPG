@@ -1458,8 +1458,19 @@ try {
     BASE, "POST", `/campaigns/${c.campId}/snapshots/${snapshotIdMapa}/restaurar`,
     { cookie: c.cookieMestre, body: { confirmacao: "RESTAURAR" } },
   );
+  const restoreConfirmado = restauracaoMapa.status === 200 && restauracaoMapa.json?.ok === true;
   t("rota oficial restaura snapshot da campanha com sucesso",
-    restauracaoMapa.status === 200 && restauracaoMapa.json?.ok === true);
+    restoreConfirmado,
+    `HTTP ${restauracaoMapa.status}: ${JSON.stringify(restauracaoMapa.json)}`);
+  if (!restoreConfirmado) {
+    // Não aguardar os GETs de pós-restore quando a própria rota falhou.
+    // Isso evita mascarar o erro real com dois timeouts de resposta Socket.IO.
+    void respostaRestoreJogadores.catch(() => null);
+    void respostaRestoreNpcs.catch(() => null);
+    throw new Error(
+      `restore da campanha falhou: HTTP ${restauracaoMapa.status} — ${JSON.stringify(restauracaoMapa.json)}`,
+    );
+  }
   await Promise.all([respostaRestoreJogadores, respostaRestoreNpcs]);
   await pageMestre.waitForFunction(() => {
     const label = [...document.querySelectorAll("label")]
