@@ -1406,6 +1406,106 @@ try {
       && await pageMestre.getByRole("button", {
         name: "Carregar mais personagens", exact: true,
       }).isEnabled());
+
+  // Restore real de snapshot: salva o nome atualizado, altera novamente e
+  // restaura pela rota oficial. O evento campanha:restaurada precisa zerar
+  // as páginas antigas; o NPC continua acessível depois pela paginação.
+  const snapshotMapa = await req(BASE, "POST", `/campaigns/${c.campId}/snapshots`, {
+    cookie: c.cookieMestre,
+    body: { description: "Regressão de restauração da população NPC paginada" },
+  });
+  const snapshotIdMapa = snapshotMapa.json?.id;
+  t("cria snapshot real da campanha para a regressão de restore",
+    snapshotMapa.status === 201 && typeof snapshotIdMapa === "string");
+  if (!snapshotIdMapa) throw new Error("Snapshot de regressão não foi criado.");
+
+  const nomeNpcTemporarioRestore = "NPC Temporário antes da restauração";
+  const dbNpcTemporarioRestore = abrirDb(BANCO);
+  try {
+    dbNpcTemporarioRestore.prepare(
+      "update characters set name=?,updated_at=? where id=? and campaign_id=?",
+    ).run(nomeNpcTemporarioRestore, Date.now(), npcSecreto, c.campId);
+  } finally {
+    dbNpcTemporarioRestore.close();
+  }
+  const eventoNpcTemporarioRestore = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarB }),
+    },
+  );
+  t("mudança temporária do NPC dispara atualização antes do restore",
+    eventoNpcTemporarioRestore.status === 200);
+  await pageMestre.waitForFunction(({ id, nome }) => {
+    const select = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+    return select?.querySelector(`option[value="${id}"]`)?.textContent?.includes(nome) === true;
+  }, { id: npcSecreto, nome: nomeNpcTemporarioRestore }, { timeout: 15000 });
+
+  const respostaRestoreJogadores = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 20000 });
+  const respostaRestoreNpcs = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 20000 });
+  const restauracaoMapa = await req(
+    BASE, "POST", `/campaigns/${c.campId}/snapshots/${snapshotIdMapa}/restaurar`,
+    { cookie: c.cookieMestre, body: { confirmacao: "RESTAURAR" } },
+  );
+  t("rota oficial restaura snapshot da campanha com sucesso",
+    restauracaoMapa.status === 200 && restauracaoMapa.json?.ok === true);
+  await Promise.all([respostaRestoreJogadores, respostaRestoreNpcs]);
+  await pageMestre.waitForFunction(() => {
+    const label = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"));
+    const select = label?.querySelector("select");
+    const botao = [...document.querySelectorAll("button")]
+      .find((el) => el.textContent?.includes("Carregar mais personagens"));
+    return !!select && select.options.length > 1
+      && select.options.length <= 60
+      && !select.textContent?.includes("NPC Temporário antes da restauração")
+      && botao instanceof HTMLButtonElement && !botao.disabled;
+  }, null, { timeout: 20000 });
+  t("campanha:restaurada reinicia a paginação e remove a lista antiga do seletor",
+    await seletorReferencia.locator("option").count() <= 60
+      && await pageMestre.getByRole("button", {
+        name: "Carregar mais personagens", exact: true,
+      }).isEnabled());
+
+  for (let paginaRestore = 0; paginaRestore < 30
+    && await seletorReferencia.locator(`option[value="${npcSecreto}"]`).count() === 0;
+    paginaRestore++) {
+    const botaoMaisRestore = pageMestre.getByRole("button", {
+      name: "Carregar mais personagens", exact: true,
+    });
+    if (!(await botaoMaisRestore.isEnabled())) break;
+    const quantidadeAntesRestore = await seletorReferencia.locator("option").count();
+    const paginaRestoreResposta = pageMestre.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return (url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+        || url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`))
+        && url.searchParams.has("cursor") && resposta.status() === 200;
+    }, { timeout: 15000 });
+    await botaoMaisRestore.click();
+    await paginaRestoreResposta;
+    await pageMestre.waitForFunction((quantidade) => {
+      const select = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+      return !!select && select.options.length > quantidade;
+    }, quantidadeAntesRestore, { timeout: 10000 });
+  }
+  const opcaoNpcRestaurado = seletorReferencia.locator(`option[value="${npcSecreto}"]`);
+  await opcaoNpcRestaurado.waitFor({ state: "attached", timeout: 15000 });
+  t("restore recupera dados anteriores do NPC de página posterior sem perder a paginação",
+    await opcaoNpcRestaurado.textContent()
+      .then((texto) => texto?.includes(nomeNpcAtualizado) === true
+        && !texto.includes(nomeNpcTemporarioRestore)));
   t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
   // Regressão real: geometria de caminho sem mapa associado nunca pode
   // aparecer sobre o painel vazio (mapaId=null).
