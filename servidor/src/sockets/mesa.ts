@@ -23,6 +23,7 @@ import {
 } from "../lib/d10.js";
 import { npcFichaVisivel, npcExpostoPublicamente } from "../lib/npc-visibility.js";
 import { ErroTurnoMestreIAObsoleto } from "../ia-mestra/fila-turnos.js";
+import { enfileirarEventoCombatePublicoParaMestreIATx } from "../lib/ia-mestra-eventos.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
   lerVtt, nevoaPadrao, tracoRevelarValido, donosDosTokens, hpManualValido,
@@ -2699,14 +2700,33 @@ function socket_handlers(
           cb?.({ ok: false, erro: "Ação inválida" }); return;
       }
 
-      await pausaTesteEmit(JSON.stringify(payload));
-      await db.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() }).where(eq(turns.id, t.id));
-      // gancho determinístico PÓS-PRIMEIRA-GRAVAÇÃO: turns persistido —
-      // o lease cobre emissão e registrarChat finais
-      await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
-      io.to(`sessao:${payload.sessionId}`).emit("mesa:turnos", { sessionId: payload.sessionId, turnos: state });
       const atualId = state.ativo && state.atual !== undefined && state.atual >= 0 ? state.ordem[state.atual] : null;
       const rotulo = atualId ? state.iniciativa?.find((r) => r.atorId === atualId)?.nome ?? await rotuloAtor(atualId) : null;
+      const ordemPublica = (state.iniciativa ?? []).map((resultado) => resultado.nome).filter(Boolean).slice(0, 50);
+      const resumoEventoIA = payload.acao === "iniciativa"
+        ? "EVENTO_PUBLICO_COMBATE: iniciativa definida; ordem pública: " + ordemPublica.join(" → ") + "."
+        : payload.acao === "iniciar"
+          ? "EVENTO_PUBLICO_COMBATE: turnos iniciados" + (rotulo ? "; primeiro participante: " + rotulo : "") + "."
+          : payload.acao === "encerrar"
+            ? "EVENTO_PUBLICO_COMBATE: sequência de turnos encerrada."
+            : payload.acao === "definirOrdem"
+              ? "EVENTO_PUBLICO_COMBATE: ordem de turnos atualizada" + (rotulo ? "; próximo participante: " + rotulo : "") + "."
+              : "EVENTO_PUBLICO_COMBATE: turno atualizado" + (rotulo ? "; participante da vez: " + rotulo : "") + ".";
+      await pausaTesteEmit(JSON.stringify(payload));
+      db.transaction((tx) => {
+        tx.update(turns).set({ state: state as never, updatedBy: u.id, updatedAt: new Date() })
+          .where(eq(turns.id, t.id)).run();
+        enfileirarEventoCombatePublicoParaMestreIATx(tx, {
+          campaignId: ctx.sessao.campaignId,
+          sessionId: ctx.sessao.id,
+          authorId: u.id,
+          conteudo: resumoEventoIA,
+        });
+      });
+      // O estado dos turnos, o evento público mínimo e o job durável são
+      // confirmados juntos; a IA nunca recebe a estrutura tática interna.
+      await pausaTesteEmit(JSON.stringify({ ...payload, fase: "pos-write" }));
+      io.to(`sessao:${payload.sessionId}`).emit("mesa:turnos", { sessionId: payload.sessionId, turnos: state });
       await registrarChat(io, {
         campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id, authorId: u.id,
         kind: "evento",
