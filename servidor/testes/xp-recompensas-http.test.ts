@@ -709,6 +709,112 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(jogador.status, 403, "jogadores não podem consultar propostas do Mestre");
   });
 
+  it("não inclui absorção passiva no rateio e preserva o impacto na evidência HTTP", async () => {
+    const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
+    const configurada = await requisicao("PUT", base + "/config", configuracao);
+    assert.equal(configurada.status, 200, await configurada.clone().text());
+
+    const ENCONTRO_ABSORCAO_PASSIVA = "enc-xp-absorcao-passiva-http";
+    const NPC = NPC_BOSS_MULTIFICHAS_ID;
+    const ataqueLetal = resolucaoMultificha({
+      atorId: ATOR_JOGADOR_A,
+      characterId: PERSONAGEM_JOGADOR,
+      requestId: "atk-xp-absorver-passivo-final",
+      hash: "hash-atk-xp-absorver-passivo-final",
+      em: "2026-12-20T10:21:00.000Z",
+      hpAntes: 15,
+      hpDepois: 0,
+      danoFinal: 15,
+      morte: true,
+    });
+    const ataqueAbsorvidoPeloOutroJogador = {
+      requestId: "atk-boss-contra-ficha-passiva",
+      hash: "hash-boss-contra-ficha-passiva",
+      em: "2026-12-20T10:20:00.000Z",
+      rodada: 1,
+      atacante: { atorId: "npc:" + NPC, nome: "Boss Teste", characterId: NPC },
+      alvo: { atorId: ATOR_JOGADOR_B, nome: "Personagem B", characterId: PERSONAGEM_JOGADOR_B },
+      resultado: {
+        sucesso: true,
+        testes: [{ etapa: "ataque", passou: true, pool: 3 }],
+        defesa: { teste: null, esquivou: false, motivo: null },
+        imunidade: false,
+        dano: { quantidade: 1, lados: 10, resultados: [10], bruto: 10, protecao: 10, final: 0 },
+      },
+      danoHp: null,
+      arma: { tipo: "arma_branca", entryId: "arma-boss-passivo" },
+    };
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_ABSORCAO_PASSIVA,
+      campaignId: CAMPANHA_ID,
+      nome: "Absorção passiva não elegível",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [ATOR_JOGADOR_A, ATOR_JOGADOR_B, "npc:" + NPC],
+      atual: 0,
+      participantes: [
+        { atorId: ATOR_JOGADOR_A, nome: "Personagem A", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR },
+        { atorId: ATOR_JOGADOR_B, nome: "Personagem B", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR_B },
+        { atorId: "npc:" + NPC, nome: "Boss Teste", tipo: "npc", refId: NPC },
+      ],
+      data: {
+        resolucoes: [ataqueLetal, ataqueAbsorvidoPeloOutroJogador],
+        acoes: [],
+        __xpPersonagens: {
+          [ATOR_JOGADOR_A]: PERSONAGEM_JOGADOR,
+          [ATOR_JOGADOR_B]: PERSONAGEM_JOGADOR_B,
+          ["npc:" + NPC]: NPC,
+        },
+        __xpRodadas: [snapshotXpMultifichasDoEncontro()],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+    }).run();
+
+    const evidenciaResp = await requisicao(
+      "GET", base + "/encontros/" + ENCONTRO_ABSORCAO_PASSIVA + "/evidencias",
+    );
+    assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
+    const evidencia = await evidenciaResp.json() as {
+      participantes: Array<{ characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }>;
+      participantesSemContribuicaoMinima: Array<{
+        characterId: string;
+        motivo: string;
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+        evidenciaContribuicaoMinima: { unidades: number };
+      }>;
+    };
+    assert.deepEqual(evidencia.participantes.map((p) => p.characterId), [PERSONAGEM_JOGADOR],
+      "somente a ficha com oportunidade consumida aparece como elegível");
+    const passivo = evidencia.participantesSemContribuicaoMinima.find(
+      (p) => p.characterId === PERSONAGEM_JOGADOR_B,
+    );
+    assert.ok(passivo, "o Mestre deve conseguir auditar a ficha sem oportunidade elegível");
+    assert.equal(passivo.evidenciaContribuicaoMinima.unidades, 0);
+    assert.equal(passivo.indicadoresAutomaticos.quantidade, 0);
+    assert.equal(passivo.indicadoresAutomaticos.impactoTatico, 10,
+      "absorção passiva continua visível como impacto tático");
+
+    const proposta = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-absorcao-passiva",
+      encontroId: ENCONTRO_ABSORCAO_PASSIVA,
+      desafioCharacterId: NPC,
+      contribuicoes: [{
+        characterId: PERSONAGEM_JOGADOR,
+        justificativa: "Consumiu ação principal e concluiu o combate.",
+      }],
+    });
+    assert.equal(proposta.status, 201, await proposta.clone().text());
+    const criada = await proposta.json() as {
+      proposta: { calculo: { parcelas: Array<{ characterId: string }> } };
+    };
+    assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => p.characterId), [PERSONAGEM_JOGADOR],
+      "a ficha que só absorveu dano não pode bloquear a proposta nem receber o piso");
+  });
+
   it("configura, propõe, ajusta, aprova e repete sem duplicar XP", async () => {
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
 
