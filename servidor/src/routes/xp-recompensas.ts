@@ -11,7 +11,7 @@ import { aplicarXp } from "../lib/progressao.js";
 import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
-import { resumirContribuicaoCombate, temContribuicaoMinimaXp, type EvidenciaContribuicaoMinimaXp } from "../lib/xp-contribuicao-combate.js";
+import { resumirContribuicaoCombate, temContribuicaoMinimaXp } from "../lib/xp-contribuicao-combate.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
