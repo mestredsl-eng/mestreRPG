@@ -527,14 +527,10 @@ function participantesComEvidencia(
   metricas: ReturnType<typeof resumirContribuicaoCombate>["participantes"],
 ) {
   return metricas.flatMap((metrica) => {
-    const realizouAcao = metrica.ataquesRegistrados > 0
-      || metrica.defesasTentadas > 0
-      || metrica.esquivasBemSucedidas > 0
-      || metrica.danoAbsorvido > 0
-      || metrica.movimentos > 0
-      || metrica.testesAcao > 0
-      || metrica.acoesLivres > 0
-      || metrica.acoesLegitimas > 0;
+    // Elegibilidade exige oportunidade realmente consumida ou ação gratuita
+    // com impacto tático confirmado. Absorção passiva continua compondo
+    // impactoTatico, mas não cria sozinha um piso de XP.
+    const realizouAcao = metrica.contribuicaoMinima.unidades > 0;
     if (!realizouAcao) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
