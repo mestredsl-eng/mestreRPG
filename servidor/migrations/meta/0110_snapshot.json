@@ -20727,7 +20727,7 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
-          "default": "50"
+          "default": 50
         },
         "status": {
           "name": "status",

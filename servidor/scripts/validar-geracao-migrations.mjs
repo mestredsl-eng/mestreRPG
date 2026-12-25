@@ -141,24 +141,6 @@ try {
   if (clean.novas !== 0) {
     const journalGerado = JSON.parse(fs.readFileSync(path.join(semDriftDir, "meta", "_journal.json"), "utf8"));
     const novasEntradas = journalGerado.entries.slice(inicial.total);
-    // Diagnóstico temporário de drift do snapshot: expõe somente a tabela policial
-    // comparando o último snapshot versionado com o snapshot recém-gerado.
-    if (novasEntradas.length) {
-      const metaDir = path.join(semDriftDir, "meta");
-      const anterior = journalGerado.entries[inicial.total - 1];
-      const novo = novasEntradas[novasEntradas.length - 1];
-      const anteriorNome = `${String(anterior.idx).padStart(4, "0")}_snapshot.json`;
-      const novoNome = `${String(novo.idx).padStart(4, "0")}_snapshot.json`;
-      const anteriorSnap = JSON.parse(fs.readFileSync(path.join(metaDir, anteriorNome), "utf8"));
-      const novoSnap = JSON.parse(fs.readFileSync(path.join(metaDir, novoNome), "utf8"));
-      for (const tabela of ["public_organ_dispatch_rules"]) {
-        console.error("[DRIZZLE-SNAPSHOT-DIAG]", JSON.stringify({
-          tabela,
-          anterior: anteriorSnap.tables?.[tabela] ?? null,
-          gerado: novoSnap.tables?.[tabela] ?? null,
-        }));
-      }
-    }
     const diagnosticos = novasEntradas.map((entry) => {
       const arquivoSql = path.join(semDriftDir, `${entry.tag}.sql`);
       const sql = fs.existsSync(arquivoSql) ? fs.readFileSync(arquivoSql, "utf8") : "<SQL ausente>";
