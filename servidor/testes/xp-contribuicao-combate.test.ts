@@ -1235,12 +1235,23 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
   });
 
   it("preserva alvos confirmados de Controle e Suporte como evidência separada do HP", () => {
+    const atorJogador = atorIdJogador("membership-j1", "char-j1");
+    const participantesComFichas = [
+      { ...participantes[0], atorId: atorJogador, characterId: "char-j1" },
+      { ...participantes[1], characterId: "boss-1" },
+    ];
     const resumo = resumirContribuicaoCombate(
-      participantes,
+      participantesComFichas,
       [],
       [
-        acaoTesteComAlvos({ requestId: "teste:encontro-1:controle-1", hash: "hash-1", alvosEfeitoConfirmado: ["boss-1", "char-j1"] }),
         acaoTesteComAlvos({
+          atorId: atorJogador,
+          requestId: "teste:encontro-1:controle-1",
+          hash: "hash-1",
+          alvosEfeitoConfirmado: ["boss-1", "char-j1"],
+        }),
+        acaoTesteComAlvos({
+          atorId: atorJogador,
           requestId: "teste:encontro-1:suporte-1", hash: "hash-2", testId: "suporte-1",
           categoria: "suporte", alvosEfeitoConfirmado: ["boss-1"],
         }),
@@ -1259,21 +1270,27 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.danoAbsorvido, 0);
   });
 
-  it("não aceita alvo de efeito em falha, categoria incompatível ou lista duplicada", () => {
+  it("não aceita alvo de efeito fora do snapshot, em falha, categoria incompatível ou lista duplicada", () => {
+    const atorJogador = atorIdJogador("membership-j1", "char-j1");
+    const participantesComFichas = [
+      { ...participantes[0], atorId: atorJogador, characterId: "char-j1" },
+      { ...participantes[1], characterId: "boss-1" },
+    ];
     const invalidas = [
-      acaoTesteComAlvos({ outcomeMestre: "erro", faixa: "erro" }),
-      acaoTesteComAlvos({ categoria: "objetivo" }),
-      acaoTesteComAlvos({ alvosEfeitoConfirmado: ["boss-1", "boss-1"] }),
+      acaoTesteComAlvos({ atorId: atorJogador, outcomeMestre: "erro", faixa: "erro" }),
+      acaoTesteComAlvos({ atorId: atorJogador, categoria: "objetivo" }),
+      acaoTesteComAlvos({ atorId: atorJogador, alvosEfeitoConfirmado: ["boss-1", "boss-1"] }),
+      acaoTesteComAlvos({ atorId: atorJogador, alvosEfeitoConfirmado: ["npc-fora-do-encontro"] }),
     ];
     const resumo = resumirContribuicaoCombate(
-      participantes,
+      participantesComFichas,
       [],
       invalidas,
       contextoEncontroXp,
     );
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
-    assert.equal(resumo.acoesInvalidas, 3);
+    assert.equal(resumo.acoesInvalidas, 4);
     assert.equal(resumo.acoesContadas, 0);
   });
 
