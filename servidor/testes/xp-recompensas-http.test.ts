@@ -711,11 +711,15 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
 
   it("não inclui absorção passiva no rateio e preserva o impacto na evidência HTTP", async () => {
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
-    const configurada = await requisicao("PUT", base + "/config", configuracao);
-    assert.equal(configurada.status, 200, await configurada.clone().text());
-
     const ENCONTRO_ABSORCAO_PASSIVA = "enc-xp-absorcao-passiva-http";
     const NPC = NPC_BOSS_MULTIFICHAS_ID;
+    const campanhaAntes = db.select().from(schema.campaigns)
+      .where(eq(schema.campaigns.id, CAMPANHA_ID)).get();
+    assert.ok(campanhaAntes);
+    const settingsOriginais = campanhaAntes.settings;
+    try {
+      const configurada = await requisicao("PUT", base + "/config", configuracao);
+      assert.equal(configurada.status, 200, await configurada.clone().text());
     const ataqueLetal = resolucaoMultificha({
       atorId: ATOR_JOGADOR_A,
       characterId: PERSONAGEM_JOGADOR,
@@ -813,6 +817,12 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     };
     assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => p.characterId), [PERSONAGEM_JOGADOR],
       "a ficha que só absorveu dano não pode bloquear a proposta nem receber o piso");
+    } finally {
+      db.delete(schema.combatEncounters)
+        .where(eq(schema.combatEncounters.id, ENCONTRO_ABSORCAO_PASSIVA)).run();
+      db.update(schema.campaigns).set({ settings: settingsOriginais })
+        .where(eq(schema.campaigns.id, CAMPANHA_ID)).run();
+    }
   });
 
   it("configura, propõe, ajusta, aprova e repete sem duplicar XP", async () => {
