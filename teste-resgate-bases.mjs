@@ -231,6 +231,200 @@ try {
   t("Mestre consulta quadro de equipe", lista.status === 200 && lista.json?.equipe?.length === 1 &&
     lista.json.equipe[0]?.personagem?.isNpc === true, JSON.stringify(lista.json).slice(0, 240));
 
+  console.log("\n== RESGATE-3: viaturas empresariais e recursos finitos ==");
+  const agoraVeiculo = Date.now();
+  const viaturaId = crypto.randomUUID();
+  exec(
+    "insert into vehicles (id,character_id,owner_type,owner_id,campaign_id,name,kind,condition,fuel,capacity,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+    viaturaId, null, "empresa", companyId, campId, "AB-TESTE-01", "caminhao",
+    "bom", "diesel", "500 L", "propriedade",
+    JSON.stringify({ fuel_level: 100, fuel_tank: 200, estado: {} }),
+    agoraVeiculo, agoraVeiculo,
+  );
+  const viaturaJogadorId = crypto.randomUUID();
+  exec(
+    "insert into vehicles (id,character_id,owner_type,owner_id,campaign_id,name,kind,condition,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)",
+    viaturaJogadorId, jogadorVoluntarioId, "personagem", jogadorVoluntarioId,
+    campId, "Carro do Jogador", "carro", "bom", "propriedade", "{}",
+    agoraVeiculo, agoraVeiculo,
+  );
+
+  let rv = await R("POST", "/resgate/bases/" + baseB + "/viaturas", {
+    cookie: cookieMestre,
+    body: {
+      vehicleId: viaturaId, funcao: "combate",
+      qualificacoes: ["auto_bomba", "agua"], requestId: "resgate3-viatura-a",
+    },
+  });
+  const vinculoViatura = rv.json?.viaturaId;
+  t("Mestre vincula viatura empresarial existente", rv.status === 201 && !!vinculoViatura,
+    JSON.stringify(rv.json));
+
+  const veiculoJogador = await R("POST", "/resgate/bases/" + baseB + "/viaturas", {
+    cookie: cookieMestre,
+    body: { vehicleId: viaturaJogadorId, funcao: "apoio" },
+  });
+  t("veículo de personagem não pode virar viatura empresarial", veiculoJogador.status === 422,
+    JSON.stringify(veiculoJogador.json));
+
+  const duplaViatura = await R("POST", "/resgate/bases/" + baseA + "/viaturas", {
+    cookie: cookieMestre,
+    body: { vehicleId: viaturaId, funcao: "resgate" },
+  });
+  t("mesma viatura não pode ficar vinculada a duas bases", duplaViatura.status === 409,
+    JSON.stringify(duplaViatura.json));
+
+  let recursos = await R("POST", "/resgate/bases/" + baseB + "/recursos", {
+    cookie: cookieMestre,
+    body: {
+      codigo: "agua", nome: "Água", unidade: "litro", quantidade: 500,
+      motivo: "Estoque inicial de teste", requestId: "resgate3-entrada-agua",
+    },
+  });
+  const stockBase = recursos.json?.recurso?.id;
+  t("Mestre cadastra estoque real de água no quartel", recursos.status === 201 &&
+    recursos.json?.recurso?.quantidade === 500 && !!stockBase, JSON.stringify(recursos.json));
+
+  const replayEntrada = await R("POST", "/resgate/bases/" + baseB + "/recursos", {
+    cookie: cookieMestre,
+    body: {
+      codigo: "agua", nome: "Água", unidade: "litro", quantidade: 500,
+      motivo: "Estoque inicial de teste", requestId: "resgate3-entrada-agua",
+    },
+  });
+  t("retry de reposição não duplica estoque", replayEntrada.status === 200 &&
+    replayEntrada.json?.replay === true && replayEntrada.json?.recurso?.quantidade === 500,
+    JSON.stringify(replayEntrada.json));
+
+  const unidadeDivergente = await R("POST", "/resgate/bases/" + baseB + "/recursos", {
+    cookie: cookieMestre,
+    body: {
+      codigo: "agua", nome: "Água", unidade: "kg", quantidade: 5,
+      motivo: "Payload divergente para o mesmo código",
+      requestId: "resgate3-agua-unidade",
+    },
+  });
+  t("mesmo código não aceita unidade/nome incompatíveis", unidadeDivergente.status === 409,
+    JSON.stringify(unidadeDivergente.json));
+
+  let consumo = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/consumir", {
+    cookie: cookieMestre,
+    body: { quantidade: 125, motivo: "Treino controlado", requestId: "resgate3-consumo-agua" },
+  });
+  t("consumo reduz saldo e registra movimento", consumo.status === 200 &&
+    consumo.json?.recurso?.quantidade === 375, JSON.stringify(consumo.json));
+
+  const replayConsumo = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/consumir", {
+    cookie: cookieMestre,
+    body: { quantidade: 125, motivo: "Treino controlado", requestId: "resgate3-consumo-agua" },
+  });
+  t("retry de consumo não consome novamente", replayConsumo.status === 200 &&
+    replayConsumo.json?.replay === true && replayConsumo.json?.recurso?.quantidade === 375,
+    JSON.stringify(replayConsumo.json));
+
+  const consumoExcessivo = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/consumir", {
+    cookie: cookieMestre,
+    body: { quantidade: 400, motivo: "Acima do disponível", requestId: "resgate3-consumo-excesso" },
+  });
+  t("consumo maior que o saldo é rejeitado sem estoque negativo", consumoExcessivo.status === 422,
+    JSON.stringify(consumoExcessivo.json));
+
+  const estoqueViatura = await R("POST", "/resgate/bases/" + baseB + "/recursos", {
+    cookie: cookieMestre,
+    body: {
+      codigo: "agua", nome: "Água", unidade: "litro", quantidade: 50,
+      vehicleId: viaturaId, motivo: "Carga de água na viatura",
+      requestId: "resgate3-entrada-viatura",
+    },
+  });
+  const stockViatura = estoqueViatura.json?.recurso?.id;
+  t("Mestre pode alocar água à viatura vinculada", estoqueViatura.status === 201 &&
+    estoqueViatura.json?.recurso?.vehicleId === viaturaId &&
+    estoqueViatura.json?.recurso?.quantidade === 50, JSON.stringify(estoqueViatura.json));
+
+  let transferencia = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/transferir", {
+    cookie: cookieMestre,
+    body: {
+      quantidade: 30, destinoVehicleId: viaturaId, motivo: "Carregamento da viatura",
+      requestId: "resgate3-transfer-01",
+    },
+  });
+  t("transferência depósito→viatura debita e credita na mesma operação",
+    transferencia.status === 201 &&
+    transferencia.json?.origem?.quantidade === 345 &&
+    transferencia.json?.destino?.quantidade === 80,
+    JSON.stringify(transferencia.json));
+
+  const replayTransferencia = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/transferir", {
+    cookie: cookieMestre,
+    body: {
+      quantidade: 30, destinoVehicleId: viaturaId, motivo: "Carregamento da viatura",
+      requestId: "resgate3-transfer-01",
+    },
+  });
+  t("retry da transferência não duplica entrada ou saída",
+    replayTransferencia.status === 200 && replayTransferencia.json?.replay === true &&
+    replayTransferencia.json?.origem?.quantidade === 345 &&
+    replayTransferencia.json?.destino?.quantidade === 80,
+    JSON.stringify(replayTransferencia.json));
+
+  consumo = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockViatura + "/consumir", {
+    cookie: cookieMestre,
+    body: { quantidade: 10, motivo: "Consumo de operação", requestId: "resgate3-consumo-viatura" },
+  });
+  t("consumo de recurso embarcado requer viatura operacional", consumo.status === 200 &&
+    consumo.json?.recurso?.quantidade === 70, JSON.stringify(consumo.json));
+
+  const desvincularComEstoque = await R("PATCH", "/resgate/bases/" + baseB + "/viaturas/" + vinculoViatura, {
+    cookie: cookieMestre, body: { status: "desvinculada" },
+  });
+  t("viatura com recursos não pode ser desvinculada sem reconciliação",
+    desvincularComEstoque.status === 409, JSON.stringify(desvincularComEstoque.json));
+
+  transferencia = await R("POST", "/resgate/bases/" + baseB + "/recursos/" + stockViatura + "/transferir", {
+    cookie: cookieMestre,
+    body: {
+      quantidade: 70, motivo: "Retorno ao depósito",
+      requestId: "resgate3-transfer-02",
+    },
+  });
+  t("transferência viatura→depósito reconcilia estoque antes da baixa",
+    transferencia.status === 201 &&
+    transferencia.json?.origem?.quantidade === 0 &&
+    transferencia.json?.destino?.quantidade === 415,
+    JSON.stringify(transferencia.json));
+
+  const desvincular = await R("PATCH", "/resgate/bases/" + baseB + "/viaturas/" + vinculoViatura, {
+    cookie: cookieMestre, body: { status: "desvinculada" },
+  });
+  t("viatura sem estoque pode ser desvinculada com histórico preservado",
+    desvincular.status === 200, JSON.stringify(desvincular.json));
+
+  const listaViaturas = await R("GET", "/resgate/bases/" + baseB + "/viaturas", { cookie: cookieMestre });
+  t("Mestre consulta frota e estado dos veículos", listaViaturas.status === 200 &&
+    listaViaturas.json?.viaturas?.length === 1 &&
+    listaViaturas.json.viaturas[0]?.status === "desvinculada",
+    JSON.stringify(listaViaturas.json).slice(0, 300));
+
+  const movimentos = await R("GET", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/movimentos?limite=100", {
+    cookie: cookieMestre,
+  });
+  t("histórico append-only inclui entradas, consumo e transferências",
+    movimentos.status === 200 && movimentos.json?.movimentos?.length === 4,
+    JSON.stringify(movimentos.json).slice(0, 300));
+
+  const limiteRuim = await R("GET", "/resgate/bases/" + baseB + "/recursos/" + stockBase + "/movimentos?limite=1.5", {
+    cookie: cookieMestre,
+  });
+  t("histórico rejeita limite fracionário", limiteRuim.status === 400, JSON.stringify(limiteRuim.json));
+
+  const recursosFinais = await R("GET", "/resgate/bases/" + baseB + "/recursos", { cookie: cookieMestre });
+  const saldoFinalBase = recursosFinais.json?.recursos?.find((x) => x.id === stockBase)?.quantidade;
+  const saldoFinalViatura = recursosFinais.json?.recursos?.find((x) => x.id === stockViatura)?.quantidade;
+  t("saldo consolidado preserva 415 L no depósito e zero na viatura",
+    recursosFinais.status === 200 && saldoFinalBase === 415 && saldoFinalViatura === 0,
+    JSON.stringify(recursosFinais.json).slice(0, 320));
+
   console.log("\n== estado operacional e histórico ==");
   r = await R("PATCH", "/resgate/bases/" + baseA, {
     cookie: cookieMestre, body: { status: "suspenso" },

@@ -2859,6 +2859,72 @@ export const fireStationCrew = sqliteTable("fire_station_crew", {
   index("fire_station_crew_character_status_idx").on(t.campaignId, t.characterId, t.status),
 ]);
 
+// RESGATE-3: frota vinculada a bases e estoque físico com ledger de movimentos.
+// Veículos sempre referenciam bens empresariais já existentes; recursos são cadastrados pelo Mestre.
+export const fireStationVehicles = sqliteTable("fire_station_vehicles", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  stationId: text("station_id").notNull().references(() => fireStations.id, { onDelete: "cascade" }),
+  vehicleId: text("vehicle_id").notNull().references(() => vehicles.id, { onDelete: "restrict" }),
+  funcao: text("funcao").notNull(), // combate|resgate|escada|comando|apoio|transporte
+  status: text("status").notNull().default("operacional"), // operacional|manutencao|inoperante|desvinculada
+  qualificacoes: text("qualificacoes", { mode: "json" }).$type<string[]>().notNull().default([]),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_station_vehicles_request_idx").on(t.campaignId, t.stationId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  uniqueIndex("fire_station_vehicles_vehicle_active_idx").on(t.campaignId, t.vehicleId)
+    .where(sql`status != 'desvinculada'`),
+  index("fire_station_vehicles_station_status_idx").on(t.campaignId, t.stationId, t.status),
+]);
+
+export const fireStationStocks = sqliteTable("fire_station_stocks", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  stationId: text("station_id").notNull().references(() => fireStations.id, { onDelete: "cascade" }),
+  vehicleId: text("vehicle_id").references(() => vehicles.id, { onDelete: "restrict" }),
+  scopeKey: text("scope_key").notNull(), // "base" ou o UUID da viatura
+  codigo: text("codigo").notNull(),
+  nome: text("nome").notNull(),
+  unidade: text("unidade").notNull(),
+  quantidade: real("quantidade").notNull().default(0),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_station_stocks_scope_code_idx").on(t.campaignId, t.stationId, t.scopeKey, t.codigo),
+  index("fire_station_stocks_station_idx").on(t.campaignId, t.stationId, t.id),
+  index("fire_station_stocks_vehicle_idx").on(t.vehicleId),
+  check("fire_station_stocks_quantidade_nonnegative", sql`quantidade >= 0`),
+]);
+
+export const fireStationResourceMovements = sqliteTable("fire_station_resource_movements", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  stationId: text("station_id").notNull().references(() => fireStations.id, { onDelete: "cascade" }),
+  stockId: text("stock_id").notNull().references(() => fireStationStocks.id, { onDelete: "restrict" }),
+  actorId: text("actor_id").references(() => users.id, { onDelete: "set null" }),
+  tipo: text("tipo").notNull(), // entrada|consumo
+  quantidade: real("quantidade").notNull(),
+  saldoAntes: real("saldo_antes").notNull(),
+  saldoDepois: real("saldo_depois").notNull(),
+  motivo: text("motivo").notNull(),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("fire_station_resource_movements_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  index("fire_station_resource_movements_stock_created_idx").on(t.campaignId, t.stockId, t.createdAt, t.id),
+  index("fire_station_resource_movements_station_created_idx").on(t.campaignId, t.stationId, t.createdAt, t.id),
+  check("fire_station_resource_movements_quantity_positive", sql`quantidade > 0`),
+  check("fire_station_resource_movements_balance_nonnegative", sql`saldo_antes >= 0 AND saldo_depois >= 0`),
+]);
+
 export const transitRoutes = sqliteTable("transit_routes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
