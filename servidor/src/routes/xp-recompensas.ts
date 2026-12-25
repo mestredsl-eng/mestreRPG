@@ -1068,7 +1068,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
       // buscarDesafioNaTx já exige morte definitiva dentro da janela deste
-      // encontro (para vampiros, destruição do caixão no mesmo instante).
+      // encontro (para vampiros, caixão destruído antes ou no instante da morte).
       const indicadores = calcularIndicadoresAutomaticosXp({
         ...candidato.metrica,
         resultadoColetivoConfirmado: true,
