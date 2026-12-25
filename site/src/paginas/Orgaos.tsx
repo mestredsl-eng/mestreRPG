@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   api,
-  type AvaliacaoOrgao, type CivilEvento, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
+  type AvaliacaoOrgao, type CivilEvento, type ConfiguracaoPolicialOrgao, type MembroOrgao, type OrgaoDetalhe, type OrgaoInput, type OrgaoResumo, type Territorio,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
 import EstadoVazio from "../EstadoVazio";
@@ -363,6 +363,7 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
           campaignId={campaignId}
           orgaoId={selecionado}
           souMestre={souMestre}
+          territorios={territorios}
           caminhoTerritorio={caminhoTerritorio}
           aoFechar={() => setSelecionado(null)}
         />
@@ -371,10 +372,258 @@ export default function Orgaos({ campaignId, souMestre }: Props) {
   );
 }
 
-function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFechar }: {
+
+
+const DIAS_POLICIA: [number, string][] = [[0,"Dom"],[1,"Seg"],[2,"Ter"],[3,"Qua"],[4,"Qui"],[5,"Sex"],[6,"Sáb"]];
+const MODOS_POLICIA: [string,string][] = [
+  ["caminhada","A pé"],["bicicleta","Bicicleta"],["veiculo_proprio","Veículo próprio"],
+  ["veiculo_compartilhado","Compartilhado"],["veiculo_alugado","Alugado"],
+  ["app_transporte","Aplicativo"],["transporte_publico","Transporte público"],
+];
+function minutoRelogio(valor: string) {
+  const [h,m] = valor.split(":").map(Number);
+  return h * 60 + m;
+}
+function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
+  campaignId: string; orgaoId: string; territorios: Territorio[]; membros: MembroOrgao[];
+}) {
+  const [config, setConfig] = useState<ConfiguracaoPolicialOrgao | null>(null);
+  const [mundoAgora, setMundoAgora] = useState<number | null>(null);
+  const [erro, setErro] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [territorioId, setTerritorioId] = useState("");
+  const [nome, setNome] = useState("Plantão");
+  const [dias, setDias] = useState<number[]>([1,2,3,4,5]);
+  const [inicio, setInicio] = useState("08:00");
+  const [fim, setFim] = useState("16:00");
+  const [escalados, setEscalados] = useState<string[]>([]);
+  const [tipo, setTipo] = useState("assalto");
+  const [missao, setMissao] = useState("resposta_inicial");
+  const [cargos, setCargos] = useState("patrulheiro");
+  const [veiculos, setVeiculos] = useState("");
+  const [equipamentos, setEquipamentos] = useState("");
+  const [modos, setModos] = useState<string[]>(["caminhada"]);
+  const [prioridade, setPrioridade] = useState("50");
+  const [tipoRecurso, setTipoRecurso] = useState<"veiculo"|"equipamento"|"inventario">("veiculo");
+  const [idRecurso, setIdRecurso] = useState("");
+  const [responsavel, setResponsavel] = useState("");
+  const [membroExcecao, setMembroExcecao] = useState("");
+  const [inicioAposDias, setInicioAposDias] = useState("0");
+  const [duracaoHoras, setDuracaoHoras] = useState("8");
+  const [tipoExcecao, setTipoExcecao] = useState<"afastamento"|"indisponivel">("afastamento");
+  const [motivoExcecao, setMotivoExcecao] = useState("");
+  const ativos = membros.filter((m) => m.id && m.status === "ativo");
+
+  const carregar = useCallback(async () => {
+    setErro(null);
+    try {
+      const [policia, relogio] = await Promise.all([
+        api.orgaoPoliciaConfig(campaignId, orgaoId), api.obterRelogio(campaignId),
+      ]);
+      setConfig(policia);
+      setMundoAgora(relogio.mundoAgora);
+    } catch (e) { setErro(e instanceof Error ? e.message : "Falha ao carregar configuração policial."); }
+  }, [campaignId, orgaoId]);
+  useEffect(() => { void carregar(); }, [carregar]);
+
+  const executar = async (fn: () => Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true); setErro(null);
+    try { await fn(); await carregar(); }
+    catch (e) { setErro(e instanceof Error ? e.message : "Falha ao salvar."); }
+    finally { setBusy(false); }
+  };
+  const csv = (v: string) => v.split(",").map((x) => x.trim()).filter(Boolean);
+  const toggleDia = (d: number) => setDias((old) => old.includes(d) ? old.filter((x) => x !== d) : [...old,d].sort());
+  const toggleModo = (m: string) => setModos((old) => old.includes(m) ? old.filter((x) => x !== m) : [...old,m]);
+
+  return <section className="cartao" aria-label="Configuração policial">
+    <div className="linha-entre"><h4>Escalas, jurisdição e recursos policiais</h4>
+      <button type="button" className="mini secundario" disabled={busy} onClick={() => void carregar()}>Atualizar</button>
+    </div>
+    <p className="meta">Plantões usam o relógio do mundo. A sede não concede jurisdição. Recursos precisam existir no patrimônio e estar associados ao órgão.</p>
+    {erro && <div className="estado-feedback estado-erro" role="alert">
+      <p>{erro}</p><button type="button" className="mini secundario" onClick={() => void carregar()}>Tentar novamente</button>
+    </div>}
+    {!config && !erro && <EstadoCarregando>Carregando configuração policial…</EstadoCarregando>}
+    {config && <>
+      <div className="grade-form">
+        <form className="formulario" onSubmit={(e) => {
+          e.preventDefault();
+          void executar(() => api.orgaoPoliciaJurisdicaoAdicionar(campaignId,orgaoId,territorioId));
+        }}>
+          <strong>Jurisdição</strong>
+          <label>Território<select value={territorioId} onChange={(e) => setTerritorioId(e.target.value)} required>
+            <option value="">Selecione</option>{territorios.map((t) => <option key={t.id} value={t.id}>{t.nome}</option>)}
+          </select></label>
+          <button type="submit" disabled={busy || !territorioId}>Adicionar território</button>
+          {config.jurisdicoes.map((j) => <div key={j.id} className="linha-entre">
+            <span>{j.territorioNome} · {j.status}</span>
+            <button type="button" className="mini secundario" disabled={busy}
+              onClick={() => void executar(() => api.orgaoPoliciaJurisdicaoStatus(campaignId,orgaoId,j.id,j.status === "ativo" ? "revogado" : "ativo"))}>
+              {j.status === "ativo" ? "Revogar" : "Reativar"}
+            </button>
+          </div>)}
+        </form>
+        <form className="formulario" onSubmit={(e) => {
+          e.preventDefault();
+          if (!escalados.length || !dias.length || minutoRelogio(inicio) === minutoRelogio(fim)) {
+            setErro("Selecione dias, agentes e horários diferentes."); return;
+          }
+          void executar(() => api.orgaoPoliciaEscalaCriar(campaignId,orgaoId,{
+            nome:nome.trim(),diasSemana:dias,inicioMinuto:minutoRelogio(inicio),
+            fimMinuto:minutoRelogio(fim),orgMemberIds:escalados,
+          }));
+        }}>
+          <strong>Novo plantão</strong>
+          <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} required maxLength={100}/></label>
+          <div className="linha" role="group" aria-label="Dias do plantão">
+            {DIAS_POLICIA.map(([d,l]) => <label key={d} className="checkbox">
+              <input type="checkbox" checked={dias.includes(d)} onChange={() => toggleDia(d)}/>{l}
+            </label>)}
+          </div>
+          <div className="grade-form">
+            <label>Início<input type="time" value={inicio} onChange={(e) => setInicio(e.target.value)}/></label>
+            <label>Fim<input type="time" value={fim} onChange={(e) => setFim(e.target.value)}/></label>
+          </div>
+          <label>Agentes escalados<select multiple size={Math.min(5,Math.max(2,ativos.length))} value={escalados}
+            onChange={(e) => setEscalados(Array.from(e.currentTarget.selectedOptions,(o) => o.value))}>
+            {ativos.map((m) => <option key={m.id} value={m.id}>{m.nome} — {m.cargo}</option>)}
+          </select></label>
+          <button type="submit" disabled={busy || !ativos.length}>Criar plantão</button>
+        </form>
+      </div>
+
+      <div className="lista-eventos">
+        <strong>Plantões cadastrados</strong>
+        {config.escalas.length === 0 && <p className="meta">Nenhum plantão.</p>}
+        {config.escalas.map((x) => <div key={x.id} className="linha-entre">
+          <span>{x.nome} · {x.diasSemana.map((d) => DIAS_POLICIA.find(([n]) => n===d)?.[1] ?? d).join(", ")}
+            {" "}· {String(Math.floor(x.inicioMinuto/60)).padStart(2,"0")}:{String(x.inicioMinuto%60).padStart(2,"0")}
+            {"–"}{String(Math.floor(x.fimMinuto/60)).padStart(2,"0")}:{String(x.fimMinuto%60).padStart(2,"0")}
+            {" "}· {x.membros.map((m) => m.nome).join(", ")} · {x.status}</span>
+          <button type="button" className="mini secundario" disabled={busy || x.status==="arquivado"}
+            onClick={() => void executar(() => api.orgaoPoliciaEscalaStatus(campaignId,orgaoId,x.id,x.status==="ativo" ? "pausado" : "ativo"))}>
+            {x.status==="ativo" ? "Pausar" : "Ativar"}
+          </button>
+        </div>)}
+      </div>
+
+      <form className="formulario" onSubmit={(e) => {
+        e.preventDefault();
+        void executar(() => api.orgaoPoliciaRegraSalvar(campaignId,orgaoId,{
+          occurrenceType:tipo, mission:missao.trim(), requiredCargos:csv(cargos),
+          requiredVehicleKinds:csv(veiculos), requiredEquipmentKinds:csv(equipamentos),
+          allowedTransportModes:modos, priorityBase:Number(prioridade),
+        }));
+      }}>
+        <strong>Regra por ocorrência e missão</strong>
+        <div className="grade-form">
+          <label>Ocorrência<select value={tipo} onChange={(e) => setTipo(e.target.value)}>
+            {["roubo","assalto","vandalismo","perturbacao","medica","incendio","seguranca","desastre"].map((v) => <option key={v} value={v}>{v}</option>)}
+          </select></label>
+          <label>Missão<input value={missao} onChange={(e) => setMissao(e.target.value)} required maxLength={80}/></label>
+          <label>Cargos obrigatórios, separados por vírgula<input value={cargos} onChange={(e) => setCargos(e.target.value)} required/></label>
+          <label>Tipos de veículo<input value={veiculos} onChange={(e) => setVeiculos(e.target.value)} placeholder="carro, moto"/></label>
+          <label>Tipos de equipamento<input value={equipamentos} onChange={(e) => setEquipamentos(e.target.value)} placeholder="radio, kit_pericia"/></label>
+          <label>Prioridade base<input type="number" min={1} max={100} value={prioridade} onChange={(e) => setPrioridade(e.target.value)}/></label>
+        </div>
+        <div className="linha" role="group" aria-label="Transportes permitidos">
+          {MODOS_POLICIA.map(([m,l]) => <label key={m} className="checkbox">
+            <input type="checkbox" checked={modos.includes(m)} onChange={() => toggleModo(m)}/>{l}
+          </label>)}
+        </div>
+        <button type="submit" disabled={busy || !modos.length}>Salvar regra</button>
+      </form>
+      <div className="lista-eventos">
+        <strong>Regras configuradas</strong>
+        {config.regras.length === 0 && <p className="meta">Nenhuma regra por ocorrência/missão.</p>}
+        {config.regras.map((r) => <p key={r.id}>
+          {r.occurrenceType} / {r.mission} · prioridade {r.priorityBase} · cargos: {r.requiredCargos.join(", ")}
+          {" "}· veículos: {r.requiredVehicleKinds.join(", ") || "não exigidos"}
+          {" "}· equipamentos: {r.requiredEquipmentKinds.join(", ") || "não exigidos"}
+          {" "}· transportes: {r.allowedTransportModes.join(", ")} · {r.status}
+        </p>)}
+      </div>
+      <form className="formulario" onSubmit={(e) => {
+        e.preventDefault();
+        void executar(() => api.orgaoPoliciaRecursoAssociar(campaignId,orgaoId,{
+          resourceType:tipoRecurso,resourceId:idRecurso.trim(),assignedOrgMemberId:responsavel || null,
+        }));
+        setIdRecurso("");
+      }}>
+        <strong>Associar ativo existente</strong>
+        <div className="grade-form">
+          <label>Tipo<select value={tipoRecurso} onChange={(e) => setTipoRecurso(e.target.value as typeof tipoRecurso)}>
+            <option value="veiculo">Veículo</option><option value="equipamento">Equipamento</option><option value="inventario">Inventário</option>
+          </select></label>
+          <label>ID do ativo<input value={idRecurso} onChange={(e) => setIdRecurso(e.target.value)} required maxLength={200}/></label>
+          <label>Agente responsável<select value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
+            <option value="">Sem responsável</option>{ativos.map((m) => <option key={m.id} value={m.id}>{m.nome} — {m.cargo}</option>)}
+          </select></label>
+        </div>
+        <button type="submit" disabled={busy || !idRecurso.trim()}>Associar recurso</button>
+      </form>
+      <div className="lista-eventos">
+        <strong>Recursos associados</strong>
+        {config.recursos.length===0 && <p className="meta">Nenhum ativo associado.</p>}
+        {config.recursos.map((r) => <div key={r.id} className="linha-entre">
+          <span>{r.resourceType} · {r.resourceId} · {r.status}</span>
+          <select aria-label={"Disponibilidade do recurso " + r.resourceId} value={r.status} disabled={busy}
+            onChange={(e) => void executar(() => api.orgaoPoliciaRecursoStatus(campaignId,orgaoId,r.id,e.target.value as "disponivel"|"indisponivel"|"arquivado"))}>
+            <option value="disponivel">Disponível</option><option value="indisponivel">Indisponível</option><option value="arquivado">Arquivado</option>
+          </select>
+        </div>)}
+      </div>
+      <form className="formulario" onSubmit={(e) => {
+        e.preventDefault();
+        const diasDepois = Number(inicioAposDias);
+        const horasDuracao = Number(duracaoHoras);
+        if (mundoAgora === null || !Number.isFinite(diasDepois) || diasDepois < 0
+          || !Number.isFinite(horasDuracao) || horasDuracao <= 0 || !membroExcecao) {
+          setErro("Defina agente, início e duração válidos."); return;
+        }
+        const inicioMundoMs = mundoAgora + diasDepois * 24 * 60 * 60 * 1000;
+        const fimMundoMs = inicioMundoMs + horasDuracao * 60 * 60 * 1000;
+        void executar(() => api.orgaoPoliciaAfastamentoCriar(campaignId,orgaoId,{
+          orgMemberId:membroExcecao,inicioMundoMs,fimMundoMs,tipo:tipoExcecao,motivo:motivoExcecao.trim() || undefined,
+        }));
+        setMotivoExcecao("");
+      }}>
+        <strong>Registrar afastamento ou indisponibilidade</strong>
+        <div className="grade-form">
+          <label>Agente<select value={membroExcecao} onChange={(e) => setMembroExcecao(e.target.value)} required>
+            <option value="">Selecione</option>{ativos.map((m) => <option key={m.id} value={m.id}>{m.nome} — {m.cargo}</option>)}
+          </select></label>
+          <label>Tipo<select value={tipoExcecao} onChange={(e) => setTipoExcecao(e.target.value as typeof tipoExcecao)}>
+            <option value="afastamento">Afastamento</option><option value="indisponivel">Indisponível</option>
+          </select></label>
+          <label>Começa após (dias do mundo)<input type="number" min={0} max={3650} value={inicioAposDias} onChange={(e) => setInicioAposDias(e.target.value)} required/></label>
+          <label>Duração (horas do mundo)<input type="number" min={0.1} max={24*3650} step="0.1" value={duracaoHoras} onChange={(e) => setDuracaoHoras(e.target.value)} required/></label>
+          <label>Motivo (opcional)<input value={motivoExcecao} onChange={(e) => setMotivoExcecao(e.target.value)} maxLength={500}/></label>
+        </div>
+        <p className="meta">{mundoAgora === null ? "Relógio do mundo indisponível." : "Início de referência do relógio: " + mundoAgora + " ms."} A regra congela com o mundo pausado.</p>
+        <button type="submit" disabled={busy || mundoAgora === null || !membroExcecao}>Registrar exceção</button>
+      </form>
+      <div className="lista-eventos">
+        <strong>Exceções de plantão ativas</strong>
+        {config.excecoes.length===0 && <p className="meta">Nenhuma exceção ativa.</p>}
+        {config.excecoes.map((x) => <div key={x.id} className="linha-entre">
+          <span>{ativos.find((m) => m.id===x.orgMemberId)?.nome ?? x.orgMemberId}
+            {" "}· {x.tipo} · {x.inicioMundoMs}–{x.fimMundoMs} · {x.motivo ?? "sem motivo"}</span>
+          <button type="button" className="mini secundario" disabled={busy}
+            onClick={() => void executar(() => api.orgaoPoliciaAfastamentoCancelar(campaignId,orgaoId,x.id))}>Cancelar</button>
+        </div>)}
+      </div>
+    </>}
+  </section>;
+}
+
+function DetalheOrgao({ campaignId, orgaoId, souMestre, territorios, caminhoTerritorio, aoFechar }: {
   campaignId: string;
   orgaoId: string;
   souMestre: boolean;
+  territorios: Territorio[];
   caminhoTerritorio: (id: string | null) => string;
   aoFechar: () => void;
 }) {
@@ -556,6 +805,10 @@ function DetalheOrgao({ campaignId, orgaoId, souMestre, caminhoTerritorio, aoFec
             <dt>Status</dt><dd>{detalhe.orgao.status}</dd>
           </dl>
 
+          {souMestre && detalhe.orgao.tipo === "policia" && (
+            <ConfiguracaoPolicial campaignId={campaignId} orgaoId={orgaoId}
+              territorios={territorios} membros={[...detalhe.membros, ...extras]} />
+          )}
           <h4>Cargos ocupados</h4>
           {[...detalhe.membros, ...extras].length === 0 ? (
             <EstadoVazio icone="vazio-lista">Nenhum ocupante ativo.</EstadoVazio>

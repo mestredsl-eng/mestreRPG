@@ -922,6 +922,54 @@ export const api = {
     return requisicao<{ membros: MembroOrgao[]; nextCursor: string | null }>(
       `/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/membros${sufixo}`);
   },
+  orgaoPoliciaConfig: (cid: string, orgaoId: string) =>
+    requisicao<ConfiguracaoPolicialOrgao>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia`),
+  orgaoPoliciaJurisdicaoAdicionar: (cid: string, orgaoId: string, territoryId: string) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/jurisdicoes`, {
+      method: "POST", body: JSON.stringify({ territoryId }),
+    }),
+  orgaoPoliciaJurisdicaoStatus: (cid: string, orgaoId: string, jurisdicaoId: string, status: "ativo" | "revogado") =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/jurisdicoes/${encodeURIComponent(jurisdicaoId)}`, {
+      method: "PATCH", body: JSON.stringify({ status }),
+    }),
+  orgaoPoliciaEscalaCriar: (cid: string, orgaoId: string, dados: {
+    nome: string; diasSemana: number[]; inicioMinuto: number; fimMinuto: number; orgMemberIds: string[];
+  }) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/escalas`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  orgaoPoliciaEscalaStatus: (cid: string, orgaoId: string, escalaId: string, status: "ativo" | "pausado" | "arquivado") =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/escalas/${encodeURIComponent(escalaId)}`, {
+      method: "PATCH", body: JSON.stringify({ status }),
+    }),
+  orgaoPoliciaRegraSalvar: (cid: string, orgaoId: string, dados: {
+    occurrenceType: string; mission: string; requiredCargos: string[]; requiredVehicleKinds: string[];
+    requiredEquipmentKinds: string[]; allowedTransportModes: string[]; priorityBase: number;
+  }) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/regras`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  orgaoPoliciaRecursoAssociar: (cid: string, orgaoId: string, dados: {
+    resourceType: "veiculo" | "equipamento" | "inventario"; resourceId: string; assignedOrgMemberId?: string | null;
+  }) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/recursos`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  orgaoPoliciaRecursoStatus: (cid: string, orgaoId: string, recursoId: string, status: "disponivel" | "indisponivel" | "arquivado") =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/recursos/${encodeURIComponent(recursoId)}`, {
+      method: "PATCH", body: JSON.stringify({ status }),
+    }),
+  orgaoPoliciaAfastamentoCriar: (cid: string, orgaoId: string, dados: {
+    orgMemberId: string; inicioMundoMs: number; fimMundoMs: number;
+    tipo: "afastamento" | "indisponivel"; motivo?: string;
+  }) =>
+    requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/afastamentos`, {
+      method: "POST", body: JSON.stringify(dados),
+    }),
+  orgaoPoliciaAfastamentoCancelar: (cid: string, orgaoId: string, afastamentoId: string) =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/afastamentos/${encodeURIComponent(afastamentoId)}`, {
+      method: "PATCH", body: JSON.stringify({ status: "cancelado" }),
+    }),
   // F4 — gestão territorial (escrita só mestre; servidor é a barreira).
   territorioCriar: (cid: string, dados: TerritorioInput) =>
     requisicao<{ territorio: { id: string } }>(`/campaigns/${cid}/territorios`, { method: "POST", body: JSON.stringify(dados) }),
@@ -2839,6 +2887,31 @@ export interface OrgaoDetalhe {
   /** Mestre sempre true; não-mestre só com vínculo ativo no órgão. */
   podeVerHistorico: boolean;
 }
+
+export interface ConfiguracaoPolicialOrgao {
+  jurisdicoes: { id: string; territoryId: string; territorioNome: string; status: string }[];
+  escalas: {
+    id: string; nome: string; diasSemana: number[]; inicioMinuto: number; fimMinuto: number;
+    status: string; membros: {
+      id: string; shiftId: string; orgMemberId: string; characterId: string;
+      nome: string; cargo: string; status: string;
+    }[];
+  }[];
+  regras: {
+    id: string; occurrenceType: string; mission: string; requiredCargos: string[];
+    requiredVehicleKinds: string[]; requiredEquipmentKinds: string[];
+    allowedTransportModes: string[]; priorityBase: number; status: string;
+  }[];
+  recursos: {
+    id: string; resourceType: "veiculo" | "equipamento" | "inventario"; resourceId: string;
+    assignedOrgMemberId: string | null; status: string; createdAt: string | number;
+  }[];
+  excecoes: {
+    id: string; orgMemberId: string; inicioMundoMs: number; fimMundoMs: number;
+    tipo: "afastamento" | "indisponivel"; motivo: string | null; status: string;
+  }[];
+}
+
 
 // ---- Trabalho — vagas e candidaturas (1.1.3 F6c, #411) ----
 
