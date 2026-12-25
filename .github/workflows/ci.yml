@@ -6,6 +6,8 @@ on:
       - main
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
       - docs/v114-exp1-celulas-secretas # base empilhada da PR #563 (N-VIVO-5)
+      - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # base empilhada da PR POL-2A
+      - feat/pol-2-despacho-policial-autonomo # base empilhada da PR #611 (POL-2B)
       - feat/522-n-social-2-interacoes-internet # base empilhada da PR #587 (índices de Lugares/canvas)
       - perf/522-diario-patrimonio-carregamento-seletivo # base da PR #587 (otimizações cartográficas)
       - perf/lugares-paginar-diretorio-sob-demanda # base da PR #589 (Campanha/Internet/Comércio)
@@ -298,6 +300,8 @@ jobs:
           fi
       - name: Testes de ACL por observador de facções (SOC-1)
         run: npm run test:faccoes --workspace servidor
+      - name: Testes de escala policial e jurisdição (POL-2A)
+        run: npx tsx --test servidor/testes/pol2-escala.test.ts
       - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
         run: node teste-522-soc1-http.mjs
       - name: Testes de exportação e restauração das facções (SOC-1)

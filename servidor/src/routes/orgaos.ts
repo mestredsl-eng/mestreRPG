@@ -8,7 +8,10 @@ import { z } from "zod";
 import { and, asc, count, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, civilRecords, memberships, orgMemberAvaliacoes, orgMembers, publicOrgans, territories,
+  auditLogs, characters, civilRecords, equipmentEntries, inventoryEntries, memberships,
+  orgMemberAvaliacoes, orgMembers, publicOrgans, publicOrganDispatchRules,
+  publicOrganJurisdictions, publicOrganResources, publicOrganShiftMembers,
+  publicOrganShiftExceptions, publicOrganShifts, territories, vehicles,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -18,6 +21,8 @@ import {
   sucessaoSchema, validarTitularidadeMembroNaTx,
 } from "../lib/civil-organs.js";
 import { DIA_MUNDO_MS, mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import { mestreAtivoNaTx } from "../lib/faccoes.js";
+import { validarRegraDespachoPolicial } from "../lib/pol2-escala.js";
 
 const db = getDb();
 export const orgaosRouter = Router({ mergeParams: true });
@@ -837,3 +842,619 @@ orgaosRouter.post("/membros/:memberId/progressao", requirePapel("mestre"), (req,
   }
   res.json({ ok: true });
 });
+
+
+// ---------- POL-2A: escala, jurisdição, regras e recursos policiais ----------
+
+const diasSemanaSchema = z.array(z.number().int().min(0).max(6)).min(1).max(7)
+  .refine((dias) => new Set(dias).size === dias.length, "dias_semana_duplicados");
+const escalaPolicialSchema = z.object({
+  nome: z.string().trim().min(2).max(100),
+  diasSemana: diasSemanaSchema,
+  inicioMinuto: z.number().int().min(0).max(1439),
+  fimMinuto: z.number().int().min(0).max(1439),
+  orgMemberIds: z.array(z.string().trim().min(1).max(200)).min(1).max(100)
+    .refine((ids) => new Set(ids).size === ids.length, "membros_duplicados"),
+}).strict().refine((d) => d.inicioMinuto !== d.fimMinuto, {
+  message: "intervalo_vazio",
+  path: ["fimMinuto"],
+});
+
+const jurisdicaoPolicialSchema = z.object({
+  territoryId: z.string().trim().min(1).max(200),
+}).strict();
+
+const regraPolicialSchema = z.object({
+  occurrenceType: z.enum(["roubo", "assalto", "vandalismo", "perturbacao", "medica", "incendio", "seguranca", "desastre"]),
+  mission: z.string().trim().min(1).max(80),
+  requiredCargos: z.array(z.string().trim().min(1).max(80)).min(1).max(32),
+  requiredVehicleKinds: z.array(z.string().trim().min(1).max(80)).max(32).default([]),
+  requiredEquipmentKinds: z.array(z.string().trim().min(1).max(80)).max(32).default([]),
+  allowedTransportModes: z.array(z.enum([
+    "caminhada", "bicicleta", "veiculo_proprio", "veiculo_compartilhado",
+    "veiculo_alugado", "app_transporte", "transporte_publico",
+  ])).min(1).max(7),
+  priorityBase: z.number().int().min(1).max(100),
+}).strict();
+
+const recursoPolicialSchema = z.object({
+  resourceType: z.enum(["veiculo", "equipamento", "inventario"]),
+  resourceId: z.string().trim().min(1).max(200),
+  assignedOrgMemberId: z.string().trim().min(1).max(200).nullable().optional(),
+}).strict();
+
+const statusRecursoPolicialSchema = z.object({
+  status: z.enum(["disponivel", "indisponivel", "arquivado"]),
+}).strict();
+
+const statusEscalaPolicialSchema = z.object({
+  status: z.enum(["ativo", "pausado", "arquivado"]),
+}).strict();
+
+const statusJurisdicaoPolicialSchema = z.object({
+  status: z.enum(["ativo", "revogado"]),
+}).strict();
+
+function exigirMestrePolicialNaTx(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], req: Request) {
+  const membership = req.membership;
+  if (!membership || !req.usuario || !mestreAtivoNaTx(tx, {
+    membershipId: membership.id,
+    campaignId: campanhaId(req),
+    userId: req.usuario.id,
+  })) {
+    throw Object.assign(new Error("sem_permissao"), { status: 403 });
+  }
+}
+
+function exigirOrgaoPoliciaNaTx(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], cid: string, organId: string) {
+  const [orgao] = tx.select().from(publicOrgans).where(and(
+    eq(publicOrgans.id, organId),
+    eq(publicOrgans.campaignId, cid),
+    eq(publicOrgans.tipo, "policia"),
+    eq(publicOrgans.status, "ativo"),
+  )).limit(1).all();
+  if (!orgao) throw Object.assign(new Error("orgao_policial_inexistente_ou_inativo"), { status: 404 });
+  return orgao;
+}
+
+function validarMembrosEscalaNaTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  cid: string,
+  organId: string,
+  memberIds: string[],
+) {
+  const rows = tx.select({
+    id: orgMembers.id,
+    status: orgMembers.status,
+    membershipId: orgMembers.membershipId,
+    characterId: characters.id,
+    characterMembershipId: characters.membershipId,
+    characterStatus: characters.status,
+    isNpc: characters.isNpc,
+    membershipStatus: memberships.status,
+    membershipCampaignId: memberships.campaignId,
+  }).from(orgMembers)
+    .innerJoin(characters, and(
+      eq(orgMembers.characterId, characters.id),
+      eq(orgMembers.campaignId, characters.campaignId),
+    ))
+    .leftJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+    .where(and(
+      eq(orgMembers.campaignId, cid),
+      eq(orgMembers.organId, organId),
+      inArray(orgMembers.id, memberIds),
+    )).all();
+  if (rows.length !== memberIds.length || rows.some((row) =>
+    row.status !== "ativo"
+      || (row.characterStatus !== "aprovada" && row.characterStatus !== "reaberta")
+      || (row.membershipId === null && !row.isNpc)
+      || (row.membershipId !== null && (
+        row.membershipId !== row.characterMembershipId
+        || row.membershipStatus !== "ativo"
+        || row.membershipCampaignId !== cid
+      ))
+  )) {
+    throw Object.assign(new Error("membro_de_escala_invalido"), { status: 422 });
+  }
+  return rows;
+}
+
+function auditarConfiguracaoPolicialNaTx(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  req: Request,
+  cid: string,
+  acao: string,
+  detalhe: unknown,
+) {
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(),
+    actorId: req.usuario!.id,
+    campaignId: cid,
+    guildId: null,
+    action: acao,
+    detail: detalhe,
+    createdAt: new Date(),
+  }).run();
+}
+
+function respostaPolicialErro(res: Response, e: unknown) {
+  const status = (e as { status?: number }).status;
+  const mensagem = (e as Error).message;
+  if (status === 400 || status === 403 || status === 404 || status === 409 || status === 422) {
+    return erro(res, status, mensagem);
+  }
+  throw e;
+}
+
+/** GET /orgaos/:id/policia — configuração administrativa integral, Mestre only. */
+orgaosRouter.get("/:id/policia", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  try {
+    const resposta = db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const jurisdicoes = tx.select({
+        id: publicOrganJurisdictions.id,
+        territoryId: publicOrganJurisdictions.territoryId,
+        territorioNome: territories.nome,
+        status: publicOrganJurisdictions.status,
+      }).from(publicOrganJurisdictions)
+        .innerJoin(territories, and(
+          eq(publicOrganJurisdictions.territoryId, territories.id),
+          eq(publicOrganJurisdictions.campaignId, territories.campaignId),
+        ))
+        .where(and(
+          eq(publicOrganJurisdictions.campaignId, cid),
+          eq(publicOrganJurisdictions.organId, req.params.id),
+        )).orderBy(asc(territories.nome)).all();
+
+      const escalas = tx.select().from(publicOrganShifts).where(and(
+        eq(publicOrganShifts.campaignId, cid),
+        eq(publicOrganShifts.organId, req.params.id),
+      )).orderBy(asc(publicOrganShifts.nome), asc(publicOrganShifts.id)).all();
+      const escalaIds = escalas.map((escala) => escala.id);
+      const membrosEscala = escalaIds.length ? tx.select({
+        id: publicOrganShiftMembers.id,
+        shiftId: publicOrganShiftMembers.shiftId,
+        orgMemberId: orgMembers.id,
+        characterId: characters.id,
+        nome: characters.name,
+        cargo: orgMembers.cargo,
+        status: publicOrganShiftMembers.status,
+      }).from(publicOrganShiftMembers)
+        .innerJoin(orgMembers, and(
+          eq(publicOrganShiftMembers.orgMemberId, orgMembers.id),
+          eq(publicOrganShiftMembers.campaignId, orgMembers.campaignId),
+        ))
+        .innerJoin(characters, and(
+          eq(orgMembers.characterId, characters.id),
+          eq(orgMembers.campaignId, characters.campaignId),
+        ))
+        .where(and(
+          eq(publicOrganShiftMembers.campaignId, cid),
+          inArray(publicOrganShiftMembers.shiftId, escalaIds),
+        )).orderBy(asc(characters.name), asc(orgMembers.id)).all() : [];
+
+      const regras = tx.select().from(publicOrganDispatchRules).where(and(
+        eq(publicOrganDispatchRules.campaignId, cid),
+        eq(publicOrganDispatchRules.organId, req.params.id),
+      )).orderBy(asc(publicOrganDispatchRules.occurrenceType), asc(publicOrganDispatchRules.mission)).all();
+
+      const recursos = tx.select({
+        id: publicOrganResources.id,
+        resourceType: publicOrganResources.resourceType,
+        resourceId: publicOrganResources.resourceId,
+        assignedOrgMemberId: publicOrganResources.assignedOrgMemberId,
+        status: publicOrganResources.status,
+        createdAt: publicOrganResources.createdAt,
+      }).from(publicOrganResources).where(and(
+        eq(publicOrganResources.campaignId, cid),
+        eq(publicOrganResources.organId, req.params.id),
+      )).orderBy(asc(publicOrganResources.resourceType), asc(publicOrganResources.resourceId)).all();
+
+      const excecoes = tx.select().from(publicOrganShiftExceptions).where(and(
+        eq(publicOrganShiftExceptions.campaignId, cid),
+        eq(publicOrganShiftExceptions.organId, req.params.id),
+        eq(publicOrganShiftExceptions.status, "ativo"),
+      )).orderBy(asc(publicOrganShiftExceptions.inicioMundoMs)).all();
+
+      return {
+        jurisdicoes,
+        escalas: escalas.map((escala) => ({
+          ...escala,
+          membros: membrosEscala.filter((membro) => membro.shiftId === escala.id),
+        })),
+        regras,
+        recursos,
+        excecoes,
+      };
+    });
+    res.json(resposta);
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+/** POST /orgaos/:id/policia/jurisdicoes — registra jurisdição explícita; sede não concede jurisdição. */
+orgaosRouter.post("/:id/policia/jurisdicoes", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = jurisdicaoPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    const id = db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [territorio] = tx.select({ id: territories.id }).from(territories).where(and(
+        eq(territories.id, body.data.territoryId),
+        eq(territories.campaignId, cid),
+      )).limit(1).all();
+      if (!territorio) throw Object.assign(new Error("territorio_inexistente"), { status: 404 });
+      const [anterior] = tx.select().from(publicOrganJurisdictions).where(and(
+        eq(publicOrganJurisdictions.campaignId, cid),
+        eq(publicOrganJurisdictions.organId, req.params.id),
+        eq(publicOrganJurisdictions.territoryId, territorio.id),
+      )).limit(1).all();
+      const agora = new Date();
+      if (anterior) {
+        tx.update(publicOrganJurisdictions).set({ status: "ativo", updatedAt: agora })
+          .where(eq(publicOrganJurisdictions.id, anterior.id)).run();
+        auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.jurisdicao_reativar", {
+          organId: req.params.id, territoryId: territorio.id,
+        });
+        return anterior.id;
+      }
+      const novoId = crypto.randomUUID();
+      tx.insert(publicOrganJurisdictions).values({
+        id: novoId, campaignId: cid, organId: req.params.id, territoryId: territorio.id,
+        status: "ativo", createdAt: agora, updatedAt: agora,
+      }).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.jurisdicao_criar", {
+        organId: req.params.id, territoryId: territorio.id,
+      });
+      return novoId;
+    });
+    res.status(201).json({ id });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+orgaosRouter.patch("/:id/policia/jurisdicoes/:jurisdicaoId", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = statusJurisdicaoPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [linha] = tx.select().from(publicOrganJurisdictions).where(and(
+        eq(publicOrganJurisdictions.id, req.params.jurisdicaoId),
+        eq(publicOrganJurisdictions.campaignId, cid),
+        eq(publicOrganJurisdictions.organId, req.params.id),
+      )).limit(1).all();
+      if (!linha) throw Object.assign(new Error("jurisdicao_inexistente"), { status: 404 });
+      tx.update(publicOrganJurisdictions).set({ status: body.data.status, updatedAt: new Date() })
+        .where(eq(publicOrganJurisdictions.id, linha.id)).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.jurisdicao_status", {
+        jurisdicaoId: linha.id, de: linha.status, para: body.data.status,
+      });
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+/** POST /orgaos/:id/policia/escalas — cria turno e vínculos de pessoas atomicamente. */
+orgaosRouter.post("/:id/policia/escalas", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = escalaPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    const id = db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      validarMembrosEscalaNaTx(tx, cid, req.params.id, body.data.orgMemberIds);
+      const agora = new Date();
+      const shiftId = crypto.randomUUID();
+      tx.insert(publicOrganShifts).values({
+        id: shiftId, campaignId: cid, organId: req.params.id, nome: body.data.nome,
+        diasSemana: body.data.diasSemana, inicioMinuto: body.data.inicioMinuto,
+        fimMinuto: body.data.fimMinuto, status: "ativo", createdAt: agora, updatedAt: agora,
+      }).run();
+      tx.insert(publicOrganShiftMembers).values(body.data.orgMemberIds.map((orgMemberId) => ({
+        id: crypto.randomUUID(), campaignId: cid, shiftId, orgMemberId,
+        status: "ativo", createdAt: agora, updatedAt: agora,
+      }))).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.escala_criar", {
+        organId: req.params.id, shiftId, membros: body.data.orgMemberIds,
+        diasSemana: body.data.diasSemana, inicioMinuto: body.data.inicioMinuto,
+        fimMinuto: body.data.fimMinuto,
+      });
+      return shiftId;
+    });
+    res.status(201).json({ id });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+orgaosRouter.patch("/:id/policia/escalas/:escalaId", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = statusEscalaPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [linha] = tx.select().from(publicOrganShifts).where(and(
+        eq(publicOrganShifts.id, req.params.escalaId),
+        eq(publicOrganShifts.campaignId, cid),
+        eq(publicOrganShifts.organId, req.params.id),
+      )).limit(1).all();
+      if (!linha) throw Object.assign(new Error("escala_inexistente"), { status: 404 });
+      tx.update(publicOrganShifts).set({ status: body.data.status, updatedAt: new Date() })
+        .where(eq(publicOrganShifts.id, linha.id)).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.escala_status", {
+        shiftId: linha.id, de: linha.status, para: body.data.status,
+      });
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+/** POST /orgaos/:id/policia/regras — configura requisitos por tipo de ocorrência e missão. */
+orgaosRouter.post("/:id/policia/regras", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = regraPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  const regra = validarRegraDespachoPolicial(body.data);
+  if (!regra) return erro(res, 422, "regra_despacho_incompleta");
+  try {
+    const id = db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [anterior] = tx.select().from(publicOrganDispatchRules).where(and(
+        eq(publicOrganDispatchRules.campaignId, cid),
+        eq(publicOrganDispatchRules.organId, req.params.id),
+        eq(publicOrganDispatchRules.occurrenceType, regra.tipoOcorrencia),
+        eq(publicOrganDispatchRules.mission, regra.missao),
+      )).limit(1).all();
+      const agora = new Date();
+      if (anterior) {
+        tx.update(publicOrganDispatchRules).set({
+          requiredCargos: regra.cargosObrigatorios,
+          requiredVehicleKinds: regra.veiculosObrigatorios,
+          requiredEquipmentKinds: regra.equipamentosObrigatorios,
+          allowedTransportModes: regra.transportesPermitidos,
+          priorityBase: regra.prioridadeBase, status: "ativo", updatedAt: agora,
+        }).where(eq(publicOrganDispatchRules.id, anterior.id)).run();
+        auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.regra_alterar", {
+          organId: req.params.id, ruleId: anterior.id, occurrenceType: regra.tipoOcorrencia, mission: regra.missao,
+        });
+        return anterior.id;
+      }
+      const novoId = crypto.randomUUID();
+      tx.insert(publicOrganDispatchRules).values({
+        id: novoId, campaignId: cid, organId: req.params.id,
+        occurrenceType: regra.tipoOcorrencia, mission: regra.missao,
+        requiredCargos: regra.cargosObrigatorios,
+        requiredVehicleKinds: regra.veiculosObrigatorios,
+        requiredEquipmentKinds: regra.equipamentosObrigatorios,
+        allowedTransportModes: regra.transportesPermitidos,
+        priorityBase: regra.prioridadeBase, status: "ativo", createdAt: agora, updatedAt: agora,
+      }).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.regra_criar", {
+        organId: req.params.id, ruleId: novoId, occurrenceType: regra.tipoOcorrencia, mission: regra.missao,
+      });
+      return novoId;
+    });
+    res.status(201).json({ id });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+/** POST /orgaos/:id/policia/recursos — associa ativo real já existente à estrutura pública. */
+orgaosRouter.post("/:id/policia/recursos", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = recursoPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    const id = db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+
+      let characterIdDoAtivo: string | null = null;
+      if (body.data.resourceType === "veiculo") {
+        const [asset] = tx.select({
+          id: vehicles.id, characterId: vehicles.characterId, ownerType: vehicles.ownerType,
+        }).from(vehicles).where(and(
+          eq(vehicles.id, body.data.resourceId),
+          eq(vehicles.campaignId, cid),
+        )).limit(1).all();
+        if (!asset) throw Object.assign(new Error("veiculo_inexistente"), { status: 404 });
+        characterIdDoAtivo = asset.characterId;
+      } else if (body.data.resourceType === "equipamento") {
+        const [asset] = tx.select({
+          id: equipmentEntries.id, characterId: equipmentEntries.characterId,
+        }).from(equipmentEntries).innerJoin(characters, and(
+          eq(equipmentEntries.characterId, characters.id),
+          eq(characters.campaignId, cid),
+        )).where(eq(equipmentEntries.id, body.data.resourceId)).limit(1).all();
+        if (!asset) throw Object.assign(new Error("equipamento_inexistente"), { status: 404 });
+        characterIdDoAtivo = asset.characterId;
+      } else {
+        const [asset] = tx.select({
+          id: inventoryEntries.id, characterId: inventoryEntries.characterId,
+          quantity: inventoryEntries.quantity,
+        }).from(inventoryEntries).innerJoin(characters, and(
+          eq(inventoryEntries.characterId, characters.id),
+          eq(characters.campaignId, cid),
+        )).where(eq(inventoryEntries.id, body.data.resourceId)).limit(1).all();
+        if (!asset || asset.quantity <= 0) throw Object.assign(new Error("item_inventario_indisponivel"), { status: 404 });
+        characterIdDoAtivo = asset.characterId;
+      }
+
+      let membro: typeof orgMembers.$inferSelect | null = null;
+      if (body.data.assignedOrgMemberId) {
+        validarMembrosEscalaNaTx(tx, cid, req.params.id, [body.data.assignedOrgMemberId]);
+        const [linha] = tx.select().from(orgMembers).where(and(
+          eq(orgMembers.id, body.data.assignedOrgMemberId),
+          eq(orgMembers.campaignId, cid),
+          eq(orgMembers.organId, req.params.id),
+          eq(orgMembers.status, "ativo"),
+        )).limit(1).all();
+        if (!linha) throw Object.assign(new Error("membro_responsavel_inexistente"), { status: 422 });
+        membro = linha;
+      }
+      if (body.data.resourceType !== "veiculo" && (!membro || membro.characterId !== characterIdDoAtivo)) {
+        throw Object.assign(new Error("equipamento_exige_titular_escalado"), { status: 422 });
+      }
+      if (body.data.resourceType === "veiculo" && membro && characterIdDoAtivo
+        && characterIdDoAtivo !== membro.characterId) {
+        const [vehicle] = tx.select({ ownerType: vehicles.ownerType }).from(vehicles)
+          .where(and(eq(vehicles.id, body.data.resourceId), eq(vehicles.campaignId, cid))).limit(1).all();
+        if (vehicle?.ownerType !== "empresa") {
+          throw Object.assign(new Error("veiculo_nao_pertence_ao_agente_designado"), { status: 422 });
+        }
+      }
+
+      const [recursoExistente] = tx.select().from(publicOrganResources).where(and(
+        eq(publicOrganResources.campaignId, cid),
+        eq(publicOrganResources.resourceType, body.data.resourceType),
+        eq(publicOrganResources.resourceId, body.data.resourceId),
+      )).limit(1).all();
+      if (recursoExistente && recursoExistente.organId !== req.params.id) {
+        throw Object.assign(new Error("recurso_ja_vinculado_a_outro_orgao"), { status: 409 });
+      }
+      const agora = new Date();
+      if (recursoExistente) {
+        tx.update(publicOrganResources).set({
+          assignedOrgMemberId: body.data.assignedOrgMemberId ?? null,
+          status: "disponivel", updatedAt: agora,
+        }).where(eq(publicOrganResources.id, recursoExistente.id)).run();
+        auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.recurso_reativar", {
+          organId: req.params.id, resourceType: body.data.resourceType, resourceId: body.data.resourceId,
+        });
+        return recursoExistente.id;
+      }
+      const novoId = crypto.randomUUID();
+      tx.insert(publicOrganResources).values({
+        id: novoId, campaignId: cid, organId: req.params.id,
+        resourceType: body.data.resourceType, resourceId: body.data.resourceId,
+        assignedOrgMemberId: body.data.assignedOrgMemberId ?? null,
+        status: "disponivel", createdAt: agora, updatedAt: agora,
+      }).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.recurso_associar", {
+        organId: req.params.id, resourceType: body.data.resourceType, resourceId: body.data.resourceId,
+        assignedOrgMemberId: body.data.assignedOrgMemberId ?? null,
+      });
+      return novoId;
+    });
+    res.status(201).json({ id });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+orgaosRouter.patch("/:id/policia/recursos/:recursoId", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = statusRecursoPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [linha] = tx.select().from(publicOrganResources).where(and(
+        eq(publicOrganResources.id, req.params.recursoId),
+        eq(publicOrganResources.campaignId, cid),
+        eq(publicOrganResources.organId, req.params.id),
+      )).limit(1).all();
+      if (!linha) throw Object.assign(new Error("recurso_inexistente"), { status: 404 });
+      tx.update(publicOrganResources).set({ status: body.data.status, updatedAt: new Date() })
+        .where(eq(publicOrganResources.id, linha.id)).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.recurso_status", {
+        resourceId: linha.resourceId, resourceType: linha.resourceType, de: linha.status, para: body.data.status,
+      });
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+orgaosRouter.post("/:id/policia/afastamentos", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = z.object({
+    orgMemberId: z.string().trim().min(1).max(200),
+    inicioMundoMs: z.number().int().nonnegative(),
+    fimMundoMs: z.number().int().positive(),
+    tipo: z.enum(["afastamento", "indisponivel"]),
+    motivo: z.string().trim().max(500).optional(),
+  }).strict().safeParse(req.body ?? {});
+  if (!body.success || (body.success && body.data.inicioMundoMs >= body.data.fimMundoMs)) {
+    return erro(res, 400, "dados_invalidos");
+  }
+  try {
+    const id = db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      validarMembrosEscalaNaTx(tx, cid, req.params.id, [body.data.orgMemberId]);
+      const [membro] = tx.select({ id: orgMembers.id }).from(orgMembers).where(and(
+        eq(orgMembers.id, body.data.orgMemberId),
+        eq(orgMembers.campaignId, cid),
+        eq(orgMembers.organId, req.params.id),
+        eq(orgMembers.status, "ativo"),
+      )).limit(1).all();
+      if (!membro) throw Object.assign(new Error("membro_inexistente"), { status: 404 });
+      const agora = new Date();
+      const novoId = crypto.randomUUID();
+      tx.insert(publicOrganShiftExceptions).values({
+        id: novoId, campaignId: cid, organId: req.params.id, orgMemberId: membro.id,
+        inicioMundoMs: body.data.inicioMundoMs, fimMundoMs: body.data.fimMundoMs,
+        tipo: body.data.tipo, motivo: body.data.motivo ?? null,
+        status: "ativo", createdAt: agora, updatedAt: agora,
+      }).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.afastamento_criar", {
+        organId: req.params.id, orgMemberId: membro.id,
+        inicioMundoMs: body.data.inicioMundoMs, fimMundoMs: body.data.fimMundoMs, tipo: body.data.tipo,
+      });
+      return novoId;
+    });
+    res.status(201).json({ id });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+
+
+orgaosRouter.patch("/:id/policia/afastamentos/:afastamentoId", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = z.object({ status: z.literal("cancelado") }).strict().safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [linha] = tx.select().from(publicOrganShiftExceptions).where(and(
+        eq(publicOrganShiftExceptions.id, req.params.afastamentoId),
+        eq(publicOrganShiftExceptions.campaignId, cid),
+        eq(publicOrganShiftExceptions.organId, req.params.id),
+      )).limit(1).all();
+      if (!linha) throw Object.assign(new Error("afastamento_inexistente"), { status: 404 });
+      tx.update(publicOrganShiftExceptions).set({ status: "cancelado", updatedAt: new Date() })
+        .where(eq(publicOrganShiftExceptions.id, linha.id)).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.afastamento_cancelar", {
+        afastamentoId: linha.id, orgMemberId: linha.orgMemberId,
+      });
+    });
+    res.json({ ok: true });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+

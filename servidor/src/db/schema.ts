@@ -1730,6 +1730,115 @@ export const orgMembers = sqliteTable("org_members", {
   index("org_members_character_idx").on(t.characterId),
 ]);
 
+// POL-2A: configuração canônica de escala, jurisdição, regras e recursos
+// policiais. A escala nunca é inferida do cargo/mandato; os vínculos
+// explícitos conectam cada turno ao org_member que pode estar de serviço.
+export const publicOrganJurisdictions = sqliteTable("public_organ_jurisdictions", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  territoryId: text("territory_id").notNull().references(() => territories.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("ativo"), // ativo|revogado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_organ_jurisdiction_unique_idx").on(t.campaignId, t.organId, t.territoryId),
+  index("public_organ_jurisdiction_territory_idx").on(t.campaignId, t.territoryId, t.status),
+]);
+
+export const publicOrganShifts = sqliteTable("public_organ_shifts", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  nome: text("nome").notNull(),
+  // Dias 0..6 (domingo..sábado) no calendário de sete dias do relógio do mundo.
+  diasSemana: text("dias_semana", { mode: "json" }).notNull().default([]),
+  // Minutos desde 00:00. fim <= início representa turno que cruza a meia-noite.
+  inicioMinuto: integer("inicio_minuto").notNull(),
+  fimMinuto: integer("fim_minuto").notNull(),
+  status: text("status").notNull().default("ativo"), // ativo|pausado|arquivado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("public_organ_shifts_active_idx").on(t.campaignId, t.organId, t.status),
+  check("public_organ_shift_start_minute_check", sql`inicio_minuto >= 0 AND inicio_minuto < 1440`),
+  check("public_organ_shift_end_minute_check", sql`fim_minuto >= 0 AND fim_minuto < 1440`),
+  check("public_organ_shift_not_empty_check", sql`inicio_minuto != fim_minuto`),
+]);
+
+export const publicOrganShiftMembers = sqliteTable("public_organ_shift_members", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  shiftId: text("shift_id").notNull().references(() => publicOrganShifts.id, { onDelete: "cascade" }),
+  orgMemberId: text("org_member_id").notNull().references(() => orgMembers.id, { onDelete: "cascade" }),
+  status: text("status").notNull().default("ativo"), // ativo|removido
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_organ_shift_member_unique_idx").on(t.campaignId, t.shiftId, t.orgMemberId),
+  index("public_organ_shift_member_active_idx").on(t.campaignId, t.orgMemberId, t.status),
+]);
+
+// Afastamentos e indisponibilidades explícitos prevalecem sobre a escala recorrente.
+export const publicOrganShiftExceptions = sqliteTable("public_organ_shift_exceptions", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  orgMemberId: text("org_member_id").notNull().references(() => orgMembers.id, { onDelete: "cascade" }),
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms").notNull(),
+  tipo: text("tipo").notNull(), // afastamento|indisponivel
+  motivo: text("motivo"),
+  status: text("status").notNull().default("ativo"), // ativo|cancelado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  index("public_organ_shift_exception_member_idx").on(t.campaignId, t.organId, t.orgMemberId, t.status, t.inicioMundoMs, t.fimMundoMs),
+  index("public_organ_shift_exception_range_idx").on(t.campaignId, t.organId, t.status, t.inicioMundoMs, t.fimMundoMs),
+  check("public_organ_shift_exception_range_check", sql`inicio_mundo_ms < fim_mundo_ms`),
+  check("public_organ_shift_exception_type_check", sql`tipo IN ('afastamento','indisponivel')`),
+]);
+
+export const publicOrganDispatchRules = sqliteTable("public_organ_dispatch_rules", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  occurrenceType: text("occurrence_type").notNull(),
+  mission: text("mission").notNull().default("resposta_inicial"),
+  // Arrays explícitos de cargos, tipos de viatura/equipamento e modalidades.
+  // [] não significa "qualquer": a validação do serviço bloqueia regra incompleta.
+  requiredCargos: text("required_cargos", { mode: "json" }).notNull().default([]),
+  requiredVehicleKinds: text("required_vehicle_kinds", { mode: "json" }).notNull().default([]),
+  requiredEquipmentKinds: text("required_equipment_kinds", { mode: "json" }).notNull().default([]),
+  allowedTransportModes: text("allowed_transport_modes", { mode: "json" }).notNull().default([]),
+  priorityBase: integer("priority_base").notNull().default(50),
+  status: text("status").notNull().default("ativo"), // ativo|desativado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_organ_dispatch_rule_unique_idx").on(t.campaignId, t.organId, t.occurrenceType, t.mission),
+  index("public_organ_dispatch_rule_active_idx").on(t.campaignId, t.occurrenceType, t.status),
+  check("public_organ_dispatch_rule_priority_check", sql`priority_base >= 1 AND priority_base <= 100`),
+]);
+
+export const publicOrganResources = sqliteTable("public_organ_resources", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  // resource_id aponta para vehicles, equipment_entries ou inventory_entries.
+  // O serviço valida a existência e titularidade real da linha referenciada.
+  resourceType: text("resource_type").notNull(), // veiculo|equipamento|inventario
+  resourceId: text("resource_id").notNull(),
+  assignedOrgMemberId: text("assigned_org_member_id").references(() => orgMembers.id, { onDelete: "set null" }),
+  status: text("status").notNull().default("disponivel"), // disponivel|indisponivel|arquivado
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_organ_resource_unique_idx").on(t.campaignId, t.resourceType, t.resourceId),
+  index("public_organ_resource_available_idx").on(t.campaignId, t.organId, t.status, t.resourceType),
+  check("public_organ_resource_type_check", sql`resource_type IN ('veiculo','equipamento','inventario')`),
+]);
+
 // Avaliações de mandato/cargo (1.1.3 F5b-A, #411 — contrato TG v2
 // `7298291059` + GO parcial Dono `7298456382`). APPEND-ONLY: triggers
 // `org_avalacoes_no_update`/`org_avalacoes_no_delete` na migration 0068
