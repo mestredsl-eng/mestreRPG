@@ -3,7 +3,7 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "dr
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces } from "../db/schema.js";
 import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
 import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -35,6 +35,8 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
+import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc, participaCamadaVivaNpc } from "../lib/mapa-populacao-mestre.js";
+import { caminhosAprovadosValidosEmLoteNaTx } from "../lib/caminhos.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
   paginaMarcadoresSchema, projetarMarcadoresNaTx, salvarMarcadorNaTx,
@@ -366,6 +368,166 @@ campanhasRouter.get("/:campaignId/mapa", async (req, res) => {
   if (!saida.ok) { res.status(saida.status).json({ erro: saida.erro }); return; }
   res.json(saida.resposta);
 
+});
+
+// Visão administrativa paginada de toda a população NPC da campanha.
+// Só Mestre: posições são exclusivamente currentPlaceId + coordenadas reais do world_place.
+// Fichas, dinheiro, memórias e outros dados privados nunca são projetados.
+const paginaPopulacaoMestreSchema = z.object({
+  cursor: z.string().trim().min(1).max(80).optional(),
+  limite: z.coerce.number().int().min(1).max(200).default(100),
+  busca: z.string().trim().max(120).optional(),
+}).strict();
+
+campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req, res) => {
+  const pagina = paginaPopulacaoMestreSchema.safeParse(req.query);
+  if (!pagina.success) {
+    res.status(400).json({ erro: "paginacao_populacao_invalida" });
+    return;
+  }
+
+  const { cursor, limite, busca } = pagina.data;
+  const resposta = db.transaction((tx) => {
+    const condicoes = [
+      eq(characters.campaignId, req.params.campaignId),
+      eq(characters.isNpc, true),
+      ...(cursor ? [gt(characters.id, cursor)] : []),
+    ];
+    if (busca) {
+      // Busca literal em toda a campanha: não trata %, _ ou barra invertida
+      // como curingas. Dados JSON malformados não interrompem a consulta.
+      const termo = "%" + busca.replace(/[\\%_]/g, (char) => `\\${char}`) + "%";
+      const filtroBusca = or(
+        eq(characters.id, busca),
+        sql`${characters.name} LIKE ${termo} ESCAPE '\\'`,
+        sql`CASE WHEN json_valid(${characters.data}) THEN json_extract(${characters.data}, '$.__simulacao.acao') END LIKE ${termo} ESCAPE '\\'`,
+        sql`CASE WHEN json_valid(${characters.data}) THEN json_extract(${characters.data}, '$.__simulacao.motivo') END LIKE ${termo} ESCAPE '\\'`,
+        sql`EXISTS (
+          SELECT 1 FROM world_places AS mapa_populacao_lugar
+          WHERE mapa_populacao_lugar.id = ${characters.currentPlaceId}
+            AND mapa_populacao_lugar.campaign_id = ${req.params.campaignId}
+            AND mapa_populacao_lugar.nome LIKE ${termo} ESCAPE '\\'
+        )`,
+      );
+      if (filtroBusca) condicoes.push(filtroBusca);
+    }
+    const linhas = tx.select({
+      id: characters.id,
+      nome: characters.name,
+      status: characters.status,
+      currentPlaceId: characters.currentPlaceId,
+      data: characters.data,
+    }).from(characters).where(and(...condicoes))
+      .orderBy(asc(characters.id)).limit(limite + 1).all();
+
+    const temMais = linhas.length > limite;
+    const paginaNpcs = linhas.slice(0, limite);
+    const estadosBase = paginaNpcs.map((npc) => ({
+      npc,
+      estado: projetarEstadoNpcMapa(npc.data, npc.currentPlaceId),
+    }));
+    const entradasCaminho = estadosBase.flatMap(({ npc, estado }) => {
+      if (estado.deslocamento?.status !== "em_transito"
+        || !npc.currentPlaceId
+        || !estado.deslocamento.destinoPlaceId
+        || !estado.deslocamento.proximoPlaceId) return [];
+      const raiz = npc.data !== null && typeof npc.data === "object" && !Array.isArray(npc.data)
+        ? npc.data as Record<string, unknown> : {};
+      const viagem = raiz.__viagem !== null && typeof raiz.__viagem === "object" && !Array.isArray(raiz.__viagem)
+        ? raiz.__viagem as Record<string, unknown> : {};
+      return [{
+        chave: npc.id,
+        origemId: npc.currentPlaceId,
+        destinoId: estado.deslocamento.destinoPlaceId,
+        snapshot: { placeIds: viagem.placeIds, routeIds: viagem.routeIds },
+      }];
+    });
+    // Uma única leitura agrupada de todos os lugares/arestas usados pelas
+    // viagens da página, em vez de duas ou mais consultas para cada NPC.
+    const caminhos = caminhosAprovadosValidosEmLoteNaTx(
+      tx, req.params.campaignId, entradasCaminho, true,
+    );
+    const estados = estadosBase.map(({ npc, estado }) => {
+      let proximaParadaId: string | null = null;
+      let geometriaTrecho = null as ReturnType<typeof projetarGeometriaTrechoNpc>;
+      if (estado.deslocamento?.status === "em_transito"
+        && estado.deslocamento.proximoPlaceId
+        && caminhos.validos.has(npc.id)) {
+        proximaParadaId = estado.deslocamento.proximoPlaceId;
+        const raiz = npc.data !== null && typeof npc.data === "object" && !Array.isArray(npc.data)
+          ? npc.data as Record<string, unknown> : {};
+        const viagem = raiz.__viagem !== null && typeof raiz.__viagem === "object" && !Array.isArray(raiz.__viagem)
+          ? raiz.__viagem as Record<string, unknown> : {};
+        const routeIds = Array.isArray(viagem.routeIds) ? viagem.routeIds : [];
+        const passo = typeof viagem.passo === "number" && Number.isSafeInteger(viagem.passo)
+          ? viagem.passo : -1;
+        const routeId = routeIds[passo];
+        const aresta = typeof routeId === "string" ? caminhos.arestasPorId.get(routeId) : undefined;
+        if (aresta && npc.currentPlaceId) {
+          geometriaTrecho = projetarGeometriaTrechoNpc(
+            aresta, npc.currentPlaceId, proximaParadaId,
+          );
+        }
+      }
+      return { npc, estado, proximaParadaId, geometriaTrecho };
+    });
+    const idsLugares = [...new Set(estados.flatMap(({ npc, estado, proximaParadaId }) => [
+      npc.currentPlaceId,
+      estado.deslocamento?.destinoPlaceId ?? null,
+      proximaParadaId,
+    ].filter((id): id is string => typeof id === "string" && id.length > 0)))];
+
+    const lugares = idsLugares.length > 0
+      ? tx.select({
+          id: worldPlaces.id,
+          nome: worldPlaces.nome,
+          tipo: worldPlaces.tipo,
+          territoryId: worldPlaces.territoryId,
+          posX: worldPlaces.posX,
+          posY: worldPlaces.posY,
+          mapaFileId: worldPlaces.mapaFileId,
+          arquivado: worldPlaces.arquivado,
+        }).from(worldPlaces).where(and(
+          eq(worldPlaces.campaignId, req.params.campaignId),
+          inArray(worldPlaces.id, idsLugares),
+        )).all()
+      : [];
+    const lugarPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
+
+    const npcs = estados.map(({ npc, estado, proximaParadaId, geometriaTrecho }) => ({
+      id: npc.id,
+      nome: npc.nome,
+      status: npc.status,
+      participaCamadaViva: participaCamadaVivaNpc(
+        npc.status,
+        npc.data,
+        !!(npc.currentPlaceId && lugarPorId.get(npc.currentPlaceId)?.arquivado),
+      ),
+      lugarAtual: npc.currentPlaceId ? lugarPorId.get(npc.currentPlaceId) ?? null : null,
+      atividade: estado.atividade,
+      deslocamento: estado.deslocamento ? {
+        ...estado.deslocamento,
+        proximoPlaceId: proximaParadaId,
+        totalEtapas: proximaParadaId ? estado.deslocamento.totalEtapas : null,
+        destino: estado.deslocamento.destinoPlaceId
+          ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
+          : null,
+        proximaParada: proximaParadaId
+          ? lugarPorId.get(proximaParadaId) ?? null
+          : null,
+        geometriaTrecho,
+      } : null,
+    }));
+
+    return {
+      npcs,
+      proximoCursor: temMais ? paginaNpcs[paginaNpcs.length - 1]?.id ?? null : null,
+      temMais,
+      limite,
+    };
+  });
+
+  res.json(resposta);
 });
 
 // Sem personagem obrigatório para operação administrativa no editor.

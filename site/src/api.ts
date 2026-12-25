@@ -1015,6 +1015,25 @@ export const api = {
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
 
+  /** Reposicionamento administrativo de personagem para um lugar ativo.
+   *  O servidor recusa a ação se houver deslocamento pendente/em trânsito. */
+  reposicionarPersonagem: (cid: string, characterId: string, placeId: string) =>
+    requisicao<{ personagem: { id: string; currentPlaceId: string } }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/reposicionar`,
+      { method: "POST", body: JSON.stringify({ placeId }) },
+    ),
+
+  // Visão integral e administrativa da população NPC — acesso exclusivo do Mestre.
+  mapaPopulacaoMestre: (cid: string, opcoes: { cursor?: string; limite?: number; busca?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.busca?.trim()) params.set("busca", opcoes.busca.trim());
+    params.set("limite", String(opcoes.limite ?? 100));
+    return requisicao<PaginaPopulacaoMapaMestre>(
+      `/campaigns/${cid}/mapa/populacao?${params.toString()}`,
+    );
+  },
+
   // Geocodificação e residência de personagem (#600): moradia é registro
   // próprio; não escreve em characters.data nem altera residencePropertyId.
   geocodificarEndereco: (cid: string, consulta: string) =>
@@ -2778,6 +2797,56 @@ export interface MapaCenaPersonagem {
   proximoCursorPersonagens: string | null;
   fase?: unknown;
   visao: "mestre" | "habitante";
+}
+
+export interface LugarMapaMestre {
+  id: string;
+  nome: string;
+  tipo: string;
+  territoryId: string | null;
+  posX: number | null;
+  posY: number | null;
+  mapaFileId: string | null;
+  arquivado: boolean;
+}
+
+export interface NpcPopulacaoMapaMestre {
+  id: string;
+  nome: string;
+  status: string;
+  participaCamadaViva: boolean;
+  lugarAtual: LugarMapaMestre | null;
+  atividade: {
+    acao: string | null;
+    motivo: string | null;
+    mundoMs: number | null;
+    desdeMundoMs: number | null;
+    atualizadoEm: string | null;
+  };
+  deslocamento: {
+    status: "pendente" | "em_transito";
+    finalidade: string | null;
+    modoTransporte: string | null;
+    destinoPlaceId: string | null;
+    proximoPlaceId: string | null;
+    passo: number | null;
+    totalEtapas: number | null;
+    motivo: string | null;
+    destino: LugarMapaMestre | null;
+    proximaParada: LugarMapaMestre | null;
+    geometriaTrecho: {
+      routeId: string;
+      mapaFileId: string;
+      pontos: { x: number; y: number }[];
+    } | null;
+  } | null;
+}
+
+export interface PaginaPopulacaoMapaMestre {
+  npcs: NpcPopulacaoMapaMestre[];
+  proximoCursor: string | null;
+  temMais: boolean;
+  limite: number;
 }
 
 export interface MarcadorMapaInput {

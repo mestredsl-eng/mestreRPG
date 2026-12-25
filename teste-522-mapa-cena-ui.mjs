@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, encerrarServidor, limparDir, req,
+  criarCenario, ativarMundoVivo, abrirDb, encerrarServidor, limparDir, req,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-mapa-cena-ui");
@@ -45,6 +45,8 @@ try {
   const personagemAmigo = "00000000-0000-4000-8000-000000000001";
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
+  const npcSemLocal = "z-npc-sem-local";
+  const npcSyncPopulacao = "!npc-sync-populacao";
   const npcPrivadoNaCena = crypto.randomUUID();
   const npcVisibilidadeNumerica = crypto.randomUUID();
   const npcVisibilidadeNumericaExtra = crypto.randomUUID();
@@ -118,6 +120,7 @@ try {
       npcVisivel, c.campId, c.membMestre, null, "NPC Visível da Cena",
       JSON.stringify({
         __npcVisivel: { visivel: true },
+        __simulacao: { acao: "trabalhar", motivo: "Expediente Global", mundoMs: agora },
         __retrato: { tipo: "galeria", id: "criatura-mumia-02" },
         segredoInterno: "SEGREDO-NAO-PODE-VAZAR",
         destinoSecreto: "LOCAL-ULTRA-PRIVADO",
@@ -202,6 +205,18 @@ try {
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
+    inserirNpc.run(
+      npcSemLocal, c.campId, c.membMestre, null, "NPC Sem Local para Reposição",
+      JSON.stringify({ __simulacao: { acao: "ocioso", motivo: "Aguardando local", mundoMs: agora } }),
+      "{}", "aprovada", 1, null, agora, agora,
+    );
+    // ID ordenado antes dos fillers para testar atualização Socket.IO no conjunto
+    // visível enquanto mais de uma página já foi carregada.
+    inserirNpc.run(
+      npcSyncPopulacao, c.campId, c.membMestre, null, "NPC Sincronização Externa",
+      JSON.stringify({ __simulacao: { acao: "ocioso", motivo: "Teste Socket.IO", mundoMs: agora } }),
+      "{}", "aprovada", 1, null, agora, agora,
+    );
     // Valores truthy não são autorização: a aplicação exige boolean true literal.
     inserirNpc.run(
       npcVisibilidadeNumerica, c.campId, c.membMestre, null, "NPC com visibilidade numérica",
@@ -229,6 +244,17 @@ try {
       }),
       "{}", "aprovada", 1, lugarIsolado, agora, agora,
     );
+
+    // População maior que a primeira página: os dois alvos reais ficam
+    // depois de 100 NPCs filler na ordenação keyset, para a busca UI provar
+    // que consulta o servidor em toda a campanha e não só filtra memória.
+    for (let i = 0; i < 505; i++) {
+      inserirNpc.run(
+        `0-filler-${String(i).padStart(3, "0")}`,
+        c.campId, c.membMestre, null, `NPC Filler ${i}`,
+        JSON.stringify({}), "{}", "aprovada", 1, null, agora, agora,
+      );
+    }
 
     // Ocupantes adicionais para homologar paginação sem truncar uma cena densa.
     for (let i = 1; i <= 60; i++) {
@@ -671,6 +697,121 @@ try {
   t("API do jogador entrega somente a pista descoberta",
     dadosJogador.marcadores?.some((x) => x.id === markerConhecido)
       && !dadosJogador.marcadores?.some((x) => x.id === markerNaoDescoberto));
+
+  const populacaoNegada = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1`,
+    { headers: { cookie: jogador.cookie } },
+  );
+  t("endpoint da população global é bloqueado para jogador",
+    populacaoNegada.status === 403);
+
+  const populacaoPrimeira = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoPrimeira = await populacaoPrimeira.json();
+  const populacaoSegunda = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1&cursor=${encodeURIComponent(dadosPopulacaoPrimeira.proximoCursor ?? "")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoSegunda = await populacaoSegunda.json();
+  const populacaoTerceira = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=1&cursor=${encodeURIComponent(dadosPopulacaoSegunda.proximoCursor ?? "")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoTerceira = await populacaoTerceira.json();
+  t("Mestre consulta população NPC sem personagem de referência",
+    populacaoPrimeira.status === 200
+      && dadosPopulacaoPrimeira.npcs?.length === 1
+      && dadosPopulacaoPrimeira.temMais === true
+      && !!dadosPopulacaoPrimeira.proximoCursor);
+  t("população usa paginação keyset sem repetir NPC em páginas sucessivas",
+    populacaoSegunda.status === 200
+      && populacaoTerceira.status === 200
+      && dadosPopulacaoSegunda.npcs?.length === 1
+      && dadosPopulacaoTerceira.npcs?.length === 1
+      && dadosPopulacaoPrimeira.npcs[0]?.id !== dadosPopulacaoSegunda.npcs[0]?.id
+      && dadosPopulacaoPrimeira.npcs[0]?.id !== dadosPopulacaoTerceira.npcs[0]?.id
+      && dadosPopulacaoSegunda.npcs[0]?.id !== dadosPopulacaoTerceira.npcs[0]?.id
+      && dadosPopulacaoTerceira.temMais === true);
+  const populacaoCompleta = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent("NPC Visível da Cena")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosPopulacaoCompleta = await populacaoCompleta.json();
+  t("projeção global pesquisa e inclui NPC fora da primeira página sem vazar ficha",
+    populacaoCompleta.status === 200
+      && dadosPopulacaoCompleta.npcs?.length === 1
+      && dadosPopulacaoCompleta.npcs[0]?.id === npcVisivel
+      && dadosPopulacaoCompleta.npcs[0]?.lugarAtual?.id === lugarB
+      && dadosPopulacaoCompleta.npcs[0]?.deslocamento?.proximaParada?.id === lugarC
+      && dadosPopulacaoCompleta.npcs[0]?.deslocamento?.destino?.id === lugarIsolado
+      && !JSON.stringify(dadosPopulacaoCompleta).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !JSON.stringify(dadosPopulacaoCompleta).includes("LOCAL-ULTRA-PRIVADO"));
+
+  const populacaoNpcSecreto = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent("NPC Oculto do Mestre")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosNpcSecreto = await populacaoNpcSecreto.json();
+  t("projeção global também alcança NPC oculto fora da primeira página sem vazar ficha",
+    populacaoNpcSecreto.status === 200
+      && dadosNpcSecreto.npcs?.length === 1
+      && dadosNpcSecreto.npcs[0]?.id === npcSecreto
+      && dadosNpcSecreto.npcs[0]?.lugarAtual?.id === lugarIsolado
+      && !JSON.stringify(dadosNpcSecreto).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR")
+      && !JSON.stringify(dadosNpcSecreto).includes("LOCAL-ULTRA-PRIVADO"));
+
+  const buscaAtividadeNpc = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("Expediente Global")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosBuscaAtividadeNpc = await buscaAtividadeNpc.json();
+  t("busca global encontra NPC pelo campo de atividade, mesmo fora da busca local da página",
+    buscaAtividadeNpc.status === 200
+      && dadosBuscaAtividadeNpc.npcs?.length === 1
+      && dadosBuscaAtividadeNpc.npcs[0]?.id === npcVisivel);
+
+  const buscaLocalNpc = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("Lugar Isolado")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosBuscaLocalNpc = await buscaLocalNpc.json();
+  const npcEncontradoPeloLocal = dadosBuscaLocalNpc.npcs?.find((npc) => npc.id === npcSecreto);
+  t("busca global encontra NPC pelo nome do local atual, mesmo com outros NPCs no mesmo lugar",
+    buscaLocalNpc.status === 200
+      && npcEncontradoPeloLocal?.lugarAtual?.id === lugarIsolado);
+
+  const buscaLiteralNpc = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=10&busca=${encodeURIComponent("%")}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosBuscaLiteralNpc = await buscaLiteralNpc.json();
+  t("busca global trata % como caractere literal, não curinga",
+    buscaLiteralNpc.status === 200 && dadosBuscaLiteralNpc.npcs?.length === 0);
+
+  const reposicaoDuranteViagem = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcVisivel}/reposicionar`,
+    { method: "POST", headers: { cookie: c.cookieMestre, "content-type": "application/json" }, body: JSON.stringify({ placeId: lugarA }) },
+  );
+  t("Mestre não interrompe viagem em trânsito por reposicionamento manual",
+    reposicaoDuranteViagem.status === 409
+      && (await reposicaoDuranteViagem.json()).erro === "deslocamento_ativo");
+
+  const reposicaoAguardando = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSecreto}/reposicionar`,
+    { method: "POST", headers: { cookie: c.cookieMestre, "content-type": "application/json" }, body: JSON.stringify({ placeId: lugarA }) },
+  );
+  t("Mestre não interrompe deslocamento pendente por reposicionamento manual",
+    reposicaoAguardando.status === 409
+      && (await reposicaoAguardando.json()).erro === "deslocamento_ativo");
+
+  const reposicaoSemPermissao = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    { method: "POST", headers: { cookie: jogador.cookie, "content-type": "application/json" }, body: JSON.stringify({ placeId: lugarA }) },
+  );
+  t("jogador não pode usar reposicionamento administrativo do Mestre", reposicaoSemPermissao.status === 403);
+
   const consultaNpcComoJogador = await fetch(
     `${BASE}/api/campaigns/${c.campId}/mapa?personagem=${npcSecreto}`,
     { headers: { cookie: jogador.cookie } },
@@ -776,6 +917,7 @@ try {
   t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
   await abaMapaJogador.click();
   await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  t("jogador não recebe painel de população mundial", await pageJogador.getByRole("heading", { name: "Visão mundial — população NPC" }).count() === 0);
   await pageJogador.getByRole("heading", { name: "Visão do Personagem", exact: true }).waitFor({ timeout: 10000 });
   const imagemVisaoJogador = pageJogador.locator('img[alt="Visão da cena: Praça da Cena"]');
   t("tela do jogador renderiza a visão panorâmica do local atual",
@@ -959,6 +1101,224 @@ try {
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
   await pageMestre.getByRole("tab", { name: "Mapa" }).click();
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("heading", { name: "Visão mundial — população NPC" }).waitFor({ timeout: 15000 });
+  const painelPopulacao = pageMestre.locator(".mapa-populacao");
+  await pageMestre.waitForFunction(() =>
+    document.querySelectorAll(".mapa-populacao .mapa-populacao-npc-btn").length === 100,
+  null, { timeout: 15000 });
+  t("Mestre recebe primeira página populosa sem carregar todos os NPCs",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 100
+      && await painelPopulacao.getByText("NPC Visível da Cena", { exact: true }).count() === 0
+      && await painelPopulacao.getByText("NPC Oculto do Mestre", { exact: true }).count() === 0);
+
+  const buscaGlobalMestre = painelPopulacao.getByLabel("Buscar em toda a população NPC");
+
+  // Regressão da corrida de paginação: segurar uma página antiga, iniciar
+  // uma busca nova e só então liberar a resposta obsoleta. O carregamento
+  // integral precisa limpar carregandoMais, ou o botão ficará travado.
+  let segurarPaginaNpc = true;
+  let sinalizarPaginaNpc = null;
+  let liberarPaginaNpc = null;
+  const paginaNpcInterceptada = new Promise((resolve) => {
+    sinalizarPaginaNpc = resolve;
+  });
+  const gatePaginaNpc = new Promise((resolve) => {
+    liberarPaginaNpc = resolve;
+  });
+  const rotaPopulacao = `**/api/campaigns/${c.campId}/mapa/populacao?*`;
+  await pageMestre.route(rotaPopulacao, async (route) => {
+    const url = new URL(route.request().url());
+    if (segurarPaginaNpc && url.searchParams.has("cursor")) {
+      segurarPaginaNpc = false;
+      sinalizarPaginaNpc?.();
+      await gatePaginaNpc;
+    }
+    await route.continue();
+  });
+  await painelPopulacao.getByRole("button", { name: "Carregar mais NPCs", exact: true }).click();
+  await paginaNpcInterceptada;
+  await buscaGlobalMestre.fill("NPC Oculto do Mestre");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Oculto do Mestre");
+  }, null, { timeout: 10000 });
+  const respostaObsoleta = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 10000 });
+  liberarPaginaNpc?.();
+  await respostaObsoleta;
+  await buscaGlobalMestre.fill("");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    const botao = [...(painel?.querySelectorAll("button") ?? [])]
+      .find((el) => el.textContent?.includes("Carregar mais NPCs"));
+    return painel?.querySelectorAll(".mapa-populacao-npc-btn").length === 100
+      && botao instanceof HTMLButtonElement && !botao.disabled;
+  }, null, { timeout: 15000 });
+  const carregarMaisAposBusca = painelPopulacao.getByRole("button", {
+    name: "Carregar mais NPCs", exact: true,
+  });
+  t("refresh/busca durante paginação não deixa Carregar mais NPCs preso",
+    await carregarMaisAposBusca.isEnabled(), await carregarMaisAposBusca.textContent());
+  const segundaPaginaUi = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 10000 });
+  await carregarMaisAposBusca.click();
+  await segundaPaginaUi;
+  await pageMestre.waitForFunction(() =>
+    document.querySelectorAll(".mapa-populacao .mapa-populacao-npc-btn").length > 100,
+  null, { timeout: 10000 });
+  t("paginação continua funcional depois de descartar a página obsoleta",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() > 100);
+
+  const npcSocketPopulacao = painelPopulacao.getByRole("button", {
+    name: "NPC Sincronização Externa", exact: true,
+  });
+  await npcSocketPopulacao.waitFor({ state: "visible", timeout: 10000 });
+  await npcSocketPopulacao.click();
+  const detalheSocketPopulacao = painelPopulacao.locator(
+    '.mapa-populacao-detalhe[aria-label="Detalhes de NPC Sincronização Externa"]',
+  );
+  await detalheSocketPopulacao.waitFor({ state: "visible", timeout: 5000 });
+  const reposicaoExternaPopulacao = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSyncPopulacao}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarA }),
+    },
+  );
+  t("reposicionamento externo do NPC confirma a atualização de origem",
+    reposicaoExternaPopulacao.status === 200);
+  await pageMestre.waitForFunction(() => {
+    const detalhe = document.querySelector(
+      '.mapa-populacao-detalhe[aria-label="Detalhes de NPC Sincronização Externa"]',
+    );
+    return !!detalhe && detalhe.textContent?.includes("Praça da Cena");
+  }, null, { timeout: 10000 });
+  t("mapa:atualizado sincroniza a localização no painel sem descartar páginas carregadas",
+    (await detalheSocketPopulacao.innerText()).includes("Praça da Cena")
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").count() > 100
+      && await painelPopulacao.getByRole("button", {
+        name: "Carregar mais NPCs", exact: true,
+      }).isEnabled());
+
+  await pageMestre.unroute(rotaPopulacao);
+
+  await buscaGlobalMestre.fill("NPC Visível da Cena");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Visível da Cena");
+  }, null, { timeout: 10000 });
+  t("Mestre encontra NPC que não estava na primeira página pela busca do servidor",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Visível da Cena");
+  t("Mestre recebe atividade e situação de localização do NPC pesquisado",
+    await painelPopulacao.getByText(/Em trânsito/).count() > 0
+      && await painelPopulacao.getByText("Beco Vizinho", { exact: true }).count() > 0);
+  await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Visível da Cena" }).click();
+  // setState é assíncrono; aguarde o painel antes das asserções imediatas de count().
+  await painelPopulacao.getByRole("heading", { name: "NPC Visível da Cena", exact: true })
+    .waitFor({ state: "visible", timeout: 5000 });
+  const detalheNpcSelecionado = painelPopulacao.locator(
+    ".mapa-populacao-detalhe[aria-label=\"Detalhes de NPC Visível da Cena\"]",
+  );
+  await detalheNpcSelecionado.waitFor({ state: "visible", timeout: 5000 });
+  const textoDetalheNpc = await detalheNpcSelecionado.innerText();
+  const temLocalAtual = textoDetalheNpc.includes("Beco Vizinho");
+  const temProximaParada = textoDetalheNpc.includes("Próxima parada validada")
+    && textoDetalheNpc.includes("Rua em Frente");
+  const temDestinoFinal = textoDetalheNpc.includes("Destino final")
+    && textoDetalheNpc.includes("Lugar Isolado");
+  console.log("[diagnóstico mapa NPC] detalhe:", JSON.stringify({
+    localAtual: temLocalAtual,
+    proximaParada: temProximaParada,
+    destinoFinal: temDestinoFinal,
+    texto: textoDetalheNpc,
+  }));
+  t("Mestre abre detalhe do NPC selecionado na visão mundial",
+    temLocalAtual && temProximaParada && temDestinoFinal);
+  await painelPopulacao.getByLabel("Buscar em toda a população NPC").fill("NPC Oculto do Mestre");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Oculto do Mestre");
+  }, null, { timeout: 10000 });
+  t("busca global localiza NPC fora da primeira página pelo nome no servidor",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").count() === 1
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Oculto do Mestre");
+
+  await painelPopulacao.getByLabel("Buscar em toda a população NPC").fill("Expediente Global");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Visível da Cena");
+  }, null, { timeout: 10000 });
+  t("busca global localiza NPC pela atividade registrada no servidor",
+    await painelPopulacao.locator(".mapa-populacao-npc-btn").first().innerText() === "NPC Visível da Cena");
+  t("painel mundial não exibe segredos privados das fichas",
+    !(await pageMestre.locator("body").innerText()).includes("SEGREDO-NAO-PODE-VAZAR")
+      && !(await pageMestre.locator("body").innerText()).includes("OUTRO-SEGREDO-NAO-PODE-VAZAR"));
+
+  const dbRotaArquivada = abrirDb(BANCO);
+  try {
+    dbRotaArquivada.prepare("update world_routes set arquivado=1 where id=?").run(rotaBC);
+  } finally {
+    dbRotaArquivada.close();
+  }
+  const mapaComRotaArquivada = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/mapa/populacao?limite=100&busca=${encodeURIComponent(npcVisivel)}`,
+    { headers: { cookie: c.cookieMestre } },
+  );
+  const dadosComRotaArquivada = await mapaComRotaArquivada.json();
+  const npcComRotaArquivada = dadosComRotaArquivada.npcs?.find((x) => x.id === npcVisivel);
+  t("rota arquivada depois da viagem não aparece como próxima parada do NPC",
+    mapaComRotaArquivada.status === 200
+      && npcComRotaArquivada?.lugarAtual?.id === lugarB
+      && npcComRotaArquivada?.deslocamento?.proximaParada === null
+      && npcComRotaArquivada?.deslocamento?.totalEtapas === null);
+  await painelPopulacao.getByLabel("Buscar em toda a população NPC").fill("NPC Sem Local para Reposição");
+  await pageMestre.waitForFunction(() => {
+    const painel = document.querySelector(".mapa-populacao");
+    return painel && painel.querySelectorAll(".mapa-populacao-npc-btn").length === 1
+      && painel.querySelector(".mapa-populacao-npc-btn")?.textContent?.includes("NPC Sem Local para Reposição");
+  }, null, { timeout: 10000 });
+  await painelPopulacao.locator(".mapa-populacao-npc-btn", { hasText: "NPC Sem Local para Reposição" }).click();
+  const detalheSemLocal = painelPopulacao.locator(
+    '.mapa-populacao-detalhe[aria-label="Detalhes de NPC Sem Local para Reposição"]',
+  );
+  await detalheSemLocal.waitFor({ state: "visible", timeout: 5000 });
+  t("Mestre abre NPC sem localização registrada", await detalheSemLocal.innerText().then((txt) => txt.includes("Sem localização registrada")));
+
+  await detalheSemLocal.getByLabel("Buscar lugar de destino").fill("Praça da Cena");
+  await pageMestre.waitForFunction(() => {
+    const detalhe = document.querySelector(".mapa-populacao-detalhe");
+    const select = detalhe?.querySelector("select[aria-label='Lugar de destino']");
+    return select instanceof HTMLSelectElement
+      && Array.from(select.options).some((option) => option.textContent?.includes("Praça da Cena"));
+  }, null, { timeout: 10000 });
+  const destinoReposicao = detalheSemLocal.getByLabel("Lugar de destino", { exact: true });
+  const opcaoPraca = await destinoReposicao.locator("option").evaluateAll((options) =>
+    options.find((option) => option.textContent?.includes("Praça da Cena"))?.getAttribute("value") ?? "",
+  );
+  t("Mestre encontra lugar real pelo nome na busca paginada", !!opcaoPraca);
+  await destinoReposicao.selectOption(opcaoPraca);
+  await detalheSemLocal.getByRole("button", { name: "Mover NPC para este lugar" }).click();
+  await detalheSemLocal.getByRole("status").filter({ hasText: "NPC reposicionado para Praça da Cena." })
+    .waitFor({ state: "visible", timeout: 10000 });
+  await pageMestre.waitForFunction(() => {
+    const detalhe = document.querySelector(".mapa-populacao-detalhe");
+    return !!detalhe && detalhe.textContent?.includes("Praça da Cena");
+  }, null, { timeout: 10000 });
+  t("Mestre posiciona o NPC e a visão mundial recebe o local atual confirmado",
+    (await detalheSemLocal.innerText()).includes("Local atual") && (await detalheSemLocal.innerText()).includes("Praça da Cena"));
+
   const seletorReferencia = pageMestre.getByLabel("Personagem de referência");
   await seletorReferencia.waitFor({ timeout: 10000 });
   t("Mestre tem seletor de personagem de referência", await seletorReferencia.count() === 1);
@@ -976,13 +1336,43 @@ try {
       .find((el) => el.textContent?.includes("Carregar mais personagens"));
     return !!select && select.options.length > 1 && !!botao && !botao.disabled;
   }, null, { timeout: 15000 });
+
+  // Força uma invalidação real enquanto o seletor já tem a primeira página.
+  // O Socket.IO deve atualizar os dados sem reiniciar os cursores acumulados.
+  const refreshJogadoresSocket = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 15000 });
+  const refreshNpcsSocket = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 15000 });
+  const reposicaoDurantePaginacao = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarB }),
+    },
+  );
+  t("reposicionamento válido dispara atualização durante a paginação do seletor",
+    reposicaoDurantePaginacao.status === 200);
+  await Promise.all([refreshJogadoresSocket, refreshNpcsSocket]);
+  t("Socket.IO atualiza as primeiras páginas sem bloquear o seletor paginado",
+    await seletorReferencia.locator("option").count() > 1
+      && await pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true }).isEnabled());
+
   for (let pagina = 0; pagina < 200 && ((await opcaoNpcOculto.count() === 0) || (await opcaoPersonagemJogador.count() === 0)); pagina++) {
     const carregarMais = pageMestre.getByRole("button", { name: "Carregar mais personagens", exact: true });
     if (await carregarMais.count() === 0) break;
     const opcoesAntes = await seletorReferencia.locator("option").count();
     const respostaPagina = pageMestre.waitForResponse((resposta) => {
       const url = new URL(resposta.url());
-      return url.pathname.endsWith(`/campaigns/${c.campId}/characters`)
+      const paginaJogadores = url.pathname.endsWith(`/campaigns/${c.campId}/characters`);
+      const paginaNpcs = url.pathname.endsWith(`/campaigns/${c.campId}/mapa/populacao`);
+      return (paginaJogadores || paginaNpcs)
         && url.searchParams.has("cursor") && resposta.status() === 200;
     }, { timeout: 15000 });
     await carregarMais.click();
@@ -1021,6 +1411,240 @@ try {
   await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).waitFor({ timeout: 10000 });
   t("Mestre pode usar NPC oculto como referência da cena",
     await pageMestre.getByText(/Referência: NPC Oculto do Mestre/).count() === 1);
+
+  // Regressão: um NPC já carregado fora da primeira página muda de nome.
+  // O evento do mapa deve revalidar todas as páginas abertas, sem reiniciar
+  // o cursor nem manter a cópia antiga no seletor.
+  const nomeNpcAtualizado = "NPC Oculto Atualizado após paginação";
+  const dbAtualizacaoNpcPaginado = abrirDb(BANCO);
+  try {
+    dbAtualizacaoNpcPaginado.prepare(
+      "update characters set name=?,updated_at=? where id=? and campaign_id=?",
+    ).run(nomeNpcAtualizado, Date.now(), npcSecreto, c.campId);
+  } finally {
+    dbAtualizacaoNpcPaginado.close();
+  }
+  const eventoAtualizacaoPaginaPosterior = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSemLocal}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarA }),
+    },
+  );
+  t("alteração real em NPC fora da primeira página dispara o evento de atualização",
+    eventoAtualizacaoPaginaPosterior.status === 200);
+  await pageMestre.waitForFunction(({ id, nome }) => {
+    const label = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"));
+    const select = label?.querySelector("select");
+    const opcao = select?.querySelector(`option[value="${id}"]`);
+    return opcao?.textContent?.includes(nome) === true;
+  }, { id: npcSecreto, nome: nomeNpcAtualizado }, { timeout: 15000 });
+  t("Socket.IO atualiza NPC de página posterior e preserva o restante da paginação",
+    await seletorReferencia.locator(`option[value="${npcSecreto}"]`).textContent()
+      .then((texto) => texto?.includes(nomeNpcAtualizado) === true)
+      && await pageMestre.getByRole("button", {
+        name: "Carregar mais personagens", exact: true,
+      }).isEnabled());
+
+  // Restauração da paginação em uma campanha limpa e isolada.
+  // A campanha principal contém fixtures negativas de referências cruzadas
+  // entre campanhas (criadas para testar rejeição NAV); essas linhas inválidas
+  // são deliberadas e tornam essa campanha imprópria para um restore íntegro.
+  const nomeCampanhaRestore = "Campanha Restore Paginação Limpa";
+  const campanhaRestoreResp = await req(BASE, "POST", "/campaigns", {
+    cookie: c.cookieMestre,
+    body: { name: nomeCampanhaRestore },
+  });
+  const campanhaRestoreId = campanhaRestoreResp.json?.campanha?.id;
+  t("cria campanha limpa para homologar restauração com paginação",
+    campanhaRestoreResp.status === 201 && typeof campanhaRestoreId === "string");
+  if (!campanhaRestoreId) throw new Error("Campanha limpa de restore não foi criada.");
+
+  const npcRestoreId = "zz-restore-target";
+  const nomeNpcRestoreOriginal = "NPC Original para Restaurar";
+  const nomeNpcTemporarioRestore = "NPC Temporário antes da restauração";
+  const lugarRestoreA = crypto.randomUUID();
+  const lugarRestoreB = crypto.randomUUID();
+  const dbCampanhaRestore = abrirDb(BANCO);
+  try {
+    const membroRestore = dbCampanhaRestore.prepare(
+      "select id from memberships where campaign_id=? and user_id=? and role='mestre' and status='ativo'",
+    ).get(campanhaRestoreId, c.adminId)?.id;
+    if (!membroRestore) throw new Error("Membership Mestre da campanha limpa não encontrada.");
+
+    const inserirLugarRestore = dbCampanhaRestore.prepare(`insert into world_places
+      (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at)
+      values (?,?,?,'poi','livre','{}',0,?,?)`);
+    const agoraRestore = Date.now();
+    inserirLugarRestore.run(lugarRestoreA, campanhaRestoreId, "Local original do NPC", agoraRestore, agoraRestore);
+    inserirLugarRestore.run(lugarRestoreB, campanhaRestoreId, "Local temporário do NPC", agoraRestore, agoraRestore);
+
+    const inserirNpcRestore = dbCampanhaRestore.prepare(`insert into characters
+      (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
+       current_place_id,created_at,updated_at)
+      values (?,?,?,NULL,?,'{}','{}','aprovada',1,?,?,?)`);
+    // IDs 0-* ordenam antes do alvo z-*; assim o NPC-alvo só aparece
+    // depois de atravessar a primeira página keyset.
+    for (let i = 0; i < 65; i++) {
+      const id = `0-restore-filler-${String(i).padStart(3, "0")}`;
+      inserirNpcRestore.run(
+        id, campanhaRestoreId, membroRestore, `NPC Restore Filler ${i}`,
+        lugarRestoreA, agoraRestore, agoraRestore,
+      );
+    }
+    inserirNpcRestore.run(
+      npcRestoreId, campanhaRestoreId, membroRestore, nomeNpcRestoreOriginal,
+      lugarRestoreA, agoraRestore, agoraRestore,
+    );
+  } finally {
+    dbCampanhaRestore.close();
+  }
+
+  await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
+  const cartaoCampanhaRestore = pageMestre.locator(".cartao-campanha", {
+    hasText: nomeCampanhaRestore,
+  }).first();
+  await cartaoCampanhaRestore.waitFor({ state: "visible", timeout: 15000 });
+  await cartaoCampanhaRestore.click();
+  await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
+  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true })
+    .waitFor({ timeout: 15000 });
+
+  const seletorRestore = pageMestre.getByLabel("Personagem de referência");
+  const botaoMaisRestore = pageMestre.getByRole("button", {
+    name: "Carregar mais personagens", exact: true,
+  });
+  await pageMestre.waitForFunction(() => {
+    const select = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+    const botao = [...document.querySelectorAll("button")]
+      .find((el) => el.textContent?.includes("Carregar mais personagens"));
+    return !!select && select.options.length > 1
+      && botao instanceof HTMLButtonElement && !botao.disabled;
+  }, null, { timeout: 15000 });
+
+  for (let paginaRestore = 0; paginaRestore < 8
+    && await seletorRestore.locator(`option[value="${npcRestoreId}"]`).count() === 0;
+    paginaRestore++) {
+    const quantidadeAntes = await seletorRestore.locator("option").count();
+    const respostaPaginaRestore = pageMestre.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith(`/campaigns/${campanhaRestoreId}/mapa/populacao`)
+        && url.searchParams.has("cursor") && resposta.status() === 200;
+    }, { timeout: 15000 });
+    await botaoMaisRestore.click();
+    await respostaPaginaRestore;
+    await pageMestre.waitForFunction((quantidade) => {
+      const select = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+      return !!select && select.options.length > quantidade;
+    }, quantidadeAntes, { timeout: 10000 });
+  }
+  const opcaoNpcRestore = seletorRestore.locator(`option[value="${npcRestoreId}"]`);
+  await opcaoNpcRestore.waitFor({ state: "attached", timeout: 10000 });
+  t("NPC-alvo da restauração está fora da primeira página do seletor",
+    await opcaoNpcRestore.textContent().then((texto) => texto?.includes(nomeNpcRestoreOriginal) === true));
+
+  const snapshotMapa = await req(BASE, "POST", `/campaigns/${campanhaRestoreId}/snapshots`, {
+    cookie: c.cookieMestre,
+    body: { description: "Regressão de restauração da população NPC paginada" },
+  });
+  const snapshotIdMapa = snapshotMapa.json?.id;
+  t("cria snapshot real da campanha limpa para a regressão de restore",
+    snapshotMapa.status === 201 && typeof snapshotIdMapa === "string");
+  if (!snapshotIdMapa) throw new Error("Snapshot de regressão não foi criado.");
+
+  const dbNpcTemporarioRestore = abrirDb(BANCO);
+  try {
+    dbNpcTemporarioRestore.prepare(
+      "update characters set name=?,updated_at=? where id=? and campaign_id=?",
+    ).run(nomeNpcTemporarioRestore, Date.now(), npcRestoreId, campanhaRestoreId);
+  } finally {
+    dbNpcTemporarioRestore.close();
+  }
+  const eventoNpcTemporarioRestore = await fetch(
+    `${BASE}/api/campaigns/${campanhaRestoreId}/personagens/${npcRestoreId}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarRestoreB }),
+    },
+  );
+  t("mudança temporária do NPC dispara atualização antes do restore",
+    eventoNpcTemporarioRestore.status === 200);
+  await pageMestre.waitForFunction(({ id, nome }) => {
+    const select = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+    return select?.querySelector(`option[value="${id}"]`)?.textContent?.includes(nome) === true;
+  }, { id: npcRestoreId, nome: nomeNpcTemporarioRestore }, { timeout: 15000 });
+
+  const respostaRestoreJogadores = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${campanhaRestoreId}/characters`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 20000 });
+  const respostaRestoreNpcs = pageMestre.waitForResponse((resposta) => {
+    const url = new URL(resposta.url());
+    return url.pathname.endsWith(`/campaigns/${campanhaRestoreId}/mapa/populacao`)
+      && !url.searchParams.has("cursor") && resposta.status() === 200;
+  }, { timeout: 20000 });
+  const restauracaoMapa = await req(
+    BASE, "POST", `/campaigns/${campanhaRestoreId}/snapshots/${snapshotIdMapa}/restaurar`,
+    { cookie: c.cookieMestre, body: { confirmacao: "RESTAURAR" } },
+  );
+  const restoreConfirmado = restauracaoMapa.status === 200 && restauracaoMapa.json?.ok === true;
+  t("rota oficial restaura snapshot da campanha com sucesso",
+    restoreConfirmado,
+    `HTTP ${restauracaoMapa.status}: ${JSON.stringify(restauracaoMapa.json)}`);
+  if (!restoreConfirmado) {
+    void respostaRestoreJogadores.catch(() => null);
+    void respostaRestoreNpcs.catch(() => null);
+    throw new Error(
+      `restore da campanha limpa falhou: HTTP ${restauracaoMapa.status} — ${JSON.stringify(restauracaoMapa.json)}`,
+    );
+  }
+  await Promise.all([respostaRestoreJogadores, respostaRestoreNpcs]);
+  await pageMestre.waitForFunction(() => {
+    const label = [...document.querySelectorAll("label")]
+      .find((el) => el.textContent?.includes("Personagem de referência"));
+    const select = label?.querySelector("select");
+    const botao = [...document.querySelectorAll("button")]
+      .find((el) => el.textContent?.includes("Carregar mais personagens"));
+    return !!select && select.options.length > 1
+      && select.options.length <= 60
+      && !select.textContent?.includes("NPC Temporário antes da restauração")
+      && botao instanceof HTMLButtonElement && !botao.disabled;
+  }, null, { timeout: 20000 });
+  t("campanha:restaurada reinicia a paginação e remove a lista antiga do seletor",
+    await seletorRestore.locator("option").count() <= 60
+      && await botaoMaisRestore.isEnabled());
+
+  for (let paginaRestore = 0; paginaRestore < 8
+    && await seletorRestore.locator(`option[value="${npcRestoreId}"]`).count() === 0;
+    paginaRestore++) {
+    const quantidadeAntes = await seletorRestore.locator("option").count();
+    const respostaPaginaRestore = pageMestre.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith(`/campaigns/${campanhaRestoreId}/mapa/populacao`)
+        && url.searchParams.has("cursor") && resposta.status() === 200;
+    }, { timeout: 15000 });
+    await botaoMaisRestore.click();
+    await respostaPaginaRestore;
+    await pageMestre.waitForFunction((quantidade) => {
+      const select = [...document.querySelectorAll("label")]
+        .find((el) => el.textContent?.includes("Personagem de referência"))?.querySelector("select");
+      return !!select && select.options.length > quantidade;
+    }, quantidadeAntes, { timeout: 10000 });
+  }
+  const opcaoNpcRestaurado = seletorRestore.locator(`option[value="${npcRestoreId}"]`);
+  await opcaoNpcRestaurado.waitFor({ state: "attached", timeout: 15000 });
+  t("restore recupera dados anteriores do NPC de página posterior sem perder a paginação",
+    await opcaoNpcRestaurado.textContent()
+      .then((texto) => texto?.includes(nomeNpcRestoreOriginal) === true
+        && !texto.includes(nomeNpcTemporarioRestore)));
   t("sem erros de página para Mestre", errosMestre.length === 0, errosMestre.join(" | "));
   // Regressão real: geometria de caminho sem mapa associado nunca pode
   // aparecer sobre o painel vazio (mapaId=null).
@@ -1133,6 +1757,61 @@ try {
   t("imagem ausente impede renderização de rotas, lugares, personagens e pistas",
     await pageMestre.locator(".mapa-cena-svg").count() === 0
       && await pageMestre.locator(".mapa-cena-ponto").count() === 0);
+
+  // O relógio do mundo deve congelar de verdade em pausa e voltar do estado
+  // persistido na retomada, sem aceitar avanços enquanto a campanha está pausada.
+  const sessaoMundoVivo = await ativarMundoVivo(BASE, c.cookieMestre, c.campId);
+  t("cenário de homologação ativa campanha e sessão para testar o relógio",
+    typeof sessaoMundoVivo === "string" && sessaoMundoVivo.length > 0);
+  const relogioAtivo = await req(BASE, "GET", `/campaigns/${c.campId}/relogio`, {
+    cookie: c.cookieMestre,
+  });
+  t("relógio está ativo antes da pausa", relogioAtivo.status === 200
+    && relogioAtivo.json?.vivo === true);
+  const avancarAntesPausa = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: crypto.randomUUID() },
+    });
+  t("campanha ativa aceita avanço de mundo", avancarAntesPausa.status === 200
+    && avancarAntesPausa.json?.ok === true);
+
+  const pausarCampanha = await req(BASE, "PATCH", `/campaigns/${c.campId}`, {
+    cookie: c.cookieMestre, body: { status: "pausada" },
+  });
+  const relogioPausado = await req(BASE, "GET", `/campaigns/${c.campId}/relogio`, {
+    cookie: c.cookieMestre,
+  });
+  t("pausar a campanha congela o relógio persistido",
+    pausarCampanha.status === 200 && relogioPausado.status === 200
+      && relogioPausado.json?.vivo === false);
+  const avancarDurantePausa = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: crypto.randomUUID() },
+    });
+  t("campanha pausada rejeita avanço sem alterar o mundo",
+    avancarDurantePausa.status === 409
+      && avancarDurantePausa.json?.erro === "mundo_inativo");
+
+  const retomarCampanha = await req(BASE, "PATCH", `/campaigns/${c.campId}`, {
+    cookie: c.cookieMestre, body: { status: "andamento" },
+  });
+  const relogioRetomado = await req(BASE, "GET", `/campaigns/${c.campId}/relogio`, {
+    cookie: c.cookieMestre,
+  });
+  t("retomada reabre o relógio sem catch-up do período pausado",
+    retomarCampanha.status === 200 && relogioRetomado.status === 200
+      && relogioRetomado.json?.vivo === true
+      && relogioRetomado.json?.mundoAgora >= relogioPausado.json?.mundoAgora);
+  const avancarAposRetomada = await req(BASE, "POST",
+    `/campaigns/${c.campId}/relogio/avancar`, {
+      cookie: c.cookieMestre,
+      body: { tipo: "periodo", periodo: { horas: 1 }, comandoId: crypto.randomUUID() },
+    });
+  t("campanha retomada aceita novo avanço do mundo",
+    avancarAposRetomada.status === 200 && avancarAposRetomada.json?.ok === true);
+
   await pageMestre.unroute(padraoImagemMapa);
   await ctxMestre.close();
 } finally {
