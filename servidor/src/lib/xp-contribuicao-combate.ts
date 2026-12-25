@@ -234,6 +234,8 @@ export interface ContextoEncontroXp {
   inicio: Date;
   fim: Date;
   rodadas: number;
+  /** Mapeamento servidor-owned ator → ficha congelada, inclusive encontros legados. */
+  identidadesCongeladas?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -289,7 +291,7 @@ export function resumirContribuicaoCombate(
     const tipo = p.tipo === "npc" ? "npc" : p.tipo === "jogador" ? "jogador" : null;
     if (!atorId || !tipo) continue;
     const characterId = texto(p.characterId)
-      ?? (tipo === "npc" ? texto(p.refId) : null);
+      ?? (tipo === "npc" ? texto(p.refId) : texto(contexto?.identidadesCongeladas?.[atorId]));
     if (characterId) personagensNoSnapshot.add(characterId);
     porAtor.set(atorId, {
       atorId,
