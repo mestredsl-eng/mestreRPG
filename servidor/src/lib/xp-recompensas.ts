@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { EvidenciaContribuicaoMinimaXp } from "./xp-contribuicao-combate.js";
 
 export const CRITERIOS_XP_RECOMPENSA = [
   "quantidade",
@@ -63,6 +64,8 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   alvosSuporteConfirmados?: number;
   /** Só verdadeiro depois de o servidor validar a derrota definitiva do desafio no encontro. */
   resultadoColetivoConfirmado?: boolean;
+  /** Evidência derivada das oportunidades realmente consumidas e dos custos debitados. */
+  contribuicaoMinima?: EvidenciaContribuicaoMinimaXp;
 }): IndicadoresAutomaticosXp {
   const contagens = [
     metrica.ataquesRegistrados, metrica.defesasTentadas, metrica.testesAcao,
@@ -82,7 +85,45 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   )) {
     throw new ErroCalculoXpRecompensa("evidencia_automatica_invalida", "A evidência automática precisa conter contagens e deltas inteiros não negativos");
   }
-  const quantidade = contagens.reduce((soma, valor) => soma + valor, 0);
+  const evidenciasMinimas = metrica.contribuicaoMinima;
+  let quantidade = contagens.reduce((soma, valor) => soma + valor, 0);
+  if (evidenciasMinimas) {
+    const grupos = [
+      evidenciasMinimas.tiposAcoes,
+      evidenciasMinimas.oportunidadesConsumidas,
+      evidenciasMinimas.recursosGastos,
+    ];
+    const numeros = grupos.flatMap((grupo) => Object.values(grupo));
+    if (numeros.some((valor) => !Number.isSafeInteger(valor) || valor < 0)) {
+      throw new ErroCalculoXpRecompensa("contribuicao_minima_invalida", "A evidência mínima deve usar contagens inteiras não negativas");
+    }
+    const oportunidadesEsperadas = {
+      acaoPrincipal: evidenciasMinimas.tiposAcoes.ataques
+        + evidenciasMinimas.tiposAcoes.testesD10
+        + evidenciasMinimas.tiposAcoes.acoesLegitimas,
+      reacao: evidenciasMinimas.tiposAcoes.defesas,
+      movimento: evidenciasMinimas.tiposAcoes.movimentos,
+    };
+    const unidadesEsperadas = oportunidadesEsperadas.acaoPrincipal
+      + oportunidadesEsperadas.reacao
+      + oportunidadesEsperadas.movimento
+      + evidenciasMinimas.tiposAcoes.acoesGratuitasComImpacto;
+    if (!Number.isSafeInteger(unidadesEsperadas)
+      || evidenciasMinimas.oportunidadesConsumidas.acaoPrincipal !== oportunidadesEsperadas.acaoPrincipal
+      || evidenciasMinimas.oportunidadesConsumidas.reacao !== oportunidadesEsperadas.reacao
+      || evidenciasMinimas.oportunidadesConsumidas.movimento !== oportunidadesEsperadas.movimento
+      || evidenciasMinimas.recursosGastos.sangue !== (metrica.sangueGasto ?? 0)
+      || evidenciasMinimas.recursosGastos.municao !== (metrica.municaoConsumida ?? 0)
+      || evidenciasMinimas.recursosGastos.poderes !== (metrica.poderesUsados ?? 0)
+      || evidenciasMinimas.unidades !== unidadesEsperadas
+      || unidadesEsperadas !== contagens.reduce((soma, valor) => soma + valor, 0)) {
+      throw new ErroCalculoXpRecompensa("contribuicao_minima_inconsistente", "A contribuição mínima diverge das ações, oportunidades ou recursos observados");
+    }
+    // Cada oportunidade comprovadamente consumida gera uma unidade mínima;
+    // ação gratuita só gera unidade quando foi confirmada com impacto real.
+    // Custos são auditados, mas não multiplicam XP sem coeficiente adjudicado.
+    quantidade = evidenciasMinimas.unidades;
+  }
   const impactoTatico = impactos.reduce((soma, valor) => soma + valor, 0);
   const objetivosConfirmados = objetivos.reduce((soma, valor) => soma + valor, 0);
   const momentosCriticosConfirmados = momentosCriticos.reduce((soma, valor) => soma + valor, 0);
