@@ -323,9 +323,13 @@ function propostaDoEncontro(data: unknown): PropostaXpPersistida | null {
 
 function identidadesCongeladasDoEncontro(dataValue: unknown): Record<string, string> {
   const identidades = objeto(objeto(dataValue)?.__xpPersonagens) ?? {};
-  return Object.fromEntries(Object.entries(identidades).filter(([atorId, characterId]) =>
-    atorId.trim().length > 0 && typeof characterId === "string" && characterId.trim().length > 0,
-  ));
+  const resultado: Record<string, string> = {};
+  for (const [atorId, characterId] of Object.entries(identidades)) {
+    if (atorId.trim().length > 0 && typeof characterId === "string" && characterId.trim().length > 0) {
+      resultado[atorId] = characterId;
+    }
+  }
+  return resultado;
 }
 
 function participantesDoSnapshot(value: unknown): Array<{
