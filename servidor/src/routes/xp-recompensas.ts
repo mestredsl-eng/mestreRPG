@@ -11,7 +11,7 @@ import { aplicarXp } from "../lib/progressao.js";
 import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
-import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import { resumirContribuicaoCombate, temContribuicaoMinimaXp, type EvidenciaContribuicaoMinimaXp } from "../lib/xp-contribuicao-combate.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
   calcularFatoresAutomaticosXpRodada,
@@ -530,8 +530,7 @@ function participantesComEvidencia(
     // Elegibilidade exige oportunidade realmente consumida ou ação gratuita
     // com impacto tático confirmado. Absorção passiva continua compondo
     // impactoTatico, mas não cria sozinha um piso de XP.
-    const realizouAcao = metrica.contribuicaoMinima.unidades > 0;
-    if (!realizouAcao) return [];
+    if (!temContribuicaoMinimaXp(metrica)) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
         && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
