@@ -709,7 +709,8 @@ function resolucaoPorRequestIdNaTx(
     const payload = normalizada.payload;
     if (!payload || typeof payload !== "object" || Array.isArray(payload)
       || (payload as Record<string, unknown>).requestId !== normalizada.requestId
-      || (payload as Record<string, unknown>).hash !== normalizada.payloadHash) {
+      || typeof (payload as Record<string, unknown>).hash !== "string"
+      || createHash("sha256").update(JSON.stringify(payload)).digest("hex") !== normalizada.payloadHash) {
       fail(409, "resolucoes_invalidas");
     }
     return payload as ResolucaoGravada;
@@ -1795,7 +1796,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         encounterId: e.id,
         sequence,
         requestId: resolucao.requestId,
-        payloadHash: resolucao.hash,
+        // O hash da linha cobre o resultado completo gravado, além do hash
+        // separado da requisição em resolucao.hash.
+        payloadHash: createHash("sha256").update(JSON.stringify(resolucao)).digest("hex"),
         payload: resolucao,
         createdAt: agora,
       }).run();
