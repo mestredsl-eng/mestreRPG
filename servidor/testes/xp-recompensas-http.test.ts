@@ -820,20 +820,20 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.equal(propostaVampiroValido.status, 201, await propostaVampiroValido.clone().text());
 
-    const NPC_VAMPIRO_DIVERGENTE = "npc-xp-vampiro-divergente";
-    const ENCONTRO_VAMPIRO_DIVERGENTE = "enc-xp-vampiro-divergente";
+    const NPC_VAMPIRO_CAIXAO_PRIMEIRO = "npc-xp-vampiro-divergente";
+    const ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO = "enc-xp-vampiro-divergente";
     db.insert(schema.characters).values({
-      id: NPC_VAMPIRO_DIVERGENTE,
+      id: NPC_VAMPIRO_CAIXAO_PRIMEIRO,
       campaignId: CAMPANHA_ID,
       membershipId: MEM_MESTRE,
-      name: "Vampiro com epoch divergente",
+      name: "Vampiro com caixão destruído antes do HP zero",
       status: "aprovada",
       isNpc: true,
       data: {
         ...dadosVampiroValido,
         __vampiro: {
           ...dadosVampiroValido.__vampiro,
-          caixaoInventoryEntryId: "caixao-vampiro-divergente",
+          caixaoInventoryEntryId: "caixao-vampiro-caixao-primeiro",
         },
         __morte: [{
           em: "2026-12-20T10:31:00.000Z",
@@ -845,7 +845,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       updatedAt: new Date("2026-12-20T10:31:00.000Z"),
     }).run();
     db.insert(schema.combatEncounters).values({
-      id: ENCONTRO_VAMPIRO_DIVERGENTE,
+      id: ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO,
       campaignId: CAMPANHA_ID,
       nome: "Encontro com epoch vampírica divergente",
       estado: "encerrado",
@@ -855,41 +855,37 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       atual: 0,
       participantes: [
         { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
-        { atorId: "npc:" + NPC_VAMPIRO_DIVERGENTE, nome: "Vampiro divergente", tipo: "npc", refId: NPC_VAMPIRO_DIVERGENTE },
+        { atorId: "npc:" + NPC_VAMPIRO_CAIXAO_PRIMEIRO, nome: "Vampiro divergente", tipo: "npc", refId: NPC_VAMPIRO_CAIXAO_PRIMEIRO },
       ],
       data: {
         resolucoes: [],
         acoes: [{
           ...movimento,
-          requestId: "movimento:" + ENCONTRO_VAMPIRO_DIVERGENTE + ":" + MEM_JOGADOR + ":1",
-          hash: "hash-movimento-vampiro-divergente",
+          requestId: "movimento:" + ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-vampiro-caixao-primeiro",
         }, {
           ...testeObjetivo,
-          requestId: "teste:" + ENCONTRO_VAMPIRO_DIVERGENTE + ":objetivo",
-          hash: "hash-teste-vampiro-divergente",
+          requestId: "teste:" + ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO + ":objetivo",
+          hash: "hash-teste-vampiro-caixao-primeiro",
         }],
         __xpPersonagens: {
           [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
-          ["npc:" + NPC_VAMPIRO_DIVERGENTE]: NPC_VAMPIRO_DIVERGENTE,
+          ["npc:" + NPC_VAMPIRO_CAIXAO_PRIMEIRO]: NPC_VAMPIRO_CAIXAO_PRIMEIRO,
         },
-        __xpRodadas: [snapshotXpDoEncontro(NPC_VAMPIRO_DIVERGENTE)],
+        __xpRodadas: [snapshotXpDoEncontro(NPC_VAMPIRO_CAIXAO_PRIMEIRO)],
       },
       createdBy: MESTRE_ID,
       createdAt: new Date("2026-12-20T10:00:00.000Z"),
       updatedAt: new Date("2026-12-20T10:45:00.000Z"),
     }).run();
-    const propostaVampiroDivergente = await requisicao("POST", base + "/propostas", {
+    const propostaVampiroCaixaoPrimeiro = await requisicao("POST", base + "/propostas", {
       ...payloadProposta,
-      requestId: "proposta-xp-vampiro-divergente",
-      encontroId: ENCONTRO_VAMPIRO_DIVERGENTE,
-      desafioCharacterId: NPC_VAMPIRO_DIVERGENTE,
+      requestId: "proposta-xp-vampiro-caixao-primeiro",
+      encontroId: ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO,
+      desafioCharacterId: NPC_VAMPIRO_CAIXAO_PRIMEIRO,
     });
-    assert.equal(propostaVampiroDivergente.status, 409, await propostaVampiroDivergente.clone().text());
-    assert.equal(
-      (await propostaVampiroDivergente.json() as { codigo: string }).codigo,
-      "desafio_nao_derrotado",
-      "a epoch da morte vampírica deve corresponder ao instante da destruição do caixão",
-    );
+    assert.equal(propostaVampiroCaixaoPrimeiro.status, 201, await propostaVampiroCaixaoPrimeiro.clone().text(),
+      "caixão destruído antes do HP zero deve permitir a recompensa após a morte definitiva");
 
     const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
     assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
