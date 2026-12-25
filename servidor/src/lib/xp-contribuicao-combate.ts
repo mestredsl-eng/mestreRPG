@@ -280,16 +280,23 @@ export function resumirContribuicaoCombate(
     ? participantesEntrada.map(objeto).filter((x): x is Objeto => !!x)
     : [];
   const porAtor = new Map<string, ParticipanteEncontro>();
+  // Alvos de Controle/Suporte também precisam pertencer ao roster congelado.
+  // Para jogadores novos, somente o characterId explicitamente congelado
+  // prova a ficha; NPCs legados podem usar refId, que já é o próprio ID da ficha.
+  const personagensNoSnapshot = new Set<string>();
   for (const p of participantes) {
     const atorId = texto(p.atorId);
     const tipo = p.tipo === "npc" ? "npc" : p.tipo === "jogador" ? "jogador" : null;
     if (!atorId || !tipo) continue;
+    const characterId = texto(p.characterId)
+      ?? (tipo === "npc" ? texto(p.refId) : null);
+    if (characterId) personagensNoSnapshot.add(characterId);
     porAtor.set(atorId, {
       atorId,
       nome: texto(p.nome) ?? atorId,
       tipo,
       refId: texto(p.refId) ?? "",
-      ...(texto(p.characterId) ? { characterId: texto(p.characterId)! } : {}),
+      ...(characterId ? { characterId } : {}),
     });
   }
 
@@ -688,6 +695,12 @@ export function resumirContribuicaoCombate(
         && alvosEfeitoBrutos.length <= 20
         && alvosEfeitoBrutos.every((id) => typeof id === "string" && id.length > 0 && id.length <= 100)
         && alvosEfeitoUnicos.size === alvosEfeitoBrutos.length);
+    // Revalidação independente da rota de decisão Mestre: evento adulterado,
+    // alvo removido/trocado ou payload importado não deve premiar alguém fora
+    // do roster que foi congelado quando o encontro começou.
+    const alvosEfeitoNoSnapshot = alvosEfeitoConfirmado.every((id) =>
+      typeof id === "string" && personagensNoSnapshot.has(id),
+    );
     const alvosEfeitoCoerentes = alvosEfeitoBrutos === undefined
       || (Array.isArray(alvosEfeitoBrutos) && (alvosEfeitoBrutos.length === 0
         || (["controle", "suporte"].includes(categoriaAcao ?? "")
@@ -716,7 +729,8 @@ export function resumirContribuicaoCombate(
         || acao?.estado !== "decidida"
         || !texto(acao?.outcomeMestre)
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
-        || !alvosEfeitoValidos || !alvosEfeitoCoerentes || !resultadoObjetivoValido || !momentoCriticoValido
+        || !alvosEfeitoValidos || !alvosEfeitoNoSnapshot || !alvosEfeitoCoerentes
+        || !resultadoObjetivoValido || !momentoCriticoValido
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || (acao?.sangueGasto !== undefined && (
           typeof acao.sangueGasto !== "number"
