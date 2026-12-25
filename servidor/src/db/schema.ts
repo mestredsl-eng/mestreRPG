@@ -3232,6 +3232,62 @@ export const disasters = sqliteTable("disasters", {
 // habilitação+veículo autorizado (mesma régua F9g-2), entrega
 // materializada no relógio por distância×mundo_km_diametro.
 // Refs de place/character/vehicle FRACAS — integridade NaTx.
+// RESGATE-2: bases operacionais de bombeiros e quadro/escala da equipe.
+// Place e território são validados na camada de aplicação dentro da campanha;
+// nenhuma instalação ou coordenada é criada implicitamente.
+export const fireStations = sqliteTable("fire_stations", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  nome: text("nome").notNull(),
+  placeId: text("place_id").notNull(), // ref fraca → world_places; validação NaTx
+  territoryId: text("territory_id").references(() => territories.id, { onDelete: "set null" }),
+  companyId: text("company_id").references(() => companies.id, { onDelete: "set null" }),
+  coberturaTerritorios: text("cobertura_territorios", { mode: "json" }).$type<string[]>().notNull().default([]),
+  status: text("status").notNull().default("ativo"), // ativo|suspenso|extinto
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_stations_request_idx").on(t.campaignId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  uniqueIndex("fire_stations_active_place_idx").on(t.campaignId, t.placeId)
+    .where(sql`status IN ('ativo','suspenso')`),
+  index("fire_stations_campaign_status_idx").on(t.campaignId, t.status, t.id),
+  index("fire_stations_company_idx").on(t.companyId, t.status),
+]);
+
+export const fireStationCrew = sqliteTable("fire_station_crew", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  stationId: text("station_id").notNull().references(() => fireStations.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  employmentId: text("employment_id").references(() => employments.id, { onDelete: "set null" }),
+  funcao: text("funcao").notNull(), // bombeiro|chefe_guarnicao|motorista|socorrista|resgatista|operador
+  qualificacoes: text("qualificacoes", { mode: "json" }).$type<string[]>().notNull().default([]),
+  escala: text("escala", { mode: "json" }).$type<{
+    diasSemana: number[];
+    inicioMinuto: number;
+    fimMinuto: number;
+  }>().notNull(),
+  status: text("status").notNull().default("ativo"), // ativo|afastado|desligado
+  inicioMundoMs: integer("inicio_mundo_ms").notNull(),
+  fimMundoMs: integer("fim_mundo_ms"),
+  requestId: text("request_id"),
+  payloadHash: text("payload_hash"),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("fire_station_crew_request_idx").on(t.campaignId, t.stationId, t.requestId)
+    .where(sql`request_id IS NOT NULL`),
+  uniqueIndex("fire_station_crew_active_person_idx").on(t.campaignId, t.stationId, t.characterId)
+    .where(sql`status = 'ativo'`),
+  index("fire_station_crew_station_status_idx").on(t.campaignId, t.stationId, t.status),
+  index("fire_station_crew_character_status_idx").on(t.campaignId, t.characterId, t.status),
+]);
+
 export const transitRoutes = sqliteTable("transit_routes", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
