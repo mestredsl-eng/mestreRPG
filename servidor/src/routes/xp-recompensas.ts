@@ -698,7 +698,23 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
   const itens = encontros.map((encontro) => {
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const resolucoes = resolucoesPorEncontro.get(encontro.id);
-    const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
+    const participantesSemContribuicaoMinima = resumo.participantes.flatMap((metrica) => {
+    if (!metrica.tipos.includes("jogador") || temContribuicaoMinimaXp(metrica)) return [];
+    const vinculo = snapshot.find((p) =>
+      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
+        && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
+    );
+    if (!vinculo) return [];
+    return [{
+      membershipId: vinculo.refId,
+      characterId: metrica.characterId,
+      nome: metrica.nome,
+      motivo: "sem_oportunidade_consumida_ou_acao_gratuita_com_impacto",
+      indicadoresAutomaticos: calcularIndicadoresAutomaticosXp(metrica),
+      evidenciaContribuicaoMinima: metrica.contribuicaoMinima,
+    }];
+  });
+  const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
       const npc = npcPorId.get(p.refId);
       if (!npc) return [];
       const tier = tierNpc(npc.data);
@@ -803,15 +819,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       sangueGasto: item.metrica.sangueGasto,
       municaoConsumida: item.metrica.municaoConsumida,
       municoesPorTipo: item.metrica.municoesPorTipo,
-      evidenciaContribuicaoMinima: {
-        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao
-          + item.metrica.acoesLivres + item.metrica.acoesLegitimas,
-        reacao: item.metrica.defesasTentadas,
-        movimento: item.metrica.movimentos,
-        sangueConsumido: item.metrica.sangueGasto,
-        municaoConsumida: item.metrica.municaoConsumida,
-        poderesUsados: item.metrica.poderesUsados,
-      },
+      evidenciaContribuicaoMinima: item.metrica.contribuicaoMinima,
       rodadas: item.metrica.rodadas,
       movimentos: item.metrica.movimentos,
       curaAplicada: item.metrica.curaAplicada,
@@ -864,6 +872,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       acoesNormalizadasLidas: acoesPersistidas.normalizadas.length,
     },
     participantes,
+    participantesSemContribuicaoMinima,
     desafios,
     rodadasNecessarias: Array.from({ length: encontro.rodada }, (_, i) => i + 1),
     evidenciaPorRodada: Array.from({ length: encontro.rodada }, (_, i) => {
