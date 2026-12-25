@@ -20681,6 +20681,14 @@
           "notNull": true,
           "autoincrement": false
         },
+        "mission": {
+          "name": "mission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'resposta_inicial'"
+        },
         "required_cargos": {
           "name": "required_cargos",
           "type": "text",
@@ -20742,14 +20750,6 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
-        },
-        "mission": {
-          "name": "mission",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'resposta_inicial'"
         }
       },
       "indexes": {
