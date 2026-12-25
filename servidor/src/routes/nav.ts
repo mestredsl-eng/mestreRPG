@@ -447,6 +447,32 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const projecaoMapa = req.query.projecao === "mapa";
   if (req.query.projecao !== undefined && !projecaoMapa) return erro(res, 400, "projecao_invalida");
   if (projecaoMapa && !mestre) return erro(res, 403, "projecao_mapa_exclusiva_mestre");
+  if (projecaoMapa) res.setHeader("Cache-Control", "private, no-store");
+  const incluirOcupantes = req.query.incluirOcupantes === "true";
+  if (req.query.incluirOcupantes !== undefined
+      && req.query.incluirOcupantes !== "true" && req.query.incluirOcupantes !== "false") {
+    return erro(res, 400, "incluirOcupantes_invalido");
+  }
+  if (incluirOcupantes && !projecaoMapa) {
+    return erro(res, 400, "ocupantes_exigem_projecao_mapa");
+  }
+  let limitePersonagens = 100;
+  let cursorPersonagens: string | undefined;
+  if (incluirOcupantes) {
+    const limiteRaw = req.query.limitePersonagens;
+    if (limiteRaw !== undefined) {
+      if (typeof limiteRaw !== "string" || !/^\d+$/.test(limiteRaw)
+          || !Number.isSafeInteger(Number(limiteRaw)) || Number(limiteRaw) < 1 || Number(limiteRaw) > 200) {
+        return erro(res, 400, "limitePersonagens_invalido", { limiteMaximo: 200 });
+      }
+      limitePersonagens = Number(limiteRaw);
+    }
+    if (req.query.cursorPersonagens !== undefined) {
+      const raw = typeof req.query.cursorPersonagens === "string" ? req.query.cursorPersonagens : "";
+      if (!raw || raw.length > 128) return erro(res, 400, "cursorPersonagens_invalido");
+      cursorPersonagens = raw;
+    }
+  }
   const limite = Math.min(Math.max(parseInt(String(req.query.limite ?? "50"), 10) || 50, 1), 200);
   const busca = typeof req.query.busca === "string" ? req.query.busca.trim() : "";
   const territorio = typeof req.query.territorio === "string" ? req.query.territorio.trim() : "";
@@ -534,13 +560,49 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
         })).toString("base64url")
       : null;
     const arquivosMapa = await arquivosPorId(cid, paginaMapa.map((l) => l.mapaFileId));
-    return res.json({
+    const resposta: {
+      lugares: Array<Omit<typeof paginaMapa[number], "createdAt"> & { mapaFileId: string | null }>;
+      nextCursor: string | null;
+      personagens?: Array<{
+        id: string; name: string; status: string; isNpc: boolean; currentPlaceId: string;
+      }>;
+      nextCursorPersonagens?: string | null;
+    } = {
       lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => ({
         ...lugar,
         mapaFileId: lugar.mapaFileId && arquivosMapa.has(lugar.mapaFileId) ? lugar.mapaFileId : null,
       })),
       nextCursor: nextCursorMapa,
-    });
+    };
+    if (incluirOcupantes) {
+      const placeIds = paginaMapa.map((lugar) => lugar.id);
+      const linhasPersonagens = placeIds.length > 0
+        ? await db.select({
+            id: characters.id,
+            name: characters.name,
+            status: characters.status,
+            isNpc: characters.isNpc,
+            currentPlaceId: characters.currentPlaceId,
+          }).from(characters).where(and(
+            eq(characters.campaignId, cid),
+            inArray(characters.currentPlaceId, placeIds),
+            inArray(characters.status, [...STATUS_PERSONAGEM_OK]),
+            ...(cursorPersonagens ? [gt(characters.id, cursorPersonagens)] : []),
+          )).orderBy(asc(characters.id)).limit(limitePersonagens + 1).all()
+        : [];
+      const paginaPersonagens = linhasPersonagens.slice(0, limitePersonagens);
+      resposta.personagens = paginaPersonagens.map((personagem) => ({
+        id: personagem.id,
+        name: personagem.name,
+        status: personagem.status,
+        isNpc: personagem.isNpc,
+        currentPlaceId: personagem.currentPlaceId!,
+      }));
+      resposta.nextCursorPersonagens = linhasPersonagens.length > limitePersonagens
+        ? paginaPersonagens[paginaPersonagens.length - 1]?.id ?? null
+        : null;
+    }
+    return res.json(resposta);
   }
 
   const rows = await db.select().from(worldPlaces)
