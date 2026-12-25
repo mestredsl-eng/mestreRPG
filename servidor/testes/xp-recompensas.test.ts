@@ -209,6 +209,53 @@ describe("N-XP-1 — configuração e cálculo de recompensas", () => {
     }), (e) => e instanceof ErroCalculoXpRecompensa && e.codigo === "evidencia_automatica_invalida");
   });
 
+  it("calcula o mínimo por tipo de ação, oportunidade consumida e recursos realmente gastos", () => {
+    const evidencia = {
+      tiposAcoes: {
+        ataques: 0, defesas: 0, movimentos: 0, testesD10: 1,
+        acoesLegitimas: 0, acoesGratuitasComImpacto: 0,
+      },
+      oportunidadesConsumidas: { acaoPrincipal: 1, reacao: 0, movimento: 0 },
+      recursosGastos: { sangue: 2, municao: 0, poderes: 1 },
+      unidades: 1,
+    };
+    const indicadores = calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      sangueGasto: 2, municaoConsumida: 0, poderesUsados: 1,
+      contribuicaoMinima: evidencia,
+    });
+    assert.equal(indicadores.quantidade, 1,
+      "o D10 falho ainda tem uma unidade mínima porque consumiu a ação principal");
+    assert.equal(indicadores.impactoTatico, 0,
+      "gastar recurso não inventa dano, cura ou efeito tático");
+
+    const acaoGratuitaComImpacto = calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 0, acoesLivres: 1,
+      movimentos: 0, danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      contribuicaoMinima: {
+        tiposAcoes: {
+          ataques: 0, defesas: 0, movimentos: 0, testesD10: 0,
+          acoesLegitimas: 0, acoesGratuitasComImpacto: 1,
+        },
+        oportunidadesConsumidas: { acaoPrincipal: 0, reacao: 0, movimento: 0 },
+        recursosGastos: { sangue: 0, municao: 0, poderes: 0 },
+        unidades: 1,
+      },
+    });
+    assert.equal(acaoGratuitaComImpacto.quantidade, 1,
+      "ação gratuita só recebe o mínimo quando o evento confirma impacto real");
+
+    assert.throws(() => calcularIndicadoresAutomaticosXp({
+      ataquesRegistrados: 0, defesasTentadas: 0, testesAcao: 1, movimentos: 0,
+      danoAplicado: 0, danoAbsorvido: 0, curaAplicada: 0,
+      sangueGasto: 1, municaoConsumida: 0, poderesUsados: 1,
+      contribuicaoMinima: evidencia,
+    }), (e) => e instanceof ErroCalculoXpRecompensa
+      && e.codigo === "contribuicao_minima_inconsistente",
+    "o resumo precisa coincidir com os recursos efetivamente debitados");
+  });
+
   it("deriva quantidade e impacto tático apenas de evidências persistidas", () => {
     assert.deepEqual(calcularIndicadoresAutomaticosXp({
       ataquesRegistrados: 2,
