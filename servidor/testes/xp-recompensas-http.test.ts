@@ -1025,8 +1025,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           municoesPorTipo: Record<string, number>;
           poderesUsados: number; poderesPorKey: Record<string, number>; sangueGasto: number;
           evidenciaContribuicaoMinima: {
-            acaoPrincipal: number; reacao: number; movimento: number;
-            sangueConsumido: number; municaoConsumida: number; poderesUsados: number;
+            tiposAcoes: {
+              ataques: number; defesas: number; movimentos: number; testesD10: number;
+              acoesLegitimas: number; acoesGratuitasComImpacto: number;
+            };
+            oportunidadesConsumidas: { acaoPrincipal: number; reacao: number; movimento: number };
+            recursosGastos: { sangue: number; municao: number; poderes: number };
+            unidades: number;
           };
         };
       }[];
@@ -1057,8 +1062,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(participanteXp?.metricasObservadas.poderesUsados, 1);
     assert.deepEqual(participanteXp?.metricasObservadas.poderesPorKey, { celeridade: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
-      acaoPrincipal: 2, reacao: 0, movimento: 1,
-      sangueConsumido: 1, municaoConsumida: 1, poderesUsados: 1,
+      tiposAcoes: {
+        ataques: 1, defesas: 0, movimentos: 1, testesD10: 1,
+        acoesLegitimas: 0, acoesGratuitasComImpacto: 0,
+      },
+      oportunidadesConsumidas: { acaoPrincipal: 2, reacao: 0, movimento: 1 },
+      recursosGastos: { sangue: 1, municao: 1, poderes: 1 },
+      unidades: 3,
     });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1,
