@@ -648,6 +648,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.acoesLidas, 1);
     assert.equal(resumo.acoesContadas, 1);
     assert.equal(jogador?.movimentos, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.movimento, 1);
+    assert.equal(jogador?.contribuicaoMinima.unidades, 2);
     assert.deepEqual(jogador?.rodadas, [1, 2]);
     assert.equal(jogador?.primeiraAcaoEm, "2026-12-14T12:07:00.000Z");
     assert.equal(jogador?.ultimaAcaoEm, "2026-12-14T12:08:00.000Z");
@@ -679,6 +682,11 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.poderesUsados, 1);
     assert.deepEqual(jogador?.poderesPorKey, { celeridade: 1 });
     assert.equal(jogador?.sangueGasto, 1);
+    assert.equal(jogador?.contribuicaoMinima.tiposAcoes.testesD10, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 2,
+      "ataque e D10 consumiram duas ações principais em eventos distintos");
+    assert.deepEqual(jogador?.contribuicaoMinima.recursosGastos, { sangue: 1, municao: 1, poderes: 1 });
+    assert.equal(jogador?.contribuicaoMinima.unidades, 2);
     assert.deepEqual(jogador?.acoesPorCategoria, { suporte: 1 });
     assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
       rodada: r.rodada, ataques: r.ataques, testesAcao: r.testesAcao,
@@ -712,6 +720,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     const rodada = resumo.metricasPorRodada.find((r) => r.rodada === 2);
     assert.equal(resumo.completa, true);
     assert.equal(jogador?.poderesUsados, 1);
+    assert.deepEqual(jogador?.contribuicaoMinima.recursosGastos, { sangue: 0, municao: 1, poderes: 1 });
+    assert.equal(jogador?.contribuicaoMinima.unidades, 2,
+      "o D10 continua contribuindo pelo slot consumido mesmo sem débito de Sangue");
     assert.deepEqual(jogador?.poderesPorKey, { auspex: 1 });
     assert.equal(jogador?.sangueGasto, 0);
     assert.equal(rodada?.poderesUsados, 1);
@@ -1107,6 +1118,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.completa, true);
     assert.equal(resumo.acoesContadas, 1);
     assert.equal(jogador?.acoesLivres, 1);
+    assert.equal(jogador?.contribuicaoMinima.tiposAcoes.acoesGratuitasComImpacto, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 0);
+    assert.equal(jogador?.contribuicaoMinima.unidades, 1);
     assert.equal(jogador?.acoesPorCategoria.combate, 1);
     assert.equal(jogador?.danoAplicado, 0);
     assert.equal(jogador?.danoAbsorvido, 0);
@@ -1128,6 +1142,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.completa, true);
     assert.equal(resumo.acoesContadas, 1);
     assert.equal(jogador?.acoesLegitimas, 1);
+    assert.equal(jogador?.contribuicaoMinima.tiposAcoes.acoesLegitimas, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 1);
+    assert.equal(jogador?.contribuicaoMinima.unidades, 1);
     assert.equal(jogador?.acoesLivres, 0,
       "ação gratuita histórica sem impacto confirmado não pontua");
     assert.equal(jogador?.acoesPorCategoria.social, 1);
