@@ -29,6 +29,7 @@ import { materializarDesastresNaTx } from "../lib/defesa.js";
 import { materializarFretesNaTx } from "../lib/transporte.js";
 import { materializarPrisoesNaTx } from "../lib/prisional.js";
 import { materializarProntuariosEmergenciaNaTx } from "../lib/saude.js";
+import { materializarDespachosPoliciaisNaTx, materializarChegadasDespachosPoliciaisNaTx } from "../lib/pol2-despacho.js";
 import { materializarProductionNaTx } from "../lib/production.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
@@ -565,7 +566,10 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
           entidadeId: incidente.id, antes: null,
           depois: { status: incidente.status, tipo: incidente.tipo, gravidade: incidente.gravidade, placeId: incidente.placeId },
         }));
-      // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
+      // POL-2B: após materializar C-V2/C-S1, reservar equipes e ativos policiais
+       // de forma idempotente dentro da mesma transação do relógio.
+       materializarDespachosPoliciaisNaTx(tx, cid, mundoAgoraNaTx(tx, cid));
+       // I1 (#286): cobranças utility_* das utilities cobranca_ativa —
       // idempotente por requestId determinístico; sem tributo
       // configurado simplesmente não gera (valor nunca hardcoded).
       // C-DC1 (#411): desastres com fim_mundo_ms vencido →
@@ -613,6 +617,8 @@ campanhasRouter.post("/:campaignId/relogio/avancar", requirePapel("mestre"), asy
         // de NPCs ativos — ação V1 = ocioso(motivo), cursor round-robin
         // em campaigns.settings, telemetria exposta na resposta.
         npcSim = materializarSimulacaoNpcNaTx(tx, cid, res.mundoDepois);
+         // Chegada policial só é confirmada após o motor NPC atualizar currentPlaceId.
+         materializarChegadasDespachosPoliciaisNaTx(tx, cid, res.mundoDepois);
       }
       gerarCobrancasUtilidadesNaTx(tx, cid);
       // E1 (#286): validade de estoque de lojas no mesmo avanço —

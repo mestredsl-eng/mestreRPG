@@ -7,15 +7,36 @@ import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
-import {
-  escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
-  membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
-} from "../src/lib/pol2-escala.js";
 
 const HORA = 60 * 60 * 1000;
 const DIA = 24 * HORA;
 
 test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir serviço", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mestre-pol2a-"));
+  const env = {
+    banco: process.env.MESTRE_BANCO,
+    arquivos: process.env.MESTRE_ARQUIVOS,
+    backups: process.env.MESTRE_BACKUPS,
+    state: process.env.MESTRE_STATE_DIR,
+  };
+  process.env.MESTRE_BANCO = join(dir, "teste.db");
+  process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
+  process.env.MESTRE_BACKUPS = join(dir, "backups");
+  process.env.MESTRE_STATE_DIR = join(dir, "state");
+  const { getDb, fecharBanco } = await import("../src/db/index.js");
+  try {
+    // Imports que alcançam titularidade.ts/getDb só ocorrem após MESTRE_BANCO
+    // apontar para o SQLite temporário; imports estáticos abriam o banco padrão.
+    const {
+      materializarDespachosPoliciaisNaTx,
+      recursosDespachoPolicialValidosNaTx,
+      veiculoPolicialElegivelNaTx,
+    } = await import("../src/lib/pol2-despacho.js");
+    const { selecionarTransporteNpcNaTx } = await import("../src/lib/npc-transporte.js");
+    const {
+      escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
+      membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
+    } = await import("../src/lib/pol2-escala.js");
   // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
   assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
     "domingo 23h está no plantão que atravessa a meia-noite");
@@ -62,19 +83,6 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 0 }), null);
   assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: ["patrulheiro", "patrulheiro"] }), null);
 
-  const dir = mkdtempSync(join(tmpdir(), "mestre-pol2a-"));
-  const env = {
-    banco: process.env.MESTRE_BANCO,
-    arquivos: process.env.MESTRE_ARQUIVOS,
-    backups: process.env.MESTRE_BACKUPS,
-    state: process.env.MESTRE_STATE_DIR,
-  };
-  process.env.MESTRE_BANCO = join(dir, "teste.db");
-  process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
-  process.env.MESTRE_BACKUPS = join(dir, "backups");
-  process.env.MESTRE_STATE_DIR = join(dir, "state");
-  const { getDb, fecharBanco } = await import("../src/db/index.js");
-  try {
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
     const now = new Date("2026-12-19T12:00:00.000Z");
@@ -133,8 +141,6 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       status: "ativo", createdAt: now, updatedAt: now,
     }).run();
 
-    const { membrosPoliciaisDePlantaoNaTx, jurisdicaoPolicialAbrangeNaTx } =
-      await import("../src/lib/pol2-escala.js");
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
       tx, "camp-pol2", "policia-a", mundoDomingo23,
     )).map((m) => m.characterId), ["npc-membro", "npc-plantao", "npc-plantao-2"],
@@ -183,6 +189,444 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     assert.equal(db.transaction((tx) => jurisdicaoPolicialAbrangeNaTx(
       tx, "camp-pol2", "policia-a", null,
     )), false);
+
+    // POL-2B: fila pendente sem inventar equipe quando não há jurisdição/regra.
+    db.insert(schema.worldPlaces).values([
+      { id: "place-pol2-a", campaignId: "camp-pol2", nome: "Local Distrito A", tipo: "poi", territoryId: "territorio-a", acesso: "livre", data: {}, arquivado: false, createdAt: now, updatedAt: now },
+      { id: "place-pol2-b", campaignId: "camp-pol2", nome: "Local Distrito B", tipo: "poi", territoryId: "territorio-b", acesso: "livre", data: {}, arquivado: false, createdAt: now, updatedAt: now },
+    ]).run();
+    db.insert(schema.worldRoutes).values({
+      id: "route-pol2", campaignId: "camp-pol2",
+      origemPlaceId: "place-pol2-a", destinoPlaceId: "place-pol2-b",
+      tipo: "rua", sentido: "bidirecional", acesso: "livre", visibilidade: "publica",
+      distanciaMetros: 1000, geometria: [], arquivado: false,
+      createdAt: now, updatedAt: now,
+    }).run();
+    db.insert(schema.incidents).values([
+      { id: "incident-pol2-a", campaignId: "camp-pol2", placeId: "place-pol2-a", characterId: null, tipo: "assalto", status: "reportado", gravidade: "grave", descricao: null, procedureId: null, custos: {}, despachadoParaId: null, abertoMundoMs: mundoDomingo23, fimMundoMs: null, requestId: null, payloadHash: null, data: {}, createdAt: now, updatedAt: now },
+      { id: "incident-pol2-b", campaignId: "camp-pol2", placeId: "place-pol2-b", characterId: null, tipo: "roubo", status: "reportado", gravidade: "moderada", descricao: null, procedureId: null, custos: {}, despachadoParaId: null, abertoMundoMs: mundoDomingo23 + 1, fimMundoMs: null, requestId: null, payloadHash: null, data: {}, createdAt: now, updatedAt: now },
+    ]).run();
+    const filaInicial = db.transaction((tx) => materializarDespachosPoliciaisNaTx(
+      tx, "camp-pol2", mundoDomingo23,
+    ));
+    assert.deepEqual(filaInicial, { avaliados: 2, despachados: 0, pendentes: 2 });
+    const pendentes = db.select().from(schema.publicPoliceDispatches)
+      .where(eq(schema.publicPoliceDispatches.campaignId, "camp-pol2")).all();
+    assert.equal(pendentes.length, 2, "uma linha idempotente por ocorrência/ missão");
+    assert.equal(pendentes.find((x) => x.sourceId === "incident-pol2-a")?.motivoPendente,
+      "regra_despacho_ausente_ou_invalida", "jurisdição existe mas não há regra configurada");
+    assert.equal(pendentes.find((x) => x.sourceId === "incident-pol2-b")?.motivoPendente,
+      "sem_jurisdicao_policial_ativa", "sede não concede jurisdição ao distrito vizinho");
+    db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", mundoDomingo23));
+    assert.equal(db.select().from(schema.publicPoliceDispatches)
+      .where(eq(schema.publicPoliceDispatches.campaignId, "camp-pol2")).all().length, 2,
+    "retry não duplica despachos pendentes");
+
+    // Caminho positivo: com regra explícita, policial em plantão e ocorrência
+    // dentro da jurisdição, o despacho é materializado sem inventar recursos.
+    db.update(schema.characters).set({ currentPlaceId: "place-pol2-a", updatedAt: now })
+      .where(eq(schema.characters.id, "npc-plantao")).run();
+    db.insert(schema.publicOrganDispatchRules).values({
+      id: "rule-pol2-assalto", campaignId: "camp-pol2", organId: "policia-a",
+      occurrenceType: "assalto", mission: "resposta_inicial",
+      requiredCargos: ["patrulheiro"], requiredVehicleKinds: [], requiredEquipmentKinds: [],
+      allowedTransportModes: ["caminhada"], priorityBase: 70, status: "ativo",
+      createdAt: now, updatedAt: now,
+    }).run();
+    const resultadoDespacho = db.transaction((tx) => materializarDespachosPoliciaisNaTx(
+      tx, "camp-pol2", mundoDomingo23,
+    ));
+    assert.deepEqual(resultadoDespacho, { avaliados: 2, despachados: 1, pendentes: 1 });
+    const despachoAssalto = db.select().from(schema.publicPoliceDispatches)
+      .where(eq(schema.publicPoliceDispatches.sourceId, "incident-pol2-a")).get();
+    assert.equal(despachoAssalto?.status, "em_cena",
+      "equipe já no local é despachada sem iniciar viagem fictícia");
+    assert.equal(despachoAssalto?.motivoPendente, null);
+    db.update(schema.publicOrganJurisdictions).set({ status: "revogado", updatedAt: now })
+      .where(eq(schema.publicOrganJurisdictions.id, "jur-a")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", despachoAssalto!.id, "policia-a", mundoDomingo23,
+    )), false, "reserva deixa de ser válida quando a jurisdição é revogada");
+    db.update(schema.publicOrganJurisdictions).set({ status: "ativo", updatedAt: now })
+      .where(eq(schema.publicOrganJurisdictions.id, "jur-a")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", despachoAssalto!.id, "policia-a", mundoDomingo23,
+    )), true, "reserva permanece válida com jurisdição e escala ativas");
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", despachoAssalto!.id, "policia-a", DIA + 6 * HORA,
+    )), false, "reserva deixa de ser válida quando o turno termina");
+    const equipeDespachada = db.select().from(schema.publicPoliceDispatchMembers)
+      .where(eq(schema.publicPoliceDispatchMembers.dispatchId, despachoAssalto!.id)).all();
+    assert.deepEqual(equipeDespachada.map((m) => m.orgMemberId), ["orgm-plantao"]);
+    assert.deepEqual(equipeDespachada.map((m) => m.status), ["em_cena"]);
+    db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", mundoDomingo23));
+    assert.equal(db.select().from(schema.publicPoliceDispatchMembers)
+      .where(eq(schema.publicPoliceDispatchMembers.dispatchId, despachoAssalto!.id)).all().length, 1,
+    "retry não duplica integrantes do despacho concluído em cena");
+
+    // Uma ocorrência pode exigir missões distintas; cada uma possui fila e
+    // reserva própria, sem reutilizar um agente já reservado noutra missão.
+    db.update(schema.characters).set({ currentPlaceId: "place-pol2-a", updatedAt: now })
+      .where(eq(schema.characters.id, "npc-plantao-2")).run();
+    db.insert(schema.publicOrganDispatchRules).values({
+      id: "rule-pol2-patrulha", campaignId: "camp-pol2", organId: "policia-a",
+      occurrenceType: "assalto", mission: "patrulha_local",
+      requiredCargos: ["vice"], requiredVehicleKinds: [], requiredEquipmentKinds: [],
+      allowedTransportModes: ["caminhada"], priorityBase: 60, status: "ativo",
+      createdAt: now, updatedAt: now,
+    }).run();
+    const resultadoPatrulha = db.transaction((tx) => materializarDespachosPoliciaisNaTx(
+      tx, "camp-pol2", mundoDomingo23,
+    ));
+    assert.deepEqual(resultadoPatrulha, { avaliados: 2, despachados: 1, pendentes: 1 });
+    const despachoPatrulha = db.select().from(schema.publicPoliceDispatches).all()
+      .find((d) => d.sourceId === "incident-pol2-a" && d.mission === "patrulha_local");
+    assert.equal(despachoPatrulha?.status, "em_cena",
+      "missão personalizada usa a regra correspondente em vez de ser ignorada");
+    const equipePatrulha = db.select().from(schema.publicPoliceDispatchMembers)
+      .where(eq(schema.publicPoliceDispatchMembers.dispatchId, despachoPatrulha!.id)).all();
+    assert.deepEqual(equipePatrulha.map((m) => m.orgMemberId), ["orgm-plantao-2"]);
+    db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", mundoDomingo23));
+    assert.equal(db.select().from(schema.publicPoliceDispatches).all()
+      .filter((d) => d.sourceId === "incident-pol2-a" && d.mission === "patrulha_local").length, 1,
+    "retry não duplica a tarefa de missão personalizada");
+
+    // Encerrar a ocorrência deve liberar todas as missões e seus integrantes
+    // de forma idempotente, sem ação manual em cada despacho.
+    db.update(schema.incidents).set({ status: "resolvido", fimMundoMs: mundoDomingo23 + 2, updatedAt: now })
+      .where(eq(schema.incidents.id, "incident-pol2-a")).run();
+    db.update(schema.incidents).set({ status: "arquivado", fimMundoMs: mundoDomingo23 + 2, updatedAt: now })
+      .where(eq(schema.incidents.id, "incident-pol2-b")).run();
+    db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", mundoDomingo23 + 2));
+    const encerrados = db.select().from(schema.publicPoliceDispatches).all()
+      .filter((d) => d.sourceId === "incident-pol2-a");
+    assert.deepEqual(encerrados.map((d) => d.status).sort(), ["concluido", "concluido"]);
+    const membrosLiberados = db.select().from(schema.publicPoliceDispatchMembers).all()
+      .filter((m) => encerrados.some((d) => d.id === m.dispatchId));
+    assert(membrosLiberados.length > 0 && membrosLiberados.every((m) => m.status === "liberado"),
+      "conclusão da ocorrência libera as reservas de todas as missões");
+    const incidenteArquivado = db.select().from(schema.publicPoliceDispatches)
+      .where(eq(schema.publicPoliceDispatches.sourceId, "incident-pol2-b")).get();
+    assert.equal(incidenteArquivado?.status, "cancelado",
+      "arquivamento da ocorrência cancela o despacho pendente");
+
+    // Uma nova ocorrência demonstra que a equipe em cena também deixa de
+    // permanecer reservada depois que a escala recorrente termina.
+    db.insert(schema.incidents).values({
+      id: "incident-pol2-c", campaignId: "camp-pol2", placeId: "place-pol2-a",
+      characterId: null, tipo: "assalto", status: "reportado", gravidade: "grave",
+      descricao: null, procedureId: null, custos: {}, despachadoParaId: null,
+      abertoMundoMs: mundoDomingo23 + 3, fimMundoMs: null, requestId: null,
+      payloadHash: null, data: {}, createdAt: now, updatedAt: now,
+    }).run();
+    const novoDespacho = db.transaction((tx) => materializarDespachosPoliciaisNaTx(
+      tx, "camp-pol2", mundoDomingo23 + 3,
+    ));
+    assert.equal(novoDespacho.despachados, 2, "as duas missões usam a equipe em turno");
+    const despachoEmCena = db.select().from(schema.publicPoliceDispatches).all()
+      .filter((d) => d.sourceId === "incident-pol2-c");
+    assert.deepEqual(despachoEmCena.map((d) => d.status).sort(), ["em_cena", "em_cena"]);
+    db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", DIA + 6 * HORA));
+    const despachoForaDoTurno = db.select().from(schema.publicPoliceDispatches).all()
+      .filter((d) => d.sourceId === "incident-pol2-c");
+    assert.deepEqual(despachoForaDoTurno.map((d) => d.status).sort(), ["cancelado", "cancelado"],
+      "despachos em cena também são cancelados quando todos os turnos terminam");
+    const membrosForaDoTurno = db.select().from(schema.publicPoliceDispatchMembers).all()
+      .filter((m) => despachoForaDoTurno.some((d) => d.id === m.dispatchId));
+    assert(membrosForaDoTurno.length > 0 && membrosForaDoTurno.every((m) => m.status === "cancelado"),
+      "a expiração do turno libera a equipe em cena");
+
+    const agora = new Date();
+
+    db.insert(schema.companies).values({
+      id: "company-pol2", campaignId: "camp-pol2", name: "Frota da Polícia",
+      status: "ativo", createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.vehicles).values({
+      id: "vehicle-pol2", characterId: "npc-plantao", ownerType: "personagem",
+      ownerId: "npc-plantao", campaignId: "camp-pol2", name: "Viatura pessoal de teste",
+      kind: "carro", data: {}, createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.publicPoliceDispatches).values([
+      { id: "dispatch-a", campaignId: "camp-pol2", organId: "policia-a", sourceType: "incidente", sourceId: "src-a", occurrenceType: "assalto", mission: "resposta_inicial", placeId: "place-pol2-a", priority: 70, status: "despachado", motivoPendente: null, abertoMundoMs: mundoDomingo23, despachadoMundoMs: mundoDomingo23, chegadaMundoMs: null, data: { membrosObrigatorios: ["orgm-plantao", "orgm-plantao-2"], veiculosObrigatorios: ["carro"], equipamentosObrigatorios: ["radio", "kit_medico"] }, createdAt: agora, updatedAt: agora },
+      { id: "dispatch-b", campaignId: "camp-pol2", organId: "policia-a", sourceType: "incidente", sourceId: "src-b", occurrenceType: "assalto", mission: "resposta_inicial", placeId: "place-pol2-a", priority: 70, status: "despachado", motivoPendente: null, abertoMundoMs: mundoDomingo23, despachadoMundoMs: mundoDomingo23, chegadaMundoMs: null, data: {}, createdAt: agora, updatedAt: agora },
+    ]).run();
+    db.insert(schema.publicPoliceDispatchMembers).values([
+      {
+        id: "dispatch-member-a", campaignId: "camp-pol2", dispatchId: "dispatch-a", organId: "policia-a",
+        orgMemberId: "orgm-plantao", characterId: "npc-plantao", origemPlaceId: "place-pol2-a",
+        placeIds: ["place-pol2-a"], routeIds: [], status: "reservado", data: {}, createdAt: agora, updatedAt: agora,
+      },
+      {
+        id: "dispatch-member-a2", campaignId: "camp-pol2", dispatchId: "dispatch-a", organId: "policia-a",
+        orgMemberId: "orgm-plantao-2", characterId: "npc-plantao-2", origemPlaceId: "place-pol2-a",
+        placeIds: ["place-pol2-a"], routeIds: [], status: "reservado", data: {}, createdAt: agora, updatedAt: agora,
+      },
+    ]).run();
+    assert.throws(() => db.insert(schema.publicPoliceDispatchMembers).values({
+      id: "dispatch-member-b", campaignId: "camp-pol2", dispatchId: "dispatch-b", organId: "policia-a",
+      orgMemberId: "orgm-plantao", characterId: "npc-plantao", origemPlaceId: "place-pol2-a",
+      placeIds: ["place-pol2-a"], routeIds: [], status: "reservado", data: {}, createdAt: agora, updatedAt: agora,
+    }).run(), /UNIQUE constraint failed/,
+    "duas ocorrências não podem reservar o mesmo agente");
+
+    db.insert(schema.equipmentEntries).values({
+      id: "equipment-pol2", characterId: "npc-plantao", name: "Rádio operacional",
+      kind: "radio", data: {}, createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.inventoryEntries).values({
+      id: "inventory-pol2", characterId: "npc-plantao", name: "Kit médico",
+      quantity: 2, category: "kit_medico", data: {}, createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.publicOrganResources).values([
+      {
+        id: "resource-pol2", campaignId: "camp-pol2", organId: "policia-a",
+        resourceType: "veiculo", resourceId: "vehicle-pol2", assignedOrgMemberId: "orgm-plantao",
+        status: "disponivel", createdAt: agora, updatedAt: agora,
+      },
+      {
+        id: "resource-radio-pol2", campaignId: "camp-pol2", organId: "policia-a",
+        resourceType: "equipamento", resourceId: "equipment-pol2", assignedOrgMemberId: "orgm-plantao",
+        status: "disponivel", createdAt: agora, updatedAt: agora,
+      },
+      {
+        id: "resource-kit-pol2", campaignId: "camp-pol2", organId: "policia-a",
+        resourceType: "inventario", resourceId: "inventory-pol2", assignedOrgMemberId: "orgm-plantao",
+        status: "disponivel", createdAt: agora, updatedAt: agora,
+      },
+    ]).run();
+    db.insert(schema.publicPoliceDispatchResources).values([
+      {
+        id: "dispatch-resource-a", campaignId: "camp-pol2", dispatchId: "dispatch-a",
+        organResourceId: "resource-pol2", resourceType: "veiculo", resourceId: "vehicle-pol2",
+        status: "reservado", createdAt: agora, updatedAt: agora,
+      },
+      {
+        id: "dispatch-resource-radio", campaignId: "camp-pol2", dispatchId: "dispatch-a",
+        organResourceId: "resource-radio-pol2", resourceType: "equipamento", resourceId: "equipment-pol2",
+        status: "reservado", createdAt: agora, updatedAt: agora,
+      },
+      {
+        id: "dispatch-resource-kit", campaignId: "camp-pol2", dispatchId: "dispatch-a",
+        organResourceId: "resource-kit-pol2", resourceType: "inventario", resourceId: "inventory-pol2",
+        status: "reservado", createdAt: agora, updatedAt: agora,
+      },
+    ]).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), true, "viatura, equipamento e inventário obrigatórios permanecem vinculados ao agente da equipe");
+
+    db.update(schema.publicPoliceDispatchMembers).set({ status: "liberado", updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "perder um integrante da equipe invalida o snapshot mesmo quando outro integrante continua reservado");
+    db.update(schema.publicPoliceDispatchMembers).set({ status: "reservado", updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a2")).run();
+
+    db.update(schema.publicPoliceDispatches).set({ status: "concluido", updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatches.id, "dispatch-a")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "despacho concluído não mantém reserva operacional válida");
+    db.update(schema.publicPoliceDispatches).set({ status: "despachado", updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatches.id, "dispatch-a")).run();
+
+    // A linha dispatch-member não pode apontar para outro personagem
+    // enquanto o org_member e os recursos continuam ligados ao titular real.
+    db.update(schema.vehicles).set({
+      characterId: null, ownerType: "empresa", ownerId: "company-pol2", updatedAt: agora,
+    }).where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    db.update(schema.equipmentEntries).set({ characterId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.equipmentEntries.id, "equipment-pol2")).run();
+    db.update(schema.inventoryEntries).set({ characterId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
+    db.update(schema.publicPoliceDispatchMembers).set({ characterId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "characterId adulterado no despacho não pode divergir do personagem do org_member");
+    db.update(schema.publicPoliceDispatchMembers).set({ characterId: "npc-plantao", updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a")).run();
+    db.update(schema.vehicles).set({
+      characterId: "npc-plantao", ownerType: "personagem", ownerId: "npc-plantao", updatedAt: agora,
+    }).where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    db.update(schema.equipmentEntries).set({ characterId: "npc-plantao", updatedAt: agora })
+      .where(eq(schema.equipmentEntries.id, "equipment-pol2")).run();
+    db.update(schema.inventoryEntries).set({ characterId: "npc-plantao", updatedAt: agora })
+      .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
+
+    db.update(schema.orgMembers).set({ status: "afastado", updatedAt: agora })
+      .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "afastar o agente invalida a reserva da equipe em trânsito");
+    db.update(schema.orgMembers).set({ status: "ativo", updatedAt: agora })
+      .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
+
+    db.update(schema.orgMembers).set({ membershipId: "membership-policial", updatedAt: agora })
+      .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "membership divergente do personagem não mantém agente policial elegível em trânsito");
+    db.update(schema.orgMembers).set({ membershipId: null, updatedAt: agora })
+      .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
+
+    db.update(schema.publicOrgans).set({ status: "extinto", updatedAt: agora })
+      .where(eq(schema.publicOrgans.id, "policia-a")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "órgão extinto não mantém equipe policial válida em trânsito");
+    db.update(schema.publicOrgans).set({ status: "ativo", updatedAt: agora })
+      .where(eq(schema.publicOrgans.id, "policia-a")).run();
+
+    db.update(schema.characters).set({ status: "arquivado", updatedAt: agora })
+      .where(eq(schema.characters.id, "npc-plantao")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "NPC arquivado deixa de ser integrante válido da equipe");
+    db.update(schema.characters).set({ status: "aprovada", updatedAt: agora })
+      .where(eq(schema.characters.id, "npc-plantao")).run();
+
+    db.update(schema.characters).set({ isNpc: false, updatedAt: agora })
+      .where(eq(schema.characters.id, "npc-plantao")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "ficha convertida em jogador não permanece como policial NPC");
+    db.update(schema.characters).set({ isNpc: true, updatedAt: agora })
+      .where(eq(schema.characters.id, "npc-plantao")).run();
+
+    db.update(schema.characters).set({
+      data: { __morte: [{ em: agora.toISOString(), causa: "morte durante serviço", revertidaEm: null }] },
+      updatedAt: agora,
+    }).where(eq(schema.characters.id, "npc-plantao")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "NPC morto deixa de ser integrante válido da equipe em trânsito");
+    db.update(schema.characters).set({ data: {}, updatedAt: agora })
+      .where(eq(schema.characters.id, "npc-plantao")).run();
+
+    db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-membro", updatedAt: agora })
+      .where(eq(schema.publicOrganResources.id, "resource-radio-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "reassociar equipamento obrigatório a integrante fora da equipe invalida o despacho");
+    db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-plantao", updatedAt: agora })
+      .where(eq(schema.publicOrganResources.id, "resource-radio-pol2")).run();
+
+    db.update(schema.equipmentEntries).set({ characterId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.equipmentEntries.id, "equipment-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "equipamento transferido para outro personagem não satisfaz reserva antiga");
+    db.update(schema.equipmentEntries).set({ characterId: "npc-plantao", updatedAt: agora })
+      .where(eq(schema.equipmentEntries.id, "equipment-pol2")).run();
+
+    db.update(schema.inventoryEntries).set({ quantity: 0, updatedAt: agora })
+      .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "inventário sem quantidade positiva invalida recurso obrigatório");
+    db.update(schema.inventoryEntries).set({ quantity: 2, updatedAt: agora })
+      .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
+    db.update(schema.inventoryEntries).set({ characterId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "item transferido para outro personagem não satisfaz reserva antiga");
+    db.update(schema.inventoryEntries).set({ characterId: "npc-plantao", updatedAt: agora })
+      .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
+
+    // Frota empresarial: characterId é NULL e ownerId aponta para companies.
+    db.update(schema.vehicles).set({
+      characterId: null, ownerType: "empresa", ownerId: "company-pol2",
+      data: { velocidade_media_kmh: 60, fuel_level: 50 }, updatedAt: agora,
+    }).where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    assert.equal(db.transaction((tx) => veiculoPolicialElegivelNaTx(
+      tx, "camp-pol2", "vehicle-pol2", "npc-plantao", "carro",
+    )), true, "viatura de empresa ativa da mesma campanha pode ser atribuída a agente policial");
+    const frotaSemAutorizacao = db.transaction((tx) => selecionarTransporteNpcNaTx(
+      tx, "camp-pol2", "npc-plantao", "place-pol2-a", "place-pol2-b",
+      ["place-pol2-a", "place-pol2-b"], ["route-pol2"], mundoDomingo23,
+      ["veiculo_compartilhado"],
+    ));
+    assert.equal(frotaSemAutorizacao, null,
+      "frota empresarial não entra no NAV sem autorização explícita do despachador");
+    const transporteFrota = db.transaction((tx) => selecionarTransporteNpcNaTx(
+      tx, "camp-pol2", "npc-plantao", "place-pol2-a", "place-pol2-b",
+      ["place-pol2-a", "place-pol2-b"], ["route-pol2"], mundoDomingo23,
+      ["veiculo_compartilhado"], ["vehicle-pol2"],
+    ));
+    assert.equal(transporteFrota?.vehicleId, "vehicle-pol2",
+      "NAV deve receber a mesma viatura empresarial validada e reservada pelo despachador");
+    assert.equal(transporteFrota?.modo, "veiculo_compartilhado",
+      "a frota empresarial usa a modalidade compartilhada configurada na regra");
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), true, "reserva de viatura empresarial continua válida em trânsito");
+    db.update(schema.companies).set({ status: "extinto", updatedAt: agora })
+      .where(eq(schema.companies.id, "company-pol2")).run();
+    assert.equal(db.transaction((tx) => veiculoPolicialElegivelNaTx(
+      tx, "camp-pol2", "vehicle-pol2", "npc-plantao", "carro",
+    )), false, "empresa extinta não mantém viatura operacional");
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "extinção da empresa durante o despacho invalida a reserva em trânsito");
+    db.update(schema.companies).set({ status: "ativo", updatedAt: agora })
+      .where(eq(schema.companies.id, "company-pol2")).run();
+    assert.equal(db.transaction((tx) => veiculoPolicialElegivelNaTx(
+      tx, "outra-campanha", "vehicle-pol2", "npc-plantao", "carro",
+    )), false, "viatura empresarial não pode atravessar campanhas");
+    db.update(schema.vehicles).set({
+      characterId: "npc-plantao", ownerType: "personagem", ownerId: "npc-plantao", updatedAt: agora,
+    }).where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+
+    db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-membro", updatedAt: agora })
+      .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "reassociar o recurso a outro membro invalida o despacho em trânsito");
+
+    db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-plantao", updatedAt: agora })
+      .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
+    db.update(schema.vehicles).set({ characterId: "npc-membro", ownerId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "transferir a titularidade do veículo invalida a reserva do agente anterior");
+
+    db.update(schema.vehicles).set({ characterId: "npc-plantao", ownerId: "npc-plantao", updatedAt: agora })
+      .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    db.update(schema.vehicles).set({ ownerId: "npc-membro", updatedAt: agora })
+      .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "ownerId divergente do personagem titular invalida a viatura");
+    db.update(schema.vehicles).set({ ownerId: "npc-plantao", kind: null, updatedAt: agora })
+      .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "viatura sem tipo não satisfaz requisito obrigatório nem causa erro de execução");
+    db.update(schema.vehicles).set({ kind: "carro", updatedAt: agora })
+      .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
+    db.update(schema.publicOrganResources).set({ status: "indisponivel", updatedAt: agora })
+      .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "indisponibilizar a viatura invalida a reserva ativa");
+    db.update(schema.publicOrganResources).set({ status: "disponivel", updatedAt: agora })
+      .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
+    assert.throws(() => db.insert(schema.publicPoliceDispatchResources).values({
+      id: "dispatch-resource-b", campaignId: "camp-pol2", dispatchId: "dispatch-b",
+      organResourceId: "resource-pol2", resourceType: "veiculo", resourceId: "vehicle-pol2",
+      status: "reservado", createdAt: agora, updatedAt: agora,
+    }).run(), /UNIQUE constraint failed/,
+    "duas ocorrências não podem reservar a mesma viatura/ativo");
+
+    db.delete(schema.publicOrganResources).where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-a", "policia-a",
+    )), false, "remover o vínculo do órgão e apagar a reserva por CASCADE não pode validar recurso obrigatório ausente");
   } finally {
     try { fecharBanco(); } finally {
       for (const [key, value] of Object.entries({
