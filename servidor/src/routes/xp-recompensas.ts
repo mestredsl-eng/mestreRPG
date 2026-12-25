@@ -321,6 +321,13 @@ function propostaDoEncontro(data: unknown): PropostaXpPersistida | null {
   return proposta as unknown as PropostaXpPersistida;
 }
 
+function identidadesCongeladasDoEncontro(dataValue: unknown): Record<string, string> {
+  const identidades = objeto(objeto(dataValue)?.__xpPersonagens) ?? {};
+  return Object.fromEntries(Object.entries(identidades).filter(([atorId, characterId]) =>
+    atorId.trim().length > 0 && typeof characterId === "string" && characterId.trim().length > 0,
+  ));
+}
+
 function participantesDoSnapshot(value: unknown): Array<{
   atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
 }> {
@@ -768,6 +775,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
     inicio: encontro.createdAt,
     fim: encontro.updatedAt,
     rodadas: encontro.rodada,
+    identidadesCongeladas: identidadesCongeladasDoEncontro(data),
   });
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
@@ -1029,6 +1037,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       inicio: encontro.createdAt,
       fim: encontro.updatedAt,
       rodadas: encontro.rodada,
+      identidadesCongeladas: identidadesCongeladasDoEncontro(dataEncontro),
     });
     if (!metricas.completa) {
       return {
@@ -1402,7 +1411,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           participantesDoSnapshot(encontro.participantes),
           resolucoes,
           acoes,
-          { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
+          {
+            inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas,
+            identidadesCongeladas: identidadesCongeladasDoEncontro(data),
+          },
         )
       : null;
     if (!janelaValida
