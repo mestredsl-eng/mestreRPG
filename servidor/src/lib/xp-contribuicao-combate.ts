@@ -214,6 +214,15 @@ function adicionarMapa(
     rodadas: [],
     primeiraAcaoEm: null,
     ultimaAcaoEm: null,
+    contribuicaoMinima: {
+      tiposAcoes: {
+        ataques: 0, defesas: 0, movimentos: 0, testesD10: 0,
+        acoesLegitimas: 0, acoesGratuitasComImpacto: 0,
+      },
+      oportunidadesConsumidas: { acaoPrincipal: 0, reacao: 0, movimento: 0 },
+      recursosGastos: { sangue: 0, municao: 0, poderes: 0 },
+      unidades: 0,
+    },
   };
   mapa.set(characterId, nova);
   return nova;
