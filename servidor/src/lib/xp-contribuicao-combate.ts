@@ -290,15 +290,19 @@ export function resumirContribuicaoCombate(
     const atorId = texto(p.atorId);
     const tipo = p.tipo === "npc" ? "npc" : p.tipo === "jogador" ? "jogador" : null;
     if (!atorId || !tipo) continue;
-    const characterId = texto(p.characterId)
+    const characterIdExplicito = texto(p.characterId);
+    // A identidade resolvida pelo mapa histórico autoriza o alvo no roster,
+    // mas não transforma um participante legado em snapshot moderno:
+    // a validação do ator legado continua sendo refId === atorId.
+    const characterIdNoRoster = characterIdExplicito
       ?? (tipo === "npc" ? texto(p.refId) : texto(contexto?.identidadesCongeladas?.[atorId]));
-    if (characterId) personagensNoSnapshot.add(characterId);
+    if (characterIdNoRoster) personagensNoSnapshot.add(characterIdNoRoster);
     porAtor.set(atorId, {
       atorId,
       nome: texto(p.nome) ?? atorId,
       tipo,
       refId: texto(p.refId) ?? "",
-      ...(characterId ? { characterId } : {}),
+      ...(characterIdExplicito ? { characterId: characterIdExplicito } : {}),
     });
   }
 
