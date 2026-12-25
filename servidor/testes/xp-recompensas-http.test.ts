@@ -736,8 +736,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       "o cliente não pode enviar nem forjar notas dos indicadores automáticos");
 
     // Vampiro: a morte só é definitiva após a destruição do caixão pessoal.
-    // O timestamp da destruição e a epoch canônica de morte precisam ser
-    // o mesmo evento e ambos ocorrer dentro da janela do encontro.
+    // As duas ordens são válidas (HP zero antes ou depois do caixão), desde que
+    // ambos os fatos ocorram na janela do encontro e a morte não anteceda o caixão.
     const NPC_VAMPIRO_VALIDO = "npc-xp-vampiro-valido";
     const ENCONTRO_VAMPIRO_VALIDO = "enc-xp-vampiro-valido";
     const EM_DESTRUICAO_CAIXAO = "2026-12-20T10:30:00.000Z";
@@ -847,7 +847,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     db.insert(schema.combatEncounters).values({
       id: ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO,
       campaignId: CAMPANHA_ID,
-      nome: "Encontro com epoch vampírica divergente",
+      nome: "Encontro com caixão destruído antes do HP zero",
       estado: "encerrado",
       rodada: 1,
       iniciativa: [],
@@ -855,7 +855,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       atual: 0,
       participantes: [
         { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
-        { atorId: "npc:" + NPC_VAMPIRO_CAIXAO_PRIMEIRO, nome: "Vampiro divergente", tipo: "npc", refId: NPC_VAMPIRO_CAIXAO_PRIMEIRO },
+        { atorId: "npc:" + NPC_VAMPIRO_CAIXAO_PRIMEIRO, nome: "Vampiro com caixão destruído primeiro", tipo: "npc", refId: NPC_VAMPIRO_CAIXAO_PRIMEIRO },
       ],
       data: {
         resolucoes: [],
