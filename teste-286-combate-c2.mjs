@@ -202,11 +202,14 @@ try {
   );
   const payloadNormalizado = resolucaoNormalizada?.payload
     ? JSON.parse(resolucaoNormalizada.payload) : null;
-  t("A-2a resolução é append-only com sequência/requestId/hash", !!resolucaoNormalizada
+  t("A-2a resolução append-only protege payload completo e separa hash do request", !!resolucaoNormalizada
     && resolucaoNormalizada.sequence === 0
     && resolucaoNormalizada.request_id === "atk-fogo-1"
-    && resolucaoNormalizada.payload_hash === payloadNormalizado?.hash
-    && payloadNormalizado?.requestId === "atk-fogo-1",
+    && payloadNormalizado?.requestId === "atk-fogo-1"
+    && /^[a-f0-9]{64}$/.test(payloadNormalizado?.hash ?? "")
+    && resolucaoNormalizada.payload_hash === crypto.createHash("sha256")
+      .update(JSON.stringify(payloadNormalizado)).digest("hex")
+    && resolucaoNormalizada.payload_hash !== payloadNormalizado?.hash,
   JSON.stringify(resolucaoNormalizada));
   const dadosEncontroA = JSON.parse(q1("select data from combat_encounters where id=?", encA.id)?.data ?? "{}");
   t("A-2b ataque novo não regrava array crescente no JSON legado",
