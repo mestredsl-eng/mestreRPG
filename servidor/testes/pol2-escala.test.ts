@@ -117,6 +117,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     }).run();
     db.insert(schema.publicOrganShiftMembers).values([
       { id: "shift-npc", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-plantao", status: "ativo", createdAt: now, updatedAt: now },
+      { id: "shift-npc-2", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-plantao-2", status: "ativo", createdAt: now, updatedAt: now },
       { id: "shift-morto", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-morto", status: "ativo", createdAt: now, updatedAt: now },
       { id: "shift-rascunho", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-rascunho", status: "ativo", createdAt: now, updatedAt: now },
       { id: "shift-membro", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-membro", status: "ativo", createdAt: now, updatedAt: now },
@@ -153,7 +154,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     }).run();
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
       tx, "camp-pol2", "policia-a", mundoDomingo23,
-    )).map((m) => m.characterId), ["npc-membro"],
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
     "afastamento ativo prevalece sobre escala recorrente");
 
     db.update(schema.publicOrganShiftExceptions).set({ status: "cancelado", updatedAt: now })
@@ -162,7 +163,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       .where(eq(schema.memberships.id, "membership-mestre")).run();
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
       tx, "camp-pol2", "policia-a", mundoDomingo23,
-    )).map((m) => m.characterId), ["npc-plantao"],
+    )).map((m) => m.characterId), ["npc-plantao", "npc-plantao-2"],
     "NPC vinculado a membership removida não permanece elegível");
 
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
