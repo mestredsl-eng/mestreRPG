@@ -90,6 +90,21 @@ function testeSemDificuldade<T extends { target?: unknown }>(t: T): Omit<T, "tar
   return resto;
 }
 
+function testeComVinculoPublico<T extends { modifiers?: unknown }>(teste: T) {
+  const modifiers = teste.modifiers && typeof teste.modifiers === "object" && !Array.isArray(teste.modifiers)
+    ? teste.modifiers as Record<string, unknown> : {};
+  const xpMeta = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object" && !Array.isArray(modifiers.__xpCombate)
+    ? modifiers.__xpCombate as Record<string, unknown> : {};
+  const { __xpCombate: _metadadoInterno, ...modifiersPublicos } = modifiers;
+  return {
+    ...teste,
+    modifiers: modifiersPublicos as T["modifiers"],
+    encontroId: typeof xpMeta.encontroId === "string" ? xpMeta.encontroId : null,
+    curaAplicada: typeof xpMeta.curaAplicada === "number" ? xpMeta.curaAplicada : null,
+    curaAlvoCharacterId: typeof xpMeta.alvoCharacterId === "string" ? xpMeta.alvoCharacterId : null,
+  };
+}
+
 // ---------- CRUD de sessões (mestre gerencia) ----------
 
 /** GET /api/campaigns/:campaignId/sessoes — sem parâmetros preserva o contrato legado. */
@@ -301,8 +316,11 @@ sessoesRouter.get("/:sessionId/testes", requirePapel("mestre", "jogador", "espec
   const visiveis = lista.filter((t) =>
     ehMestre || t.visibility === "publica" || (t.visibility === "privada" && meusChars.has(t.characterId))
   );
+  // O vínculo ao encontro permite ao Mestre concluir efeitos reais
+  // (ex.: HP recuperado) sem expor metadados internos dos outros testes.
+  const comEncontro = visiveis.map(testeComVinculoPublico);
   // `target` é dificuldade interna: sai da serialização para não-mestres
-  res.json({ testes: ehMestre ? visiveis : visiveis.map(testeSemDificuldade) });
+  res.json({ testes: ehMestre ? comEncontro : comEncontro.map(testeSemDificuldade) });
 });
 
 /** GET /api/campaigns/:campaignId/sessoes/:sessionId/historico — histórico consolidado (Etapa 8) */
@@ -540,6 +558,8 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     : [];
   const atoresPorId = new Map(atores.map((ator) => [ator.id, ator]));
 
+  const testesHistoricoPublicos = testesVisiveis.map(testeComVinculoPublico);
+
   const paginacao = pediuPaginacao ? {
     limite,
     colecoesCarregadas,
@@ -575,7 +595,7 @@ sessoesRouter.get("/:sessionId/historico", requirePapel("mestre", "jogador", "es
     duracaoMs: inicio && fim ? fim - inicio : null,
     participantes: autores,
     eventos: eventos.map((m) => ({ id: m.id, kind: m.kind, content: m.content, createdAt: m.createdAt, autor: m.authorId ? autoresPorId.get(m.authorId) ?? null : null })),
-    testes: ehMestre ? testesVisiveis : testesVisiveis.map(testeSemDificuldade),
+    testes: ehMestre ? testesHistoricoPublicos : testesHistoricoPublicos.map(testeSemDificuldade),
     rolagens: rolagensVisiveis.map((r) => ({ ...r, autor: autoresPorId.get(r.userId) ?? null })),
     alteracoes: alteracoes.map((a) => ({
       id: a.id, action: a.action, createdAt: a.createdAt,

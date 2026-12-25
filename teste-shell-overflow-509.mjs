@@ -120,36 +120,60 @@ async function itemEnquadrado(page, item) {
   }, await item.elementHandle());
 }
 
+async function aguardarControleDireita(page) {
+  // A medição da nav é publicada por ResizeObserver/React. Em breakpoints
+  // estreitos, a primeira leitura pode manter disabled=true por um frame,
+  // mesmo havendo espaço geométrico para rolar.
+  await page.waitForFunction(() => {
+    const nav = document.querySelector("nav.topo-nav");
+    const direita = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+    if (!nav || !(direita instanceof HTMLButtonElement)) return false;
+    const maximo = nav.scrollWidth - nav.clientWidth;
+    return nav.scrollLeft >= maximo - 1 || !direita.disabled;
+  }, null, { timeout: 5000 });
+}
+
 async function rolarAteItem(page, item) {
   const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
   for (let i = 0; i < 24 && !(await itemEnquadrado(page, item)); i++) {
-    if (!(await seguir.isVisible().catch(() => false)) || await seguir.isDisabled()) break;
-    const bounds = await seguir.boundingBox();
-    if (!bounds) break;
+    if (!(await seguir.isVisible().catch(() => false))) break;
+    await aguardarControleDireita(page);
+    if (await itemEnquadrado(page, item) || await seguir.isDisabled()) break;
     const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
-    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    await seguir.click();
     await page.waitForFunction((left) => {
       const nav = document.querySelector("nav.topo-nav");
-      const next = nav?.querySelector(".topo-nav-scroll-proximo");
-      return !next || (next instanceof HTMLButtonElement && next.disabled) ||
-        (nav?.scrollLeft ?? 0) > left;
+      const next = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+      return !!nav && (
+        (nav.scrollLeft ?? 0) > left + 1 ||
+        (next instanceof HTMLButtonElement && next.disabled)
+      );
     }, anterior);
   }
 }
 
 async function rolarAteFim(page) {
   const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
+  const nav = page.locator("nav.topo-nav");
   for (let i = 0; i < 24 && await seguir.isVisible().catch(() => false); i++) {
-    if (await seguir.isDisabled()) break;
-    const bounds = await seguir.boundingBox();
-    if (!bounds) break;
-    const anterior = await page.locator("nav.topo-nav").evaluate((nav) => nav.scrollLeft);
-    await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+    const chegouAoFim = await nav.evaluate((el) =>
+      el.scrollLeft >= el.scrollWidth - el.clientWidth - 1,
+    );
+    // O scrollLeft muda antes de o React propagar disabled para a seta.
+    // Consultar o limite geométrico evita tentar clicar nesse intervalo.
+    if (chegouAoFim) break;
+    await aguardarControleDireita(page);
+    if (await nav.evaluate((el) => el.scrollLeft >= el.scrollWidth - el.clientWidth - 1)
+      || await seguir.isDisabled()) break;
+    const anterior = await nav.evaluate((el) => el.scrollLeft);
+    await seguir.click();
     await page.waitForFunction((left) => {
-      const nav = document.querySelector("nav.topo-nav");
-      const next = document.querySelector(".topo-nav-shell .topo-nav-scroll-control[aria-label='Rolar navegação para a direita']");
-      return (nav?.scrollLeft ?? 0) > left ||
-        (next instanceof HTMLButtonElement && next.disabled);
+      const elemento = document.querySelector("nav.topo-nav");
+      const next = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+      return !!elemento && (
+        (elemento.scrollLeft ?? 0) > left + 1 ||
+        (next instanceof HTMLButtonElement && next.disabled)
+      );
     }, anterior);
   }
 }
@@ -187,6 +211,16 @@ try {
         await rolarAteItem(page, ultimo);
         if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
           await rolarAteFim(page);
+          // A posição geométrica muda no clique; o estado disabled das setas
+          // é reconciliado pelo listener scroll/React no ciclo seguinte.
+          await page.waitForFunction(() => {
+            const nav = document.querySelector("nav.topo-nav");
+            const esquerda = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a esquerda']");
+            const direita = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+            if (!nav || !(esquerda instanceof HTMLButtonElement) || !(direita instanceof HTMLButtonElement)) return false;
+            const maximo = nav.scrollWidth - nav.clientWidth;
+            return nav.scrollLeft >= maximo - 1 && !esquerda.disabled && direita.disabled;
+          }, null, { timeout: 5000 });
           const diagnostico = await page.evaluate((el) => {
             const nav = document.querySelector("nav.topo-nav");
             const nr = nav?.getBoundingClientRect();
@@ -232,9 +266,30 @@ try {
           check(`${prefixo}: teclado retorna a navegacao`, true);
         }
         await rolarAteItem(page, ultima);
+        const diagnosticoUltimaAba = await page.evaluate((el) => {
+          const nav = document.querySelector("nav.topo-nav");
+          const grupo = el?.parentElement;
+          const nr = nav?.getBoundingClientRect();
+          const ir = el?.getBoundingClientRect();
+          return {
+            scrollLeft: nav?.scrollLeft,
+            scrollWidth: nav?.scrollWidth,
+            clientWidth: nav?.clientWidth,
+            maxScroll: nav ? nav.scrollWidth - nav.clientWidth : null,
+            nav: nr && { left: nr.left, right: nr.right },
+            grupo: grupo && {
+              width: grupo.getBoundingClientRect().width,
+              scrollWidth: grupo.scrollWidth,
+              clientWidth: grupo.clientWidth,
+              flex: getComputedStyle(grupo).flex,
+              flexWrap: getComputedStyle(grupo).flexWrap,
+            },
+            ultimaAba: ir && { left: ir.left, right: ir.right, width: ir.width },
+          };
+        }, await ultima.elementHandle());
         check(`${prefixo}: ultima aba alcançável e enquadrada`,
           await itemEnquadrado(page, ultima),
-          JSON.stringify({ count: await abas.count(), controls: medicao.controls }));
+          JSON.stringify({ count: await abas.count(), controls: medicao.controls, ...diagnosticoUltimaAba }));
         const ultimaId = await ultima.getAttribute("id");
         await abas.first().focus();
         await abas.first().press("End");

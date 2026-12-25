@@ -90,6 +90,19 @@ export function lerHp(dados: Record<string, unknown>): EstadoHp | null {
   return { atual, historico: Array.isArray(bruto.historico) ? bruto.historico : [] };
 }
 
+/**
+ * HP que o próximo aplicarHp usará como ponto de partida. Quando __hp
+ * ainda não foi materializado, o valor corrente é o HP inicial virtual
+ * (máximo calculado pela mesma regra usada ao aplicar dano).
+ */
+export function hpAtualEfetivo(
+  cfg: ConfigRegras["hp"],
+  estrutura: EstruturaFicha,
+  dados: Record<string, unknown>,
+): number | null {
+  return lerHp(dados)?.atual ?? hpMaximo(cfg, estrutura, dados);
+}
+
 /** Monta o objeto de HP para a ficha: máximo calculado, atual limitado ao
  *  máximo e histórico (inclui "HP inicial" virtual quando ainda não há
  *  registro persistido). */

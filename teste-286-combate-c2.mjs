@@ -196,10 +196,41 @@ try {
     alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1",
   } });
   t("A-2 ataque fogo -> 201", r.status === 201, `${r.status} ${JSON.stringify(r.json).slice(0, 250)}`);
+  const resolucaoNormalizada = q1(
+    "select sequence, request_id, payload_hash, payload from combat_encounter_resolutions where encounter_id=? and request_id=?",
+    encA.id, "atk-fogo-1",
+  );
+  const payloadNormalizado = resolucaoNormalizada?.payload
+    ? JSON.parse(resolucaoNormalizada.payload) : null;
+  t("A-2a resolução append-only protege payload completo e separa hash do request", !!resolucaoNormalizada
+    && resolucaoNormalizada.sequence === 0
+    && resolucaoNormalizada.request_id === "atk-fogo-1"
+    && payloadNormalizado?.requestId === "atk-fogo-1"
+    && /^[a-f0-9]{64}$/.test(payloadNormalizado?.hash ?? "")
+    && resolucaoNormalizada.payload_hash === crypto.createHash("sha256")
+      .update(JSON.stringify(payloadNormalizado)).digest("hex")
+    && resolucaoNormalizada.payload_hash !== payloadNormalizado?.hash,
+  JSON.stringify(resolucaoNormalizada));
+  const dadosEncontroA = JSON.parse(q1("select data from combat_encounters where id=?", encA.id)?.data ?? "{}");
+  t("A-2b ataque novo não regrava array crescente no JSON legado",
+    !Array.isArray(dadosEncontroA.resolucoes) || dadosEncontroA.resolucoes.length === 0);
+  const listaEncontrosA = await R("GET", "/encontros", { cookie: M });
+  const encontroListadoA = listaEncontrosA.json?.encontros?.find((item) => item.id === encA.id);
+  const historicoListadoA = encontroListadoA?.data?.resolucoes;
+  t("A-2c listagem do Mestre hidrata resoluções normalizadas",
+    listaEncontrosA.status === 200
+    && Array.isArray(historicoListadoA)
+    && historicoListadoA.some((item) => item.requestId === "atk-fogo-1"),
+    JSON.stringify(historicoListadoA?.map((item) => item.requestId)));
   t("A-6 ação consumida -> 2º ataque 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo } } })).status === 409);
   t("A-7 requestId replay -> 200 replay", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "arma_fogo", equipmentId: armaFogo }, requestId: "atk-fogo-1" } })).json?.replay === true);
+  const quantidadeReplay = q1(
+    "select count(*) as total from combat_encounter_resolutions where encounter_id=? and request_id=?",
+    encA.id, "atk-fogo-1",
+  )?.total;
+  t("A-7a replay não duplica a linha de resolução", quantidadeReplay === 1, `linhas=${quantidadeReplay}`);
   t("A-8 requestId divergente -> 409", (await R("POST", `/encontros/${encA.id}/ataque`, { cookie: M, body: {
     alvoAtorId: `npc:${alvoTiro}`, arma: { tipo: "desarmado" }, requestId: "atk-fogo-1" } })).status === 409);
 

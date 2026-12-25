@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
-import { eq, inArray, getTableColumns } from "drizzle-orm";
+import { asc, eq, inArray, getTableColumns } from "drizzle-orm";
 import { getDb, CAMINHOS } from "../db/index.js";
 import {
   assinarLedgerXp, assinarPacoteV2, obterChaveAssinatura, impressaoDigitalFicha,
@@ -15,7 +15,7 @@ import {
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
   payrollObligations, payrollSettlements,
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
-  combatEncounters, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
+  combatEncounters, combatEncounterResolutions, combatEncounterActions, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
 } from "../db/schema.js";
 
@@ -59,6 +59,8 @@ export interface EstadoCampanha {
   // Combate C1: opcional como deathOccurrences — pacotes antigos não
   // carregam o campo; restore trata ausência como lista vazia.
   combatEncounters?: (typeof combatEncounters.$inferSelect)[];
+  combatEncounterResolutions?: (typeof combatEncounterResolutions.$inferSelect)[];
+  combatEncounterActions?: (typeof combatEncounterActions.$inferSelect)[];
   // SOC-1: facções ocultas — preservadas na exportação/restauração com
   // ACL e escopo de campanha; replay não duplica estado.
   factions: (typeof factions.$inferSelect)[];
@@ -96,6 +98,29 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
   const ruleSetIds = (await db.select({ id: ruleSets.id }).from(ruleSets).where(eq(ruleSets.campaignId, campaignId))).map((r) => r.id);
   const noteIds = (await db.select({ id: notes.id }).from(notes).where(eq(notes.campaignId, campaignId))).map((r) => r.id);
   const fileIds = (await db.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId))).map((r) => r.id);
+  const encontrosCombate = await db.select().from(combatEncounters)
+    .where(eq(combatEncounters.campaignId, campaignId));
+  const idsEncontrosCombate = encontrosCombate.map((encontro) => encontro.id);
+  const resolucoesCombateExportadas: (typeof combatEncounterResolutions.$inferSelect)[] = [];
+  for (let inicio = 0; inicio < idsEncontrosCombate.length; inicio += 900) {
+    const lote = idsEncontrosCombate.slice(inicio, inicio + 900);
+    resolucoesCombateExportadas.push(...await db.select().from(combatEncounterResolutions)
+      .where(inArray(combatEncounterResolutions.encounterId, lote))
+      .orderBy(asc(combatEncounterResolutions.encounterId), asc(combatEncounterResolutions.sequence)));
+  }
+  resolucoesCombateExportadas.sort((a, b) =>
+    a.encounterId.localeCompare(b.encounterId) || a.sequence - b.sequence,
+  );
+  const acoesCombateExportadas: (typeof combatEncounterActions.$inferSelect)[] = [];
+  for (let inicio = 0; inicio < idsEncontrosCombate.length; inicio += 900) {
+    const lote = idsEncontrosCombate.slice(inicio, inicio + 900);
+    acoesCombateExportadas.push(...await db.select().from(combatEncounterActions)
+      .where(inArray(combatEncounterActions.encounterId, lote))
+      .orderBy(asc(combatEncounterActions.encounterId), asc(combatEncounterActions.sequence)));
+  }
+  acoesCombateExportadas.sort((a, b) =>
+    a.encounterId.localeCompare(b.encounterId) || a.sequence - b.sequence,
+  );
 
   const { id: _id, createdAt: _c, updatedAt: _u, ownerId: _o, ...restoCampanha } = campanha ?? {};
 
@@ -157,7 +182,9 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     noteAttachments: noteIds.length && fileIds.length
       ? await db.select().from(noteAttachments).where(inArray(noteAttachments.noteId, noteIds))
       : [],
-    combatEncounters: await db.select().from(combatEncounters).where(eq(combatEncounters.campaignId, campaignId)),
+    combatEncounters: encontrosCombate,
+    combatEncounterResolutions: resolucoesCombateExportadas,
+    combatEncounterActions: acoesCombateExportadas,
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),

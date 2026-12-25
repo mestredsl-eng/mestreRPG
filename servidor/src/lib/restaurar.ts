@@ -20,7 +20,7 @@ import {
   placeTypes, bookings, territoryUtilities, rideRequests, emergencyCalls, legalCases, transitRoutes, freightJobs,
   laws, gazetteIssues, gazetteEntries, companyLicenses, bankLoans,
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
-  combatEncounters, deathOccurrences, worldRoutes, mapMarkers,
+  combatEncounters, combatEncounterResolutions, combatEncounterActions, deathOccurrences, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
   experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
@@ -34,6 +34,7 @@ import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
 import { obterChaveAssinatura } from "./assinatura-xp.js";
+import { marcarEncontrosImportadosSemEvidenciaXpVerificavel } from "./xp-recompensas-evidencia.js";
 import { comBypassTrilha } from "./trilha.js";
 import { reconciliarDescobridoresAusentes, reconciliarIdsMarcadoresEmConflito } from "./map-markers.js";
 import {
@@ -1969,7 +1970,21 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, noteAttachments, dados.noteAttachments);
   // Combate C1 (#286): encontros — sem arestas físicas (participantes/
   // iniciativa são snapshots JSON); campaignId já validado na coerência.
-  inserir(tx, combatEncounters, dados.combatEncounters ?? []);
+  // Pacote externo não prova a autoria dos eventos/hash de contribuição XP.
+  // Preservamos o histórico para consulta, mas bloqueamos novas recompensas
+  // automáticas a partir de evidência que o destino não consegue verificar.
+  // Restauração interna permanece íntegra e não recebe o marcador.
+  const encontrosImportados = marcarEncontrosImportadosSemEvidenciaXpVerificavel(
+    dados.combatEncounters ?? [],
+    origem,
+  );
+  inserir(tx, combatEncounters, encontrosImportados);
+  // Resoluções normalizadas são restauradas depois dos encontros (FK pai);
+  // pacotes antigos continuam válidos por meio do JSON legado.
+  inserir(tx, combatEncounterResolutions, dados.combatEncounterResolutions);
+  // Decisões D10 normalizadas seguem o encontro pai; pacotes antigos que não
+  // declaram a tabela continuam válidos com os eventos legados em data.acoes.
+  inserir(tx, combatEncounterActions, dados.combatEncounterActions);
   return rel;
 }
 
