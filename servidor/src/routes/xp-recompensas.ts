@@ -44,11 +44,15 @@ function payloadResolucaoConsistente(linha: {
   payload: unknown;
 }): unknown {
   const payload = objeto(linha.payload);
+  const hashPayloadCompleto = payload
+    ? createHash("sha256").update(JSON.stringify(payload)).digest("hex")
+    : null;
   if (!payload
     || typeof linha.requestId !== "string" || !linha.requestId
     || typeof linha.payloadHash !== "string" || !linha.payloadHash
     || payload.requestId !== linha.requestId
-    || payload.hash !== linha.payloadHash) {
+    || typeof payload.hash !== "string"
+    || hashPayloadCompleto !== linha.payloadHash) {
     // A posição é mantida como null: o sumarizador conta a entrada inválida
     // e bloqueia XP em vez de descartar silenciosamente evidência inconsistente.
     return null;
