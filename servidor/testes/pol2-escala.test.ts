@@ -79,16 +79,19 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
     const now = new Date("2026-12-19T12:00:00.000Z");
     const mundoDomingo23 = 23 * HORA;
-    db.insert(schema.users).values({
-      id: "u-mestre", username: "mestre", passwordHash: "x", createdAt: now, updatedAt: now,
-    }).run();
+    db.insert(schema.users).values([
+      { id: "u-mestre", username: "mestre", passwordHash: "x", createdAt: now, updatedAt: now },
+      { id: "u-policial", username: "policial", passwordHash: "x", createdAt: now, updatedAt: now },
+    ]).run();
     db.insert(schema.campaigns).values({
       id: "camp-pol2", name: "Cidade", ownerId: "u-mestre", createdAt: now, updatedAt: now,
     }).run();
-    db.insert(schema.memberships).values({
-      id: "membership-mestre", campaignId: "camp-pol2", userId: "u-mestre",
-      role: "mestre", status: "ativo", createdAt: now, updatedAt: now,
-    }).run();
+    db.insert(schema.memberships).values([
+      { id: "membership-mestre", campaignId: "camp-pol2", userId: "u-mestre",
+        role: "mestre", status: "ativo", createdAt: now, updatedAt: now },
+      { id: "membership-policial", campaignId: "camp-pol2", userId: "u-policial",
+        role: "jogador", status: "ativo", createdAt: now, updatedAt: now },
+    ]).run();
     db.insert(schema.territories).values([
       { id: "territorio-a", campaignId: "camp-pol2", nome: "Distrito A", slug: "distrito-a", createdAt: now, updatedAt: now },
       { id: "territorio-b", campaignId: "camp-pol2", nome: "Distrito B", slug: "distrito-b", createdAt: now, updatedAt: now },
@@ -99,6 +102,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     }).run();
     db.insert(schema.characters).values([
       { id: "npc-plantao", campaignId: "camp-pol2", membershipId: "membership-mestre", name: "Oficial em escala", data: {}, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now },
+      { id: "npc-plantao-2", campaignId: "camp-pol2", membershipId: "membership-policial", name: "Segundo oficial em escala", data: {}, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now },
       { id: "npc-morto", campaignId: "camp-pol2", membershipId: "membership-mestre", name: "Oficial morto", data: { __morte: [{ em: "2026-12-19T12:00:00.000Z" }] }, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now },
       { id: "npc-rascunho", campaignId: "camp-pol2", membershipId: "membership-mestre", name: "Oficial rascunho", data: {}, overrides: {}, status: "rascunho", isNpc: true, createdAt: now, updatedAt: now },
       { id: "npc-membro", campaignId: "camp-pol2", membershipId: "membership-mestre", name: "Oficial vinculado", data: {}, overrides: {}, status: "aprovada", isNpc: true, createdAt: now, updatedAt: now },
@@ -106,6 +110,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     ]).run();
     db.insert(schema.orgMembers).values([
       { id: "orgm-plantao", campaignId: "camp-pol2", organId: "policia-a", characterId: "npc-plantao", membershipId: null, cargo: "patrulheiro", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
+      { id: "orgm-plantao-2", campaignId: "camp-pol2", organId: "policia-a", characterId: "npc-plantao-2", membershipId: "membership-policial", cargo: "vice", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
       { id: "orgm-morto", campaignId: "camp-pol2", organId: "policia-a", characterId: "npc-morto", membershipId: null, cargo: "guarda", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
       { id: "orgm-rascunho", campaignId: "camp-pol2", organId: "policia-a", characterId: "npc-rascunho", membershipId: null, cargo: "cadete", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
       { id: "orgm-membro", campaignId: "camp-pol2", organId: "policia-a", characterId: "npc-membro", membershipId: "membership-mestre", cargo: "investigador", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
