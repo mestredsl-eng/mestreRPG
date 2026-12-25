@@ -23,6 +23,7 @@ import {
 import { DIA_MUNDO_MS, mandatoVigenteSql, mundoAgoraNaTx } from "../lib/relogio-mundo.js";
 import { mestreAtivoNaTx } from "../lib/faccoes.js";
 import { validarRegraDespachoPolicial } from "../lib/pol2-escala.js";
+import { morteVigente } from "../lib/morte.js";
 
 const db = getDb();
 export const orgaosRouter = Router({ mergeParams: true });
@@ -931,6 +932,7 @@ function validarMembrosEscalaNaTx(
     characterMembershipId: characters.membershipId,
     characterStatus: characters.status,
     isNpc: characters.isNpc,
+    characterData: characters.data,
     membershipStatus: memberships.status,
     membershipCampaignId: memberships.campaignId,
   }).from(orgMembers)
@@ -947,7 +949,9 @@ function validarMembrosEscalaNaTx(
   if (rows.length !== memberIds.length || rows.some((row) =>
     row.status !== "ativo"
       || (row.characterStatus !== "aprovada" && row.characterStatus !== "reaberta")
-      || (row.membershipId === null && !row.isNpc)
+      || row.isNpc !== true
+      || morteVigente(row.characterData && typeof row.characterData === "object" && !Array.isArray(row.characterData)
+        ? row.characterData as Record<string, unknown> : {}) !== null
       || (row.membershipId !== null && (
         row.membershipId !== row.characterMembershipId
         || row.membershipStatus !== "ativo"
