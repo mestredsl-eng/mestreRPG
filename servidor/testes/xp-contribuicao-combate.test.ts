@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
+import { resumirContribuicaoCombate, temContribuicaoMinimaXp } from "../src/lib/xp-contribuicao-combate.js";
 import { atorIdJogador } from "../src/lib/combate-identidade.js";
 import { hpAtualEfetivo } from "../src/lib/vida.js";
 import { calcularIndicadoresAutomaticosXp } from "../src/lib/xp-recompensas.js";
@@ -519,6 +519,37 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(defensor?.danoRecebido, 6);
     assert.equal(defensor?.danoAbsorvido, 4,
       "a proteção absorvida é contribuição defensiva do alvo");
+    assert.equal(defensor?.contribuicaoMinima.unidades, 0,
+      "absorção passiva não prova oportunidade consumida");
+    assert.equal(temContribuicaoMinimaXp(defensor!), false,
+      "absorção isolada não recebe o piso mínimo de XP");
+    const indicadoresPassivos = calcularIndicadoresAutomaticosXp(defensor!);
+    assert.equal(indicadoresPassivos.quantidade, 0);
+    assert.equal(indicadoresPassivos.impactoTatico, 4,
+      "a absorção continua contribuindo para impacto quando o personagem se tornar elegível por outra ação");
+  });
+
+  it("mantém absorção como impacto quando o defensor também consumiu reação", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: { etapa: "defesa", passou: false }, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 4, final: 6 },
+        },
+        danoHp: { antes: 30, depois: 24, morte: false },
+      }),
+    ]);
+    const defensor = resumo.participantes.find((p) => p.characterId === "boss-1");
+    assert.equal(defensor?.defesasTentadas, 1);
+    assert.equal(defensor?.contribuicaoMinima.oportunidadesConsumidas.reacao, 1);
+    assert.equal(defensor?.contribuicaoMinima.unidades, 1);
+    assert.equal(temContribuicaoMinimaXp(defensor!), true);
+    const indicadores = calcularIndicadoresAutomaticosXp(defensor!);
+    assert.equal(indicadores.quantidade, 1);
+    assert.equal(indicadores.impactoTatico, 4);
   });
 
   it("limita absorção ao dano bruto quando a proteção excede o golpe", () => {
