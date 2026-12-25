@@ -433,8 +433,9 @@ function instanteDentroDoEncontro(
 /**
  * Morte anterior ao encontro não prova derrota do desafio naquele combate.
  * Para NPC comum, exige a resolução letal do próprio encontro (alvo +
- * danoHp.morte). Para Vampiro, exige que a destruição do caixão e a epoch
- * canônica de morte ocorram dentro da janela do encontro e no mesmo instante.
+ * danoHp.morte). Para Vampiro, exige destruição explícita do caixão e morte
+ * canônica dentro da janela; os dois fatos podem ocorrer em qualquer ordem,
+ * mas a epoch de morte nunca pode anteceder a destruição do caixão.
  */
 function desafioDefinitivamenteDerrotado(
   dataValue: unknown,
