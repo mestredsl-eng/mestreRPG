@@ -49,8 +49,9 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   const [erro, setErro] = useState<string | null>(null);
   const [carregando, setCarregando] = useState(true);
   const [carregandoMais, setCarregandoMais] = useState(false);
-  const [atualizacao, setAtualizacao] = useState(0);
   const geracao = useRef(0);
+  const paginasCarregadasRef = useRef(0);
+  const carregandoMaisRef = useRef(false);
 
   const [buscaLugarReposicao, setBuscaLugarReposicao] = useState("");
   const [lugaresReposicao, setLugaresReposicao] = useState<LugarCampanha[]>([]);
@@ -69,8 +70,12 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     buscaConsulta = buscaAplicadaRef.current,
   ) => {
     const minhaGeracao = geracao.current;
-    if (acumular) setCarregandoMais(true);
-    else {
+    if (acumular) {
+      carregandoMaisRef.current = true;
+      setCarregandoMais(true);
+    } else {
+      carregandoMaisRef.current = false;
+      paginasCarregadasRef.current = 0;
       // Uma nova geração invalida qualquer "carregar mais" anterior.
       // Limpar também o estado incremental evita botão permanentemente desabilitado
       // quando a resposta antiga é descartada pelo token de geração.
@@ -83,6 +88,9 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
         cursor, limite: 100, busca: buscaConsulta || undefined,
       });
       if (minhaGeracao !== geracao.current) return;
+      paginasCarregadasRef.current = acumular
+        ? paginasCarregadasRef.current + 1
+        : 1;
       setNpcs((anteriores) => {
         if (!acumular) return resposta.npcs;
         const ids = new Set(anteriores.map((npc) => npc.id));
@@ -92,6 +100,59 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     } catch (e) {
       if (minhaGeracao === geracao.current) {
         setErro(e instanceof Error ? e.message : "Não foi possível carregar a população NPC.");
+      }
+    } finally {
+      if (minhaGeracao === geracao.current) {
+        carregandoMaisRef.current = false;
+        setCarregando(false);
+        setCarregandoMais(false);
+      }
+    }
+  }, [campaignId]);
+
+  // Revalida exatamente as páginas já abertas. Atualizações em tempo real
+  // não podem descartar o cursor nem fazer o Mestre voltar silenciosamente à página 1.
+  const atualizarPreservandoPaginacao = useCallback(async () => {
+    const paginasAlvo = Math.max(
+      1,
+      paginasCarregadasRef.current + (carregandoMaisRef.current ? 1 : 0),
+    );
+    const buscaConsulta = buscaAplicadaRef.current;
+    const minhaGeracao = ++geracao.current;
+    carregandoMaisRef.current = false;
+    setCarregando(true);
+    setCarregandoMais(false);
+    setErro(null);
+
+    const atualizados: NpcPopulacaoMapaMestre[] = [];
+    let cursor: string | undefined;
+    let ultimaResposta: PaginaPopulacaoMapaMestre | null = null;
+    let paginasLidas = 0;
+    try {
+      for (let indice = 0; indice < paginasAlvo; indice += 1) {
+        const resposta = await api.mapaPopulacaoMestre(campaignId, {
+          cursor, limite: 100, busca: buscaConsulta || undefined,
+        });
+        if (minhaGeracao !== geracao.current) return;
+
+        atualizados.push(...resposta.npcs);
+        ultimaResposta = resposta;
+        paginasLidas += 1;
+        cursor = resposta.proximoCursor ?? undefined;
+        if (!resposta.temMais || !cursor) break;
+      }
+
+      if (minhaGeracao !== geracao.current || !ultimaResposta) return;
+      setNpcs(atualizados);
+      setPagina(ultimaResposta);
+      paginasCarregadasRef.current = paginasLidas;
+      setNpcSelecionado((selecionado) =>
+        selecionado && atualizados.some((npc) => npc.id === selecionado)
+          ? selecionado : null,
+      );
+    } catch (e) {
+      if (minhaGeracao === geracao.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível atualizar a população NPC.");
       }
     } finally {
       if (minhaGeracao === geracao.current) {
@@ -108,6 +169,9 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   useEffect(() => {
     if (campanhaAtualRef.current === campaignId) return;
     campanhaAtualRef.current = campaignId;
+    geracao.current += 1;
+    paginasCarregadasRef.current = 0;
+    carregandoMaisRef.current = false;
     buscaAplicadaRef.current = "";
     setBusca("");
     setNpcs([]);
@@ -117,13 +181,19 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     setNomesMapas(new Map());
   }, [campaignId]);
 
-  useSincronizacaoCampanha(["campanha:restaurada", "mundo:avancado"], (evento, payload) => {
+  useSincronizacaoCampanha([
+    "campanha:restaurada", "mundo:avancado", "mapa:atualizado", "personagens:atualizados",
+  ], (evento, payload) => {
     if (evento === "campanha:restaurada") {
       if (!payload || typeof payload !== "object"
         || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
+      paginasCarregadasRef.current = 0;
+      geracao.current += 1;
+      void carregar();
+      return;
     }
-    geracao.current += 1;
-    void carregar();
+    // "reconexao" também passa por aqui: a leitura HTTP continua autoritativa.
+    void atualizarPreservandoPaginacao();
   });
 
   useEffect(() => {
@@ -144,7 +214,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
     geracao.current += 1;
     void carregar();
     return () => { geracao.current += 1; };
-  }, [carregar, atualizacao]);
+  }, [carregar]);
 
   // O editor de reposicionamento consulta lugares ativos no servidor;
   // nunca tenta materializar os 30 mil pontos em memória no navegador.
@@ -224,8 +294,8 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
       const resultado = await api.reposicionarPersonagem(campaignId, npcDetalhe.id, lugarDestinoReposicao);
       const destino = lugaresReposicao.find((lugar) => lugar.id === resultado.personagem.currentPlaceId);
       setSucessoReposicao(`NPC reposicionado para ${destino?.nome ?? "o lugar selecionado"}.`);
-      geracao.current += 1;
-      setAtualizacao((valor) => valor + 1);
+      // A rota emite mapa:atualizado quando a localização realmente muda;
+      // o listener único abaixo atualiza a lista e mantém as páginas abertas.
     } catch (e) {
       setErroReposicao(e instanceof Error ? e.message : "Não foi possível reposicionar o NPC.");
     } finally {
@@ -299,8 +369,7 @@ export default function MapaPopulacaoMestre({ campaignId }: Props) {
   }), [npcsFiltrados, mapaId]);
 
   const atualizar = () => {
-    geracao.current += 1;
-    setAtualizacao((valor) => valor + 1);
+    void atualizarPreservandoPaginacao();
   };
 
   return (
