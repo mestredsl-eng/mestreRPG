@@ -206,6 +206,28 @@ export interface EncontroRecompensaXp {
   propostaStatus: "pendente" | "rejeitada" | "aprovada" | null;
   evidenciaVerificavel: boolean;
 }
+export interface EvidenciaContribuicaoMinimaXp {
+  tiposAcoes: {
+    ataques: number;
+    defesas: number;
+    movimentos: number;
+    testesD10: number;
+    acoesLegitimas: number;
+    acoesGratuitasComImpacto: number;
+  };
+  oportunidadesConsumidas: {
+    acaoPrincipal: number;
+    reacao: number;
+    movimento: number;
+  };
+  recursosGastos: {
+    sangue: number;
+    municao: number;
+    poderes: number;
+  };
+  unidades: number;
+}
+
 export interface MetricasObservadasXp {
   ataquesRegistrados: number;
   ataquesBemSucedidos: number;
@@ -228,14 +250,7 @@ export interface MetricasObservadasXp {
   sangueGasto: number;
   municaoConsumida: number;
   municoesPorTipo: Record<string, number>;
-  evidenciaContribuicaoMinima: {
-    acaoPrincipal: number;
-    reacao: number;
-    movimento: number;
-    sangueConsumido: number;
-    municaoConsumida: number;
-    poderesUsados: number;
-  };
+  evidenciaContribuicaoMinima: EvidenciaContribuicaoMinimaXp;
   rodadas: number[];
   movimentos: number;
   curaAplicada: number;
@@ -342,6 +357,14 @@ export interface EvidenciaEncontroXp {
     membershipId: string; characterId: string; nome: string; primeiraParticipacaoEm: string | null;
     indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
     metricasObservadas: MetricasObservadasXp;
+  }[];
+  participantesSemContribuicaoMinima: {
+    membershipId: string;
+    characterId: string;
+    nome: string;
+    motivo: string;
+    indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
+    evidenciaContribuicaoMinima: EvidenciaContribuicaoMinimaXp;
   }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];
