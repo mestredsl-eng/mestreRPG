@@ -205,6 +205,28 @@ try {
   t("não reativa equipe de personagem com membership removida", reativarJogador.status === 403 &&
     reativarJogador.json?.erro === "membership_inativa", JSON.stringify(reativarJogador.json));
 
+  const afastarBombeiro = await R("PATCH", "/resgate/bases/" + baseA + "/equipe/" + equipeId, {
+    cookie: cookieMestre, body: { status: "afastado" },
+  });
+  t("vínculo de bombeiro pode ser afastado para revalidação", afastarBombeiro.status === 200,
+    JSON.stringify(afastarBombeiro.json));
+
+  exec("update employments set character_id=? where id=?", jogadorVoluntarioId, employmentId);
+  const reativarEmpregoDeOutraPessoa = await R("PATCH", "/resgate/bases/" + baseA + "/equipe/" + equipeId, {
+    cookie: cookieMestre, body: { status: "ativo" },
+  });
+  t("não reativa bombeiro quando o emprego foi transferido para outro personagem",
+    reativarEmpregoDeOutraPessoa.status === 409 &&
+    reativarEmpregoDeOutraPessoa.json?.erro === "vinculo_empregaticio_incompativel",
+    JSON.stringify(reativarEmpregoDeOutraPessoa.json));
+
+  exec("update employments set character_id=? where id=?", bombeiroNpc, employmentId);
+  const reativarEmpregoCorreto = await R("PATCH", "/resgate/bases/" + baseA + "/equipe/" + equipeId, {
+    cookie: cookieMestre, body: { status: "ativo" },
+  });
+  t("reativa bombeiro quando o emprego continua associado ao personagem correto",
+    reativarEmpregoCorreto.status === 200, JSON.stringify(reativarEmpregoCorreto.json));
+
   let lista = await R("GET", "/resgate/bases/" + baseA + "/equipe", { cookie: cookieMestre });
   t("Mestre consulta quadro de equipe", lista.status === 200 && lista.json?.equipe?.length === 1 &&
     lista.json.equipe[0]?.personagem?.isNpc === true, JSON.stringify(lista.json).slice(0, 240));
