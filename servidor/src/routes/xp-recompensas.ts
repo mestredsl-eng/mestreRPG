@@ -449,10 +449,14 @@ function desafioDefinitivamenteDerrotado(
 
   if (Object.prototype.hasOwnProperty.call(data, "__vampiro")) {
     const estado = lerEstadoVampiro(data);
-    return !!estado
-      && !!estado.caixaoDestruidoEm
-      && estado.caixaoDestruidoEm === morte.em
-      && instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro);
+    if (!estado?.caixaoDestruidoEm
+      || !instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro)) return false;
+
+    // O ciclo canônico permite as duas ordens:
+    // - HP chega a zero primeiro: a morte é registrada quando o caixão é destruído;
+    // - caixão é destruído primeiro: a morte é registrada quando o HP chega a zero.
+    // Nos dois casos, a epoch definitiva não pode anteceder a destruição do caixão.
+    return new Date(estado.caixaoDestruidoEm).getTime() <= new Date(morte.em).getTime();
   }
 
   const resolucoes = resolucoesOverride === undefined
