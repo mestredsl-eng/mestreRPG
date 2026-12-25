@@ -46,6 +46,7 @@ try {
   const npcVisivel = crypto.randomUUID();
   const npcSecreto = crypto.randomUUID();
   const npcSemLocal = "z-npc-sem-local";
+  const npcSyncPopulacao = "!npc-sync-populacao";
   const npcPrivadoNaCena = crypto.randomUUID();
   const npcVisibilidadeNumerica = crypto.randomUUID();
   const npcVisibilidadeNumericaExtra = crypto.randomUUID();
@@ -207,6 +208,13 @@ try {
     inserirNpc.run(
       npcSemLocal, c.campId, c.membMestre, null, "NPC Sem Local para Reposição",
       JSON.stringify({ __simulacao: { acao: "ocioso", motivo: "Aguardando local", mundoMs: agora } }),
+      "{}", "aprovada", 1, null, agora, agora,
+    );
+    // ID ordenado antes dos fillers para testar atualização Socket.IO no conjunto
+    // visível enquanto mais de uma página já foi carregada.
+    inserirNpc.run(
+      npcSyncPopulacao, c.campId, c.membMestre, null, "NPC Sincronização Externa",
+      JSON.stringify({ __simulacao: { acao: "ocioso", motivo: "Teste Socket.IO", mundoMs: agora } }),
       "{}", "aprovada", 1, null, agora, agora,
     );
     // Valores truthy não são autorização: a aplicação exige boolean true literal.
@@ -1167,6 +1175,39 @@ try {
   null, { timeout: 10000 });
   t("paginação continua funcional depois de descartar a página obsoleta",
     await painelPopulacao.locator(".mapa-populacao-npc-btn").count() > 100);
+
+  const npcSocketPopulacao = painelPopulacao.getByRole("button", {
+    name: "NPC Sincronização Externa", exact: true,
+  });
+  await npcSocketPopulacao.waitFor({ state: "visible", timeout: 10000 });
+  await npcSocketPopulacao.click();
+  const detalheSocketPopulacao = painelPopulacao.locator(
+    '.mapa-populacao-detalhe[aria-label="Detalhes de NPC Sincronização Externa"]',
+  );
+  await detalheSocketPopulacao.waitFor({ state: "visible", timeout: 5000 });
+  const reposicaoExternaPopulacao = await fetch(
+    `${BASE}/api/campaigns/${c.campId}/personagens/${npcSyncPopulacao}/reposicionar`,
+    {
+      method: "POST",
+      headers: { cookie: c.cookieMestre, "content-type": "application/json" },
+      body: JSON.stringify({ placeId: lugarA }),
+    },
+  );
+  t("reposicionamento externo do NPC confirma a atualização de origem",
+    reposicaoExternaPopulacao.status === 200);
+  await pageMestre.waitForFunction(() => {
+    const detalhe = document.querySelector(
+      '.mapa-populacao-detalhe[aria-label="Detalhes de NPC Sincronização Externa"]',
+    );
+    return !!detalhe && detalhe.textContent?.includes("Praça da Cena");
+  }, null, { timeout: 10000 });
+  t("mapa:atualizado sincroniza a localização no painel sem descartar páginas carregadas",
+    (await detalheSocketPopulacao.innerText()).includes("Praça da Cena")
+      && await painelPopulacao.locator(".mapa-populacao-npc-btn").count() > 100
+      && await painelPopulacao.getByRole("button", {
+        name: "Carregar mais NPCs", exact: true,
+      }).isEnabled());
+
   await pageMestre.unroute(rotaPopulacao);
 
   await buscaGlobalMestre.fill("NPC Visível da Cena");
