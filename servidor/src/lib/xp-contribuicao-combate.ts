@@ -13,6 +13,32 @@ export interface ParticipanteEncontro {
   characterId?: string;
 }
 
+export interface EvidenciaContribuicaoMinimaXp {
+  /** Tipos de ação efetivamente registrados no encontro. */
+  tiposAcoes: {
+    ataques: number;
+    defesas: number;
+    movimentos: number;
+    testesD10: number;
+    acoesLegitimas: number;
+    acoesGratuitasComImpacto: number;
+  };
+  /** Oportunidades consumidas transacionalmente pelas rotas canônicas. */
+  oportunidadesConsumidas: {
+    acaoPrincipal: number;
+    reacao: number;
+    movimento: number;
+  };
+  /** Custos efetivamente debitados; não são presumidos a partir da ação. */
+  recursosGastos: {
+    sangue: number;
+    municao: number;
+    poderes: number;
+  };
+  /** Uma unidade por oportunidade consumida ou ação gratuita com impacto real. */
+  unidades: number;
+}
+
 export interface MetricaContribuicao {
   characterId: string;
   nome: string;
@@ -60,6 +86,8 @@ export interface MetricaContribuicao {
   rodadas: number[];
   primeiraAcaoEm: string | null;
   ultimaAcaoEm: string | null;
+  /** Evidência estruturada que fundamenta o piso mínimo de contribuição. */
+  contribuicaoMinima: EvidenciaContribuicaoMinimaXp;
 }
 
 export interface MetricaContribuicaoRodada {
@@ -886,11 +914,44 @@ export function resumirContribuicaoCombate(
     acoesDuplicadas,
     acoesInvalidas,
     metricasPorRodada,
-    participantes: [...metricas.values()].map(m => ({
-      ...m,
-      atorIds: [...m.atorIds].sort(),
-      tipos: [...m.tipos].sort(),
-      rodadas: [...m.rodadas].sort((a,b) => a-b),
-    })).sort((a,b) => a.characterId.localeCompare(b.characterId)),
+    participantes: [...metricas.values()].map(m => {
+      const tiposAcoes = {
+        ataques: m.ataquesRegistrados,
+        defesas: m.defesasTentadas,
+        movimentos: m.movimentos,
+        testesD10: m.testesAcao,
+        acoesLegitimas: m.acoesLegitimas,
+        acoesGratuitasComImpacto: m.acoesLivres,
+      };
+      // Ataque, D10 e ação legítima consomem a ação principal; defesa consome
+      // reação; movimento consome sua oportunidade própria. Ação gratuita só
+      // entra quando o Mestre confirmou impacto tático real no evento.
+      const oportunidadesConsumidas = {
+        acaoPrincipal: tiposAcoes.ataques + tiposAcoes.testesD10 + tiposAcoes.acoesLegitimas,
+        reacao: tiposAcoes.defesas,
+        movimento: tiposAcoes.movimentos,
+      };
+      const recursosGastos = {
+        sangue: m.sangueGasto,
+        municao: m.municaoConsumida,
+        poderes: m.poderesUsados,
+      };
+      const unidades = oportunidadesConsumidas.acaoPrincipal
+        + oportunidadesConsumidas.reacao
+        + oportunidadesConsumidas.movimento
+        + tiposAcoes.acoesGratuitasComImpacto;
+      return {
+        ...m,
+        atorIds: [...m.atorIds].sort(),
+        tipos: [...m.tipos].sort(),
+        rodadas: [...m.rodadas].sort((a,b) => a-b),
+        contribuicaoMinima: {
+          tiposAcoes,
+          oportunidadesConsumidas,
+          recursosGastos,
+          unidades,
+        },
+      };
+    }).sort((a,b) => a.characterId.localeCompare(b.characterId)),
   };
 }
