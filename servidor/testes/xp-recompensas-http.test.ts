@@ -3,6 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
 import { atorIdJogador } from "../src/lib/combate-identidade.js";
 import {
@@ -396,7 +397,7 @@ before(async () => {
     encounterId: ENCONTRO_ID,
     sequence: 0,
     requestId: resolucao.requestId,
-    payloadHash: resolucao.hash,
+    payloadHash: createHash("sha256").update(JSON.stringify(resolucao)).digest("hex"),
     payload: resolucao,
     createdAt: new Date("2026-12-20T10:30:00.000Z"),
   }).run();
@@ -477,7 +478,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(novas.length, 1);
     assert.equal(novas[0].sequence, 0);
     assert.equal(novas[0].requestId, resolucao.requestId);
-    assert.equal(novas[0].payloadHash, resolucao.hash);
+    assert.equal(novas[0].payloadHash, createHash("sha256").update(JSON.stringify(resolucao)).digest("hex"));
     assert.deepEqual(novas[0].payload, resolucao);
     assert.throws(() => db.insert(schema.combatEncounterResolutions).values({
       encounterId: ENCONTRO_ID,
@@ -1422,9 +1423,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       .where(eq(schema.combatEncounterResolutions.encounterId, ENCONTRO_ID)).get();
     assert.ok(resolucaoNormalizada, "resolução deveria estar na tabela append-only");
     const payloadResolucaoOriginal = resolucaoNormalizada.payload;
+    const payloadOriginalObjeto = payloadResolucaoOriginal as Record<string, unknown>;
+    const resultadoOriginalObjeto = payloadOriginalObjeto.resultado as Record<string, unknown>;
+    const danoOriginalObjeto = resultadoOriginalObjeto.dano as Record<string, unknown>;
     const payloadResolucaoAlterado = {
-      ...(payloadResolucaoOriginal as Record<string, unknown>),
-      hash: "hash-atk-xp-http-adulterado",
+      ...payloadOriginalObjeto,
+      // Mantém o hash da requisição intacto e altera apenas o resultado
+      // calculado pelo servidor: o payloadHash deve detectar essa adulteração.
+      resultado: {
+        ...resultadoOriginalObjeto,
+        dano: { ...danoOriginalObjeto, final: Number(danoOriginalObjeto.final) + 1 },
+      },
     };
     db.update(schema.combatEncounterResolutions).set({
       payload: payloadResolucaoAlterado,
@@ -1908,7 +1917,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         encounterId: id,
         sequence: 0,
         requestId: payload.requestId,
-        payloadHash: payload.hash,
+        payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest("hex"),
         payload,
         createdAt: agora,
       }],
@@ -1941,7 +1950,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.ok(restaurado, "resolução filha deve ser restaurada");
     assert.equal(restaurado.sequence, 0);
     assert.equal(restaurado.requestId, payload.requestId);
-    assert.equal(restaurado.payloadHash, payload.hash);
+    assert.equal(restaurado.payloadHash, createHash("sha256").update(JSON.stringify(payload)).digest("hex"));
     assert.deepEqual(restaurado.payload, payload);
     assert.equal(restaurado.createdAt.getTime(), agora.getTime());
 
