@@ -432,8 +432,9 @@ resgateRouter.patch("/bases/:baseId/equipe/:equipeId", requirePapel("mestre"), (
             eq(employments.id, atual.employmentId),
             eq(employments.campaignId, campaignId),
           )).get();
-          if (!emprego || emprego.status !== "ativo" || emprego.companyId !== base.companyId) {
-            falhar(409, "vinculo_empregaticio_inativo");
+          if (!emprego || emprego.status !== "ativo" ||
+              emprego.characterId !== atual.characterId || emprego.companyId !== base.companyId) {
+            falhar(409, "vinculo_empregaticio_incompativel");
           }
         }
       }
