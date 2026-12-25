@@ -254,6 +254,13 @@ function instanteNaJanelaDoEncontro(
     && atual <= fim;
 }
 
+/** Piso XP só é elegível por oportunidade consumida ou ação gratuita com impacto confirmado. */
+export function temContribuicaoMinimaXp(
+  metrica: Pick<MetricaContribuicao, "contribuicaoMinima">,
+): boolean {
+  return metrica.contribuicaoMinima.unidades > 0;
+}
+
 export function resumirContribuicaoCombate(
   participantesEntrada: unknown,
   resolucoesEntrada: unknown,
