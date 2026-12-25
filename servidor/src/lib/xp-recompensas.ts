@@ -52,6 +52,9 @@ export function calcularIndicadoresAutomaticosXp(metrica: {
   danoAplicado: number;
   danoAbsorvido: number;
   curaAplicada: number;
+  sangueGasto?: number;
+  municaoConsumida?: number;
+  poderesUsados?: number;
   /** Eventos de avanço de objetivo confirmados pelo Mestre. */
   objetivosAvancados?: number;
   /** Eventos de conclusão de objetivo confirmados pelo Mestre. */
