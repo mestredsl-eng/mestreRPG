@@ -1270,6 +1270,21 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.danoAbsorvido, 0);
   });
 
+  it("usa o mapa de identidade congelado para validar alvos em encontros legados", () => {
+    const resumo = resumirContribuicaoCombate(
+      participantes,
+      [],
+      [acaoTesteComAlvos({ alvosEfeitoConfirmado: ["boss-1", "char-j1"] })],
+      {
+        ...contextoEncontroXp,
+        identidadesCongeladas: { "membership-j1": "char-j1" },
+      },
+    );
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.alvosControleConfirmados, 2);
+  });
+
   it("não aceita alvo de efeito fora do snapshot, em falha, categoria incompatível ou lista duplicada", () => {
     const atorJogador = atorIdJogador("membership-j1", "char-j1");
     const participantesComFichas = [
