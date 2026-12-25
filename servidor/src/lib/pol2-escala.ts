@@ -132,6 +132,7 @@ export function membrosPoliciaisDePlantaoNaTx(
     data: characters.data,
     currentPlaceId: characters.currentPlaceId,
     membershipId: orgMembers.membershipId,
+    characterMembershipId: characters.membershipId,
   }).from(publicOrganShiftMembers)
     .innerJoin(publicOrganShifts, and(
       eq(publicOrganShiftMembers.shiftId, publicOrganShifts.id),
@@ -162,6 +163,7 @@ export function membrosPoliciaisDePlantaoNaTx(
       eq(orgMembers.organId, organId),
       eq(orgMembers.status, "ativo"),
       or(isNull(orgMembers.membershipId), and(
+        eq(orgMembers.membershipId, characters.membershipId),
         eq(memberships.campaignId, campaignId),
         eq(memberships.status, "ativo"),
       )),

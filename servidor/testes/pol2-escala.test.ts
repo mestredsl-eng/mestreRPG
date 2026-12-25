@@ -131,8 +131,19 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       await import("../src/lib/pol2-escala.js");
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
       tx, "camp-pol2", "policia-a", mundoDomingo23,
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao", "npc-plantao-2"],
+    "NPCs vivos, aprovados, com filiação atual e explicitamente escalados ficam de plantão");
+
+    // Uma associação antiga pode continuar ativa depois de o personagem ser
+    // transferido para outra membership. O despacho precisa comparar os dois IDs.
+    db.update(schema.orgMembers).set({ membershipId: "membership-mestre", updatedAt: now })
+      .where(eq(schema.orgMembers.id, "orgm-plantao-2")).run();
+    assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
+      tx, "camp-pol2", "policia-a", mundoDomingo23,
     )).map((m) => m.characterId), ["npc-membro", "npc-plantao"],
-    "só NPC vivo, aprovado, com filiação atual e explicitamente escalado fica de plantão");
+    "um vínculo ainda ativo mas diferente da membership atual não mantém o NPC elegível");
+    db.update(schema.orgMembers).set({ membershipId: "membership-policial", updatedAt: now })
+      .where(eq(schema.orgMembers.id, "orgm-plantao-2")).run();
 
     db.insert(schema.publicOrganShiftExceptions).values({
       id: "afastamento-plantao", campaignId: "camp-pol2", organId: "policia-a",
