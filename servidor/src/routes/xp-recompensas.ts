@@ -698,22 +698,6 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
   const itens = encontros.map((encontro) => {
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const resolucoes = resolucoesPorEncontro.get(encontro.id);
-    const participantesSemContribuicaoMinima = resumo.participantes.flatMap((metrica) => {
-    if (!metrica.tipos.includes("jogador") || temContribuicaoMinimaXp(metrica)) return [];
-    const vinculo = snapshot.find((p) =>
-      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
-        && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
-    );
-    if (!vinculo) return [];
-    return [{
-      membershipId: vinculo.refId,
-      characterId: metrica.characterId,
-      nome: metrica.nome,
-      motivo: "sem_oportunidade_consumida_ou_acao_gratuita_com_impacto",
-      indicadoresAutomaticos: calcularIndicadoresAutomaticosXp(metrica),
-      evidenciaContribuicaoMinima: metrica.contribuicaoMinima,
-    }];
-  });
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
       const npc = npcPorId.get(p.refId);
       if (!npc) return [];
@@ -830,6 +814,22 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       momentosCriticosConfirmados: item.metrica.momentosCriticosConfirmados,
     },
   }));
+  const participantesSemContribuicaoMinima = resumo.participantes.flatMap((metrica) => {
+    if (!metrica.tipos.includes("jogador") || temContribuicaoMinimaXp(metrica)) return [];
+    const vinculo = snapshot.find((p) =>
+      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
+        && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
+    );
+    if (!vinculo) return [];
+    return [{
+      membershipId: vinculo.refId,
+      characterId: metrica.characterId,
+      nome: metrica.nome,
+      motivo: "sem_oportunidade_consumida_ou_acao_gratuita_com_impacto",
+      indicadoresAutomaticos: calcularIndicadoresAutomaticosXp(metrica),
+      evidenciaContribuicaoMinima: metrica.contribuicaoMinima,
+    }];
+  });
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
     const npc = db.select().from(characters).where(and(
       eq(characters.id, p.refId),
