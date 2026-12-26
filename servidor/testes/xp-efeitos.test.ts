@@ -27,6 +27,8 @@ const baseEvento = (overrides: Partial<EventoEfeitoXp> = {}): EventoEfeitoXp => 
   duracaoRodadas: 2,
   politicaAcumulo: "renovar",
   maxStacks: 1,
+  ruleSetId: "ruleset-combate-efeitos",
+  ruleSetFingerprint: "c".repeat(64),
   sourceActorId: "jogador:m1:char1",
   sourceCharacterId: "char1",
   targetActorId: "npc:char2",
