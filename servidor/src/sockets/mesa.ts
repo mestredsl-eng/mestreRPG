@@ -2140,7 +2140,7 @@ function socket_handlers(
               teste: alvo.tRow, characterName: alvo.cRow.name, papel: papelTx,
               donoUserId: alvo.donoUserId, rollId: rollIdParte,
               resultados: res.resultados, total: res.total, countFinal: alvo.countFinal,
-              vitalidade: alvo.vitalidade, d10: res.d10,
+              vitalidade: alvo.vitalidade, modificadorEfeitosDados: alvo.modificadorEfeitosDados, d10: res.d10,
               disputaTesteId: disputa ? (alvo.principal ? disputa.tOpp.id : tTx.id) : null,
               requestIdPersistido: reqIdParte,
               dadosComSangue, sangue: sangueInfo,
