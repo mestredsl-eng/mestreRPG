@@ -23,7 +23,6 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
   process.env.MESTRE_BACKUPS = join(dir, "backups");
   process.env.MESTRE_STATE_DIR = join(dir, "state");
-  process.env.MESTRE_SQL_TRACE = "1";
   const { getDb, fecharBanco } = await import("../src/db/index.js");
   try {
     // Imports que alcançam titularidade.ts/getDb só ocorrem após MESTRE_BANCO
@@ -414,13 +413,13 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       },
     ]).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), true, "viatura, equipamento e inventário obrigatórios permanecem vinculados ao agente da equipe");
 
     db.update(schema.publicPoliceDispatchMembers).set({ status: "liberado", updatedAt: agora })
       .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "perder um integrante da equipe invalida o snapshot mesmo quando outro integrante continua reservado");
     db.update(schema.publicPoliceDispatchMembers).set({ status: "reservado", updatedAt: agora })
       .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a2")).run();
@@ -428,7 +427,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.publicPoliceDispatches).set({ status: "concluido", updatedAt: agora })
       .where(eq(schema.publicPoliceDispatches.id, "dispatch-a")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "despacho concluído não mantém reserva operacional válida");
     db.update(schema.publicPoliceDispatches).set({ status: "despachado", updatedAt: agora })
       .where(eq(schema.publicPoliceDispatches.id, "dispatch-a")).run();
@@ -445,7 +444,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.publicPoliceDispatchMembers).set({ characterId: "npc-membro", updatedAt: agora })
       .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "characterId adulterado no despacho não pode divergir do personagem do org_member");
     db.update(schema.publicPoliceDispatchMembers).set({ characterId: "npc-plantao", updatedAt: agora })
       .where(eq(schema.publicPoliceDispatchMembers.id, "dispatch-member-a")).run();
@@ -460,7 +459,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.orgMembers).set({ status: "afastado", updatedAt: agora })
       .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "afastar o agente invalida a reserva da equipe em trânsito");
     db.update(schema.orgMembers).set({ status: "ativo", updatedAt: agora })
       .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
@@ -468,7 +467,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.orgMembers).set({ membershipId: "membership-policial", updatedAt: agora })
       .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "membership divergente do personagem não mantém agente policial elegível em trânsito");
     db.update(schema.orgMembers).set({ membershipId: null, updatedAt: agora })
       .where(eq(schema.orgMembers.id, "orgm-plantao")).run();
@@ -476,7 +475,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.publicOrgans).set({ status: "extinto", updatedAt: agora })
       .where(eq(schema.publicOrgans.id, "policia-a")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "órgão extinto não mantém equipe policial válida em trânsito");
     db.update(schema.publicOrgans).set({ status: "ativo", updatedAt: agora })
       .where(eq(schema.publicOrgans.id, "policia-a")).run();
@@ -484,7 +483,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.characters).set({ status: "arquivado", updatedAt: agora })
       .where(eq(schema.characters.id, "npc-plantao")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "NPC arquivado deixa de ser integrante válido da equipe");
     db.update(schema.characters).set({ status: "aprovada", updatedAt: agora })
       .where(eq(schema.characters.id, "npc-plantao")).run();
@@ -492,7 +491,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.characters).set({ isNpc: false, updatedAt: agora })
       .where(eq(schema.characters.id, "npc-plantao")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "ficha convertida em jogador não permanece como policial NPC");
     db.update(schema.characters).set({ isNpc: true, updatedAt: agora })
       .where(eq(schema.characters.id, "npc-plantao")).run();
@@ -502,7 +501,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       updatedAt: agora,
     }).where(eq(schema.characters.id, "npc-plantao")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "NPC morto deixa de ser integrante válido da equipe em trânsito");
     db.update(schema.characters).set({ data: {}, updatedAt: agora })
       .where(eq(schema.characters.id, "npc-plantao")).run();
@@ -510,7 +509,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-membro", updatedAt: agora })
       .where(eq(schema.publicOrganResources.id, "resource-radio-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "reassociar equipamento obrigatório a integrante fora da equipe invalida o despacho");
     db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-plantao", updatedAt: agora })
       .where(eq(schema.publicOrganResources.id, "resource-radio-pol2")).run();
@@ -518,7 +517,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.equipmentEntries).set({ characterId: "npc-membro", updatedAt: agora })
       .where(eq(schema.equipmentEntries.id, "equipment-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "equipamento transferido para outro personagem não satisfaz reserva antiga");
     db.update(schema.equipmentEntries).set({ characterId: "npc-plantao", updatedAt: agora })
       .where(eq(schema.equipmentEntries.id, "equipment-pol2")).run();
@@ -526,14 +525,14 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.inventoryEntries).set({ quantity: 0, updatedAt: agora })
       .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "inventário sem quantidade positiva invalida recurso obrigatório");
     db.update(schema.inventoryEntries).set({ quantity: 2, updatedAt: agora })
       .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
     db.update(schema.inventoryEntries).set({ characterId: "npc-membro", updatedAt: agora })
       .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "item transferido para outro personagem não satisfaz reserva antiga");
     db.update(schema.inventoryEntries).set({ characterId: "npc-plantao", updatedAt: agora })
       .where(eq(schema.inventoryEntries.id, "inventory-pol2")).run();
@@ -563,7 +562,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     assert.equal(transporteFrota?.modo, "veiculo_compartilhado",
       "a frota empresarial usa a modalidade compartilhada configurada na regra");
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), true, "reserva de viatura empresarial continua válida em trânsito");
     db.update(schema.companies).set({ status: "extinto", updatedAt: agora })
       .where(eq(schema.companies.id, "company-pol2")).run();
@@ -571,7 +570,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       tx, "camp-pol2", "vehicle-pol2", "npc-plantao", "carro",
     )), false, "empresa extinta não mantém viatura operacional");
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "extinção da empresa durante o despacho invalida a reserva em trânsito");
     db.update(schema.companies).set({ status: "ativo", updatedAt: agora })
       .where(eq(schema.companies.id, "company-pol2")).run();
@@ -585,7 +584,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-membro", updatedAt: agora })
       .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "reassociar o recurso a outro membro invalida o despacho em trânsito");
 
     db.update(schema.publicOrganResources).set({ assignedOrgMemberId: "orgm-plantao", updatedAt: agora })
@@ -593,7 +592,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.vehicles).set({ characterId: "npc-membro", ownerId: "npc-membro", updatedAt: agora })
       .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "transferir a titularidade do veículo invalida a reserva do agente anterior");
 
     db.update(schema.vehicles).set({ characterId: "npc-plantao", ownerId: "npc-plantao", updatedAt: agora })
@@ -601,19 +600,19 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.update(schema.vehicles).set({ ownerId: "npc-membro", updatedAt: agora })
       .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "ownerId divergente do personagem titular invalida a viatura");
     db.update(schema.vehicles).set({ ownerId: "npc-plantao", kind: null, updatedAt: agora })
       .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "viatura sem tipo não satisfaz requisito obrigatório nem causa erro de execução");
     db.update(schema.vehicles).set({ kind: "carro", updatedAt: agora })
       .where(eq(schema.vehicles.id, "vehicle-pol2")).run();
     db.update(schema.publicOrganResources).set({ status: "indisponivel", updatedAt: agora })
       .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "indisponibilizar a viatura invalida a reserva ativa");
     db.update(schema.publicOrganResources).set({ status: "disponivel", updatedAt: agora })
       .where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
@@ -626,7 +625,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
 
     db.delete(schema.publicOrganResources).where(eq(schema.publicOrganResources.id, "resource-pol2")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
-      tx, "camp-pol2", "dispatch-a", "policia-a",
+      tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "remover o vínculo do órgão e apagar a reserva por CASCADE não pode validar recurso obrigatório ausente");
   } finally {
     try { fecharBanco(); } finally {
