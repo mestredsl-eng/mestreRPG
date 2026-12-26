@@ -1499,14 +1499,22 @@ combateRouter.get("/:encontroId/efeitos", requirePapel("mestre"), async (req, re
     if (!encontro) return erro(res, 404, "encontro_inexistente");
     const regras = carregarRegrasSincrono(db, campaignId);
     const catalogo = catalogarEfeitosXp([...(regras?.elementos.values() ?? [])]);
+    const fingerprintAtual = regras
+      ? createHash("sha256").update(impressaoDigitalRegras(regras)).digest("hex") : "";
     const eventos = eventosEfeitoNaTx(db, encontro.id);
     const estado = projetarEfeitosXp(eventos, encontro.rodada);
     if (estado.invalidos.length) return erro(res, 409, "historico_efeitos_invalido");
+    const ativos = estado.ativos.map((efeito) => ({
+      ...efeito,
+      rulesetCompativel: !!regras
+        && efeito.ruleSetId === regras.ruleSetId
+        && efeito.ruleSetFingerprint === fingerprintAtual,
+    }));
     res.json({
       encontroId: encontro.id,
       rodada: encontro.rodada,
       catalogo,
-      ativos: estado.ativos,
+      ativos,
     });
   } catch (e) {
     const status = (e as { status?: number }).status;
