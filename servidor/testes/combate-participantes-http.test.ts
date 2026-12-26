@@ -446,7 +446,7 @@ describe("combate — várias fichas de uma membership", () => {
       const regrasAcao = carregarRegrasSincrono(db, CAMPANHA_ID);
       assert.ok(regrasAcao?.ruleSetId, "a ação D10 deve congelar o ruleset ativo");
       const ruleSetId = regrasAcao.ruleSetId!;
-      const ruleSetFingerprint = impressaoDigitalRegras(regrasAcao!);
+      const ruleSetFingerprint = createHash("sha256").update(impressaoDigitalRegras(regrasAcao!)).digest("hex");
       const hashOriginalAcao = createHash("sha256").update(JSON.stringify({
         encontroId, testId: opcoes.id, atorId: atorOrigem, characterId: CHAR_A,
         rodada: 1, categoria: opcoes.categoria, acao, poderKey: opcoes.poderKey,
