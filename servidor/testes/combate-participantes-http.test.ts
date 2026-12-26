@@ -521,6 +521,16 @@ describe("combate — várias fichas de uma membership", () => {
       "o snapshot da rodada atual é atualizado na mesma transação da aplicação");
     assert.ok((snapshotsDeEfeito[0]?.ultimaSequencia ?? -1) >= 1);
 
+    const rerrolarIniciativaComEfeitos = await requisicao(
+      "POST", base + "/" + encontroId + "/iniciativa",
+      { requestId: "iniciativa-efeitos-block-0001", dados: 1 },
+    );
+    assert.equal(rerrolarIniciativaComEfeitos.status, 409,
+      await rerrolarIniciativaComEfeitos.clone().text(),
+      "a re-rolagem não pode redefinir rodada depois do início do ledger de efeitos");
+    assert.equal(db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get()?.rodada, 1);
+
     const replay = await requisicao("POST", pathEfeitos, aplicar);
     assert.equal(replay.status, 200, await replay.clone().text());
     assert.equal((await replay.json() as { replay: boolean }).replay, true);
