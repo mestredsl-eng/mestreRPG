@@ -1404,7 +1404,7 @@ function socket_handlers(
         && typeof regrasNatureza.ruleSetId === "string" && regrasNatureza.ruleSetId
         ? {
             ruleSetId: regrasNatureza.ruleSetId,
-            ruleSetFingerprint: impressaoDigitalRegras(regrasNatureza),
+            ruleSetFingerprint: createHash("sha256").update(impressaoDigitalRegras(regrasNatureza)).digest("hex"),
           }
         : null;
       if (poderKeyTeste && !regrasD10Congeladas) {
@@ -1872,7 +1872,7 @@ function socket_handlers(
                 || linkedRuleSetFingerprint !== actionRuleSetFingerprint
                 || !regrasAtuaisD10
                 || regrasAtuaisD10.ruleSetId !== actionRuleSetId
-                || impressaoDigitalRegras(regrasAtuaisD10) !== actionRuleSetFingerprint) {
+                || createHash("sha256").update(impressaoDigitalRegras(regrasAtuaisD10)).digest("hex") !== actionRuleSetFingerprint) {
                 throw new Error("ruleset_d10_alterado_apos_pedido");
               }
             }
