@@ -1915,7 +1915,7 @@ function socket_handlers(
             if (estado.invalidos.length) throw new Error("ledger_efeitos_d10_invalido");
             const regrasAtuaisEfeitos = carregarRegrasSincrono(tx, tRow.campaignId);
             const fingerprintRegrasAtuais = regrasAtuaisEfeitos
-              ? impressaoDigitalRegras(regrasAtuaisEfeitos) : "";
+              ? createHash("sha256").update(impressaoDigitalRegras(regrasAtuaisEfeitos)).digest("hex") : "";
             if (estado.ativos.some((efeito) => efeito.modificadorD10 !== undefined
               && (!regrasAtuaisEfeitos
                 || efeito.ruleSetId !== regrasAtuaisEfeitos.ruleSetId
