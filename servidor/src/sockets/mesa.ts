@@ -1870,7 +1870,8 @@ function socket_handlers(
               if (!actionRuleSetId || !actionRuleSetFingerprint
                 || linkedRuleSetId !== actionRuleSetId
                 || linkedRuleSetFingerprint !== actionRuleSetFingerprint
-                || regrasAtuaisD10?.ruleSetId !== actionRuleSetId
+                || !regrasAtuaisD10
+                || regrasAtuaisD10.ruleSetId !== actionRuleSetId
                 || impressaoDigitalRegras(regrasAtuaisD10) !== actionRuleSetFingerprint) {
                 throw new Error("ruleset_d10_alterado_apos_pedido");
               }
@@ -1912,6 +1913,15 @@ function socket_handlers(
             }
             const estado = projetarEfeitosXp(eventos, encontro.rodada);
             if (estado.invalidos.length) throw new Error("ledger_efeitos_d10_invalido");
+            const regrasAtuaisEfeitos = carregarRegrasSincrono(tx, tRow.campaignId);
+            const fingerprintRegrasAtuais = regrasAtuaisEfeitos
+              ? impressaoDigitalRegras(regrasAtuaisEfeitos) : "";
+            if (estado.ativos.some((efeito) => efeito.modificadorD10 !== undefined
+              && (!regrasAtuaisEfeitos
+                || efeito.ruleSetId !== regrasAtuaisEfeitos.ruleSetId
+                || efeito.ruleSetFingerprint !== fingerprintRegrasAtuais))) {
+              throw new Error("ruleset_efeito_d10_alterado_apos_aplicacao");
+            }
             return calcularModificadorEfeitosD10(estado.ativos, cRow.id, encontro.rodada);
           };
           const vitalidadeDe = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
