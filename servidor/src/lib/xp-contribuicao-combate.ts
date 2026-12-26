@@ -583,6 +583,20 @@ export function resumirContribuicaoCombate(
       // recebem a contribuição pelo cálculo magnitude × rodadas.
       alvosComCicloEfeito.add(evento.data.actionRequestId + "|" + evento.data.targetCharacterId);
     }
+    // A seleção tipada é registrada na própria decisão D10, antes da
+    // chamada HTTP que materializa o evento. Se o POST falhar, a intenção
+    // continua impedindo fallback indevido para XP legado.
+    const acaoTipada = objeto(bruto);
+    const requestIdTipado = texto(acaoTipada?.requestId);
+    const alvosTipados = Array.isArray(acaoTipada?.alvosEfeitoConfirmado)
+      ? acaoTipada.alvosEfeitoConfirmado : [];
+    if (typeof acaoTipada?.efeitoKeySelecionado === "string" && requestIdTipado) {
+      for (const alvoId of alvosTipados) {
+        if (typeof alvoId === "string" && alvoId.length > 0) {
+          alvosComCicloEfeito.add(requestIdTipado + "|" + alvoId);
+        }
+      }
+    }
   }
   let acoesContadas = 0;
   let acoesDuplicadas = 0;
