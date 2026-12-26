@@ -592,6 +592,37 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(poderOriginalAdulterado.status, 409, await poderOriginalAdulterado.clone().text(),
       "payloadHash íntegro não permite trocar o Poder vinculado ao hash original da ação");
 
+    const acaoComRulesetAntigo = adicionarAcaoD10({
+      id: "efeito-ruleset-alterado", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const definicaoAtordoarOriginal = db.select().from(schema.ruleDefinitions)
+      .where(eq(schema.ruleDefinitions.id, "rule-poder-atordoar-http")).get();
+    assert.ok(definicaoAtordoarOriginal);
+    const definicaoAtordoarAlterada = {
+      ...(definicaoAtordoarOriginal.definition as Record<string, unknown>),
+      efeitos: [{
+        key: "impacto", categoria: "controle", magnitude: 9, unidade: "dados_d10",
+        duracaoRodadas: 2, politicaAcumulo: "renovar", maxStacks: 1,
+      }],
+    };
+    db.update(schema.ruleDefinitions).set({
+      definition: definicaoAtordoarAlterada,
+      updatedAt: new Date(definicaoAtordoarOriginal.updatedAt.getTime() + 1000),
+    }).where(eq(schema.ruleDefinitions.id, "rule-poder-atordoar-http")).run();
+    const aplicacaoRulesetDivergente = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-ruleset-divergente-0001",
+      actionRequestId: acaoComRulesetAntigo, efeitoKey: "atordoar.impacto",
+      targetCharacterId: CHAR_B, motivo: "O ruleset mudou depois da declaração D10.",
+    });
+    assert.equal(aplicacaoRulesetDivergente.status, 409,
+      await aplicacaoRulesetDivergente.clone().text(),
+      "o servidor deve rejeitar efeito autorizado por uma versão antiga do ruleset");
+    db.update(schema.ruleDefinitions).set({
+      definition: definicaoAtordoarOriginal.definition,
+      updatedAt: definicaoAtordoarOriginal.updatedAt,
+    }).where(eq(schema.ruleDefinitions.id, "rule-poder-atordoar-http")).run();
+
     const acaoEfeitoEmLote = adicionarAcaoD10({
       id: "efeito-aplicar-em-lote", categoria: "controle", poderKey: "atordoar",
       outcome: "acerto", alvos: [CHAR_A, CHAR_B],
