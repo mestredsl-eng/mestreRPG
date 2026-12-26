@@ -271,6 +271,7 @@ saudeRouter.post("/atendimentos/:bookingId/concluir", requirePapel("mestre", "jo
       const novo = upd[0] ?? bk;
       auditNaTx(tx, req.usuario!.id, campaignId, "saude.atendimento_concluido", {
         bookingId: bk.id, placeId: place.id, custoCents: d.custo_cents ?? null,
+        bookingStatusAntes: bk.status, bookingStatusDepois: "realizada",
       });
       // Evento civil PÚBLICO sanitizado — diagnóstico/tratamento são
       // dadosRestritos e NUNCA saem no depois.
