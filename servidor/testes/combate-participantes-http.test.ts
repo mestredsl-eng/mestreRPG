@@ -381,7 +381,7 @@ describe("combate — várias fichas de uma membership", () => {
           },
           {
             key: "area", categoria: "controle", magnitude: 1, unidade: "dados_d10",
-            duracaoRodadas: 2, politicaAcumulo: "acumular", maxStacks: 5,
+            duracaoRodadas: 2, politicaAcumulo: "acumular", maxStacks: 1,
           },
         ] }, createdAt: agora, updatedAt: agora,
       },
@@ -554,10 +554,34 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal((await replayLote.json() as { replay: boolean }).replay, true,
       "replay do lote inteiro não pode duplicar eventos");
 
-    for (const [indice, evento] of corpoLote.eventos.entries()) {
+    const efeitoAreaA = corpoLote.eventos.find((evento) => evento.targetCharacterId === CHAR_A);
+    const efeitoAreaB = corpoLote.eventos.find((evento) => evento.targetCharacterId === CHAR_B);
+    assert.ok(efeitoAreaA && efeitoAreaB);
+    const removerAreaA = await requisicao("POST", pathEfeitos, {
+      operacao: "remover", requestId: "efeito-http-lote-remover-a",
+      effectId: efeitoAreaA.effectId, motivo: "Encerramento do efeito no primeiro personagem.",
+    });
+    assert.equal(removerAreaA.status, 200, await removerAreaA.clone().text());
+
+    const acaoAreaReaplicada = adicionarAcaoD10({
+      id: "efeito-area-reaplicado-a", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_A],
+    });
+    const reaplicarAreaA = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-area-reaplicar-a",
+      actionRequestId: acaoAreaReaplicada, efeitoKey: "atordoar.area",
+      targetCharacterId: CHAR_A, motivo: "O Mestre reaplicou no personagem A após remover seu stack.",
+    });
+    assert.equal(reaplicarAreaA.status, 200, await reaplicarAreaA.clone().text(),
+      "o limite de stacks deve ser isolado por ficha, não compartilhado entre personagens");
+    const eventoAreaReaplicado = (await reaplicarAreaA.json() as {
+      eventos: { effectId: string }[];
+    }).eventos[0];
+    assert.ok(eventoAreaReaplicado);
+    for (const [indice, effectId] of [[0, efeitoAreaB.effectId], [1, eventoAreaReaplicado.effectId]] as const) {
       const removido = await requisicao("POST", pathEfeitos, {
-        operacao: "remover", requestId: "efeito-http-lote-remover-" + indice,
-        effectId: evento.effectId, motivo: "Encerramento do teste de efeito em lote.",
+        operacao: "remover", requestId: "efeito-http-lote-remover-restante-" + indice,
+        effectId, motivo: "Encerramento do teste de efeito em lote.",
       });
       assert.equal(removido.status, 200, await removido.clone().text());
     }
