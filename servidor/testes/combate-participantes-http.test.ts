@@ -746,6 +746,29 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(snapshotsDeEfeito[0]?.ativos.length, 0,
       "a remoção também atualiza o retrato da rodada sem apagar a trilha");
 
+    const encontroAntesDoRetrocesso = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(encontroAntesDoRetrocesso);
+    const ordemAntesDoRetrocesso = encontroAntesDoRetrocesso.ordem as string[];
+    db.update(schema.combatEncounters).set({ atual: ordemAntesDoRetrocesso.length - 1 })
+      .where(eq(schema.combatEncounters.id, encontroId)).run();
+    const avancarSemExpiracao = await requisicao(
+      "POST", base + "/" + encontroId + "/turno", { acao: "avancar" },
+    );
+    assert.equal(avancarSemExpiracao.status, 200, await avancarSemExpiracao.clone().text());
+    const voltarSemEventoFuturo = await requisicao(
+      "POST", base + "/" + encontroId + "/turno", { acao: "voltar" },
+    );
+    assert.equal(voltarSemEventoFuturo.status, 200, await voltarSemEventoFuturo.clone().text(),
+      "retrocesso é permitido quando o ledger não tem eventos da rodada futura");
+    const encontroAposRetrocesso = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.equal(encontroAposRetrocesso?.rodada, 1);
+    const snapshotsAposRetrocesso = (encontroAposRetrocesso?.data as Record<string, unknown>)
+      .__xpEfeitosRodadas as { rodada: number }[];
+    assert.deepEqual(snapshotsAposRetrocesso.map((snapshot) => snapshot.rodada), [1],
+      "snapshots futuros são truncados e serão reconstruídos ao avançar novamente");
+
     const acaoSuporte = adicionarAcaoD10({
       id: "efeito-expirar-suporte", categoria: "suporte", poderKey: "proteger",
       outcome: "acerto", alvos: [CHAR_B],
