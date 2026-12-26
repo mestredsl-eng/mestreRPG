@@ -1173,14 +1173,16 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
   });
 
   it("Buff/Debuff não pontuam nem pela contagem legada de Controle/Suporte", () => {
+    const atorFichaJogador = atorIdJogador("membership-j1", "char-j1");
     const participantesComFicha = [
-      { ...participantes[0]!, characterId: "char-j1" },
+      { ...participantes[0]!, atorId: atorFichaJogador, characterId: "char-j1" },
       { ...participantes[1]!, characterId: "boss-1" },
     ];
     const acaoControle = {
       ...acaoTesteComAlvos({
         requestId: "teste:encontro-1:controle-com-buff",
         hash: "hash-controle-com-buff",
+        atorId: atorFichaJogador,
         alvosEfeitoConfirmado: ["boss-1"],
       }),
       categoria: "controle" as const,
@@ -1189,6 +1191,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       ...acaoTesteComAlvos({
         requestId: "teste:encontro-1:suporte-com-buff",
         hash: "hash-suporte-com-buff",
+        atorId: atorFichaJogador,
         alvosEfeitoConfirmado: ["boss-1"],
       }),
       testId: "suporte-com-buff",
@@ -1211,7 +1214,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       duracaoRodadas: 2,
       politicaAcumulo: "acumular",
       maxStacks: 1,
-      sourceActorId: "membership-j1",
+      sourceActorId: atorFichaJogador,
       sourceCharacterId: "char-j1",
       targetActorId: "npc:boss-1",
       targetCharacterId: "boss-1",
@@ -1244,6 +1247,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       ...acaoTesteComAlvos({
         requestId: "teste:encontro-1:investigacao-com-buff",
         hash: "hash-investigacao-com-buff",
+        atorId: atorFichaJogador,
         alvosEfeitoConfirmado: ["boss-1"],
       }),
       categoria: "investigacao" as const,
