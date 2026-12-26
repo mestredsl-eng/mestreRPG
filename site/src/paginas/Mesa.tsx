@@ -1864,8 +1864,11 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       <div className="elemento" key={efeito.effectId}>
                         <div className="elemento-info">
                           <strong>{efeito.poderNome} — {efeito.effectKey}</strong>
-                          <span className="tag">{efeito.categoria === "controle" ? "Controle" : "Suporte"}</span>
+                          <span className="tag">{efeito.categoria === "buff" ? "Buff" : efeito.categoria === "debuff" ? "Debuff" : efeito.categoria === "controle" ? "Controle" : "Suporte"}</span>
                           <span className="meta">{efeito.magnitude} {efeito.unidade}{efeito.modificadorD10 ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude} dado(s)` : ""} · ativo desde a rodada {efeito.inicioRodada} · expira no início da rodada {efeito.expiresAtRoundExclusive}</span>
+                          {efeito.modificadorD10 && efeito.rulesetCompativel === false && (
+                            <span className="meta">Bloqueado: o ruleset foi alterado após a aplicação. Este modificador não afeta novas rolagens D10.</span>
+                          )}
                         </div>
                         <button className="mini perigo" onClick={() => {
                           void api.registrarEfeitoEncontroCombate(campaignId, encontro.id, {
