@@ -105,10 +105,9 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       politicaAcumulo: "acumular", maxStacks: 2,
     });
     const ativos = projetarEfeitosXp([buff, debuff], 1).ativos;
-    assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2);
-    assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
     assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2,
-      "qualquer teste que role enquanto o Buff estiver ativo recebe o modificador, mesmo que tenha sido declarado antes");
+      "qualquer teste que role enquanto o Buff estiver ativo recebe o modificador");
+    assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
     const expiracoes = eventosExpiracaoEfeitosXp(
       ativos, 3, "2026-12-22T12:03:00.000Z",
     );
@@ -312,7 +311,7 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(estado.ativos.length, 1);
     assert.equal(estado.ativos[0]?.inicioRodada, 1);
     assert.equal(estado.ativos[0]?.expiresAtRoundExclusive, 4);
-    assert.equal(calcularModificadorEfeitosD10(estado.ativos, "char2", 3), 2, "um teste declarado após a aplicação inicial conserva o Buff mesmo se rolar após a renovação");
+    assert.equal(calcularModificadorEfeitosD10(estado.ativos, "char2", 3), 2, "o Buff continua ativo para rolagens futuras após a renovação");
 
     const resumo = resumirContribuicaoEfeitosXp([aplicado, renovado], 3);
     assert.deepEqual(resumo.get("char1"), { controle: 6, suporte: 0 });
@@ -335,7 +334,7 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       estadoRenovado.ativos, 4, "2026-12-22T12:04:00.000Z",
     )[0]!;
     assert.equal(eventoEfeitoXpSchema.safeParse(expirado).success, true,
-      "inicioEm é metadado do estado projetado, não pertence ao evento persistido");
+      "o evento de expiração mantém apenas campos do contrato append-only");
     const final = projetarEfeitosXp([aplicado, renovado, expirado], 4);
     assert.equal(final.invalidos.length, 0);
     assert.equal(final.ativos.length, 0);
