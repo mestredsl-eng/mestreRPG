@@ -1230,7 +1230,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
-      const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+      // O desafio já foi validado como definitivamente derrotado nesta transação;
+      // a vitória coletiva precisa integrar tanto o retrato quanto o rateio.
+      const indicadores = calcularIndicadoresAutomaticosXp({
+        ...candidato.metrica,
+        resultadoColetivoConfirmado: true,
+      });
       indicadoresAutomaticos[entrada.characterId] = indicadores;
       const sucessosCategoria = sucessosPorCategoriaXp(acoes, {
         characterId: candidato.metrica.characterId,
@@ -1685,14 +1690,19 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
             erro: "A primeira participação de uma ficha não pode ser revalidada.",
           } as const;
         }
-        const indicadores = calcularIndicadoresAutomaticosXp(candidato.metrica);
+        // O desafio já foi validado como definitivamente derrotado nesta transação;
+      // a vitória coletiva precisa integrar tanto o retrato quanto o rateio.
+      const indicadores = calcularIndicadoresAutomaticosXp({
+        ...candidato.metrica,
+        resultadoColetivoConfirmado: true,
+      });
         indicadoresAtuais[candidato.metrica.characterId] = indicadores;
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
           characterId: candidato.metrica.characterId,
           grupoAntiFarmId: identidadesAntiFarmPorFichaAtivas[candidato.metrica.characterId],
           primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
-          valores: { ...indicadores, resultadoColetivo: 10 },
+          valores: indicadores,
         });
       }
       const indicadoresPersistidos = proposta.avaliacao.indicadoresAutomaticos ?? {};
