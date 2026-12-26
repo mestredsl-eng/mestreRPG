@@ -1634,7 +1634,12 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       && participante.characterId === personagem.id)),
                 );
                 const efeitosEncontro = t.encontroId ? efeitosPorEncontro[t.encontroId] : undefined;
-                const efeitosDaCategoria = efeitosEncontro?.catalogo.filter((item) => item.categoria === t.acaoCategoria) ?? [];
+                const efeitosDaCategoria = efeitosEncontro?.catalogo.filter((item) =>
+                  item.categoria === t.acaoCategoria || item.categoria === "buff" || item.categoria === "debuff",
+                ) ?? [];
+                const permiteSelecionarEfeito = !!t.encontroId
+                  && ((t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") || efeitosDaCategoria.length > 0)
+                  && (t.pool?.dadosLados ?? t.diceSides) === 10;
                 return (
                   <div key={t.id} className="teste-card">
                     <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag">{rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
@@ -1667,7 +1672,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             <option value="acerto_critico">Acerto crítico</option>
                           </select>
                         )}
-                        {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
+                        {ehMestreAtual && permiteSelecionarEfeito && (
                           <label style={{ minWidth: 220 }}>
                             {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
                             <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
@@ -1677,14 +1682,14 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             </select>
                           </label>
                         )}
-                        {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
+                        {ehMestreAtual && permiteSelecionarEfeito && (
                           <label style={{ minWidth: 250 }}>
                             Efeito tipado do Poder (opcional)
                             <select id={`efeito-poder-${t.id}`} defaultValue="">
                               <option value="">Somente confirmar alvos (sem duração/magnitude)</option>
                               {efeitosDaCategoria.map((efeito) => (
                                 <option key={efeito.efeitoKey} value={efeito.efeitoKey}>
-                                  {efeito.poderNome} — {efeito.key}: {efeito.magnitude} {efeito.unidade}, {efeito.duracaoRodadas} rodada(s)
+                                  {efeito.poderNome} — {efeito.key}: {efeito.categoria}, {efeito.magnitude} {efeito.unidade}, {efeito.duracaoRodadas} rodada(s){efeito.modificadorD10 ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude}` : ""}
                                 </option>
                               ))}
                             </select>
