@@ -1354,6 +1354,8 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
     if (s === 404 || s === 409) return erro(res, s, (e as Error).message);
     const msg = (e as Error).message;
     if (msg === "ordem_vazia" || msg === "indice_invalido") return erro(res, 422, msg);
+    if (msg.startsWith("efeitos_") || msg.startsWith("evento_efeito_")
+      || msg.startsWith("snapshot_efeito_")) return erro(res, 409, msg);
     throw e;
   }
 });
@@ -1510,7 +1512,10 @@ combateRouter.get("/:encontroId/efeitos", requirePapel("mestre"), async (req, re
     const status = (e as { status?: number }).status;
     if (status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
     const msg = e instanceof Error ? e.message : "falha";
-    if (msg.startsWith("catalogo_efeitos_")) return erro(res, 409, msg);
+    if (msg.startsWith("catalogo_efeitos_") || msg.startsWith("efeitos_")
+      || msg.startsWith("evento_efeito_") || msg.startsWith("snapshot_efeito_")) {
+      return erro(res, 409, msg);
+    }
     throw e;
   }
 });
@@ -1789,7 +1794,10 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
     const status = (e as { status?: number }).status;
     if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
     const msg = e instanceof Error ? e.message : "falha";
-    if (msg.startsWith("catalogo_efeitos_")) return erro(res, 409, msg);
+    if (msg.startsWith("catalogo_efeitos_") || msg.startsWith("efeitos_")
+      || msg.startsWith("evento_efeito_") || msg.startsWith("snapshot_efeito_")) {
+      return erro(res, 409, msg);
+    }
     throw e;
   }
 });
