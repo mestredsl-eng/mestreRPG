@@ -123,8 +123,8 @@ export const eventoEfeitoXpSchema = z.object({
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Controle/Suporte não podem alterar diretamente o pool D10" });
   }
   if (evento.evento === "expirado") {
-    if (evento.expiresAtRoundExclusive > evento.rodada) {
-      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "Expiração só pode ser registrada na rodada de vencimento ou depois dela" });
+    if (evento.expiresAtRoundExclusive !== evento.rodada) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "Expiração deve ser registrada exatamente no início da rodada de vencimento" });
     }
   } else if (evento.expiresAtRoundExclusive <= evento.rodada) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "O efeito precisa vencer depois da rodada do evento" });
@@ -267,6 +267,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
   const unidadesPorCategoria = new Map<string, string>();
   const invalidos: string[] = [];
   let ultimaRodada = 0;
+
   for (const bruto of eventos) {
     const parsed = eventoEfeitoXpSchema.safeParse(bruto);
     if (!parsed.success) {
@@ -274,6 +275,10 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     const evento = parsed.data;
+    if (evento.rodada > rodadaAtual) {
+      invalidos.push("evento_efeito_futuro");
+      continue;
+    }
     const unidadeAnterior = unidadesPorCategoria.get(evento.categoria);
     if (unidadeAnterior && unidadeAnterior !== evento.unidade) {
       invalidos.push("catalogo_efeitos_unidade_incompativel");
@@ -301,9 +306,43 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     requests.add(evento.requestId);
+
+    // Antes de qualquer ação da nova rodada, todos os efeitos vencidos
+    // precisam ter um evento de expiração explícito na trilha.
+    if (evento.evento !== "expirado"
+      && [...ativos.values()].some((ativo) => ativo.expiresAtRoundExclusive <= evento.rodada)) {
+      invalidos.push("expiracao_efeito_ausente");
+      continue;
+    }
+
     const ativo = ativos.get(evento.effectId);
     if (evento.evento === "aplicado") {
-      if (ativo) { invalidos.push("efeito_ja_ativo"); continue; }
+      if (ativo) {
+        invalidos.push("efeito_ja_ativo");
+        continue;
+      }
+      const existentesNoAlvo = [...ativos.values()].filter((existente) =>
+        existente.effectKey === evento.effectKey
+        && existente.targetActorId === evento.targetActorId
+        && existente.targetCharacterId === evento.targetCharacterId
+        && existente.expiresAtRoundExclusive > evento.rodada,
+      );
+      if (evento.politicaAcumulo === "rejeitar" && existentesNoAlvo.length > 0) {
+        invalidos.push("efeito_ja_ativo_politica_rejeitar");
+        continue;
+      }
+      if (evento.politicaAcumulo === "acumular" && existentesNoAlvo.length >= evento.maxStacks) {
+        invalidos.push("efeito_limite_stacks");
+        continue;
+      }
+      if (evento.politicaAcumulo === "renovar" && existentesNoAlvo.length > 0) {
+        invalidos.push("renovacao_deve_preservar_effect_id");
+        continue;
+      }
+      if (evento.politicaAcumulo === "substituir" && existentesNoAlvo.length > 0) {
+        invalidos.push("substituicao_sem_encerramento_anterior");
+        continue;
+      }
       ativos.set(evento.effectId, { ...evento, evento: "aplicado", inicioRodada: evento.rodada });
       continue;
     }
@@ -329,7 +368,9 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     if (evento.evento === "renovado") {
-      if (evento.rodada < ativo.rodada || evento.expiresAtRoundExclusive <= ativo.expiresAtRoundExclusive) {
+      if (evento.politicaAcumulo !== "renovar"
+        || evento.rodada < ativo.rodada
+        || evento.expiresAtRoundExclusive <= ativo.expiresAtRoundExclusive) {
         invalidos.push("renovacao_efeito_invalida");
         continue;
       }
@@ -337,12 +378,20 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       continue;
     }
     if (evento.evento === "removido" || evento.evento === "expirado") {
-      if (evento.evento === "expirado" && evento.rodada < ativo.expiresAtRoundExclusive) {
+      if (evento.expiresAtRoundExclusive !== ativo.expiresAtRoundExclusive) {
+        invalidos.push("transicao_efeito_expiracao_divergente");
+        continue;
+      }
+      if (evento.evento === "expirado" && evento.rodada !== ativo.expiresAtRoundExclusive) {
         invalidos.push("expiracao_efeito_antecipada");
         continue;
       }
       ativos.delete(evento.effectId);
     }
+  }
+
+  if ([...ativos.values()].some((ativo) => ativo.expiresAtRoundExclusive <= rodadaAtual)) {
+    invalidos.push("expiracao_efeito_ausente");
   }
   return {
     ativos: [...ativos.values()]
@@ -430,7 +479,7 @@ export function resumirContribuicaoEfeitosXp(
   rodadaFinal: number,
 ): Map<string, { controle: number; suporte: number }> {
   if (!Number.isSafeInteger(rodadaFinal) || rodadaFinal < 1) throw new Error("efeitos_rodada_invalida");
-  const estadoValidado = projetarEfeitosXp(eventos, rodadaFinal + 1);
+  const estadoValidado = projetarEfeitosXp(eventos, rodadaFinal);
   if (estadoValidado.invalidos.length) throw new Error(estadoValidado.invalidos[0]);
   const porId = new Map<string, EventoEfeitoXp>();
   const encerrados = new Map<string, { rodada: number; evento: "removido" | "expirado" }>();
