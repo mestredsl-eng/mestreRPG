@@ -417,7 +417,7 @@ try {
       dbOrigemAntesBuff.close();
 
       const pedidoOrigem = await pedirAcao(
-        sockJ1, ids.charJ1, "poder_aura", "suporte", "Conjurar Aura",
+        sockJ1, ids.charJ1, "poder_aura", "investigacao", "Conjurar Aura",
       );
       t("Poder Aura cria ação D10 vinculada ao encontro",
         pedidoOrigem?.ok === true, JSON.stringify(pedidoOrigem).slice(0, 180));
