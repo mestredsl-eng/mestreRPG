@@ -482,6 +482,19 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.deepEqual(resumo.get("char1"), { controle: 4, suporte: 0 },
       "dois stacks simultâneos não duplicam as mesmas rodadas do alvo");
 
+    const fingerprintAlterado = baseEvento({
+      evento: "aplicado",
+      requestId: "efeito:stack-fingerprint-divergente",
+      effectId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      actionRequestId: "teste:encontro-1:teste-fingerprint",
+      ruleSetFingerprint: "d".repeat(64),
+      politicaAcumulo: "acumular",
+      maxStacks: 2,
+      motivo: "Tentativa de mudar a versão do ruleset durante o encontro.",
+    });
+    assert.ok(projetarEfeitosXp([primeiro, fingerprintAlterado], 2).invalidos
+      .includes("ruleset_efeito_alterado_no_meio_do_encontro"));
+
     const definicaoAlterada = baseEvento({
       evento: "aplicado",
       requestId: "efeito:stack-definicao-divergente",
