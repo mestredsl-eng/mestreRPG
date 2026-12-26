@@ -21,6 +21,14 @@ import {
   type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
 } from "../lib/d10.js";
 import { identificadorObjetivoXpValido } from "../lib/xp-contribuicao-combate.js";
+import {
+  aplicarModificadorEfeitosD10AoPool,
+  calcularModificadorEfeitosD10,
+  eventoEfeitoXpSchema,
+  hashEventoEfeitoXp,
+  projetarEfeitosXp,
+  type EventoEfeitoXp,
+} from "../lib/xp-efeitos.js";
 import { npcFichaVisivel } from "../lib/npc-visibility.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
@@ -1667,7 +1675,7 @@ function socket_handlers(
       // personagem/dono, regras (fingerprint) e dados de vitalidade.
       // Apenas um concorrente transiciona pendente→rolado; o perdedor
       // recebe a resposta idempotente do estado já gravado.
-      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean };
+      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados: number; excecaoMestre?: boolean };
       type D10Roll = {
         minimo: number; lancados: number; sucessos: number; falhas: number;
         avaliacao?: AvaliacaoDadoD10[];
@@ -1681,7 +1689,7 @@ function socket_handlers(
         teste: typeof tests.$inferSelect; characterName?: string; papel: Papel;
         donoUserId?: string; rollId: string;
         resultados: number[]; total: number; countFinal: number;
-        vitalidade: VitalidadeRoll | null; d10: D10Roll | null;
+        vitalidade: VitalidadeRoll | null; modificadorEfeitosDados: number; d10: D10Roll | null;
         disputaTesteId: string | null;
         requestIdPersistido: string | null;
         dadosComSangue: Record<string, unknown> | null;
@@ -1762,20 +1770,97 @@ function socket_handlers(
           // jogador não pode ignorar a penalidade e o mestre mantém a
           // exceção de ação bloqueada. Mesmo cálculo reutilizado para o
           // oponente da disputa.
+          const modificadorEfeitosD10NaTx = (
+            tRow: typeof tests.$inferSelect,
+            cRow: typeof characters.$inferSelect,
+          ): number => {
+            if (tRow.diceSides !== 10) return 0;
+            const modifiers = tRow.modifiers && typeof tRow.modifiers === "object" && !Array.isArray(tRow.modifiers)
+              ? tRow.modifiers as Record<string, unknown> : {};
+            const link = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object"
+              && !Array.isArray(modifiers.__xpCombate)
+              ? modifiers.__xpCombate as Record<string, unknown> : null;
+            if (!link) return 0;
+            const encounterId = typeof link.encontroId === "string" ? link.encontroId : "";
+            const actionRequestId = typeof link.requestId === "string" ? link.requestId : "";
+            if (!encounterId || !actionRequestId) throw new Error("vinculo_efeito_d10_invalido");
+            const [encontro] = tx.select().from(combatEncounters).where(and(
+              eq(combatEncounters.id, encounterId),
+              eq(combatEncounters.campaignId, tRow.campaignId),
+            )).limit(1).all();
+            if (!encontro || encontro.estado !== "ativo") throw new Error("encontro_efeitos_indisponivel");
+            const dadosEncontro = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
+              ? encontro.data as Record<string, unknown> : {};
+            const acoesEncontro = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+            const acaoVinculada = acoesEncontro.some((valor) => {
+              if (!valor || typeof valor !== "object" || Array.isArray(valor)) return false;
+              const acao = valor as Record<string, unknown>;
+              return acao.requestId === actionRequestId
+                && acao.testId === tRow.id
+                && acao.characterId === cRow.id;
+            });
+            if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
+            const participantes = Array.isArray(encontro.participantes)
+              ? encontro.participantes.filter((valor): valor is Record<string, unknown> =>
+                !!valor && typeof valor === "object" && !Array.isArray(valor))
+              : [];
+            const identidades = dadosEncontro.__xpPersonagens && typeof dadosEncontro.__xpPersonagens === "object"
+              && !Array.isArray(dadosEncontro.__xpPersonagens)
+              ? dadosEncontro.__xpPersonagens as Record<string, unknown> : {};
+            const participaDoEncontro = participantes.some((participante) => {
+              const atorId = typeof participante.atorId === "string" ? participante.atorId : "";
+              const congelado = typeof identidades[atorId] === "string" ? identidades[atorId]
+                : participante.tipo === "npc" ? participante.refId : participante.characterId;
+              return atorId.length > 0 && congelado === cRow.id;
+            });
+            if (!participaDoEncontro) throw new Error("personagem_efeito_d10_fora_do_encontro");
+
+            const linhas = tx.select({
+              requestId: combatEncounterActions.requestId,
+              payloadHash: combatEncounterActions.payloadHash,
+              payload: combatEncounterActions.payload,
+            }).from(combatEncounterActions)
+              .where(eq(combatEncounterActions.encounterId, encontro.id))
+              .orderBy(combatEncounterActions.sequence)
+              .all();
+            const eventos: EventoEfeitoXp[] = [];
+            for (const linha of linhas) {
+              const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
+                ? linha.payload as Record<string, unknown> : null;
+              if (payload?.tipo !== "efeito_evento") continue;
+              const parsed = eventoEfeitoXpSchema.safeParse(payload);
+              if (!parsed.success || linha.requestId !== parsed.data.requestId
+                || linha.payloadHash !== hashEventoEfeitoXp(payload)) {
+                throw new Error("ledger_efeitos_d10_corrompido");
+              }
+              eventos.push(parsed.data);
+            }
+            const estado = projetarEfeitosXp(eventos, encontro.rodada);
+            if (estado.invalidos.length) throw new Error("ledger_efeitos_d10_invalido");
+            return calcularModificadorEfeitosD10(estado.ativos, cRow.id, encontro.rodada);
+          };
           const vitalidadeDe = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
             const vit = resumoVitalidade(regrasTx!.config.vitalidade, (cRow.data ?? {}) as Record<string, unknown>);
-            if (!vit) return { countFinal: tRow.diceCount, vitalidade: null as VitalidadeRoll | null };
-            if (vit.bloqueiaAcoes && papelTx !== "mestre") {
+            if (vit?.bloqueiaAcoes && papelTx !== "mestre") {
               return { bloqueado: { nomePersonagem: cRow.name, nomeVitalidade: vit.nome } };
             }
-            const countFinal = Math.max(0, tRow.diceCount - vit.penalidadeDados);
+            const dadosAntesDosEfeitos = Math.max(0, tRow.diceCount - (vit?.penalidadeDados ?? 0));
+            const modificadorSolicitado = tRow.diceSides === 10
+              ? modificadorEfeitosD10NaTx(tRow, cRow) : 0;
+            const ajusteEfeitos = tRow.diceSides === 10
+              ? aplicarModificadorEfeitosD10AoPool(dadosAntesDosEfeitos, modificadorSolicitado)
+              : { dadosFinais: dadosAntesDosEfeitos, modificadorAplicado: 0 };
+            const countFinal = ajusteEfeitos.dadosFinais;
+            const modificadorEfeitosDados = ajusteEfeitos.modificadorAplicado;
             return {
               countFinal,
-              vitalidade: {
+              modificadorEfeitosDados,
+              vitalidade: vit ? {
                 nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
                 dadosOriginais: tRow.diceCount, dadosFinais: countFinal,
+                modificadorEfeitosDados,
                 excecaoMestre: vit.bloqueiaAcoes && papelTx === "mestre" ? true : undefined,
-              } as VitalidadeRoll,
+              } as VitalidadeRoll : null,
             };
           };
           const vitA = vitalidadeDe(tTx, cTx);
@@ -1784,6 +1869,7 @@ function socket_handlers(
           }
           const countFinal = vitA.countFinal;
           const vitalidade = vitA.vitalidade;
+          const modificadorEfeitosDados = vitA.modificadorEfeitosDados;
 
           // DETECÇÃO DE DISPUTA (TEST-1/adendo): vínculo direto
           // (este teste aponta oponenteRef) ou inverso (outro teste
@@ -1808,6 +1894,7 @@ function socket_handlers(
             cOpp: typeof characters.$inferSelect;
             countOpp: number;
             vitOpp: VitalidadeRoll | null;
+            modificadorEfeitosDadosOpp: number;
             mdOppUserId?: string;
           } | null = null;
           if (tOpp) {
@@ -1827,7 +1914,7 @@ function socket_handlers(
             const [mdOpp] = tx.select().from(memberships)
               .where(and(eq(memberships.id, cOpp.membershipId), eq(memberships.campaignId, tTx.campaignId), eq(memberships.status, "ativo")))
               .limit(1).all();
-            disputa = { tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade, mdOppUserId: mdOpp?.userId };
+            disputa = { tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade, modificadorEfeitosDadosOpp: vitB.modificadorEfeitosDados, mdOppUserId: mdOpp?.userId };
           }
 
           // ---------- TEST-1 — resolução dos dados ----------
@@ -1952,15 +2039,16 @@ function socket_handlers(
 
           const alvos: {
             tRow: typeof tests.$inferSelect; cRow: typeof characters.$inferSelect;
-            countFinal: number; vitalidade: VitalidadeRoll | null;
+            countFinal: number; vitalidade: VitalidadeRoll | null; modificadorEfeitosDados: number;
             donoUserId?: string; principal: boolean;
           }[] = [
-            { tRow: tTx, cRow: cTx, countFinal, vitalidade, donoUserId: mdTx?.userId, principal: true },
+            { tRow: tTx, cRow: cTx, countFinal, vitalidade, modificadorEfeitosDados, donoUserId: mdTx?.userId, principal: true },
           ];
           if (disputa) {
             alvos.push({
               tRow: disputa.tOpp, cRow: disputa.cOpp, countFinal: disputa.countOpp,
-              vitalidade: disputa.vitOpp, donoUserId: disputa.mdOppUserId, principal: false,
+              vitalidade: disputa.vitOpp, modificadorEfeitosDados: disputa.modificadorEfeitosDadosOpp,
+              donoUserId: disputa.mdOppUserId, principal: false,
             });
           }
 
@@ -1978,7 +2066,7 @@ function socket_handlers(
               id: rollIdParte, campaignId: alvo.tRow.campaignId, sessionId: alvo.tRow.sessionId,
               characterId: alvo.tRow.characterId, userId: u.id,
               dice: [{ sides: alvo.tRow.diceSides, count: alvo.countFinal }] as never,
-              results: { dados: res.resultados, total: res.total, soma: res.total, vitalidade: alvo.vitalidade, d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef) } as never,
+              results: { dados: res.resultados, total: res.total, soma: res.total, vitalidade: alvo.vitalidade, modificadorEfeitosDados: alvo.modificadorEfeitosDados, d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef) } as never,
               reason: `teste:${alvo.tRow.id}`, visibility: alvo.tRow.visibility,
               requestId: reqIdParte, createdAt: agora,
             }).run();
@@ -2150,7 +2238,7 @@ function socket_handlers(
           campo: campoDoSkillRef(tRow.skillRef),
           acao: tRow.acao ?? null, acaoCategoria: tRow.acaoCategoria ?? null,
           dados: r.resultados, total: r.total, lados: tRow.diceSides, count: r.countFinal,
-          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade, d10: r.d10,
+          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade, modificadorEfeitosDados: r.modificadorEfeitosDados, d10: r.d10,
           alvo: tRow.target, // só mestres recebem via filtro abaixo
           visibility: tRow.visibility, createdAt: agora,
         };
@@ -2198,7 +2286,7 @@ function socket_handlers(
           recipients: classeRoll === "privada" && r.donoUserId ? [r.donoUserId] : undefined,
         });
       }
-      cb?.({ ok: true, id: principal.rollId, dados: principal.resultados, total: principal.total, count: principal.countFinal, dadosOriginais: principal.teste.diceCount, vitalidade: principal.vitalidade, d10: principal.d10 });
+      cb?.({ ok: true, id: principal.rollId, dados: principal.resultados, total: principal.total, count: principal.countFinal, dadosOriginais: principal.teste.diceCount, vitalidade: principal.vitalidade, modificadorEfeitosDados: principal.modificadorEfeitosDados, d10: principal.d10 });
     });
 
     // ---------- rolagem livre ----------
