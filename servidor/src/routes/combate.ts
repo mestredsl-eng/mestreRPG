@@ -1632,7 +1632,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
       if (d.operacao === "remover") {
         const ativo = estado.ativos.find((efeito) => efeito.effectId === d.effectId);
         if (!ativo) fail(409, "efeito_nao_ativo");
-        const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+        const { evento: _evento, inicioRodada: _inicioRodada, inicioEm: _inicioEm, ...dadosAtivos } = ativo;
         novas.push(serializarEvento("removido", dadosAtivos, "remover:" + ativo.effectId, ativo.actionRequestId));
       } else {
         const acao = buscarAcaoD10(d.actionRequestId);
@@ -1675,7 +1675,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           if (acao.alvosEfeitoConfirmado && !Array.isArray(acao.alvosEfeitoConfirmado)) fail(422, "alvos_efeito_invalidos");
           if (Array.isArray(acao.alvosEfeitoConfirmado) && !acao.alvosEfeitoConfirmado.includes(ativo.targetCharacterId)) fail(422, "alvo_efeito_nao_confirmado_na_acao");
           if (efeito.politicaAcumulo !== "renovar") fail(409, "politica_efeito_nao_permite_renovar");
-          const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+          const { evento: _evento, inicioRodada: _inicioRodada, inicioEm: _inicioEm, ...dadosAtivos } = ativo;
           const novaExpiracaoRodada = encontro.rodada + ativo.duracaoRodadas;
           if (novaExpiracaoRodada <= ativo.expiresAtRoundExclusive) fail(409, "renovacao_sem_extensao");
           const renovado = {
@@ -1723,7 +1723,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                 }
                 const novaExpiracaoRodada = encontro.rodada + ativo.duracaoRodadas;
                 if (novaExpiracaoRodada <= ativo.expiresAtRoundExclusive) fail(409, "renovacao_sem_extensao");
-                const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+                const { evento: _evento, inicioRodada: _inicioRodada, inicioEm: _inicioEm, ...dadosAtivos } = ativo;
                 novas.push(eventoEfeitoXpSchema.parse({
                   ...dadosAtivos,
                   evento: "renovado",
@@ -1752,7 +1752,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               if (efeito.politicaAcumulo === "acumular" && existentes.length >= efeito.maxStacks) fail(409, "efeito_limite_stacks");
               if (efeito.politicaAcumulo === "substituir") {
                 for (const ativo of existentes) {
-                  const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = ativo;
+                  const { evento: _evento, inicioRodada: _inicioRodada, inicioEm: _inicioEm, ...dadosAtivos } = ativo;
                   novas.push(serializarEvento("removido", dadosAtivos, "substituir:" + ativo.effectId, ativo.actionRequestId));
                 }
               }
