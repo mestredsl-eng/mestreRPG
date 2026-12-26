@@ -105,7 +105,12 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     const ativos = projetarEfeitosXp([buff, debuff], 1).ativos;
     assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2);
     assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
-    assert.equal(calcularModificadorEfeitosD10(projetarEfeitosXp([buff, debuff], 3).ativos, "char2", 3), 0,
+    const expiracoes = eventosExpiracaoEfeitosXp(
+      ativos, 3, "2026-12-22T12:03:00.000Z",
+    );
+    const ativosAposExpiracao = projetarEfeitosXp([buff, debuff, ...expiracoes], 3);
+    assert.equal(ativosAposExpiracao.invalidos.length, 0);
+    assert.equal(calcularModificadorEfeitosD10(ativosAposExpiracao.ativos, "char2", 3), 0,
       "Buff/Debuff deixam de alterar rolagens na primeira rodada fora da duração");
     assert.equal(resumirContribuicaoEfeitosXp([buff, debuff], 2).size, 0,
       "Buff e Debuff alteram o pool, mas não pontuam nos critérios XP de Controle/Suporte");
@@ -168,6 +173,111 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(expiracao[0]?.requestId, "efeito-expira:11111111-1111-4111-8111-111111111111:3");
     assert.equal(eventoEfeitoXpSchema.safeParse(expiracao[0]).success, true);
     assert.equal(projetarEfeitosXp([aplicado, expiracao[0]], 3).ativos.length, 0);
+  });
+
+  it("exige evento de expiração na rodada exclusiva e rejeita expiração tardia", () => {
+    const aplicado = baseEvento();
+    assert.ok(projetarEfeitosXp([aplicado], 2).invalidos.length === 0);
+    assert.ok(projetarEfeitosXp([aplicado], 3).invalidos.includes("expiracao_efeito_ausente"));
+
+    const expiracaoCorreta = eventosExpiracaoEfeitosXp(
+      projetarEfeitosXp([aplicado], 2).ativos,
+      3,
+      "2026-12-22T12:03:00.000Z",
+    )[0]!;
+    assert.equal(eventoEfeitoXpSchema.safeParse(expiracaoCorreta).success, true);
+    assert.equal(projetarEfeitosXp([aplicado, expiracaoCorreta], 3).invalidos.length, 0);
+
+    const expiracaoTardia = { ...expiracaoCorreta, rodada: 4 };
+    assert.equal(eventoEfeitoXpSchema.safeParse(expiracaoTardia).success, false);
+    assert.ok(projetarEfeitosXp([aplicado, expiracaoTardia], 4).invalidos.includes("evento_efeito_invalido"));
+  });
+
+  it("exige políticas de empilhamento na reprodução append-only", () => {
+    const rejeitar = baseEvento({
+      politicaAcumulo: "rejeitar",
+      requestId: "efeito:rejeitar-0001",
+    });
+    const segundoRejeitar = baseEvento({
+      effectId: "22222222-2222-4222-8222-222222222222",
+      politicaAcumulo: "rejeitar",
+      requestId: "efeito:rejeitar-0002",
+      solicitacaoHash: "b".repeat(64),
+    });
+    assert.ok(projetarEfeitosXp([rejeitar, segundoRejeitar], 1).invalidos.includes("efeito_ja_ativo_politica_rejeitar"));
+
+    const acumularLimite = baseEvento({
+      politicaAcumulo: "acumular",
+      maxStacks: 1,
+      requestId: "efeito:acumular-0001",
+    });
+    const segundoAcumularLimite = baseEvento({
+      effectId: "33333333-3333-4333-8333-333333333333",
+      politicaAcumulo: "acumular",
+      maxStacks: 1,
+      requestId: "efeito:acumular-0002",
+      solicitacaoHash: "c".repeat(64),
+    });
+    assert.ok(projetarEfeitosXp([acumularLimite, segundoAcumularLimite], 1).invalidos.includes("efeito_limite_stacks"));
+
+    const renovar = baseEvento({
+      politicaAcumulo: "renovar",
+      requestId: "efeito:renovar-aplicado-0001",
+    });
+    const segundaAplicacaoRenovar = baseEvento({
+      effectId: "44444444-4444-4444-8444-444444444444",
+      politicaAcumulo: "renovar",
+      requestId: "efeito:renovar-aplicado-0002",
+      solicitacaoHash: "d".repeat(64),
+    });
+    assert.ok(projetarEfeitosXp([renovar, segundaAplicacaoRenovar], 1).invalidos.includes("renovacao_deve_preservar_effect_id"));
+
+    const substituir = baseEvento({
+      politicaAcumulo: "substituir",
+      requestId: "efeito:substituir-0001",
+    });
+    const aplicacaoSemRemocao = baseEvento({
+      effectId: "55555555-5555-4555-8555-555555555555",
+      politicaAcumulo: "substituir",
+      requestId: "efeito:substituir-0002",
+      solicitacaoHash: "e".repeat(64),
+    });
+    assert.ok(projetarEfeitosXp([substituir, aplicacaoSemRemocao], 1).invalidos.includes("substituicao_sem_encerramento_anterior"));
+
+    const removido = baseEvento({
+      evento: "removido",
+      requestId: "efeito:substituir-remover-0002",
+      solicitacaoHash: "f".repeat(64),
+      motivo: "Efeito encerrado antes da substituição.",
+    });
+    const novaAplicacao = {
+      ...aplicacaoSemRemocao,
+      requestId: "efeito:substituir-aplicar-0003",
+      solicitacaoHash: "a".repeat(64),
+      effectId: "66666666-6666-4666-8666-666666666666",
+    };
+    const substituicaoValida = projetarEfeitosXp([substituir, removido, novaAplicacao], 1);
+    assert.equal(substituicaoValida.invalidos.length, 0);
+    assert.equal(substituicaoValida.ativos.length, 1);
+  });
+
+  it("isola limites de stacks por personagem mesmo com o mesmo ator", () => {
+    const primeiro = baseEvento({
+      politicaAcumulo: "acumular",
+      maxStacks: 1,
+      requestId: "efeito:char2-0001",
+    });
+    const segundo = baseEvento({
+      effectId: "77777777-7777-4777-8777-777777777777",
+      targetCharacterId: "char3",
+      politicaAcumulo: "acumular",
+      maxStacks: 1,
+      requestId: "efeito:char3-0001",
+      solicitacaoHash: "b".repeat(64),
+    });
+    const estado = projetarEfeitosXp([primeiro, segundo], 1);
+    assert.equal(estado.invalidos.length, 0);
+    assert.equal(estado.ativos.length, 2);
   });
 
   it("renova o mesmo efeito sem reiniciar sua rodada inicial nem duplicar sua duração no XP", () => {
