@@ -371,7 +371,7 @@ try {
     if (encontroCriado.status === 201) {
       const encontroId = encontroCriado.json?.encontro?.id;
       const dbEncontro = abrirDb(BANCO);
-      let atorOrigem, atorAlvo;
+      let atorOrigem, atorAlvo, indiceOrigem, indiceAlvo;
       try {
         const row = dbEncontro.prepare(
           "select ordem, participantes from combat_encounters where id=?",
@@ -380,8 +380,9 @@ try {
         const participantes = JSON.parse(row.participantes);
         atorOrigem = participantes.find((p) => p.characterId === ids.charJ1)?.atorId;
         atorAlvo = participantes.find((p) => p.characterId === ids.charJ2)?.atorId;
-        const indiceOrigem = ordem.indexOf(atorOrigem);
-        if (!atorOrigem || !atorAlvo || indiceOrigem < 0) {
+        indiceOrigem = ordem.indexOf(atorOrigem);
+        indiceAlvo = ordem.indexOf(atorAlvo);
+        if (!atorOrigem || !atorAlvo || indiceOrigem < 0 || indiceAlvo < 0) {
           throw new Error("identidades congeladas do encontro ausentes");
         }
         // A iniciativa real do encontro é preservada; o fixture posiciona
@@ -397,6 +398,23 @@ try {
           sessionId: sid, characterId, encontroId, campoId,
           acaoCategoria: categoria, acao, visibilidade: "publica",
         });
+
+      // Declara o teste do alvo antes do Buff, mas deixa a rolagem pendente.
+      // O efeito deve ser considerado no instante do D10, não no instante da declaração.
+      const dbAlvoAntesBuff = abrirDb(BANCO);
+      dbAlvoAntesBuff.prepare("update combat_encounters set atual=? where id=?")
+        .run(indiceAlvo, encontroId);
+      dbAlvoAntesBuff.close();
+      const pedidoAlvoAntesBuff = await pedirAcao(
+        sockJ2, ids.charJ2, "for", "investigacao", "Investigar (declaração pré-Buff)",
+      );
+      t("alvo declara D10 antes do Buff e mantém teste pendente",
+        pedidoAlvoAntesBuff?.ok === true, JSON.stringify(pedidoAlvoAntesBuff).slice(0, 180));
+      const testIdAlvo = pedidoAlvoAntesBuff?.id ?? pedidoAlvoAntesBuff?.testId;
+      const dbOrigemAntesBuff = abrirDb(BANCO);
+      dbOrigemAntesBuff.prepare("update combat_encounters set atual=? where id=?")
+        .run(indiceOrigem, encontroId);
+      dbOrigemAntesBuff.close();
 
       const pedidoOrigem = await pedirAcao(
         sockJ1, ids.charJ1, "poder_aura", "suporte", "Conjurar Aura",
@@ -443,26 +461,13 @@ try {
             if (aplicarBuff.status === 200) {
               const dbTurno = abrirDb(BANCO);
               try {
-                const row = dbTurno.prepare(
-                  "select ordem from combat_encounters where id=?",
-                ).get(encontroId);
-                const ordem = JSON.parse(row.ordem);
-                const indiceAlvo = ordem.indexOf(atorAlvo);
-                if (indiceAlvo < 0) throw new Error("ator alvo não pertence à iniciativa");
                 dbTurno.prepare("update combat_encounters set atual=? where id=?")
                   .run(indiceAlvo, encontroId);
               } finally {
                 dbTurno.close();
               }
 
-              const pedidoAlvo = await pedirAcao(
-                sockJ2, ids.charJ2, "for", "investigacao", "Investigar sob a Aura",
-              );
-              t("alvo cria novo D10 na mesma rodada do encontro",
-                pedidoAlvo?.ok === true, JSON.stringify(pedidoAlvo).slice(0, 180));
-
-              if (pedidoAlvo?.ok === true) {
-                const testIdAlvo = pedidoAlvo.id ?? pedidoAlvo.testId;
+              if (testIdAlvo) {
                 const ouvirRollAlvo = esperar(
                   sockJ2, "mesa:rolagem", 10000,
                   (evento) => evento?.testId === testIdAlvo,
