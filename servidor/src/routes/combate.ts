@@ -131,7 +131,8 @@ const efeitoEncontroSchema = z.discriminatedUnion("operacao", [
     requestId: z.string().trim().min(8).max(80),
     actionRequestId: z.string().trim().min(1).max(160),
     efeitoKey: z.string().trim().min(1).max(120),
-    targetCharacterId: z.string().trim().min(1).max(200),
+    targetCharacterId: z.string().trim().min(1).max(200).optional(),
+    targetCharacterIds: z.array(z.string().trim().min(1).max(200)).min(1).max(20).optional(),
     motivo: z.string().trim().min(3).max(500),
   }).strict(),
   z.object({
@@ -146,7 +147,8 @@ const efeitoEncontroSchema = z.discriminatedUnion("operacao", [
     requestId: z.string().trim().min(8).max(100),
     actionRequestId: z.string().trim().min(1).max(160),
     efeitoKey: z.string().trim().min(1).max(120),
-    targetCharacterId: z.string().trim().min(1).max(200),
+    targetCharacterId: z.string().trim().min(1).max(200).optional(),
+    targetCharacterIds: z.array(z.string().trim().min(1).max(200)).min(1).max(20).optional(),
     motivo: z.string().trim().min(3).max(500),
   }).strict(),
   z.object({
@@ -1482,6 +1484,14 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
   const b = efeitoEncontroSchema.safeParse(req.body ?? {});
   if (!b.success) return erro(res, 400, "dados_invalidos");
   const d = b.data;
+  const alvoIds = d.operacao === "aplicar" || d.operacao === "resistir"
+    ? (d.targetCharacterIds ?? (d.targetCharacterId ? [d.targetCharacterId] : []))
+    : [];
+  if ((d.operacao === "aplicar" || d.operacao === "resistir")
+    && (!alvoIds.length || alvoIds.length > 20 || new Set(alvoIds).size !== alvoIds.length
+      || (d.targetCharacterId !== undefined && d.targetCharacterIds !== undefined))) {
+    return erro(res, 400, "alvos_efeito_invalidos");
+  }
   const prefixoRequest = "efeito:" + d.requestId + ":";
   const solicitacaoHash = hashRequest(req.membership!.id, {
     encontroId: req.params.encontroId,
@@ -1570,7 +1580,6 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
         if (!origem || origem.atorId !== atorOrigem) fail(422, "origem_efeito_fora_do_encontro");
         validarIdentidadeEfeitoNaTx(tx, campaignId, origem, fichaOrigem);
 
-        const alvoId = d.operacao === "renovar" ? null : d.targetCharacterId;
         const efeito = d.operacao === "renovar"
           ? estado.ativos.find((item) => item.effectId === d.effectId)
           : catalogo.find((item) => item.efeitoKey === d.efeitoKey && item.poderKey === poderKey);
@@ -1608,7 +1617,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           };
           novas.push(eventoEfeitoXpSchema.parse(renovado));
         } else {
-          const target = participanteEfeitoPorFicha(participantes, identidades, alvoId!);
+          for (const alvoId of alvoIds) {
+          const target = participanteEfeitoPorFicha(participantes, identidades, alvoId);
           if (!target) fail(422, "alvo_efeito_fora_do_encontro");
           validarIdentidadeEfeitoNaTx(tx, campaignId, target, alvoId!);
           const alvosAutorizados = d.operacao === "resistir"
@@ -1692,6 +1702,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
               targetActorId: target.atorId, targetCharacterId: alvoId!,
             } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "resistir:" + effectId, d.actionRequestId));
+          }
           }
         }
       }
