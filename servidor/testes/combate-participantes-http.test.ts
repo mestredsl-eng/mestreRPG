@@ -521,9 +521,11 @@ describe("combate — várias fichas de uma membership", () => {
     });
     assert.equal(resistir.status, 200, await resistir.clone().text());
     const corpoResistir = await resistir.json() as {
-      eventos: { evento: string }[]; ativos: { effectId: string }[];
+      eventos: { evento: string; expiresAtRoundExclusive: number }[]; ativos: { effectId: string }[];
     };
     assert.equal(corpoResistir.eventos[0]?.evento, "resistido");
+    assert.equal(corpoResistir.eventos[0]?.expiresAtRoundExclusive, 3,
+      "a resistência registra a mesma expiração tipada, sem ativar o efeito");
     assert.equal(corpoResistir.ativos.length, 1,
       "resistência não remove nem acrescenta duração ao efeito já aplicado");
 
