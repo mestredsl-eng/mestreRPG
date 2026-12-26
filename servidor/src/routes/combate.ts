@@ -1654,6 +1654,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                   poderNome: efeito.poderNome, categoria: efeito.categoria,
                   magnitude: efeito.magnitude, unidade: efeito.unidade,
                   duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
+                  expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
                   maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
                   targetActorId: target.atorId, targetCharacterId: alvoId!,
                 } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
@@ -1672,6 +1673,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                 poderNome: efeito.poderNome, categoria: efeito.categoria,
                 magnitude: efeito.magnitude, unidade: efeito.unidade,
                 duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
+                  expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
                 maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
                 targetActorId: target.atorId, targetCharacterId: alvoId!,
               } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
@@ -1684,6 +1686,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               poderNome: efeito.poderNome, categoria: efeito.categoria,
               magnitude: efeito.magnitude, unidade: efeito.unidade,
               duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
+                  expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
               maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
               targetActorId: target.atorId, targetCharacterId: alvoId!,
             } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "resistir:" + effectId, d.actionRequestId));
