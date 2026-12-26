@@ -538,6 +538,29 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(alvoForaDoEncontro.status, 422, await alvoForaDoEncontro.clone().text(),
       "um alvo da campanha que não participa do encontro não pode receber o efeito");
 
+    const acaoComHashAdulterado = adicionarAcaoD10({
+      id: "efeito-hash-original-adulterado", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const linhaAcaoHashAdulterado = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.requestId, acaoComHashAdulterado)).get();
+    assert.ok(linhaAcaoHashAdulterado);
+    const payloadAcaoHashAdulterado = {
+      ...(linhaAcaoHashAdulterado.payload as Record<string, unknown>),
+      hash: "f".repeat(64),
+    };
+    db.update(schema.combatEncounterActions).set({
+      payload: payloadAcaoHashAdulterado,
+      payloadHash: createHash("sha256").update(JSON.stringify(payloadAcaoHashAdulterado)).digest("hex"),
+    }).where(eq(schema.combatEncounterActions.requestId, acaoComHashAdulterado)).run();
+    const hashOriginalAdulterado = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-hash-adulterado-0001",
+      actionRequestId: acaoComHashAdulterado, efeitoKey: "atordoar.impacto",
+      targetCharacterId: CHAR_B, motivo: "Tentativa de usar hash de ação alterado.",
+    });
+    assert.equal(hashOriginalAdulterado.status, 409, await hashOriginalAdulterado.clone().text(),
+      "payloadHash íntegro não substitui a validação do hash original da ação D10");
+
     const acaoEfeitoEmLote = adicionarAcaoD10({
       id: "efeito-aplicar-em-lote", categoria: "controle", poderKey: "atordoar",
       outcome: "acerto", alvos: [CHAR_A, CHAR_B],
