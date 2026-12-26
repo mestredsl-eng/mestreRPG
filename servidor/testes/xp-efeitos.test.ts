@@ -298,19 +298,19 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       requestId: "efeito:request-0002",
       solicitacaoHash: "b".repeat(64),
       rodada: 2,
-      duracaoRodadas: 4,
-      expiresAtRoundExclusive: 5,
+      duracaoRodadas: 2,
+      expiresAtRoundExclusive: 4,
       em: "2026-12-22T12:02:00.000Z",
       motivo: "O Mestre renovou a duração do efeito após nova ação bem-sucedida.",
     });
-    const estado = projetarEfeitosXp([aplicado, renovado], 4);
+    const estado = projetarEfeitosXp([aplicado, renovado], 3);
     assert.equal(estado.invalidos.length, 0);
     assert.equal(estado.ativos.length, 1);
     assert.equal(estado.ativos[0]?.inicioRodada, 1);
-    assert.equal(estado.ativos[0]?.expiresAtRoundExclusive, 5);
+    assert.equal(estado.ativos[0]?.expiresAtRoundExclusive, 4);
 
-    const resumo = resumirContribuicaoEfeitosXp([aplicado, renovado], 4);
-    assert.deepEqual(resumo.get("char1"), { controle: 8, suporte: 0 });
+    const resumo = resumirContribuicaoEfeitosXp([aplicado, renovado], 3);
+    assert.deepEqual(resumo.get("char1"), { controle: 6, suporte: 0 });
   });
 
   it("rejeita renovação que não estende a expiração existente", () => {
@@ -363,8 +363,8 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       requestId: "efeito:request-snapshot-02",
       solicitacaoHash: "b".repeat(64),
       rodada: 2,
-      expiresAtRoundExclusive: 5,
-      duracaoRodadas: 4,
+      expiresAtRoundExclusive: 4,
+      duracaoRodadas: 2,
       em: "2026-12-22T12:02:00.000Z",
       motivo: "Renovação confirmada no segundo turno.",
     });
