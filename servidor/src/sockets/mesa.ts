@@ -1848,6 +1848,7 @@ function socket_handlers(
               rodada: actionRound,
               categoria: acaoVinculada.categoria,
               acao: acaoVinculada.acao,
+              dadosLados: acaoVinculada.dadosLados,
             };
             const hashOriginalAcao = createHash("sha256").update(JSON.stringify(
               typeof acaoVinculada.poderKey === "string"
