@@ -5,6 +5,7 @@ import { createServer, type Server } from "node:http";
 import { eq } from "drizzle-orm";
 import type { AddressInfo } from "node:net";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
+import { carregarRegrasSincrono, impressaoDigitalRegras } from "../src/lib/regras.js";
 
 const MESTRE_ID = "usr-combate-multi-mestre";
 const JOGADOR_ID = "usr-combate-multi-jogador";
@@ -442,9 +443,14 @@ describe("combate — várias fichas de uma membership", () => {
     }) => {
       const requestId = acaoRequestId(opcoes.id);
       const acao = "Ação de teste HTTP";
+      const regrasAcao = carregarRegrasSincrono(db, CAMPANHA_ID);
+      assert.ok(regrasAcao?.ruleSetId, "a ação D10 deve congelar o ruleset ativo");
+      const ruleSetId = regrasAcao.ruleSetId!;
+      const ruleSetFingerprint = impressaoDigitalRegras(regrasAcao!);
       const hashOriginalAcao = createHash("sha256").update(JSON.stringify({
         encontroId, testId: opcoes.id, atorId: atorOrigem, characterId: CHAR_A,
         rodada: 1, categoria: opcoes.categoria, acao, poderKey: opcoes.poderKey,
+        ruleSetId, ruleSetFingerprint,
       })).digest("hex");
       const payload: Record<string, unknown> = {
         requestId,
@@ -454,6 +460,9 @@ describe("combate — várias fichas de uma membership", () => {
         characterId: CHAR_A,
         tipo: "teste",
         categoria: opcoes.categoria,
+        poderKey: opcoes.poderKey,
+        ruleSetId,
+        ruleSetFingerprint,
         acao,
         poderKey: opcoes.poderKey,
         outcomeMestre: opcoes.outcome,
