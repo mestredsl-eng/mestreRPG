@@ -1629,7 +1629,9 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           }
           if (d.operacao === "aplicar") {
             if (acao.outcomeMestre !== "acerto" && acao.outcomeMestre !== "acerto_critico") fail(422, "aplicacao_exige_sucesso_d10");
-            const existentes = estado.ativos.filter((item) => item.effectKey === efeitoKeyNormalizada && item.targetActorId === target.atorId);
+            const existentes = estado.ativos.filter((item) => item.effectKey === efeitoKeyNormalizada
+              && item.targetActorId === target.atorId
+              && item.targetCharacterId === alvoId);
             if (efeito.politicaAcumulo === "rejeitar" && existentes.length) fail(409, "efeito_ja_ativo_politica_rejeitar");
             if (efeito.politicaAcumulo === "renovar") {
               if (existentes.length > 1) fail(409, "efeitos_renovacao_ambiguos");
