@@ -1239,9 +1239,38 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
         __iniciativaRequests: requestsIniciativa,
         cicloIniciativaId: crypto.randomUUID(),
       });
+      const snapshotsXpAntigos = Array.isArray(dataNovo.__xpRodadas) ? dataNovo.__xpRodadas : [];
+      const snapshotsXpRodada1 = snapshotsXpAntigos.filter((valor) => {
+        const snapshotRodada = objetoXp(valor)?.rodada;
+        if (!Number.isSafeInteger(snapshotRodada) || (snapshotRodada as number) < 1) {
+          fail(409, "snapshot_xp_invalido");
+        }
+        return snapshotRodada === 1;
+      });
+      const snapshotsEfeitosAntigos = Array.isArray(dataNovo.__xpEfeitosRodadas)
+        ? dataNovo.__xpEfeitosRodadas : [];
+      const snapshotsEfeitosRodada1 = snapshotsEfeitosAntigos.filter((valor) => {
+        const snapshotRodada = objetoXp(valor)?.rodada;
+        if (!Number.isSafeInteger(snapshotRodada) || (snapshotRodada as number) < 1) {
+          fail(409, "snapshot_efeito_invalido");
+        }
+        return snapshotRodada === 1;
+      });
+      const agora = new Date();
+      const snapshotsEfeitosNovos = capturarSnapshotsEfeitosXp(
+        linhasEfeitoSequenciadasNaTx(tx, e.id),
+        1,
+        snapshotsEfeitosRodada1,
+        agora.toISOString(),
+      );
+      const dataComSnapshotsReiniciados = {
+        ...dataNovo,
+        __xpRodadas: snapshotsXpRodada1,
+        __xpEfeitosRodadas: snapshotsEfeitosNovos,
+      };
       const [row] = tx.update(combatEncounters).set({
         iniciativa, ordem, atual: ordem.length ? 0 : null, rodada: 1,
-        data: dataNovo, updatedAt: new Date(),
+        data: dataComSnapshotsReiniciados, updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.iniciativa_rerolada", {
         encontroId: e.id, dados: d.dados ?? 1,
