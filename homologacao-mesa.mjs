@@ -395,7 +395,7 @@ try {
       const pedirAcao = async (socket, characterId, campoId, categoria, acao) =>
         emitirCb(socket, "mesa:teste:pedir", {
           sessionId: sid, characterId, encontroId, campoId,
-          acaoCategoria: categoria, acao, visibilidade: "publica",
+          dadosLados: 10, acaoCategoria: categoria, acao, visibilidade: "publica",
         });
 
       const pedidoOrigem = await pedirAcao(
