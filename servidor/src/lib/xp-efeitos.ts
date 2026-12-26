@@ -506,11 +506,16 @@ export function resumirContribuicaoEfeitosXp(
     }
   }
   const porPersonagem = new Map<string, { controle: number; suporte: number }>();
-  // A política é aplicada em cada rodada, não sobre a soma final do efeito.
-  // Assim, stacks simultâneos acumulam, enquanto substituir/renovar evitam
-  // duplicidade na mesma rodada sem apagar contribuição de rodadas anteriores.
-  const porAlvoCriterioRodada = new Map<string, Map<number, number>>();
+  // O XP usa a primeira ocorrência canônica por alvo/categoria/rodada.
+  // Stacks e efeitos diferentes sobrepostos não fabricam contribuição
+  // duplicada; um efeito posterior só contribui nas rodadas que ainda
+  // não tenham sido cobertas por uma ocorrência anterior no ledger.
+  const primeiraOcorrenciaPorAlvoRodada = new Map<
+    string,
+    Map<number, { sourceCharacterId: string; magnitude: number }>
+  >();
   for (const evento of aplicacoes) {
+    if (evento.categoria !== "controle" && evento.categoria !== "suporte") continue;
     const ultimo = porId.get(evento.effectId);
     const fim = encerrados.get(evento.effectId);
     const expiresAt = ultimo?.expiresAtRoundExclusive ?? evento.expiresAtRoundExclusive;
@@ -519,29 +524,34 @@ export function resumirContribuicaoEfeitosXp(
       : Math.min(rodadaFinal + 1, expiresAt);
     const fimLimitado = Math.min(rodadaFinal + 1, fimExclusivo);
     if (fimLimitado <= evento.rodada) continue;
-    const chave = [
-      evento.sourceCharacterId,
-      evento.targetCharacterId,
-      evento.categoria,
-      evento.effectKey,
-    ].join("|");
-    const porRodada = porAlvoCriterioRodada.get(chave) ?? new Map<number, number>();
+    const chave = evento.targetCharacterId + "|" + evento.categoria;
+    const porRodada = primeiraOcorrenciaPorAlvoRodada.get(chave) ?? new Map<
+      number, { sourceCharacterId: string; magnitude: number }
+    >();
     for (let rodada = evento.rodada; rodada < fimLimitado; rodada++) {
-      const anterior = porRodada.get(rodada) ?? 0;
-      porRodada.set(rodada, evento.politicaAcumulo === "acumular"
-        ? anterior + evento.magnitude
-        : Math.max(anterior, evento.magnitude));
+      if (!porRodada.has(rodada)) {
+        porRodada.set(rodada, {
+          sourceCharacterId: evento.sourceCharacterId,
+          magnitude: evento.magnitude,
+        });
+      }
     }
-    porAlvoCriterioRodada.set(chave, porRodada);
+    primeiraOcorrenciaPorAlvoRodada.set(chave, porRodada);
   }
-  for (const [chave, porRodada] of porAlvoCriterioRodada) {
-    const [characterId, _targetCharacterId, categoria] = chave.split("|");
-    if (categoria !== "controle" && categoria !== "suporte") continue;
-    const metrica = porPersonagem.get(characterId!) ?? { controle: 0, suporte: 0 };
-    let total = 0;
-    for (const magnitudeRodada of porRodada.values()) total += magnitudeRodada;
-    metrica[categoria as "controle" | "suporte"] += total;
-    porPersonagem.set(characterId!, metrica);
+  for (const porRodada of primeiraOcorrenciaPorAlvoRodada.values()) {
+    for (const contribuicao of porRodada.values()) {
+      const metrica = porPersonagem.get(contribuicao.sourceCharacterId)
+        ?? { controle: 0, suporte: 0 };
+      metrica[contribuicao.magnitude >= 0 ? "controle" : "controle"] += 0;
+      // magnitude × rodadas continua sendo a contribuição base, mas a rodada
+      // só pode ser atribuída uma vez entre todos os efeitos sobre o mesmo alvo.
+      const total = contribuicao.magnitude;
+      const categoria = [...primeiraOcorrenciaPorAlvoRodada.entries()]
+        .find(([, mapa]) => [...mapa.values()].includes(contribuicao))?.[0]?.split("|")[1];
+      if (categoria === "controle") metrica.controle += total;
+      else if (categoria === "suporte") metrica.suporte += total;
+      porPersonagem.set(contribuicao.sourceCharacterId, metrica);
+    }
   }
   return porPersonagem;
 }
