@@ -1276,6 +1276,26 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
         if (eventosExistentes.some((evento) => evento.rodada > rodada)) {
           fail(409, "nao_pode_recuar_rodada_com_efeitos_registrados");
         }
+        // O ledger é append-only: ao voltar sem eventos posteriores, trunca
+        // apenas snapshots futuros e reconstrói a rodada que voltou a ficar ativa.
+        const snapshotsBrutos = Array.isArray(dataAtual.__xpEfeitosRodadas)
+          ? dataAtual.__xpEfeitosRodadas : [];
+        const snapshotsAnteriores = snapshotsBrutos.filter((valor) => {
+          const rodadaSnapshot = objetoXp(valor)?.rodada;
+          if (!Number.isSafeInteger(rodadaSnapshot) || (rodadaSnapshot as number) < 1) {
+            fail(409, "snapshot_efeito_invalido");
+          }
+          return (rodadaSnapshot as number) <= rodada;
+        });
+        dataAtualizada = {
+          ...dataAtual,
+          __xpEfeitosRodadas: capturarSnapshotsEfeitosXp(
+            linhasEfeitoSequenciadasNaTx(tx, e.id),
+            rodada,
+            snapshotsAnteriores,
+            agora.toISOString(),
+          ),
+        };
       }
       if (deltaRodada > 0) {
         const eventosAntes = eventosEfeitoNaTx(tx, e.id);
