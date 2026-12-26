@@ -451,17 +451,18 @@ try {
         } finally {
           dbRulesetAntesRoll.close();
         }
-        const rolagemRulesetDivergente = await emitirCb(
-          sockM, "mesa:teste:rolar", { testId: testIdOrigem },
-        );
-        t("socket rejeita D10 quando ruleset muda após a declaração",
-          rolagemRulesetDivergente?.ok === false,
-          JSON.stringify(rolagemRulesetDivergente).slice(0, 200));
+        let rolagemRulesetDivergente;
         const dbRulesetRestaurar = abrirDb(BANCO);
         try {
+          rolagemRulesetDivergente = await emitirCb(
+            sockM, "mesa:teste:rolar", { testId: testIdOrigem },
+          );
+          t("socket rejeita D10 quando ruleset muda após a declaração",
+            rolagemRulesetDivergente?.ok === false,
+            JSON.stringify(rolagemRulesetDivergente).slice(0, 200));
+        } finally {
           dbRulesetRestaurar.prepare("update rule_definitions set definition=?, updated_at=? where id=?")
             .run(JSON.stringify(definitionAuraOriginal), updatedAtAuraOriginal, regraAuraAntesRoll.id);
-        } finally {
           dbRulesetRestaurar.close();
         }
         const rolagemOrigem = await emitirCb(sockM, "mesa:teste:rolar", { testId: testIdOrigem });
