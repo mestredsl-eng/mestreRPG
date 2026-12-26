@@ -1681,6 +1681,12 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
         const atorOrigem = typeof acao.atorId === "string" ? acao.atorId : "";
         const fichaOrigem = typeof acao.characterId === "string" ? acao.characterId : "";
         if (!poderKey || !atorOrigem || !fichaOrigem) fail(422, "poder_ou_origem_ausente");
+        if (typeof acao.efeitoKeySelecionado === "string"
+          && acao.efeitoKeySelecionado !== (d.operacao === "renovar"
+            ? estado.ativos.find((item) => item.effectId === d.effectId)?.effectKey
+            : d.efeitoKey)) {
+          fail(422, "efeito_selecionado_na_decisao_divergente");
+        }
         if (!ruleSetIdAtual || !ruleSetFingerprintAtual
           || acao.ruleSetId !== ruleSetIdAtual
           || acao.ruleSetFingerprint !== ruleSetFingerprintAtual) {
