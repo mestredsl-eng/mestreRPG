@@ -285,6 +285,223 @@ try {
     t("evento livre D10 traz papel e avaliacao", rollD10?.papel === "jogador" && Array.isArray(rollD10?.d10?.avaliacao), JSON.stringify({ papel: rollD10?.papel, av: rollD10?.d10?.avaliacao?.length }));
   }
 
+  // ===== N-EFEITOS-1 — efeito real modificando D10 futuro =====
+  sec("N-EFEITOS-1 — Buff ativo altera D10 futuro do alvo");
+  {
+    // Este cenário usa somente o banco temporário da homologação. O campo
+    // de Poder é vinculado ao ruleset ativo, e o efeito é aplicado pelo
+    // endpoint HTTP após decisão D10 real persistida pelo socket.
+    const dbEfeitos = abrirDb(BANCO);
+    try {
+      const personagemOrigem = dbEfeitos.prepare(
+        "select template_version_id, data from characters where id=?",
+      ).get(ids.charJ1);
+      const personagemAlvo = dbEfeitos.prepare(
+        "select data from characters where id=?",
+      ).get(ids.charJ2);
+      const regraAtiva = dbEfeitos.prepare(
+        "select id from rule_sets where campaign_id=? and is_active=1 limit 1",
+      ).get(ids.camp);
+      t("fixture de ficha/ruleset disponível",
+        !!personagemOrigem?.template_version_id && !!regraAtiva,
+        JSON.stringify({ template: personagemOrigem?.template_version_id, ruleset: regraAtiva?.id }));
+
+      if (personagemOrigem?.template_version_id && regraAtiva) {
+        const versao = dbEfeitos.prepare(
+          "select structure from sheet_versions where id=?",
+        ).get(personagemOrigem.template_version_id);
+        const estrutura = JSON.parse(versao.structure);
+        const secao = estrutura.secoes?.[0];
+        if (!secao) throw new Error("fixture sem seção de ficha");
+        if (!secao.campos.some((campo) => campo.id === "poder_aura")) {
+          secao.campos.push({
+            id: "poder_aura", label: "Aura", tipo: "inteiro", semantico: "poder",
+            usadoEmTestes: true, regra: { kind: "poder", key: "aura" },
+          });
+          dbEfeitos.prepare("update sheet_versions set structure=? where id=?")
+            .run(JSON.stringify(estrutura), personagemOrigem.template_version_id);
+        }
+        const dataOrigem = JSON.parse(personagemOrigem.data || "{}");
+        dataOrigem.poder_aura = 3;
+        dbEfeitos.prepare("update characters set data=? where id=?")
+          .run(JSON.stringify(dataOrigem), ids.charJ1);
+        const dataAlvo = JSON.parse(personagemAlvo?.data || "{}");
+        dataAlvo.for = 5;
+        dbEfeitos.prepare("update characters set data=? where id=?")
+          .run(JSON.stringify(dataAlvo), ids.charJ2);
+
+        const definicaoAura = {
+          key: "vigor", categoria: "buff", magnitude: 2, unidade: "dados_d10",
+          duracaoRodadas: 2, politicaAcumulo: "acumular", maxStacks: 1,
+          modificadorD10: "bonus_dados",
+        };
+        const regraExistente = dbEfeitos.prepare(
+          "select id from rule_definitions where rule_set_id=? and kind='poder' and key='aura'",
+        ).get(regraAtiva.id);
+        if (regraExistente) {
+          dbEfeitos.prepare("update rule_definitions set definition=?, updated_at=? where id=?")
+            .run(JSON.stringify({ efeitos: [definicaoAura] }), Date.now(), regraExistente.id);
+        } else {
+          dbEfeitos.prepare(
+            "insert into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)",
+          ).run(
+            crypto.randomUUID(), regraAtiva.id, "poder", "aura", "Aura", "Buff", null,
+            JSON.stringify({ efeitos: [definicaoAura] }), Date.now(), Date.now(),
+          );
+        }
+      }
+    } finally {
+      dbEfeitos.close();
+    }
+
+    const encontroCriado = await req(BASE, "POST", `/campaigns/${ids.camp}/encontros`, {
+      cookie: cm,
+      body: {
+        requestId: "efeitos-e2e-" + crypto.randomUUID(),
+        nome: "Homologação de Buff D10",
+        participantes: [
+          { tipo: "jogador", membershipId: ids.membJ1, characterId: ids.charJ1 },
+          { tipo: "jogador", membershipId: ids.membJ2, characterId: ids.charJ2 },
+        ],
+      },
+    });
+    t("encontro com os dois personagens criado", encontroCriado.status === 201,
+      JSON.stringify(encontroCriado.json).slice(0, 220));
+
+    if (encontroCriado.status === 201) {
+      const encontroId = encontroCriado.json?.encontro?.id;
+      const dbEncontro = abrirDb(BANCO);
+      let atorOrigem, atorAlvo;
+      try {
+        const row = dbEncontro.prepare(
+          "select ordem, participantes from combat_encounters where id=?",
+        ).get(encontroId);
+        const ordem = JSON.parse(row.ordem);
+        const participantes = JSON.parse(row.participantes);
+        atorOrigem = participantes.find((p) => p.characterId === ids.charJ1)?.atorId;
+        atorAlvo = participantes.find((p) => p.characterId === ids.charJ2)?.atorId;
+        const indiceOrigem = ordem.indexOf(atorOrigem);
+        if (!atorOrigem || !atorAlvo || indiceOrigem < 0) {
+          throw new Error("identidades congeladas do encontro ausentes");
+        }
+        // A iniciativa real do encontro é preservada; o fixture posiciona
+        // o cursor no ator escolhido para tornar o cenário determinístico.
+        dbEncontro.prepare("update combat_encounters set atual=? where id=?")
+          .run(indiceOrigem, encontroId);
+      } finally {
+        dbEncontro.close();
+      }
+
+      const pedirAcao = async (socket, characterId, campoId, categoria, acao) =>
+        emitirCb(socket, "mesa:teste:pedir", {
+          sessionId: sid, characterId, encontroId, campoId,
+          acaoCategoria: categoria, acao, visibilidade: "publica",
+        });
+
+      const pedidoOrigem = await pedirAcao(
+        sockJ1, ids.charJ1, "poder_aura", "suporte", "Conjurar Aura",
+      );
+      t("Poder Aura cria ação D10 vinculada ao encontro",
+        pedidoOrigem?.ok === true, JSON.stringify(pedidoOrigem).slice(0, 180));
+      if (pedidoOrigem?.ok === true) {
+        const testIdOrigem = pedidoOrigem.id ?? pedidoOrigem.testId;
+        const rolagemOrigem = await emitirCb(sockM, "mesa:teste:rolar", { testId: testIdOrigem });
+        t("primeira rolagem vinculada aceita (ação ainda pendente na transação)",
+          rolagemOrigem?.ok === true && typeof rolagemOrigem.modificadorEfeitosDados === "number",
+          JSON.stringify(rolagemOrigem).slice(0, 220));
+
+        if (rolagemOrigem?.ok === true) {
+          const decisao = await emitirCb(sockM, "mesa:teste:decidir", {
+            testId: testIdOrigem,
+            outcome: "acerto",
+            nota: "Homologação: o Mestre confirma a aplicação da Aura.",
+            alvosEfeitoConfirmado: [ids.charJ2],
+          });
+          t("Mestre decide o D10 e confirma o alvo do Buff",
+            decisao?.ok === true, JSON.stringify(decisao).slice(0, 180));
+
+          if (decisao?.ok === true) {
+            const aplicarBuff = await req(
+              BASE, "POST", `/campaigns/${ids.camp}/encontros/${encontroId}/efeitos`,
+              {
+                cookie: cm,
+                body: {
+                  operacao: "aplicar",
+                  requestId: "buff-mesa-e2e-" + crypto.randomUUID(),
+                  actionRequestId: `teste:${encontroId}:${testIdOrigem}`,
+                  efeitoKey: "aura.vigor",
+                  targetCharacterId: ids.charJ2,
+                  motivo: "O Mestre confirmou o Buff Aura na homologação multiplayer.",
+                },
+              },
+            );
+            t("endpoint grava Buff tipado para o alvo", aplicarBuff.status === 200,
+              JSON.stringify(aplicarBuff.json).slice(0, 200));
+
+            if (aplicarBuff.status === 200) {
+              const dbTurno = abrirDb(BANCO);
+              try {
+                const row = dbTurno.prepare(
+                  "select ordem from combat_encounters where id=?",
+                ).get(encontroId);
+                const ordem = JSON.parse(row.ordem);
+                const indiceAlvo = ordem.indexOf(atorAlvo);
+                if (indiceAlvo < 0) throw new Error("ator alvo não pertence à iniciativa");
+                dbTurno.prepare("update combat_encounters set atual=? where id=?")
+                  .run(indiceAlvo, encontroId);
+              } finally {
+                dbTurno.close();
+              }
+
+              const pedidoAlvo = await pedirAcao(
+                sockJ2, ids.charJ2, "for", "investigacao", "Investigar sob a Aura",
+              );
+              t("alvo cria novo D10 na mesma rodada do encontro",
+                pedidoAlvo?.ok === true, JSON.stringify(pedidoAlvo).slice(0, 180));
+
+              if (pedidoAlvo?.ok === true) {
+                const testIdAlvo = pedidoAlvo.id ?? pedidoAlvo.testId;
+                const ouvirRollAlvo = esperar(
+                  sockJ2, "mesa:rolagem", 10000,
+                  (evento) => evento?.testId === testIdAlvo,
+                );
+                const rollAlvo = await emitirCb(sockM, "mesa:teste:rolar", { testId: testIdAlvo });
+                const eventoRollAlvo = await ouvirRollAlvo;
+                t("D10 futuro recebe bônus ativo de +2 dados",
+                  rollAlvo?.ok === true
+                    && rollAlvo.modificadorEfeitosDados === 2
+                    && rollAlvo.count === 7
+                    && rollAlvo.d10?.lancados === 7,
+                  JSON.stringify(rollAlvo).slice(0, 240));
+                t("evento multiplayer transmite o modificador aplicado",
+                  eventoRollAlvo?.modificadorEfeitosDados === 2
+                    && eventoRollAlvo?.count === 7
+                    && eventoRollAlvo?.d10?.lancados === 7,
+                  JSON.stringify({
+                    modificador: eventoRollAlvo?.modificadorEfeitosDados,
+                    count: eventoRollAlvo?.count,
+                    lancados: eventoRollAlvo?.d10?.lancados,
+                  }));
+
+                const persistida = comDb(BANCO, (db) => db.prepare(
+                  "select dice, results from rolls where reason=? order by created_at desc limit 1",
+                ).get(`teste:${testIdAlvo}`));
+                const dadosPersistidos = persistida?.results
+                  ? JSON.parse(persistida.results) : null;
+                const poolPersistido = persistida?.dice ? JSON.parse(persistida.dice) : [];
+                t("ledger da rolagem persiste count e modifier D10",
+                  poolPersistido?.[0]?.count === 7
+                    && dadosPersistidos?.modificadorEfeitosDados === 2
+                    && dadosPersistidos?.d10?.lancados === 7,
+                  JSON.stringify({ poolPersistido, modifier: dadosPersistidos?.modificadorEfeitosDados }));
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
   // ===== Turnos e ampulheta (só mestre) =====
   sec("Turnos e temporizador — controle do mestre");
   {
