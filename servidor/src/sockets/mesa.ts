@@ -1823,7 +1823,7 @@ function socket_handlers(
             });
             if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
             const atorIdAcao = acaoVinculada.atorId as string;
-            const hashOriginalAcao = createHash("sha256").update(JSON.stringify({
+            const hashOriginalBase = {
               encontroId: encontro.id,
               testId: tRow.id,
               atorId: atorIdAcao,
@@ -1831,7 +1831,12 @@ function socket_handlers(
               rodada: actionRound,
               categoria: acaoVinculada.categoria,
               acao: acaoVinculada.acao,
-            })).digest("hex");
+            };
+            const hashOriginalAcao = createHash("sha256").update(JSON.stringify(
+              typeof acaoVinculada.poderKey === "string"
+                ? { ...hashOriginalBase, poderKey: acaoVinculada.poderKey }
+                : hashOriginalBase,
+            )).digest("hex");
             if (actionRound !== encontro.rodada || actionHash !== hashOriginalAcao) {
               throw new Error("acao_efeito_d10_rodada_ou_hash_divergente");
             }
