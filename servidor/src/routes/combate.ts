@@ -1576,7 +1576,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           : catalogo.find((item) => item.efeitoKey === d.efeitoKey && item.poderKey === poderKey);
         if (!efeito) fail(422, "efeito_nao_definido_no_ruleset");
         const efeitoKeyNormalizada = "efeitoKey" in efeito ? efeito.efeitoKey : efeito.effectKey;
-        if (acaoCategoria !== efeito.categoria) fail(422, "categoria_efeito_divergente");
+        if ((efeito.categoria === "controle" || efeito.categoria === "suporte") && acaoCategoria !== efeito.categoria) fail(422, "categoria_efeito_divergente");
+        if (!["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acaoCategoria)) fail(422, "categoria_acao_efeito_invalida");
         if (acao.poderKey !== efeito.poderKey) fail(422, "poder_efeito_divergente");
 
         let alvo: { atorId: string; tipo: "jogador" | "npc"; refId: string };
@@ -1630,7 +1631,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                   || ativo.unidade !== efeito.unidade
                   || ativo.duracaoRodadas !== efeito.duracaoRodadas
                   || ativo.politicaAcumulo !== efeito.politicaAcumulo
-                  || ativo.maxStacks !== efeito.maxStacks) {
+                  || ativo.maxStacks !== efeito.maxStacks
+                  || ativo.modificadorD10 !== efeito.modificadorD10) {
                   fail(409, "ruleset_efeito_alterado_no_meio_do_encontro");
                 }
                 const novaExpiracaoRodada = encontro.rodada + ativo.duracaoRodadas;
@@ -1655,7 +1657,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                   magnitude: efeito.magnitude, unidade: efeito.unidade,
                   duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
                   expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
-                  maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+                  maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
                   targetActorId: target.atorId, targetCharacterId: alvoId!,
                 } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
               }
@@ -1674,7 +1676,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                 magnitude: efeito.magnitude, unidade: efeito.unidade,
                 duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
                   expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
-                maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+                maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
                 targetActorId: target.atorId, targetCharacterId: alvoId!,
               } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
             }
@@ -1687,7 +1689,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               magnitude: efeito.magnitude, unidade: efeito.unidade,
               duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
                   expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
-              maxStacks: efeito.maxStacks, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+              maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
               targetActorId: target.atorId, targetCharacterId: alvoId!,
             } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "resistir:" + effectId, d.actionRequestId));
           }
