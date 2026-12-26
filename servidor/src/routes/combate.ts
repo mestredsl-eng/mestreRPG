@@ -1626,6 +1626,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           rodada: payload.rodada,
           categoria: payload.categoria,
           acao: payload.acao,
+          dadosLados: payload.dadosLados,
         } : null;
         const hashOriginalAcao = hashOriginalBase
           ? hashEventoEfeitoXp(typeof payload?.poderKey === "string"
@@ -1639,6 +1640,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           : null;
         if (!payload || linha.payloadHash !== hashEventoEfeitoXp(payload)
           || payload.requestId !== actionRequestId || payload.tipo !== "teste"
+          || payload.dadosLados !== 10
           || payload.estado !== "decidida"
           || payload.rodada !== encontro.rodada
           || payload.hash !== hashOriginalAcao) {
