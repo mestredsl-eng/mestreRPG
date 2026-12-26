@@ -226,6 +226,9 @@ export interface EfeitoAtivoCombate extends EfeitoCatalogoCombate {
   targetActorId: string;
   targetCharacterId: string;
   actionRequestId: string;
+  ruleSetId: string;
+  ruleSetFingerprint: string;
+  rulesetCompativel?: boolean;
   rodada: number;
   expiresAtRoundExclusive: number;
   inicioRodada: number;
