@@ -406,8 +406,10 @@ try {
       if (pedidoOrigem?.ok === true) {
         const testIdOrigem = pedidoOrigem.id ?? pedidoOrigem.testId;
         const rolagemOrigem = await emitirCb(sockM, "mesa:teste:rolar", { testId: testIdOrigem });
-        t("primeira rolagem vinculada aceita (ação ainda pendente na transação)",
-          rolagemOrigem?.ok === true && typeof rolagemOrigem.modificadorEfeitosDados === "number",
+        t("primeira rolagem vinculada aceita antes da ativação do Buff",
+          rolagemOrigem?.ok === true
+            && rolagemOrigem.modificadorEfeitosDados === 0
+            && rolagemOrigem.count === 3,
           JSON.stringify(rolagemOrigem).slice(0, 220));
 
         if (rolagemOrigem?.ok === true) {
@@ -464,7 +466,7 @@ try {
                 const ouvirRollAlvo = esperar(
                   sockJ2, "mesa:rolagem", 10000,
                   (evento) => evento?.testId === testIdAlvo,
-                );
+                ).catch(() => null);
                 const rollAlvo = await emitirCb(sockM, "mesa:teste:rolar", { testId: testIdAlvo });
                 const eventoRollAlvo = await ouvirRollAlvo;
                 t("D10 futuro recebe bônus ativo de +2 dados",
@@ -499,6 +501,12 @@ try {
           }
         }
       }
+      const encerrarEncontroTeste = await req(
+        BASE, "POST", `/campaigns/${ids.camp}/encontros/${encontroId}/encerrar`,
+        { cookie: cm, body: { requestId: "encerrar-efeitos-e2e-" + crypto.randomUUID() } },
+      );
+      t("encontro de homologação encerrado", encerrarEncontroTeste.status === 200,
+        JSON.stringify(encerrarEncontroTeste.json).slice(0, 140));
     }
   }
 
