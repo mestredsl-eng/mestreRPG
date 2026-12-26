@@ -155,6 +155,8 @@ jobs:
           npm run db:check --workspace servidor
           npm run db:verify-generate --workspace servidor
           npm run db:generate --workspace servidor
+      - name: Diagnóstico antecipado POL-2A/POL-2B
+        run: npx tsx --test servidor/testes/pol2-escala.test.ts
       - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
         run: npx tsx --test servidor/testes/geocodificacao.test.ts
       - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
