@@ -1181,6 +1181,7 @@ function ModalElemento({
     niveis: (def.niveis ?? []).map((n) => ({ descricao: n.descricao ?? "", custo: n.custo?.toString() ?? "" })),
     disponivel: def.disponivel !== false,
     exigeTeste: def.exigeTeste === true,
+    efeitosJson: JSON.stringify(def.efeitos ?? [], null, 2),
   });
   const [erroForm, setErroForm] = useState<string | null>(null);
 
@@ -1259,6 +1260,14 @@ function ModalElemento({
       custo: num(n.custo, `Nível ${i + 1} (custo)`),
     }));
     const custoPontos = num(form.custoPontos, "Custo por ponto");
+    let efeitos: NonNullable<ElementoRegraInput["definition"]>["efeitos"] | undefined;
+    try {
+      const parsed = JSON.parse(form.efeitosJson || "[]") as unknown;
+      if (!Array.isArray(parsed)) throw new Error("A lista de efeitos precisa ser um array JSON.");
+      efeitos = parsed as typeof efeitos;
+    } catch (erro) {
+      erros.push(erro instanceof Error ? erro.message : "JSON de efeitos inválido.");
+    }
     const minimo = num(form.minimo, "Mínimo");
     const maximo = num(form.maximo, "Máximo");
     const prerequisitos = listaRefs(form.prerequisitos);
@@ -1284,6 +1293,7 @@ function ModalElemento({
         obrigatorios: listaKeys(form.obrigatorios),
         niveis: niveis.length ? niveis : undefined,
         exigeTeste: form.kind === "poder" ? form.exigeTeste : undefined,
+        efeitos: form.kind === "poder" && efeitos?.length ? efeitos : undefined,
         disponivel: form.disponivel,
       },
     });
@@ -1353,11 +1363,18 @@ function ModalElemento({
             )}
           </div>
           {form.kind === "poder" && (
-            <label className="checkbox">
-              <input type="checkbox" checked={form.exigeTeste} onChange={(e) => setForm({ ...form, exigeTeste: e.target.checked })} />
-              Exige teste D10
-              <small className="meta">Marque apenas quando o uso deste Poder precisar de rolagem. Desmarcado (padrão), ele pode ser ativado narrativamente na ficha.</small>
-            </label>
+            <>
+              <label className="checkbox">
+                <input type="checkbox" checked={form.exigeTeste} onChange={(e) => setForm({ ...form, exigeTeste: e.target.checked })} />
+                Exige teste D10
+                <small className="meta">Marque quando o uso deste Poder precisar de rolagem.</small>
+              </label>
+              <label>Efeitos de combate (JSON do ruleset)
+                <textarea rows={7} value={form.efeitosJson} onChange={(e) => setForm({ ...form, efeitosJson: e.target.value })}
+                  placeholder={'[{"key":"aura","categoria":"buff","magnitude":2,"unidade":"dados_d10","duracaoRodadas":2,"politicaAcumulo":"renovar","maxStacks":1,"modificadorD10":"bonus_dados"}]'} />
+                <small className="meta">Categorias: buff, debuff, controle e suporte. Buff exige modificadorD10 bonus_dados; debuff exige penalidade_dados; ambos usam unidade dados_d10. Controle/Suporte alimentam os critérios de XP e podem usar unidades tipadas. A duração é em rodadas completas. Políticas: acumular, substituir, renovar ou rejeitar.</small>
+              </label>
+            </>
           )}
           <label className="checkbox">
             <input type="checkbox" checked={form.disponivel} onChange={(e) => setForm({ ...form, disponivel: e.target.checked })} />

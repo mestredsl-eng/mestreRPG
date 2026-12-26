@@ -1172,6 +1172,100 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.danoAbsorvido, 0);
   });
 
+  it("Buff/Debuff não pontuam nem pela contagem legada de Controle/Suporte", () => {
+    const atorFichaJogador = atorIdJogador("membership-j1", "char-j1");
+    const participantesComFicha = [
+      { ...participantes[0]!, atorId: atorFichaJogador, characterId: "char-j1" },
+      { ...participantes[1]!, characterId: "boss-1" },
+    ];
+    const acaoControle = {
+      ...acaoTesteComAlvos({
+        requestId: "teste:encontro-1:controle-com-buff",
+        hash: "hash-controle-com-buff",
+        atorId: atorFichaJogador,
+        alvosEfeitoConfirmado: ["boss-1"],
+      }),
+      categoria: "controle" as const,
+    };
+    const acaoSuporte = {
+      ...acaoTesteComAlvos({
+        requestId: "teste:encontro-1:suporte-com-buff",
+        hash: "hash-suporte-com-buff",
+        atorId: atorFichaJogador,
+        alvosEfeitoConfirmado: ["boss-1"],
+      }),
+      testId: "suporte-com-buff",
+      categoria: "suporte" as const,
+    };
+    const eventoBuffControle = {
+      tipo: "efeito_evento",
+      evento: "aplicado",
+      requestId: "efeito:buff-no-controle-0001",
+      effectId: "11111111-1111-4111-8111-111111111111",
+      effectKey: "aura.vigor",
+      poderKey: "aura",
+      poderNome: "Aura",
+      categoria: "buff",
+      magnitude: 2,
+      unidade: "dados_d10",
+      modificadorD10: "bonus_dados",
+      ruleSetId: "ruleset-xp-effects-test",
+      ruleSetFingerprint: "a".repeat(64),
+      duracaoRodadas: 2,
+      politicaAcumulo: "acumular",
+      maxStacks: 1,
+      sourceActorId: atorFichaJogador,
+      sourceCharacterId: "char-j1",
+      targetActorId: "npc:boss-1",
+      targetCharacterId: "boss-1",
+      actionRequestId: acaoControle.requestId,
+      solicitacaoHash: "a".repeat(64),
+      rodada: 1,
+      expiresAtRoundExclusive: 3,
+      em: "2026-12-14T12:02:00.000Z",
+      motivo: "Buff aplicado depois do teste.",
+    };
+    const eventoBuffSuporte = {
+      ...eventoBuffControle,
+      requestId: "efeito:buff-no-suporte-0002",
+      effectId: "22222222-2222-4222-8222-222222222222",
+      actionRequestId: acaoSuporte.requestId,
+      solicitacaoHash: "b".repeat(64),
+    };
+    const resumo = resumirContribuicaoCombate(
+      participantesComFicha, [], [
+        acaoControle, eventoBuffControle, acaoSuporte, eventoBuffSuporte,
+      ], contextoEncontroXp,
+    );
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.alvosControleConfirmados, 0);
+    assert.equal(jogador?.alvosSuporteConfirmados, 0,
+      "Buff não pode gerar XP de Suporte só porque o teste de origem estava categorizado como Suporte");
+
+    const acaoInvestigacaoComBuff = {
+      ...acaoTesteComAlvos({
+        requestId: "teste:encontro-1:investigacao-com-buff",
+        hash: "hash-investigacao-com-buff",
+        atorId: atorFichaJogador,
+        alvosEfeitoConfirmado: ["boss-1"],
+      }),
+      categoria: "investigacao" as const,
+      dadosLados: 10,
+      efeitoKeySelecionado: "aura.vigor",
+    };
+    const resumoInvestigacao = resumirContribuicaoCombate(
+      participantesComFicha, [], [acaoInvestigacaoComBuff], contextoEncontroXp,
+    );
+    const jogadorInvestigacao = resumoInvestigacao.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumoInvestigacao.completa, true,
+      "um teste D10 de qualquer categoria pode carregar efeito tipado selecionado");
+    assert.equal(jogadorInvestigacao?.alvosControleConfirmados, 0);
+    assert.equal(jogadorInvestigacao?.alvosSuporteConfirmados, 0,
+      "a seleção de Buff suprime o fallback legado mesmo antes do evento HTTP de aplicação");
+  });
+
+
   it("não aceita alvo de efeito em falha, categoria incompatível ou lista duplicada", () => {
     const invalidas = [
       acaoTesteComAlvos({ outcomeMestre: "erro", faixa: "erro" }),

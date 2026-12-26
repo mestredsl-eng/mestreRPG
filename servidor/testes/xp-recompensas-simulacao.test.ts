@@ -123,9 +123,11 @@ describe("N-XP-3 — simulações determinísticas de distribuição", () => {
       tier: "boss",
       configuracao: {
         ...CALIBRACAO_INICIAL_XP_RECOMPENSA,
-        bases: { boss: 1, mvp: 2, deus: 3 },
+        // Base 2 × dificuldade 0,5 × risco 0,5 = 0,5; round gera 1 XP,
+        // abaixo das 2 parcelas mínimas, exercitando o erro específico do piso.
+        bases: { boss: 2, mvp: 3, deus: 4 },
       },
-      fatoresRodada: [{ rodada: 1, dificuldade: 1, risco: 1 }],
+      fatoresRodada: [{ rodada: 1, dificuldade: 0.5, risco: 0.5 }],
       contribuicoes: [
         contribuicao("membership-a", "character-a", 0),
         contribuicao("membership-b", "character-b", 1),

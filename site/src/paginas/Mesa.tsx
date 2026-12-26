@@ -4,7 +4,8 @@ import {
   api,
   type Sessao, type MensagemMesa, type TesteMesa, type TurnosState,
   type Membro, type PersonagemResumo, type CampanhaResumo, type ElementoVinculavel,
-  type ParticipanteEntradaCombate, type EncontroCombateMesa, type VttState, type TokenVtt, arquivoUrl,
+  type ParticipanteEntradaCombate, type EncontroCombateMesa, type EfeitosEncontroCombate,
+  type VttState, type TokenVtt, arquivoUrl,
 } from "../api";
 import { getSocket } from "../socket";
 import { avisoRateLimit, retryAfterDoAck } from "../limiteSocket";
@@ -369,7 +370,8 @@ interface RolagemMesa {
   /** "dano" quando o lançamento livre foi no modo dano. */
   modo?: string | null;
   ts: number;
-  vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean } | null;
+  vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados?: number; excecaoMestre?: boolean } | null;
+  modificadorEfeitosDados?: number;
   dadosOriginais?: number;
   d10?: {
     positivos?: number; negativos?: number; minimo: number; lancados: number;
@@ -627,14 +629,39 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
   }, [sessao.id]);
   const [papel, setPapel] = useState<string>(souMestre ? "mestre" : "jogador");
   const [encontrosCombate, setEncontrosCombate] = useState<EncontroCombateMesa[]>([]);
+  const [efeitosPorEncontro, setEfeitosPorEncontro] = useState<Record<string, EfeitosEncontroCombate>>({});
   useEffect(() => {
-    if (papel === "espectador") { setEncontrosCombate([]); return; }
+    if (papel === "espectador") { setEncontrosCombate([]); setEfeitosPorEncontro({}); return; }
     let ativo = true;
     api.listarEncontrosCombate(campaignId)
       .then((resposta) => { if (ativo) setEncontrosCombate(resposta.encontros.filter((e) => e.estado === "ativo")); })
       .catch(() => { if (ativo) setEncontrosCombate([]); });
     return () => { ativo = false; };
   }, [campaignId, papel]);
+  const chaveEncontrosEfeitos = encontrosCombate.map((e) => e.id + ":" + e.rodada).join("|");
+  const recarregarEfeitosEncontro = useCallback(async (encontroId: string) => {
+    const dados = await api.listarEfeitosEncontroCombate(campaignId, encontroId);
+    setEfeitosPorEncontro((atual) => ({ ...atual, [encontroId]: dados }));
+    return dados;
+  }, [campaignId]);
+  useEffect(() => {
+    if (papel !== "mestre" || !encontrosCombate.length) {
+      setEfeitosPorEncontro({});
+      return;
+    }
+    let ativo = true;
+    void Promise.all(encontrosCombate.map((encontro) =>
+      api.listarEfeitosEncontroCombate(campaignId, encontro.id),
+    )).then((resultados) => {
+      if (!ativo) return;
+      const mapa: Record<string, EfeitosEncontroCombate> = {};
+      resultados.forEach((item) => { mapa[item.encontroId] = item; });
+      setEfeitosPorEncontro(mapa);
+    }).catch(() => {
+      if (ativo) setEfeitosPorEncontro({});
+    });
+    return () => { ativo = false; };
+  }, [campaignId, papel, chaveEncontrosEfeitos]);
   // papel ATUAL vem do ACK de mesa:entrar — a prop inicial só serve
   // para o primeiro render; após cada entrada/reentrada o servidor é
   // a fonte de verdade para todos os controles administrativos.
@@ -996,7 +1023,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         setRolagens((r) => [...r, { id: `aviso-${t.id}`, dados: [], lados: [t.dados?.lados ?? 20], total: null, motivo: (t as { rotulo?: string }).rotulo ?? "Teste solicitado", autor: t.requestedBy, ts: Date.now() }]);
       }
     };
-    const aoRolagem = (r: { id: string; sessionId?: string; testId?: string; characterId?: string | null; characterName?: string | null; dados?: number[]; grupos?: { lados: number; resultados: number[] }[]; total: number; lados?: number; count?: number; rolador?: string; papel?: string | null; solicitante?: string | null; campo?: Record<string, string> | null; motivo?: string | null; visibility?: string; privado?: unknown; userId?: string; alvo?: number | null; createdAt?: string; vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean } | null; dadosOriginais?: number; d10?: { positivos?: number; negativos?: number; minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: { valor: number; face: number; classe: ClasseD10; sucesso: boolean }[] } | null; modo?: string | null }) => {
+    const aoRolagem = (r: { id: string; sessionId?: string; testId?: string; characterId?: string | null; characterName?: string | null; dados?: number[]; grupos?: { lados: number; resultados: number[] }[]; total: number; lados?: number; count?: number; rolador?: string; papel?: string | null; solicitante?: string | null; campo?: Record<string, string> | null; motivo?: string | null; visibility?: string; privado?: unknown; userId?: string; alvo?: number | null; createdAt?: string; vitalidade?: { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados?: number; excecaoMestre?: boolean } | null;
+  modificadorEfeitosDados?: number; dadosOriginais?: number; d10?: { positivos?: number; negativos?: number; minimo: number; lancados: number; sucessos: number; falhas: number; avaliacao?: { valor: number; face: number; classe: ClasseD10; sucesso: boolean }[] } | null; modo?: string | null }) => {
       // Isolamento por sessão (auditoria #149): o usuário pode ter duas
       // sessões abertas — eventos privados chegam por usuario:<id> e um
       // listener de OUTRA sessão não pode exibir rolagem que não é dela.
@@ -1027,7 +1055,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
         total: r.total, motivo: r.motivo ?? null, autor: r.rolador, ts: Date.now(),
         papel: r.papel ?? null, solicitante: r.solicitante ?? null,
         personagem: r.characterName ?? null, campo: r.campo ?? null, livre: !r.testId, modo: r.modo ?? null,
-        vitalidade: r.vitalidade ?? null, dadosOriginais: r.dadosOriginais, d10: r.d10 ?? null,
+        vitalidade: r.vitalidade ?? null, modificadorEfeitosDados: r.modificadorEfeitosDados ?? 0, dadosOriginais: r.dadosOriginais, d10: r.d10 ?? null,
       }]);
     };
     const aoDecisao = (d: { testId: string; sessionId?: string; characterId?: string | null; outcome: string; nota?: string | null; characterName?: string; visibility?: string; privado?: unknown }) => {
@@ -1607,6 +1635,19 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       participante.tipo === "jogador" && participante.refId === personagem.membershipId
                       && participante.characterId === personagem.id)),
                 );
+                const efeitosEncontro = t.encontroId ? efeitosPorEncontro[t.encontroId] : undefined;
+                const skillRefTeste = t.skillRef && typeof t.skillRef === "object" && !Array.isArray(t.skillRef)
+                  ? t.skillRef as Record<string, unknown> : {};
+                const poderKeyTeste = typeof skillRefTeste.poderKey === "string" ? skillRefTeste.poderKey : "";
+                const efeitosDaCategoria = poderKeyTeste
+                  ? efeitosEncontro?.catalogo.filter((item) =>
+                    item.poderKey === poderKeyTeste
+                    && (item.categoria === t.acaoCategoria || item.categoria === "buff" || item.categoria === "debuff"),
+                  ) ?? []
+                  : [];
+                const permiteSelecionarEfeito = !!t.encontroId
+                  && ((t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") || efeitosDaCategoria.length > 0)
+                  && (t.pool?.dadosLados ?? t.diceSides) === 10;
                 return (
                   <div key={t.id} className="teste-card">
                     <p><strong>{personagens.find((p) => p.id === t.characterId)?.name ?? "?"}</strong> — {t.acao ?? String((t.skillRef as { rotulo?: string } | null)?.rotulo ?? t.rotulo ?? "teste")}{rotuloCategoriaAcao(t.acaoCategoria) ? <span className="tag">{rotuloCategoriaAcao(t.acaoCategoria)}</span> : null}{(t.pool?.dadosLados ?? t.diceSides) === 10 && <span className="tag">D10</span>}</p>
@@ -1639,12 +1680,25 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                             <option value="acerto_critico">Acerto crítico</option>
                           </select>
                         )}
-                        {ehMestreAtual && !!t.encontroId && (t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") && (
+                        {ehMestreAtual && permiteSelecionarEfeito && (
                           <label style={{ minWidth: 220 }}>
-                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
+                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : t.acaoCategoria === "suporte" ? "Alvos beneficiados pelo Suporte" : "Alvos do efeito"}
                             <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
                               {alvosEfeitoElegiveis.map((p) => (
                                 <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
+                              ))}
+                            </select>
+                          </label>
+                        )}
+                        {ehMestreAtual && permiteSelecionarEfeito && (
+                          <label style={{ minWidth: 250 }}>
+                            Efeito tipado do Poder (opcional)
+                            <select id={`efeito-poder-${t.id}`} defaultValue="">
+                              <option value="">Somente confirmar alvos (sem duração/magnitude)</option>
+                              {efeitosDaCategoria.map((efeito) => (
+                                <option key={efeito.efeitoKey} value={efeito.efeitoKey}>
+                                  {efeito.poderNome} — {efeito.key}: {efeito.categoria}, {efeito.magnitude} {efeito.unidade}, {efeito.duracaoRodadas} rodada(s){efeito.modificadorD10 ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude}` : ""}
+                                </option>
                               ))}
                             </select>
                           </label>
@@ -1694,6 +1748,18 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               const idsObjetivoValidos = /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(objetivoId)
                                 && /^[a-z0-9][a-z0-9._:-]{0,79}$/.test(marcoId);
                               const momentoCriticoConfirmado = (document.getElementById(`momento-critico-${t.id}`) as HTMLInputElement | null)?.checked === true;
+                              const seletorEfeito = document.getElementById(`efeito-poder-${t.id}`) as HTMLSelectElement | null;
+                              const efeitoKeySelecionado = seletorEfeito?.value || "";
+                              const outcomeSelecionado = sel.value;
+                              const resultadoComSucesso = outcomeSelecionado === "acerto" || outcomeSelecionado === "acerto_critico";
+                              if (efeitoKeySelecionado && alvosEfeitoConfirmado.length === 0) {
+                                reportarErro("Selecione pelo menos um alvo para aplicar ou resistir ao efeito.");
+                                return;
+                              }
+                              if (efeitoKeySelecionado && !nota?.trim()) {
+                                reportarErro("Justifique a aplicação ou resistência do efeito.");
+                                return;
+                              }
                               if (alvosEfeitoConfirmado.length > 20) {
                                 reportarErro("É possível confirmar no máximo 20 alvos por ação.");
                                 return;
@@ -1712,7 +1778,8 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                               }
                               getSocket().emit("mesa:teste:decidir", {
                                 testId: t.id, outcome: sel.value, nota: nota || undefined,
-                                ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(resultadoComSucesso && alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                                ...(!resultadoComSucesso && alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoResistido: alvosEfeitoConfirmado } : {}),
                                 ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
                                 ...(momentoCriticoConfirmado ? { momentoCriticoConfirmado: true } : {}),
                               }, (r: { ok?: boolean; erro?: string; codigo?: string; retryAfterMs?: number }) => {
@@ -1725,12 +1792,95 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                   };
                                   reportarErro((r.codigo && mensagens[r.codigo]) || r.erro || "Não foi possível registrar a decisão do teste.");
                                 }
+                                if (!r?.ok || !efeitoKeySelecionado || !t.encontroId) return;
+                                const acaoRequestId = `teste:${t.encontroId}:${t.id}`;
+                                const hashEstavel = (valor: string) => {
+                                  let a = 0x811c9dc5;
+                                  let b = 0x01000193;
+                                  for (let i = 0; i < valor.length; i++) {
+                                    const code = valor.charCodeAt(i);
+                                    a = Math.imul(a ^ code, 0x01000193);
+                                    b = Math.imul(b ^ (code + i), 0x85ebca6b);
+                                  }
+                                  return `ef-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
+                                };
+                                void (async () => {
+                                  const requestIdEfeito = hashEstavel([
+                                    t.id, efeitoKeySelecionado,
+                                    resultadoComSucesso ? "aplicar" : "resistir",
+                                  ].join("|"));
+                                  const solicitacaoComum = {
+                                    requestId: requestIdEfeito,
+                                    actionRequestId: acaoRequestId,
+                                    efeitoKey: efeitoKeySelecionado,
+                                    targetCharacterIds: alvosEfeitoConfirmado,
+                                    motivo: nota!.trim(),
+                                  };
+                                  const solicitacaoEfeito = resultadoComSucesso
+                                    ? { ...solicitacaoComum, operacao: "aplicar" as const }
+                                    : { ...solicitacaoComum, operacao: "resistir" as const };
+                                  let erroFinal: unknown = null;
+                                  for (let tentativa = 0; tentativa < 3; tentativa++) {
+                                    try {
+                                      await api.registrarEfeitoEncontroCombate(campaignId, t.encontroId!, solicitacaoEfeito);
+                                      erroFinal = null;
+                                      break;
+                                    } catch (erro) {
+                                      erroFinal = erro;
+                                      const status = typeof erro === "object" && erro !== null
+                                        ? (erro as { status?: number }).status : undefined;
+                                      const podeTentarNovamente = erro instanceof TypeError
+                                        || status === 0 || (typeof status === "number" && status >= 500);
+                                      if (!podeTentarNovamente) break;
+                                    }
+                                  }
+                                  if (erroFinal) throw erroFinal;
+                                  await recarregarEfeitosEncontro(t.encontroId!);
+                                })().catch((erro) => {
+                                  reportarErro(erro instanceof Error ? erro.message : "Não foi possível registrar o ciclo do efeito.");
+                                });
                               });
                             }}>Confirmar</button>
                           </>
                         )}
                       </div>
                     )}
+                  </div>
+                );
+              })}
+            </section>
+          )}
+
+          {ehMestreAtual && encontrosCombate.some((encontro) => efeitosPorEncontro[encontro.id]?.ativos.length) && (
+            <section className="cartao">
+              <h3>Efeitos ativos dos encontros</h3>
+              {encontrosCombate.map((encontro) => {
+                const ativos = efeitosPorEncontro[encontro.id]?.ativos ?? [];
+                if (!ativos.length) return null;
+                return (
+                  <div key={encontro.id} className="grupo-regras">
+                    <h4>{encontro.nome ?? "Encontro"} — rodada {encontro.rodada}</h4>
+                    {ativos.map((efeito) => (
+                      <div className="elemento" key={efeito.effectId}>
+                        <div className="elemento-info">
+                          <strong>{efeito.poderNome} — {efeito.effectKey}</strong>
+                          <span className="tag">{efeito.categoria === "buff" ? "Buff" : efeito.categoria === "debuff" ? "Debuff" : efeito.categoria === "controle" ? "Controle" : "Suporte"}</span>
+                          <span className="meta">{efeito.magnitude} {efeito.unidade}{efeito.modificadorD10 ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude} dado(s)` : ""} · ativo desde a rodada {efeito.inicioRodada} · expira no início da rodada {efeito.expiresAtRoundExclusive}</span>
+                          {efeito.modificadorD10 && efeito.rulesetCompativel === false && (
+                            <span className="meta">Bloqueado: o ruleset foi alterado após a aplicação. Este modificador não afeta novas rolagens D10.</span>
+                          )}
+                        </div>
+                        <button className="mini perigo" onClick={() => {
+                          void api.registrarEfeitoEncontroCombate(campaignId, encontro.id, {
+                            operacao: "remover",
+                            requestId: `remover-${efeito.effectId}`,
+                            effectId: efeito.effectId,
+                            motivo: "Removido pelo Mestre na Mesa.",
+                          }).then(() => recarregarEfeitosEncontro(encontro.id))
+                            .catch((erro) => reportarErro(erro instanceof Error ? erro.message : "Não foi possível remover o efeito."));
+                        }}>Remover efeito</button>
+                      </div>
+                    ))}
                   </div>
                 );
               })}
@@ -1822,6 +1972,9 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       {` — ${r.vitalidade.dadosOriginais}d → ${r.vitalidade.dadosFinais}d`}
                       {r.vitalidade.excecaoMestre && " · exceção do mestre"}
                     </p>
+                  )}
+                  {r.modificadorEfeitosDados !== undefined && r.modificadorEfeitosDados !== 0 && (
+                    <p className="meta">Modificador de efeitos persistentes: {r.modificadorEfeitosDados > 0 ? "+" : "−"}{Math.abs(r.modificadorEfeitosDados)} dado(s) D10</p>
                   )}
                   {r.d10 && (
                     <p className="meta d10-rolagem">

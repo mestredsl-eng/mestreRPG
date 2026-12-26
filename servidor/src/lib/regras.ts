@@ -1,5 +1,6 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
+import { definicaoEfeitoXpSchema } from "./xp-efeitos.js";
 import { getDb } from "../db/index.js";
 import { ruleSets, ruleDefinitions, campaigns } from "../db/schema.js";
 import {
@@ -852,6 +853,8 @@ export const definicaoElementoSchema = z.object({
   veiculo: z.preprocess(sanitizarVeiculo, veiculoSchema.optional()),
   // Ausente significa regra legada: o Poder pode ser usado narrativamente.
   exigeTeste: z.boolean().optional(),
+  // Efeitos canônicos aplicáveis em combate, validados pelo ruleset.
+  efeitos: z.array(definicaoEfeitoXpSchema).max(20).optional(),
   disponivel: z.boolean().default(true),
   ordem: z.preprocess((v) => (v === null ? undefined : v), z.number().default(0)),
 });

@@ -12,6 +12,12 @@ import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
 import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import {
+  capturarSnapshotsEfeitosXp,
+  eventoEfeitoXpSchema,
+  hashEventoEfeitoXp,
+  resumirContribuicaoEfeitosXp,
+} from "../lib/xp-efeitos.js";
 import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
@@ -189,10 +195,8 @@ interface PropostaXpPersistida {
     snapshotsRodada: Array<{ rodada: number; hash: string }>;
     janelaEvidencia: { inicio: string; fim: string; rodadas: number };
     hashEvidenciaCombate: string;
-    /** Mapa congelado de ficha para grupo de contas consentidas na criação da proposta. */
     identidadesAntiFarmPorFicha?: Record<string, string>;
     hashIdentidadesAntiFarm?: string;
-    /** Hashes dos titulares históricos das memberships, para detectar transferência de membership após a proposta. */
     titularesMembershipPorFicha?: Record<string, string>;
     hashTitularesMembership?: string;
   };
@@ -342,6 +346,56 @@ function participantesDoSnapshot(value: unknown): Array<{
   });
 }
 
+function validarSnapshotsEfeitosEncontro(
+  leitor: Pick<ReturnType<typeof getDb>, "select">,
+  encounterId: string,
+  dataValue: unknown,
+  rodadas: number,
+): { ok: boolean; motivo: string | null; encontrados: number } {
+  const data = objeto(dataValue) ?? {};
+  const possuiSnapshots = Object.prototype.hasOwnProperty.call(data, "__xpEfeitosRodadas");
+  const snapshots = Array.isArray(data.__xpEfeitosRodadas) ? data.__xpEfeitosRodadas : [];
+  const linhas = leitor.select({
+    sequence: combatEncounterActions.sequence,
+    requestId: combatEncounterActions.requestId,
+    payloadHash: combatEncounterActions.payloadHash,
+    payload: combatEncounterActions.payload,
+  }).from(combatEncounterActions)
+    .where(eq(combatEncounterActions.encounterId, encounterId))
+    .orderBy(asc(combatEncounterActions.sequence))
+    .all();
+  const eventos: { sequence: number; payload: unknown }[] = [];
+  for (const linha of linhas) {
+    const payload = objeto(linha.payload);
+    if (payload?.tipo !== "efeito_evento") continue;
+    const parsed = eventoEfeitoXpSchema.safeParse(payload);
+    if (!parsed.success || linha.requestId !== parsed.data.requestId
+      || linha.payloadHash !== hashEventoEfeitoXp(payload)) {
+      return { ok: false, motivo: "historico_efeitos_invalido", encontrados: snapshots.length };
+    }
+    eventos.push({ sequence: linha.sequence, payload });
+  }
+
+  // Encontros legados sem eventos de efeito e sem snapshot próprio continuam
+  // válidos; ao gravar o primeiro efeito, a rota gera toda a sequência.
+  if (!possuiSnapshots && eventos.length === 0) {
+    return { ok: true, motivo: null, encontrados: 0 };
+  }
+  if (!Array.isArray(data.__xpEfeitosRodadas) || snapshots.length !== rodadas) {
+    return { ok: false, motivo: "snapshots_efeitos_ausentes_ou_incompletos", encontrados: snapshots.length };
+  }
+  try {
+    capturarSnapshotsEfeitosXp(eventos, rodadas, snapshots, new Date().toISOString(), false);
+    return { ok: true, motivo: null, encontrados: snapshots.length };
+  } catch (erro) {
+    return {
+      ok: false,
+      motivo: erro instanceof Error ? erro.message : "snapshots_efeitos_invalidos",
+      encontrados: snapshots.length,
+    };
+  }
+}
+
 function avaliarSnapshotsXpEncontro(
   dataValue: unknown,
   participantes: ReturnType<typeof participantesDoSnapshot>,
@@ -410,6 +464,9 @@ function hashEvidenciaCombateEncontro(
     resolucoes: data.resolucoes ?? null,
     acoes: data.acoes ?? null,
     acoesNormalizadas,
+    // O estado ativo por rodada é um retrato da mesma trilha de eventos;
+    // protegê-lo no hash impede aprovação após adulteração dos snapshots.
+    efeitosPorRodada: data.__xpEfeitosRodadas ?? null,
   });
 }
 
@@ -520,6 +577,39 @@ function buscarDesafioNaTx(
   return { personagem, tier } as const;
 }
 
+function aplicarEfeitosNaContribuicaoXp(
+  resumo: ReturnType<typeof resumirContribuicaoCombate>,
+  acoesValue: unknown,
+  rodadaFinal: number,
+): ReturnType<typeof resumirContribuicaoCombate> {
+  const eventos = Array.isArray(acoesValue)
+    ? acoesValue.filter((item) => objeto(item)?.tipo === "efeito_evento")
+    : [];
+  if (!eventos.length) return resumo;
+  try {
+    const porPersonagem = resumirContribuicaoEfeitosXp(eventos, rodadaFinal);
+    return {
+      ...resumo,
+      participantes: resumo.participantes.map((metrica) => {
+        const adicional = porPersonagem.get(metrica.characterId);
+        if (!adicional) return metrica;
+        return {
+          ...metrica,
+          alvosControleConfirmados: metrica.alvosControleConfirmados + adicional.controle,
+          alvosSuporteConfirmados: metrica.alvosSuporteConfirmados + adicional.suporte,
+        };
+      }),
+    };
+  } catch {
+    return {
+      ...resumo,
+      completa: false,
+      motivoIncompleto: "acoes_invalidas",
+      acoesInvalidas: resumo.acoesInvalidas + 1,
+    };
+  }
+}
+
 function participantesComEvidencia(
   snapshot: ReturnType<typeof participantesDoSnapshot>,
   metricas: ReturnType<typeof resumirContribuicaoCombate>["participantes"],
@@ -541,12 +631,6 @@ function participantesComEvidencia(
   });
 }
 
-/**
- * Congela o grupo anti-farm de cada ficha usando somente memberships reais
- * da campanha e arestas de conta explicitamente aceitas. Os IDs de grupo são
- * hashes derivados do representante do componente, evitando expor IDs de
- * conta no retrato de XP. Retorna null se faltar membership histórica.
- */
 interface SnapshotIdentidadeAntiFarm {
   gruposPorFicha: Record<string, string>;
   titularesPorFicha: Record<string, string>;
@@ -586,8 +670,6 @@ function mapearIdentidadesAntiFarm(
     const grupo = membership ? gruposPorUsuario.get(membership.userId) : undefined;
     if (!membership || !grupo) return null;
     grupos[candidato.metrica.characterId] = hashPayload({ identidadeConta: grupo });
-    // Não armazena ID de conta em claro na proposta: só o hash estável
-    // necessário para invalidar a aprovação se a membership mudar de dono.
     titulares[candidato.metrica.characterId] = hashPayload({ titularMembership: membership.userId });
   }
   return {
@@ -807,25 +889,30 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   }
   const snapshot = participantesDoSnapshot(encontro.participantes);
   const avaliacaoXp = avaliarSnapshotsXpEncontro(data, snapshot, encontro.rodada);
+  const avaliacaoEfeitos = validarSnapshotsEfeitosEncontro(db, encontro.id, data, encontro.rodada);
+  const snapshotsCompletos = avaliacaoXp.ok && avaliacaoEfeitos.ok;
   let fatoresAutomaticosRodada: FatorRodadaXp[] = [];
   let motivoFatoresAutomaticos: string | null = null;
-  if (avaliacaoXp.ok) {
+  if (snapshotsCompletos) {
     try {
       fatoresAutomaticosRodada = calcularFatoresAutomaticosXpRodada(avaliacaoXp.snapshots);
     } catch (e) {
       motivoFatoresAutomaticos = e instanceof Error ? e.message : "avaliacao_xp_rodada_indisponivel";
     }
   } else {
-    motivoFatoresAutomaticos = avaliacaoXp.motivo;
+    motivoFatoresAutomaticos = !avaliacaoXp.ok
+      ? avaliacaoXp.motivo
+      : avaliacaoEfeitos.motivo;
   }
   const resolucoes = resolucoesEncontroNoDb(encontro);
   const acoesPersistidas = acoesEncontroNoDb(encontro);
   const acoes = acoesPersistidas.combinadas;
-  const resumo = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
+  const resumoBase = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
     inicio: encontro.createdAt,
     fim: encontro.updatedAt,
     rodadas: encontro.rodada,
   });
+  const resumo = aplicarEfeitosNaContribuicaoXp(resumoBase, acoes, encontro.rodada);
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
     characterId: item.metrica.characterId,
@@ -895,11 +982,13 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   return res.json({
     encontro: { id: encontro.id, nome: encontro.nome ?? "Encontro sem nome", estado: encontro.estado, rodada: encontro.rodada },
     avaliacaoXp: {
-      snapshotsCompletos: avaliacaoXp.ok,
-      motivo: avaliacaoXp.motivo,
+      snapshotsCompletos,
+      motivo: !avaliacaoXp.ok ? avaliacaoXp.motivo : avaliacaoEfeitos.motivo,
       snapshotsEncontrados: avaliacaoXp.encontrados,
       snapshotsInvalidos: avaliacaoXp.invalidos,
       snapshotsEsperados: encontro.rodada,
+      snapshotsEfeitosCompletos: avaliacaoEfeitos.ok,
+      snapshotsEfeitosEncontrados: avaliacaoEfeitos.encontrados,
     },
     snapshotsAvaliacaoXp: avaliacaoXp.snapshots,
     fatoresAutomaticosRodada,
@@ -1045,6 +1134,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     }
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const avaliacaoXp = avaliarSnapshotsXpEncontro(dataEncontro, snapshot, encontro.rodada);
+    const avaliacaoEfeitos = validarSnapshotsEfeitosEncontro(tx, encontro.id, dataEncontro, encontro.rodada);
     const existente = propostaDoEncontro(dataEncontro);
     if (existente) {
       if (existente.requestId === dados.requestId && existente.payloadHash === payloadHash) {
@@ -1056,6 +1146,13 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       return {
         erro: "Os snapshots automáticos por rodada estão ausentes, incompletos ou divergentes; não é seguro criar proposta XP",
         codigo: avaliacaoXp.motivo ?? "snapshots_xp_invalidos",
+        status: 409,
+      } as const;
+    }
+    if (!avaliacaoEfeitos.ok) {
+      return {
+        erro: "Os snapshots do ciclo de efeitos estão ausentes, incompletos ou divergentes da trilha append-only; não é seguro criar proposta XP",
+        codigo: avaliacaoEfeitos.motivo ?? "snapshots_efeitos_invalidos",
         status: 409,
       } as const;
     }
@@ -1071,11 +1168,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
 
     const acoesPersistidas = acoesEncontroNaTx(tx, encontro);
     const acoes = acoesPersistidas.combinadas;
-    const metricas = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
+    const metricasBase = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
       inicio: encontro.createdAt,
       fim: encontro.updatedAt,
       rodadas: encontro.rodada,
     });
+    const metricas = aplicarEfeitosNaContribuicaoXp(metricasBase, acoes, encontro.rodada);
     if (!metricas.completa) {
       return {
         erro: "A evidência de combate está incompleta; corrija integridade/identidade das resoluções antes de propor XP",
@@ -1110,6 +1208,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
     const titularesMembershipPorFicha = snapshotIdentidadeAntiFarm.titularesPorFicha;
     const hashIdentidadesAntiFarm = hashPayload(identidadesAntiFarmPorFicha);
     const hashTitularesMembership = hashPayload(titularesMembershipPorFicha);
+
     const idsEsperados = new Set(candidatos.map((p) => p.metrica.characterId));
     const idsRecebidos = new Set(dados.contribuicoes.map((p) => p.characterId));
     if (idsRecebidos.size !== dados.contribuicoes.length
@@ -1131,9 +1230,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
+      // O desafio já foi validado como definitivamente derrotado nesta transação;
+      // a vitória coletiva precisa integrar tanto o retrato quanto o rateio.
       const indicadores = calcularIndicadoresAutomaticosXp({
         ...candidato.metrica,
-        // O desafio foi validado no servidor, nesta transação, como derrota definitiva.
         resultadoColetivoConfirmado: true,
       });
       indicadoresAutomaticos[entrada.characterId] = indicadores;
@@ -1148,7 +1248,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
         characterId: candidato.metrica.characterId,
         grupoAntiFarmId: identidadesAntiFarmPorFicha[candidato.metrica.characterId],
         primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
-        valores: { ...indicadores },
+        valores: {
+          // Todos os critérios são server-owned. Vitória coletiva vale 10
+          // porque a proposta só existe após derrota definitiva do desafio.
+          ...indicadores,
+          resultadoColetivo: 10,
+        },
       });
       justificativas[entrada.characterId] = entrada.justificativa;
     }
@@ -1420,10 +1525,12 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     const snapshotAtual = avaliarSnapshotsXpEncontro(
       data, participantesDoSnapshot(encontro.participantes), encontro.rodada,
     );
+    const snapshotsEfeitosAtuais = validarSnapshotsEfeitosEncontro(tx, encontro.id, data, encontro.rodada);
     const hashesSnapshotAtual = snapshotAtual.snapshots.map((snapshot) => ({
       rodada: snapshot.rodada, hash: snapshot.hash,
     }));
     if (!snapshotAtual.ok
+      || !snapshotsEfeitosAtuais.ok
       || !Array.isArray(proposta.avaliacao?.snapshotsRodada)
       || JSON.stringify(hashesSnapshotAtual) !== JSON.stringify(proposta.avaliacao.snapshotsRodada)) {
       return { tipo: "falha", status: 409, erro: "Os snapshots factuais do encontro mudaram ou perderam integridade após a proposta" } as const;
@@ -1459,13 +1566,16 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     const hashEvidenciaCombateAtual = janelaValida
       ? hashEvidenciaCombateEncontro(encontro, { ...data, resolucoes }, janelaEvidencia!, acoesPersistidas.normalizadas)
       : null;
-    const evidenciaCombateAtual = janelaValida
+    const evidenciaCombateAtualBase = janelaValida
       ? resumirContribuicaoCombate(
           participantesDoSnapshot(encontro.participantes),
           resolucoes,
           acoes,
           { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
         )
+      : null;
+    const evidenciaCombateAtual = evidenciaCombateAtualBase
+      ? aplicarEfeitosNaContribuicaoXp(evidenciaCombateAtualBase, acoes, janelaEvidencia!.rodadas)
       : null;
     if (!janelaValida
       || !evidenciaCombateAtual?.completa
@@ -1540,6 +1650,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
     // A aprovação reexecuta o cálculo da criação a partir de eventos e snapshots
     // íntegros. Ajustes manuais de parcelas não alteram a base; fatores,
     // indicadores e cálculo persistidos adulterados não podem chegar ao ledger.
+    let identidadesAntiFarmPorFichaAtivasParaRateio: Record<string, string> = {};
     if (proposta.avaliacao.origem === "automatica_parcial") {
       const configuracaoAtual = configuracaoXpRecompensaSchema.safeParse(estadoConfig.configuracao);
       if (!configuracaoAtual.success
@@ -1569,6 +1680,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       }
 
       const candidatosAtuais = candidatosIdentidadeAtuais;
+      identidadesAntiFarmPorFichaAtivasParaRateio = identidadesAntiFarmPorFichaAtivas;
       const indicadoresAtuais: Record<string, IndicadoresAutomaticosXp> = {};
       const contribuicoesAtuais: ContribuicaoXpPersonagem[] = [];
       for (const candidato of candidatosAtuais) {
@@ -1578,9 +1690,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
             erro: "A primeira participação de uma ficha não pode ser revalidada.",
           } as const;
         }
+        // O desafio já foi validado como definitivamente derrotado nesta transação;
+        // a vitória coletiva precisa integrar tanto o retrato quanto o rateio.
         const indicadores = calcularIndicadoresAutomaticosXp({
           ...candidato.metrica,
-          // A derrota definitiva foi revalidada acima dentro da transação.
           resultadoColetivoConfirmado: true,
         });
         indicadoresAtuais[candidato.metrica.characterId] = indicadores;
@@ -1589,7 +1702,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           characterId: candidato.metrica.characterId,
           grupoAntiFarmId: identidadesAntiFarmPorFichaAtivas[candidato.metrica.characterId],
           primeiraParticipacaoEm: candidato.metrica.primeiraAcaoEm,
-          valores: { ...indicadores },
+          valores: indicadores,
         });
       }
       const indicadoresPersistidos = proposta.avaliacao.indicadoresAutomaticos ?? {};
@@ -1638,9 +1751,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || new Set(parcelas.map((p) => p.membershipId)).size !== parcelas.length) {
       return { tipo: "falha", status: 409, erro: "Rateio ajustado inválido ou com mais de uma ficha por jogador" } as const;
     }
-    const gruposAntiFarmRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivas[parcela.characterId]);
-    if (gruposAntiFarmRateados.some((grupo) => typeof grupo !== "string" || !grupo)
-      || new Set(gruposAntiFarmRateados).size !== gruposAntiFarmRateados.length) {
+
+    const gruposRateados = parcelas.map((parcela) => identidadesAntiFarmPorFichaAtivasParaRateio[parcela.characterId]);
+    if (gruposRateados.some((grupo) => typeof grupo !== "string" || !grupo)
+      || new Set(gruposRateados).size !== gruposRateados.length) {
       return {
         tipo: "falha", status: 409, codigo: "rateio_antifarm_duplicado",
         erro: "O rateio tenta premiar mais de uma ficha de contas vinculadas; a aprovação foi bloqueada.",

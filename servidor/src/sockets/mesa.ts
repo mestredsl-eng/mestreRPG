@@ -21,6 +21,14 @@ import {
   type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
 } from "../lib/d10.js";
 import { identificadorObjetivoXpValido } from "../lib/xp-contribuicao-combate.js";
+import {
+  aplicarModificadorEfeitosD10AoPool,
+  calcularModificadorEfeitosD10,
+  eventoEfeitoXpSchema,
+  hashEventoEfeitoXp,
+  projetarEfeitosXp,
+  type EventoEfeitoXp,
+} from "../lib/xp-efeitos.js";
 import { npcFichaVisivel } from "../lib/npc-visibility.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
@@ -1370,10 +1378,21 @@ function socket_handlers(
       // tipo/semântica/categoria/seção); sem campoId, só o contrato
       // mínimo — objetos arbitrários do cliente nunca chegam à
       // persistência, ao evento nem ao chat.
+      const poderKeyTeste = campoSel
+        && (campoSel.regraKind === "poder" || campoSel.regra?.kind === "poder")
+        ? (elementoTeste?.key ?? (campoSel.regra?.kind === "poder" ? campoSel.regra.key : undefined))
+        : undefined;
       const skillRefFinal: unknown = payload.campoId
         ? elementoTeste
-          ? { ...(campoInfo ?? {}), campoId: payload.campoId, rotulo: rotuloExibicao, elementoKey: elementoTeste.key, campoRotulo: campoSel?.label }
-          : (campoInfo ?? { campoId: payload.campoId, rotulo: rotuloExibicao })
+          ? {
+              ...(campoInfo ?? {}), campoId: payload.campoId, rotulo: rotuloExibicao,
+              elementoKey: elementoTeste.key, campoRotulo: campoSel?.label,
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+            }
+          : {
+              ...(campoInfo ?? { campoId: payload.campoId, rotulo: rotuloExibicao }),
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+            }
         : skillRefManual(payload.skillRef);
       // O +1 de Lobisomem é regra do servidor, derivada da natureza
       // resolvida pela configuração oficial da campanha. Para desafios
@@ -1381,6 +1400,17 @@ function socket_handlers(
       // publicada apenas para resolver a natureza; falha/ausência = sem bônus.
       let estruturaNatureza = estruturaValida;
       const regrasNatureza = await carregarRegrasPedir();
+      const regrasD10Congeladas = poderKeyTeste && regrasNatureza && !regrasPedirFalhou
+        && typeof regrasNatureza.ruleSetId === "string" && regrasNatureza.ruleSetId
+        ? {
+            ruleSetId: regrasNatureza.ruleSetId,
+            ruleSetFingerprint: createHash("sha256").update(impressaoDigitalRegras(regrasNatureza)).digest("hex"),
+          }
+        : null;
+      if (poderKeyTeste && !regrasD10Congeladas) {
+        rejeitarCampo("ruleset indisponível para congelar a origem do Poder");
+        return;
+      }
       if (!estruturaNatureza && char.templateVersionId && regrasNatureza && !regrasPedirFalhou) {
         const [versaoNatureza] = await db.select({ structure: sheetVersions.structure })
           .from(sheetVersions).where(eq(sheetVersions.id, char.templateVersionId)).limit(1);
@@ -1467,10 +1497,14 @@ function socket_handlers(
             const payloadHashAcao = createHash("sha256").update(JSON.stringify({
               encontroId: encontro.id, testId: id, atorId: participante.atorId,
               characterId: char.id, rodada: encontro.rodada, categoria, acao: acaoTxt,
+              dadosLados,
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+              ...(regrasD10Congeladas ?? {}),
             })).digest("hex");
             const metadadosXp = {
               encontroId: encontro.id, requestId: requestIdAcao, hash: payloadHashAcao,
               atorId: participante.atorId, rodada: encontro.rodada,
+              ...(regrasD10Congeladas ?? {}),
             };
             const acoesAnteriores = Array.isArray(dataAtual.acoes) ? dataAtual.acoes : [];
             const acaoExistente = acoesAnteriores.find((valor) =>
@@ -1499,7 +1533,9 @@ function socket_handlers(
             const acaoCombate = {
               requestId: requestIdAcao, hash: payloadHashAcao,
               atorId: participante.atorId, characterId: char.id,
-              tipo: "teste", testId: id, categoria, acao: acaoTxt,
+              tipo: "teste", testId: id, categoria, acao: acaoTxt, dadosLados,
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+              ...(regrasD10Congeladas ?? {}),
               estado: "pendente", faixa: null, sangueGasto: 0,
               rodada: encontro.rodada, em: agora.toISOString(),
             };
@@ -1667,7 +1703,7 @@ function socket_handlers(
       // personagem/dono, regras (fingerprint) e dados de vitalidade.
       // Apenas um concorrente transiciona pendente→rolado; o perdedor
       // recebe a resposta idempotente do estado já gravado.
-      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; excecaoMestre?: boolean };
+      type VitalidadeRoll = { nivel: number; nome: string; penalidadeDados: number; dadosOriginais: number; dadosFinais: number; modificadorEfeitosDados: number; excecaoMestre?: boolean };
       type D10Roll = {
         minimo: number; lancados: number; sucessos: number; falhas: number;
         avaliacao?: AvaliacaoDadoD10[];
@@ -1681,7 +1717,7 @@ function socket_handlers(
         teste: typeof tests.$inferSelect; characterName?: string; papel: Papel;
         donoUserId?: string; rollId: string;
         resultados: number[]; total: number; countFinal: number;
-        vitalidade: VitalidadeRoll | null; d10: D10Roll | null;
+        vitalidade: VitalidadeRoll | null; modificadorEfeitosDados: number; d10: D10Roll | null;
         disputaTesteId: string | null;
         requestIdPersistido: string | null;
         dadosComSangue: Record<string, unknown> | null;
@@ -1762,20 +1798,156 @@ function socket_handlers(
           // jogador não pode ignorar a penalidade e o mestre mantém a
           // exceção de ação bloqueada. Mesmo cálculo reutilizado para o
           // oponente da disputa.
+          const modificadorEfeitosD10NaTx = (
+            tRow: typeof tests.$inferSelect,
+            cRow: typeof characters.$inferSelect,
+          ): number => {
+            if (tRow.diceSides !== 10) return 0;
+            const modifiers = tRow.modifiers && typeof tRow.modifiers === "object" && !Array.isArray(tRow.modifiers)
+              ? tRow.modifiers as Record<string, unknown> : {};
+            const link = modifiers.__xpCombate && typeof modifiers.__xpCombate === "object"
+              && !Array.isArray(modifiers.__xpCombate)
+              ? modifiers.__xpCombate as Record<string, unknown> : null;
+            if (!link) return 0;
+            const encounterId = typeof link.encontroId === "string" ? link.encontroId : "";
+            const actionRequestId = typeof link.requestId === "string" ? link.requestId : "";
+            const actionHash = typeof link.hash === "string" ? link.hash : "";
+            const actionRound = typeof link.rodada === "number" ? link.rodada : -1;
+            const linkedRuleSetId = typeof link.ruleSetId === "string" ? link.ruleSetId : "";
+            const linkedRuleSetFingerprint = typeof link.ruleSetFingerprint === "string" ? link.ruleSetFingerprint : "";
+            if (!encounterId || !actionRequestId || !actionHash
+              || !Number.isSafeInteger(actionRound) || actionRound < 1) {
+              throw new Error("vinculo_efeito_d10_invalido");
+            }
+            const [encontro] = tx.select().from(combatEncounters).where(and(
+              eq(combatEncounters.id, encounterId),
+              eq(combatEncounters.campaignId, tRow.campaignId),
+            )).limit(1).all();
+            if (!encontro || encontro.estado !== "ativo") throw new Error("encontro_efeitos_indisponivel");
+            const dadosEncontro = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
+              ? encontro.data as Record<string, unknown> : {};
+            const acoesEncontro = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
+            const acaoVinculada = acoesEncontro.find((valor): valor is Record<string, unknown> => {
+              if (!valor || typeof valor !== "object" || Array.isArray(valor)) return false;
+              const acao = valor as Record<string, unknown>;
+              return acao.requestId === actionRequestId
+                && acao.hash === actionHash
+                && acao.testId === tRow.id
+                && acao.characterId === cRow.id
+                && acao.rodada === actionRound
+                && acao.estado === "pendente"
+                && typeof acao.atorId === "string";
+            });
+            if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
+            const atorIdAcao = acaoVinculada.atorId as string;
+            const hashOriginalBase = {
+              encontroId: encontro.id,
+              testId: tRow.id,
+              atorId: atorIdAcao,
+              characterId: cRow.id,
+              rodada: actionRound,
+              categoria: acaoVinculada.categoria,
+              acao: acaoVinculada.acao,
+              dadosLados: acaoVinculada.dadosLados,
+            };
+            const hashOriginalAcao = createHash("sha256").update(JSON.stringify(
+              typeof acaoVinculada.poderKey === "string"
+                ? {
+                    ...hashOriginalBase,
+                    poderKey: acaoVinculada.poderKey,
+                    ruleSetId: acaoVinculada.ruleSetId,
+                    ruleSetFingerprint: acaoVinculada.ruleSetFingerprint,
+                  }
+                : hashOriginalBase,
+            )).digest("hex");
+            if (actionRound !== encontro.rodada || actionHash !== hashOriginalAcao) {
+              throw new Error("acao_efeito_d10_rodada_ou_hash_divergente");
+            }
+            if (typeof acaoVinculada.poderKey === "string") {
+              const actionRuleSetId = typeof acaoVinculada.ruleSetId === "string"
+                ? acaoVinculada.ruleSetId : "";
+              const actionRuleSetFingerprint = typeof acaoVinculada.ruleSetFingerprint === "string"
+                ? acaoVinculada.ruleSetFingerprint : "";
+              const regrasAtuaisD10 = carregarRegrasSincrono(tx, tRow.campaignId);
+              if (!actionRuleSetId || !actionRuleSetFingerprint
+                || linkedRuleSetId !== actionRuleSetId
+                || linkedRuleSetFingerprint !== actionRuleSetFingerprint
+                || !regrasAtuaisD10
+                || regrasAtuaisD10.ruleSetId !== actionRuleSetId
+                || createHash("sha256").update(impressaoDigitalRegras(regrasAtuaisD10)).digest("hex") !== actionRuleSetFingerprint) {
+                throw new Error("ruleset_d10_alterado_apos_pedido");
+              }
+            }
+            const participantes = Array.isArray(encontro.participantes)
+              ? encontro.participantes.filter((valor): valor is Record<string, unknown> =>
+                !!valor && typeof valor === "object" && !Array.isArray(valor))
+              : [];
+            const identidades = dadosEncontro.__xpPersonagens && typeof dadosEncontro.__xpPersonagens === "object"
+              && !Array.isArray(dadosEncontro.__xpPersonagens)
+              ? dadosEncontro.__xpPersonagens as Record<string, unknown> : {};
+            const participaDoEncontro = participantes.some((participante) => {
+              const atorId = typeof participante.atorId === "string" ? participante.atorId : "";
+              const congelado = typeof identidades[atorId] === "string" ? identidades[atorId]
+                : participante.tipo === "npc" ? participante.refId : participante.characterId;
+              return atorId === atorIdAcao && congelado === cRow.id;
+            });
+            if (!participaDoEncontro) throw new Error("personagem_efeito_d10_fora_do_encontro");
+
+            const linhas = tx.select({
+              requestId: combatEncounterActions.requestId,
+              payloadHash: combatEncounterActions.payloadHash,
+              payload: combatEncounterActions.payload,
+            }).from(combatEncounterActions)
+              .where(eq(combatEncounterActions.encounterId, encontro.id))
+              .orderBy(combatEncounterActions.sequence)
+              .all();
+            const eventos: EventoEfeitoXp[] = [];
+            for (const linha of linhas) {
+              const payload = linha.payload && typeof linha.payload === "object" && !Array.isArray(linha.payload)
+                ? linha.payload as Record<string, unknown> : null;
+              if (payload?.tipo !== "efeito_evento") continue;
+              const parsed = eventoEfeitoXpSchema.safeParse(payload);
+              if (!parsed.success || linha.requestId !== parsed.data.requestId
+                || linha.payloadHash !== hashEventoEfeitoXp(payload)) {
+                throw new Error("ledger_efeitos_d10_corrompido");
+              }
+              eventos.push(parsed.data);
+            }
+            const estado = projetarEfeitosXp(eventos, encontro.rodada);
+            if (estado.invalidos.length) throw new Error("ledger_efeitos_d10_invalido");
+            const regrasAtuaisEfeitos = carregarRegrasSincrono(tx, tRow.campaignId);
+            const fingerprintRegrasAtuais = regrasAtuaisEfeitos
+              ? createHash("sha256").update(impressaoDigitalRegras(regrasAtuaisEfeitos)).digest("hex") : "";
+            if (estado.ativos.some((efeito) => efeito.modificadorD10 !== undefined
+              && (!regrasAtuaisEfeitos
+                || efeito.ruleSetId !== regrasAtuaisEfeitos.ruleSetId
+                || efeito.ruleSetFingerprint !== fingerprintRegrasAtuais))) {
+              throw new Error("ruleset_efeito_d10_alterado_apos_aplicacao");
+            }
+            return calcularModificadorEfeitosD10(estado.ativos, cRow.id, encontro.rodada);
+          };
           const vitalidadeDe = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
             const vit = resumoVitalidade(regrasTx!.config.vitalidade, (cRow.data ?? {}) as Record<string, unknown>);
-            if (!vit) return { countFinal: tRow.diceCount, vitalidade: null as VitalidadeRoll | null };
-            if (vit.bloqueiaAcoes && papelTx !== "mestre") {
+            if (vit?.bloqueiaAcoes && papelTx !== "mestre") {
               return { bloqueado: { nomePersonagem: cRow.name, nomeVitalidade: vit.nome } };
             }
-            const countFinal = Math.max(0, tRow.diceCount - vit.penalidadeDados);
+            const dadosAntesDosEfeitos = Math.max(0, tRow.diceCount - (vit?.penalidadeDados ?? 0));
+            const modificadorSolicitado = tRow.diceSides === 10
+              ? modificadorEfeitosD10NaTx(tRow, cRow) : 0;
+            const ajusteEfeitos = tRow.diceSides === 10
+              ? aplicarModificadorEfeitosD10AoPool(dadosAntesDosEfeitos, modificadorSolicitado)
+              : { dadosFinais: dadosAntesDosEfeitos, modificadorAplicado: 0 };
+            const countFinal = ajusteEfeitos.dadosFinais;
+            const modificadorEfeitosDados = ajusteEfeitos.modificadorAplicado;
             return {
               countFinal,
-              vitalidade: {
+              modificadorEfeitosDados,
+              vitalidade: vit ? {
                 nivel: vit.nivel, nome: vit.nome, penalidadeDados: vit.penalidadeDados,
                 dadosOriginais: tRow.diceCount, dadosFinais: countFinal,
+                modificadorEfeitosDados,
                 excecaoMestre: vit.bloqueiaAcoes && papelTx === "mestre" ? true : undefined,
-              } as VitalidadeRoll,
+              } as VitalidadeRoll : null,
             };
           };
           const vitA = vitalidadeDe(tTx, cTx);
@@ -1784,6 +1956,7 @@ function socket_handlers(
           }
           const countFinal = vitA.countFinal;
           const vitalidade = vitA.vitalidade;
+          const modificadorEfeitosDados = vitA.modificadorEfeitosDados;
 
           // DETECÇÃO DE DISPUTA (TEST-1/adendo): vínculo direto
           // (este teste aponta oponenteRef) ou inverso (outro teste
@@ -1808,6 +1981,7 @@ function socket_handlers(
             cOpp: typeof characters.$inferSelect;
             countOpp: number;
             vitOpp: VitalidadeRoll | null;
+            modificadorEfeitosDadosOpp: number;
             mdOppUserId?: string;
           } | null = null;
           if (tOpp) {
@@ -1827,7 +2001,7 @@ function socket_handlers(
             const [mdOpp] = tx.select().from(memberships)
               .where(and(eq(memberships.id, cOpp.membershipId), eq(memberships.campaignId, tTx.campaignId), eq(memberships.status, "ativo")))
               .limit(1).all();
-            disputa = { tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade, mdOppUserId: mdOpp?.userId };
+            disputa = { tOpp, cOpp, countOpp: vitB.countFinal, vitOpp: vitB.vitalidade, modificadorEfeitosDadosOpp: vitB.modificadorEfeitosDados, mdOppUserId: mdOpp?.userId };
           }
 
           // ---------- TEST-1 — resolução dos dados ----------
@@ -1952,15 +2126,16 @@ function socket_handlers(
 
           const alvos: {
             tRow: typeof tests.$inferSelect; cRow: typeof characters.$inferSelect;
-            countFinal: number; vitalidade: VitalidadeRoll | null;
+            countFinal: number; vitalidade: VitalidadeRoll | null; modificadorEfeitosDados: number;
             donoUserId?: string; principal: boolean;
           }[] = [
-            { tRow: tTx, cRow: cTx, countFinal, vitalidade, donoUserId: mdTx?.userId, principal: true },
+            { tRow: tTx, cRow: cTx, countFinal, vitalidade, modificadorEfeitosDados, donoUserId: mdTx?.userId, principal: true },
           ];
           if (disputa) {
             alvos.push({
               tRow: disputa.tOpp, cRow: disputa.cOpp, countFinal: disputa.countOpp,
-              vitalidade: disputa.vitOpp, donoUserId: disputa.mdOppUserId, principal: false,
+              vitalidade: disputa.vitOpp, modificadorEfeitosDados: disputa.modificadorEfeitosDadosOpp,
+              donoUserId: disputa.mdOppUserId, principal: false,
             });
           }
 
@@ -1978,7 +2153,7 @@ function socket_handlers(
               id: rollIdParte, campaignId: alvo.tRow.campaignId, sessionId: alvo.tRow.sessionId,
               characterId: alvo.tRow.characterId, userId: u.id,
               dice: [{ sides: alvo.tRow.diceSides, count: alvo.countFinal }] as never,
-              results: { dados: res.resultados, total: res.total, soma: res.total, vitalidade: alvo.vitalidade, d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef) } as never,
+              results: { dados: res.resultados, total: res.total, soma: res.total, vitalidade: alvo.vitalidade, modificadorEfeitosDados: alvo.modificadorEfeitosDados, d10: res.d10, campo: campoDoSkillRef(alvo.tRow.skillRef) } as never,
               reason: `teste:${alvo.tRow.id}`, visibility: alvo.tRow.visibility,
               requestId: reqIdParte, createdAt: agora,
             }).run();
@@ -2052,7 +2227,7 @@ function socket_handlers(
               teste: alvo.tRow, characterName: alvo.cRow.name, papel: papelTx,
               donoUserId: alvo.donoUserId, rollId: rollIdParte,
               resultados: res.resultados, total: res.total, countFinal: alvo.countFinal,
-              vitalidade: alvo.vitalidade, d10: res.d10,
+              vitalidade: alvo.vitalidade, modificadorEfeitosDados: alvo.modificadorEfeitosDados, d10: res.d10,
               disputaTesteId: disputa ? (alvo.principal ? disputa.tOpp.id : tTx.id) : null,
               requestIdPersistido: reqIdParte,
               dadosComSangue, sangue: sangueInfo,
@@ -2150,7 +2325,7 @@ function socket_handlers(
           campo: campoDoSkillRef(tRow.skillRef),
           acao: tRow.acao ?? null, acaoCategoria: tRow.acaoCategoria ?? null,
           dados: r.resultados, total: r.total, lados: tRow.diceSides, count: r.countFinal,
-          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade, d10: r.d10,
+          dadosOriginais: tRow.diceCount, vitalidade: r.vitalidade, modificadorEfeitosDados: r.modificadorEfeitosDados, d10: r.d10,
           alvo: tRow.target, // só mestres recebem via filtro abaixo
           visibility: tRow.visibility, createdAt: agora,
         };
@@ -2193,12 +2368,12 @@ function socket_handlers(
         await registrarChat(io, {
           campaignId: tRow.campaignId, sessionId: tRow.sessionId!, authorId: u.id,
           kind: "rolagem",
-          content: `${roladorNome} rolou ${r.vitalidade ? `${r.vitalidade.dadosOriginais}d${tRow.diceSides} → vitalidade ${r.vitalidade.nome} (−${r.vitalidade.penalidadeDados}) → ${r.countFinal}d${tRow.diceSides}` : `${tRow.diceCount}d${tRow.diceSides}`} → ${r.resultados.length ? r.resultados.join(", ") : "(sem dados)"} = ${r.total}${r.d10 ? ` · D10: ${r.d10.sucessos}/${r.d10.lancados} sucessos (mín ${r.d10.minimo})${r.d10.faixa ? ` · ${r.d10.faixa}` : ""}` : ""}${r.disputaTesteId ? " · disputa" : ""}`,
+          content: `${roladorNome} rolou ${r.vitalidade ? `${r.vitalidade.dadosOriginais}d${tRow.diceSides} → vitalidade ${r.vitalidade.nome} (−${r.vitalidade.penalidadeDados}) → ${r.countFinal}d${tRow.diceSides}` : `${tRow.diceCount}d${tRow.diceSides}`} → ${r.resultados.length ? r.resultados.join(", ") : "(sem dados)"} = ${r.total}${r.d10 ? ` · D10: ${r.d10.sucessos}/${r.d10.lancados} sucessos (mín ${r.d10.minimo})${r.d10.faixa ? ` · ${r.d10.faixa}` : ""}` : ""}${r.modificadorEfeitosDados !== 0 ? ` · efeitos D10 ${r.modificadorEfeitosDados > 0 ? "+" : "−"}${Math.abs(r.modificadorEfeitosDados)} dado(s)` : ""}${r.disputaTesteId ? " · disputa" : ""}`,
           visibility: visibilidadeChatDoTeste(tRow.visibility),
           recipients: classeRoll === "privada" && r.donoUserId ? [r.donoUserId] : undefined,
         });
       }
-      cb?.({ ok: true, id: principal.rollId, dados: principal.resultados, total: principal.total, count: principal.countFinal, dadosOriginais: principal.teste.diceCount, vitalidade: principal.vitalidade, d10: principal.d10 });
+      cb?.({ ok: true, id: principal.rollId, dados: principal.resultados, total: principal.total, count: principal.countFinal, dadosOriginais: principal.teste.diceCount, vitalidade: principal.vitalidade, modificadorEfeitosDados: principal.modificadorEfeitosDados, d10: principal.d10 });
     });
 
     // ---------- rolagem livre ----------
@@ -2295,7 +2470,7 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao"; objetivoId?: string; marcoId?: string; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; alvosEfeitoResistido?: string[]; efeito?: { magnitude?: number; duracaoRodadas?: number }; resultadoObjetivo?: "avanco" | "conclusao"; objetivoId?: string; marcoId?: string; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
       const outcomeDecisao = payload.outcome;
@@ -2337,6 +2512,31 @@ function socket_handlers(
         return;
       }
       const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
+      const alvosEfeitoResistidoBrutos: unknown = payload.alvosEfeitoResistido;
+      if (alvosEfeitoResistidoBrutos !== undefined && (
+        !Array.isArray(alvosEfeitoResistidoBrutos)
+        || alvosEfeitoResistidoBrutos.length > 20
+        || alvosEfeitoResistidoBrutos.some((id) => typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 100)
+        || new Set(alvosEfeitoResistidoBrutos).size !== alvosEfeitoResistidoBrutos.length
+      )) {
+        cb?.({ ok: false, erro: "A lista de alvos que resistiram deve conter até 20 personagens distintos e válidos" });
+        return;
+      }
+      const alvosEfeitoResistido = (alvosEfeitoResistidoBrutos ?? []) as string[];
+      if (alvosEfeitoConfirmado.length && alvosEfeitoResistido.length) {
+        cb?.({ ok: false, erro: "A mesma decisão não pode registrar alvos afetados e alvos que resistiram simultaneamente" });
+        return;
+      }
+      const outcomeSucesso = payload.outcome === "acerto" || payload.outcome === "acerto_critico";
+      if (alvosEfeitoConfirmado.length && !outcomeSucesso) {
+        cb?.({ ok: false, erro: "Alvos afetados exigem sucesso D10; em falha registre resistência" });
+        return;
+      }
+      if (alvosEfeitoResistido.length && outcomeSucesso) {
+        cb?.({ ok: false, erro: "Alvos que resistiram exigem falha D10" });
+        return;
+      }
+      const alvosEfeitoParaValidar = alvosEfeitoConfirmado.length ? alvosEfeitoConfirmado : alvosEfeitoResistido;
       const resultadoObjetivo = payload.resultadoObjetivo;
       const objetivoIdBruto: unknown = payload.objetivoId;
       const marcoIdBruto: unknown = payload.marcoId;
@@ -2368,8 +2568,8 @@ function socket_handlers(
         cb?.({ ok: false, erro: "Justifique o avanço ou a conclusão do objetivo" });
         return;
       }
-      if (alvosEfeitoConfirmado.length > 0 && !notaDecisao) {
-        cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados pelo efeito" });
+      if (alvosEfeitoParaValidar.length > 0 && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados ou que resistiram ao efeito" });
         return;
       }
       if (teste.outcomeSugerido && teste.outcomeSugerido !== payload.outcome && !notaDecisao) {
@@ -2444,11 +2644,12 @@ function socket_handlers(
                 acaoXp.categoria !== "objetivo"
                 || !["acerto", "acerto_critico"].includes(outcomeDecisao)
               )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
-              if (alvosEfeitoConfirmado.length > 0) {
+              if (alvosEfeitoParaValidar.length > 0) {
                 const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
-                if (!["controle", "suporte"].includes(categoria)
-                  || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
-                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
+                if (!["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(categoria)
+                  || (alvosEfeitoConfirmado.length > 0 && !["acerto", "acerto_critico"].includes(outcomeDecisao))
+                  || (alvosEfeitoResistido.length > 0 && !["erro", "erro_critico"].includes(outcomeDecisao))) {
+                  throw new Error("alvos_efeito_exigem_acao_d10_com_resultado_compativel");
                 }
                 const ids = tx.select({
                   id: characters.id,
@@ -2456,9 +2657,9 @@ function socket_handlers(
                   isNpc: characters.isNpc,
                 }).from(characters).where(and(
                   eq(characters.campaignId, encontroXp.campaignId),
-                  inArray(characters.id, alvosEfeitoConfirmado),
+                  inArray(characters.id, alvosEfeitoParaValidar),
                 )).all();
-                if (ids.length !== alvosEfeitoConfirmado.length) {
+                if (ids.length !== alvosEfeitoParaValidar.length) {
                   throw new Error("alvo_efeito_fora_da_campanha");
                 }
                 const participantesSnapshot = Array.isArray(encontroXp.participantes)
@@ -2491,6 +2692,7 @@ function socket_handlers(
                 ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
                 justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
                 ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                ...(alvosEfeitoResistido.length > 0 ? { alvosEfeitoResistido } : {}),
                 ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
                 ...(momentoCriticoBruto === true ? { momentoCriticoConfirmado: true } : {}),
               };
@@ -2525,7 +2727,7 @@ function socket_handlers(
             tx.update(combatEncounters).set({
               data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
             }).where(eq(combatEncounters.id, encontroXp.id)).run();
-          } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
+          } else if (alvosEfeitoParaValidar.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
             throw new Error("evidencia_exige_acao_vinculada_ao_encontro");
           }
           return { changes: resultadoUpdate.changes };
