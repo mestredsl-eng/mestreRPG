@@ -319,7 +319,12 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(estado.invalidos.length, 0);
     assert.equal(estado.ativos.length, 1);
     assert.equal(estado.ativos[0]?.inicioRodada, 1);
+    assert.equal(estado.ativos[0]?.inicioEm, aplicado.em,
+      "renovar não altera o instante inicial de ativação");
     assert.equal(estado.ativos[0]?.expiresAtRoundExclusive, 4);
+    assert.equal(calcularModificadorEfeitosD10(
+      estado.ativos, "char2", 3, "2026-12-22T12:01:00.000Z",
+    ), 2, "um teste declarado após a aplicação inicial conserva o Buff mesmo se rolar após a renovação");
 
     const resumo = resumirContribuicaoEfeitosXp([aplicado, renovado], 3);
     assert.deepEqual(resumo.get("char1"), { controle: 6, suporte: 0 });
