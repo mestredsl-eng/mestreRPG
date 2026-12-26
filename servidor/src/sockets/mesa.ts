@@ -1497,6 +1497,7 @@ function socket_handlers(
             const payloadHashAcao = createHash("sha256").update(JSON.stringify({
               encontroId: encontro.id, testId: id, atorId: participante.atorId,
               characterId: char.id, rodada: encontro.rodada, categoria, acao: acaoTxt,
+              dadosLados,
               ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
               ...(regrasD10Congeladas ?? {}),
             })).digest("hex");
@@ -1532,7 +1533,7 @@ function socket_handlers(
             const acaoCombate = {
               requestId: requestIdAcao, hash: payloadHashAcao,
               atorId: participante.atorId, characterId: char.id,
-              tipo: "teste", testId: id, categoria, acao: acaoTxt,
+              tipo: "teste", testId: id, categoria, acao: acaoTxt, dadosLados,
               ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
               ...(regrasD10Congeladas ?? {}),
               estado: "pendente", faixa: null, sangueGasto: 0,
