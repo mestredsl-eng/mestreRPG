@@ -1378,10 +1378,21 @@ function socket_handlers(
       // tipo/semântica/categoria/seção); sem campoId, só o contrato
       // mínimo — objetos arbitrários do cliente nunca chegam à
       // persistência, ao evento nem ao chat.
+      const poderKeyTeste = campoSel
+        && (campoSel.regraKind === "poder" || campoSel.regra?.kind === "poder")
+        ? (elementoTeste?.key ?? (campoSel.regra?.kind === "poder" ? campoSel.regra.key : undefined))
+        : undefined;
       const skillRefFinal: unknown = payload.campoId
         ? elementoTeste
-          ? { ...(campoInfo ?? {}), campoId: payload.campoId, rotulo: rotuloExibicao, elementoKey: elementoTeste.key, campoRotulo: campoSel?.label }
-          : (campoInfo ?? { campoId: payload.campoId, rotulo: rotuloExibicao })
+          ? {
+              ...(campoInfo ?? {}), campoId: payload.campoId, rotulo: rotuloExibicao,
+              elementoKey: elementoTeste.key, campoRotulo: campoSel?.label,
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+            }
+          : {
+              ...(campoInfo ?? { campoId: payload.campoId, rotulo: rotuloExibicao }),
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+            }
         : skillRefManual(payload.skillRef);
       // O +1 de Lobisomem é regra do servidor, derivada da natureza
       // resolvida pela configuração oficial da campanha. Para desafios
