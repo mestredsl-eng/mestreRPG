@@ -142,8 +142,6 @@ export type EventoEfeitoXp = z.infer<typeof eventoEfeitoXpSchema>;
 export interface EfeitoAtivoXp extends EventoEfeitoXp {
   evento: "aplicado" | "renovado";
   inicioRodada: number;
-  /** Instante inicial do efeito; não muda ao renovar sua duração. */
-  inicioEm: string;
 }
 
 export interface EstadoEfeitosXp {
@@ -347,7 +345,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
         invalidos.push("substituicao_sem_encerramento_anterior");
         continue;
       }
-      ativos.set(evento.effectId, { ...evento, evento: "aplicado", inicioRodada: evento.rodada, inicioEm: evento.em });
+      ativos.set(evento.effectId, { ...evento, evento: "aplicado", inicioRodada: evento.rodada });
       continue;
     }
     if (evento.evento === "resistido") {
@@ -378,7 +376,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
         invalidos.push("renovacao_efeito_invalida");
         continue;
       }
-      ativos.set(evento.effectId, { ...evento, evento: "renovado", inicioRodada: ativo.inicioRodada, inicioEm: ativo.inicioEm });
+      ativos.set(evento.effectId, { ...evento, evento: "renovado", inicioRodada: ativo.inicioRodada });
       continue;
     }
     if (evento.evento === "removido" || evento.evento === "expirado") {
@@ -420,7 +418,7 @@ export function eventosExpiracaoEfeitosXp(
   return ativos
     .filter((efeito) => efeito.expiresAtRoundExclusive <= novaRodada)
     .map((efeito) => {
-      const { evento: _evento, inicioRodada: _inicioRodada, inicioEm: _inicioEm, ...dadosAtivos } = efeito;
+      const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = efeito;
       return eventoEfeitoXpSchema.parse({
       ...dadosAtivos,
       evento: "expirado",
@@ -443,21 +441,15 @@ export function calcularModificadorEfeitosD10(
   ativos: readonly EfeitoAtivoXp[],
   targetCharacterId: string,
   rodadaAtual: number,
-  acaoCriadaEm: string,
 ): number {
-  const instanteAcao = new Date(acaoCriadaEm);
-  if (!targetCharacterId.trim() || !Number.isSafeInteger(rodadaAtual) || rodadaAtual < 1
-    || !Number.isFinite(instanteAcao.getTime())) {
+  if (!targetCharacterId.trim() || !Number.isSafeInteger(rodadaAtual) || rodadaAtual < 1) {
     throw new Error("contexto_modificador_efeito_d10_invalido");
   }
   let total = 0;
   for (const efeito of ativos) {
-    const instanteAplicacao = new Date(efeito.inicioEm);
     if (efeito.targetCharacterId !== targetCharacterId
       || efeito.expiresAtRoundExclusive <= rodadaAtual
-      || !efeito.modificadorD10
-      || !Number.isFinite(instanteAplicacao.getTime())
-      || instanteAplicacao.getTime() >= instanteAcao.getTime()) continue;
+      || !efeito.modificadorD10) continue;
     if (efeito.unidade !== "dados_d10" || !Number.isSafeInteger(efeito.magnitude)
       || efeito.magnitude <= 0) throw new Error("modificador_efeito_d10_invalido");
     total += efeito.modificadorD10 === "bonus_dados" ? efeito.magnitude : -efeito.magnitude;
