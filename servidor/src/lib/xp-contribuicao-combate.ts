@@ -577,7 +577,8 @@ export function resumirContribuicaoCombate(
   const alvosComCicloEfeito = new Set<string>();
   for (const bruto of acoesBrutas) {
     const evento = eventoEfeitoXpSchema.safeParse(bruto);
-    if (evento.success) {
+    if (evento.success
+      && (evento.data.categoria === "controle" || evento.data.categoria === "suporte")) {
       alvosComCicloEfeito.add(evento.data.actionRequestId + "|" + evento.data.targetCharacterId);
     }
   }
