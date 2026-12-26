@@ -420,7 +420,7 @@ export function eventosExpiracaoEfeitosXp(
   return ativos
     .filter((efeito) => efeito.expiresAtRoundExclusive <= novaRodada)
     .map((efeito) => {
-      const { evento: _evento, inicioRodada: _inicioRodada, ...dadosAtivos } = efeito;
+      const { evento: _evento, inicioRodada: _inicioRodada, inicioEm: _inicioEm, ...dadosAtivos } = efeito;
       return eventoEfeitoXpSchema.parse({
       ...dadosAtivos,
       evento: "expirado",
