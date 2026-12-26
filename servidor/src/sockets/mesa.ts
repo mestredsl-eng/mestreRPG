@@ -2471,10 +2471,10 @@ function socket_handlers(
               )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
               if (alvosEfeitoParaValidar.length > 0) {
                 const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
-                if (!["controle", "suporte"].includes(categoria)
+                if (!["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(categoria)
                   || (alvosEfeitoConfirmado.length > 0 && !["acerto", "acerto_critico"].includes(outcomeDecisao))
                   || (alvosEfeitoResistido.length > 0 && !["erro", "erro_critico"].includes(outcomeDecisao))) {
-                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_resultado_compativel");
+                  throw new Error("alvos_efeito_exigem_acao_d10_com_resultado_compativel");
                 }
                 const ids = tx.select({
                   id: characters.id,
