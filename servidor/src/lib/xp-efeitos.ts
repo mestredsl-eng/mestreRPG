@@ -441,15 +441,21 @@ export function calcularModificadorEfeitosD10(
   ativos: readonly EfeitoAtivoXp[],
   targetCharacterId: string,
   rodadaAtual: number,
+  acaoCriadaEm: string,
 ): number {
-  if (!targetCharacterId.trim() || !Number.isSafeInteger(rodadaAtual) || rodadaAtual < 1) {
+  const instanteAcao = new Date(acaoCriadaEm);
+  if (!targetCharacterId.trim() || !Number.isSafeInteger(rodadaAtual) || rodadaAtual < 1
+    || !Number.isFinite(instanteAcao.getTime())) {
     throw new Error("contexto_modificador_efeito_d10_invalido");
   }
   let total = 0;
   for (const efeito of ativos) {
+    const instanteAplicacao = new Date(efeito.em);
     if (efeito.targetCharacterId !== targetCharacterId
       || efeito.expiresAtRoundExclusive <= rodadaAtual
-      || !efeito.modificadorD10) continue;
+      || !efeito.modificadorD10
+      || !Number.isFinite(instanteAplicacao.getTime())
+      || instanteAplicacao.getTime() >= instanteAcao.getTime()) continue;
     if (efeito.unidade !== "dados_d10" || !Number.isSafeInteger(efeito.magnitude)
       || efeito.magnitude <= 0) throw new Error("modificador_efeito_d10_invalido");
     total += efeito.modificadorD10 === "bonus_dados" ? efeito.magnitude : -efeito.magnitude;
