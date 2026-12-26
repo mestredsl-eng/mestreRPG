@@ -143,8 +143,6 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Diagnóstico antecipado POL-2A/POL-2B
-        run: npx tsx --test servidor/testes/pol2-escala.test.ts
       - name: TypeScript servidor
         run: npx tsc --noEmit -p servidor/tsconfig.json
       - name: TypeScript site
