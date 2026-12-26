@@ -681,9 +681,14 @@ export function resumirContribuicaoCombate(
         && alvosEfeitoBrutos.length <= 20
         && alvosEfeitoBrutos.every((id) => typeof id === "string" && id.length > 0 && id.length <= 100)
         && alvosEfeitoUnicos.size === alvosEfeitoBrutos.length);
+    const efeitoTipadoNoD10 = tipo === "teste"
+      && acao?.dadosLados === 10
+      && !!texto(acao?.efeitoKeySelecionado);
+    const categoriaPodeConfirmarEfeito = ["controle", "suporte"].includes(categoriaAcao ?? "")
+      || efeitoTipadoNoD10;
     const alvosEfeitoCoerentes = alvosEfeitoBrutos === undefined
       || (Array.isArray(alvosEfeitoBrutos) && (alvosEfeitoBrutos.length === 0
-        || (["controle", "suporte"].includes(categoriaAcao ?? "")
+        || (categoriaPodeConfirmarEfeito
           && ["acerto", "acerto_critico"].includes(outcomeAcao ?? "")
           && !!texto(acao?.justificativaMestre))));
     const participante = atorId ? porAtor.get(atorId) : undefined;
