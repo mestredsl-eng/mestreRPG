@@ -1812,6 +1812,8 @@ function socket_handlers(
             const actionRequestId = typeof link.requestId === "string" ? link.requestId : "";
             const actionHash = typeof link.hash === "string" ? link.hash : "";
             const actionRound = typeof link.rodada === "number" ? link.rodada : -1;
+            const linkedRuleSetId = typeof link.ruleSetId === "string" ? link.ruleSetId : "";
+            const linkedRuleSetFingerprint = typeof link.ruleSetFingerprint === "string" ? link.ruleSetFingerprint : "";
             if (!encounterId || !actionRequestId || !actionHash
               || !Number.isSafeInteger(actionRound) || actionRound < 1) {
               throw new Error("vinculo_efeito_d10_invalido");
@@ -1848,11 +1850,30 @@ function socket_handlers(
             };
             const hashOriginalAcao = createHash("sha256").update(JSON.stringify(
               typeof acaoVinculada.poderKey === "string"
-                ? { ...hashOriginalBase, poderKey: acaoVinculada.poderKey }
+                ? {
+                    ...hashOriginalBase,
+                    poderKey: acaoVinculada.poderKey,
+                    ruleSetId: acaoVinculada.ruleSetId,
+                    ruleSetFingerprint: acaoVinculada.ruleSetFingerprint,
+                  }
                 : hashOriginalBase,
             )).digest("hex");
             if (actionRound !== encontro.rodada || actionHash !== hashOriginalAcao) {
               throw new Error("acao_efeito_d10_rodada_ou_hash_divergente");
+            }
+            if (typeof acaoVinculada.poderKey === "string") {
+              const actionRuleSetId = typeof acaoVinculada.ruleSetId === "string"
+                ? acaoVinculada.ruleSetId : "";
+              const actionRuleSetFingerprint = typeof acaoVinculada.ruleSetFingerprint === "string"
+                ? acaoVinculada.ruleSetFingerprint : "";
+              const regrasAtuaisD10 = carregarRegrasSincrono(tx, tRow.campaignId);
+              if (!actionRuleSetId || !actionRuleSetFingerprint
+                || linkedRuleSetId !== actionRuleSetId
+                || linkedRuleSetFingerprint !== actionRuleSetFingerprint
+                || regrasAtuaisD10?.ruleSetId !== actionRuleSetId
+                || impressaoDigitalRegras(regrasAtuaisD10) !== actionRuleSetFingerprint) {
+                throw new Error("ruleset_d10_alterado_apos_pedido");
+              }
             }
             const participantes = Array.isArray(encontro.participantes)
               ? encontro.participantes.filter((valor): valor is Record<string, unknown> =>
