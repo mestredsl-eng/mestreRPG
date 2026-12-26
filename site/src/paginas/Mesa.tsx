@@ -1805,14 +1805,20 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                   return `ef-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
                                 };
                                 void (async () => {
-                                  const solicitacaoEfeito = {
-                                    operacao: resultadoComSucesso ? "aplicar" as const : "resistir" as const,
-                                    requestId: hashEstavel([t.id, efeitoKeySelecionado, resultadoComSucesso ? "aplicar" : "resistir"].join("|")),
+                                  const requestIdEfeito = hashEstavel([
+                                    t.id, efeitoKeySelecionado,
+                                    resultadoComSucesso ? "aplicar" : "resistir",
+                                  ].join("|"));
+                                  const solicitacaoComum = {
+                                    requestId: requestIdEfeito,
                                     actionRequestId: acaoRequestId,
                                     efeitoKey: efeitoKeySelecionado,
                                     targetCharacterIds: alvosEfeitoConfirmado,
                                     motivo: nota!.trim(),
                                   };
+                                  const solicitacaoEfeito = resultadoComSucesso
+                                    ? { ...solicitacaoComum, operacao: "aplicar" as const }
+                                    : { ...solicitacaoComum, operacao: "resistir" as const };
                                   let erroFinal: unknown = null;
                                   for (let tentativa = 0; tentativa < 3; tentativa++) {
                                     try {
