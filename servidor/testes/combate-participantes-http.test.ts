@@ -487,6 +487,37 @@ describe("combate — várias fichas de uma membership", () => {
     };
 
     const pathEfeitos = base + "/" + encontroId + "/efeitos";
+    const encontroAntesRerrolagem = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.ok(encontroAntesRerrolagem);
+    const ordemAntesRerrolagem = encontroAntesRerrolagem.ordem as string[];
+    db.update(schema.combatEncounters).set({ atual: ordemAntesRerrolagem.length - 1 })
+      .where(eq(schema.combatEncounters.id, encontroId)).run();
+    const avancarAntesRerrolagem = await requisicao(
+      "POST", base + "/" + encontroId + "/turno", { acao: "avancar" },
+    );
+    assert.equal(avancarAntesRerrolagem.status, 200, await avancarAntesRerrolagem.clone().text());
+    assert.equal(db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get()?.rodada, 2);
+    const rerrolagemSemEfeitos = await requisicao(
+      "POST", base + "/" + encontroId + "/iniciativa",
+      { requestId: "combate-efeitos-rerrolar-sem-eventos-0001", dados: 1 },
+    );
+    assert.equal(rerrolagemSemEfeitos.status, 200, await rerrolagemSemEfeitos.clone().text());
+    const encontroAposRerrolagem = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get();
+    assert.equal(encontroAposRerrolagem?.rodada, 1);
+    const dadosAposRerrolagem = encontroAposRerrolagem?.data as Record<string, unknown>;
+    assert.deepEqual(
+      (dadosAposRerrolagem.__xpRodadas as { rodada: number }[]).map((snapshot) => snapshot.rodada),
+      [1],
+      "a re-rolagem sem eventos de efeito trunca snapshots XP futuros",
+    );
+    assert.deepEqual(
+      (dadosAposRerrolagem.__xpEfeitosRodadas as { rodada: number }[]).map((snapshot) => snapshot.rodada),
+      [1],
+      "a re-rolagem sem eventos de efeito reconstrói snapshots de efeitos",
+    );
     const leituraJogador = await requisicao("GET", pathEfeitos, undefined, TOKEN_JOGADOR);
     assert.equal(leituraJogador.status, 403, "catálogo e alvos internos são exclusivos do Mestre");
 
