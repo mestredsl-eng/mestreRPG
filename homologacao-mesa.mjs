@@ -430,12 +430,14 @@ try {
         if (!regraAuraAntesRoll) throw new Error("regra Aura ausente antes da rolagem");
         const definitionAuraOriginal = JSON.parse(regraAuraAntesRoll.definition);
         const updatedAtAuraOriginal = regraAuraAntesRoll.updated_at;
+        const efeitosAuraOriginais = Array.isArray(definitionAuraOriginal.efeitos)
+          ? definitionAuraOriginal.efeitos : [];
         const definitionAuraAlterada = {
           ...definitionAuraOriginal,
-          efeitos: [{
-            ...definicaoAura,
-            magnitude: definicaoAura.magnitude + 1,
-          }],
+          efeitos: efeitosAuraOriginais.map((efeito) => ({
+            ...efeito,
+            magnitude: typeof efeito.magnitude === "number" ? efeito.magnitude + 1 : efeito.magnitude,
+          })),
         };
         dbRulesetAntesRoll.prepare("update rule_definitions set definition=?, updated_at=? where id=?")
           .run(JSON.stringify(definitionAuraAlterada), updatedAtAuraOriginal + 1000, regraAuraAntesRoll.id);
