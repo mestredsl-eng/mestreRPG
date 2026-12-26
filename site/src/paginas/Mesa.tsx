@@ -1799,14 +1799,30 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                   return `ef-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
                                 };
                                 void (async () => {
-                                  await api.registrarEfeitoEncontroCombate(campaignId, t.encontroId!, {
-                                    operacao: resultadoComSucesso ? "aplicar" : "resistir",
+                                  const solicitacaoEfeito = {
+                                    operacao: resultadoComSucesso ? "aplicar" as const : "resistir" as const,
                                     requestId: hashEstavel([t.id, efeitoKeySelecionado, resultadoComSucesso ? "aplicar" : "resistir"].join("|")),
                                     actionRequestId: acaoRequestId,
                                     efeitoKey: efeitoKeySelecionado,
                                     targetCharacterIds: alvosEfeitoConfirmado,
                                     motivo: nota!.trim(),
-                                  });
+                                  };
+                                  let erroFinal: unknown = null;
+                                  for (let tentativa = 0; tentativa < 3; tentativa++) {
+                                    try {
+                                      await api.registrarEfeitoEncontroCombate(campaignId, t.encontroId!, solicitacaoEfeito);
+                                      erroFinal = null;
+                                      break;
+                                    } catch (erro) {
+                                      erroFinal = erro;
+                                      const status = typeof erro === "object" && erro !== null
+                                        ? (erro as { status?: number }).status : undefined;
+                                      const podeTentarNovamente = erro instanceof TypeError
+                                        || status === 0 || (typeof status === "number" && status >= 500);
+                                      if (!podeTentarNovamente) break;
+                                    }
+                                  }
+                                  if (erroFinal) throw erroFinal;
                                   await recarregarEfeitosEncontro(t.encontroId!);
                                 })().catch((erro) => {
                                   reportarErro(erro instanceof Error ? erro.message : "Não foi possível registrar o ciclo do efeito.");
