@@ -79,6 +79,12 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(definicaoEfeitoXpSchema.safeParse({
       ...base, categoria: "debuff", unidade: "pontos_hp", modificadorD10: "penalidade_dados",
     }).success, false);
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      ...base, categoria: "controle", modificadorD10: "bonus_dados",
+    }).success, false);
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      ...base, categoria: "suporte", modificadorD10: "penalidade_dados",
+    }).success, false);
   });
 
   it("aplica bônus e penalidades D10 somente ao alvo e limita o pool entre zero e trinta", () => {
@@ -99,6 +105,8 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     const ativos = projetarEfeitosXp([buff, debuff], 1).ativos;
     assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2);
     assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
+    assert.equal(calcularModificadorEfeitosD10(projetarEfeitosXp([buff, debuff], 3).ativos, "char2", 3), 0,
+      "Buff/Debuff deixam de alterar rolagens na primeira rodada fora da duração");
     assert.equal(resumirContribuicaoEfeitosXp([buff, debuff], 2).size, 0,
       "Buff e Debuff alteram o pool, mas não pontuam nos critérios XP de Controle/Suporte");
     assert.deepEqual(aplicarModificadorEfeitosD10AoPool(2, 2), {
