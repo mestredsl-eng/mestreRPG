@@ -1537,7 +1537,7 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
         const linha = todos.find((item) => item.requestId === actionRequestId);
         if (!linha) fail(422, "acao_d10_efeito_inexistente");
         const payload = objetoXp(linha.payload);
-        const hashOriginalAcao = payload ? hashEventoEfeitoXp({
+        const hashOriginalBase = payload ? {
           encontroId: encontro.id,
           testId: payload.testId,
           atorId: payload.atorId,
@@ -1545,7 +1545,12 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           rodada: payload.rodada,
           categoria: payload.categoria,
           acao: payload.acao,
-        }) : null;
+        } : null;
+        const hashOriginalAcao = hashOriginalBase
+          ? hashEventoEfeitoXp(typeof payload?.poderKey === "string"
+            ? { ...hashOriginalBase, poderKey: payload.poderKey }
+            : hashOriginalBase)
+          : null;
         if (!payload || linha.payloadHash !== hashEventoEfeitoXp(payload)
           || payload.requestId !== actionRequestId || payload.tipo !== "teste"
           || payload.estado !== "decidida"
