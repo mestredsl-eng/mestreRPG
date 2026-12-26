@@ -1287,8 +1287,18 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
           }
           return (rodadaSnapshot as number) <= rodada;
         });
+        const snapshotsXpBrutos = Array.isArray(dataAtual.__xpRodadas)
+          ? dataAtual.__xpRodadas : [];
+        const snapshotsXpAnteriores = snapshotsXpBrutos.filter((valor) => {
+          const rodadaSnapshot = objetoXp(valor)?.rodada;
+          if (!Number.isSafeInteger(rodadaSnapshot) || (rodadaSnapshot as number) < 1) {
+            fail(409, "snapshot_xp_invalido");
+          }
+          return (rodadaSnapshot as number) <= rodada;
+        });
         dataAtualizada = {
           ...dataAtual,
+          __xpRodadas: snapshotsXpAnteriores,
           __xpEfeitosRodadas: capturarSnapshotsEfeitosXp(
             linhasEfeitoSequenciadasNaTx(tx, e.id),
             rodada,
