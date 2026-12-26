@@ -1239,6 +1239,26 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.alvosControleConfirmados, 0);
     assert.equal(jogador?.alvosSuporteConfirmados, 0,
       "Buff não pode gerar XP de Suporte só porque o teste de origem estava categorizado como Suporte");
+
+    const acaoInvestigacaoComBuff = {
+      ...acaoTesteComAlvos({
+        requestId: "teste:encontro-1:investigacao-com-buff",
+        hash: "hash-investigacao-com-buff",
+        alvosEfeitoConfirmado: ["boss-1"],
+      }),
+      categoria: "investigacao" as const,
+      dadosLados: 10,
+      efeitoKeySelecionado: "aura.vigor",
+    };
+    const resumoInvestigacao = resumirContribuicaoCombate(
+      participantesComFicha, [], [acaoInvestigacaoComBuff], contextoEncontroXp,
+    );
+    const jogadorInvestigacao = resumoInvestigacao.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumoInvestigacao.completa, true,
+      "um teste D10 de qualquer categoria pode carregar efeito tipado selecionado");
+    assert.equal(jogadorInvestigacao?.alvosControleConfirmados, 0);
+    assert.equal(jogadorInvestigacao?.alvosSuporteConfirmados, 0,
+      "a seleção de Buff suprime o fallback legado mesmo antes do evento HTTP de aplicação");
   });
 
 
