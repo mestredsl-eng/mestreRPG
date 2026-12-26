@@ -1519,6 +1519,7 @@ function socket_handlers(
               requestId: requestIdAcao, hash: payloadHashAcao,
               atorId: participante.atorId, characterId: char.id,
               tipo: "teste", testId: id, categoria, acao: acaoTxt,
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
               estado: "pendente", faixa: null, sangueGasto: 0,
               rodada: encontro.rodada, em: agora.toISOString(),
             };
