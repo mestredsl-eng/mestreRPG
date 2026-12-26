@@ -1818,7 +1818,7 @@ function socket_handlers(
                 && acao.testId === tRow.id
                 && acao.characterId === cRow.id
                 && acao.rodada === actionRound
-                && acao.estado === "rolada"
+                && acao.estado === "pendente"
                 && typeof acao.atorId === "string";
             });
             if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
