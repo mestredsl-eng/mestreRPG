@@ -23,6 +23,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
   process.env.MESTRE_BACKUPS = join(dir, "backups");
   process.env.MESTRE_STATE_DIR = join(dir, "state");
+  process.env.MESTRE_SQL_TRACE = "1";
   const { getDb, fecharBanco } = await import("../src/db/index.js");
   try {
     // Imports que alcançam titularidade.ts/getDb só ocorrem após MESTRE_BANCO
