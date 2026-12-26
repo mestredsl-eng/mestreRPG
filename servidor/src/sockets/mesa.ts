@@ -1835,12 +1835,10 @@ function socket_handlers(
                 && acao.characterId === cRow.id
                 && acao.rodada === actionRound
                 && acao.estado === "pendente"
-                && typeof acao.atorId === "string"
-                && typeof acao.em === "string";
+                && typeof acao.atorId === "string";
             });
             if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
             const atorIdAcao = acaoVinculada.atorId as string;
-            const acaoCriadaEm = acaoVinculada.em as string;
             const hashOriginalBase = {
               encontroId: encontro.id,
               testId: tRow.id,
@@ -1924,7 +1922,7 @@ function socket_handlers(
                 || efeito.ruleSetFingerprint !== fingerprintRegrasAtuais))) {
               throw new Error("ruleset_efeito_d10_alterado_apos_aplicacao");
             }
-            return calcularModificadorEfeitosD10(estado.ativos, cRow.id, encontro.rodada, acaoCriadaEm);
+            return calcularModificadorEfeitosD10(estado.ativos, cRow.id, encontro.rodada);
           };
           const vitalidadeDe = (tRow: typeof tests.$inferSelect, cRow: typeof characters.$inferSelect) => {
             const vit = resumoVitalidade(regrasTx!.config.vitalidade, (cRow.data ?? {}) as Record<string, unknown>);
