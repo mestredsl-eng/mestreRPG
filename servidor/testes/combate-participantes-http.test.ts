@@ -444,7 +444,7 @@ describe("combate — várias fichas de uma membership", () => {
       const acao = "Ação de teste HTTP";
       const hashOriginalAcao = createHash("sha256").update(JSON.stringify({
         encontroId, testId: opcoes.id, atorId: atorOrigem, characterId: CHAR_A,
-        rodada: 1, categoria: opcoes.categoria, acao,
+        rodada: 1, categoria: opcoes.categoria, acao, poderKey: opcoes.poderKey,
       })).digest("hex");
       const payload: Record<string, unknown> = {
         requestId,
