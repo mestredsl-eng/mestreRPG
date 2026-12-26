@@ -374,10 +374,16 @@ describe("combate — várias fichas de uma membership", () => {
       {
         id: "rule-poder-atordoar-http", ruleSetId, kind: "poder", key: "atordoar",
         name: "Atordoar", category: "Controle", parentKey: null,
-        definition: { efeitos: [{
-          key: "impacto", categoria: "controle", magnitude: 2, unidade: "dados_d10",
-          duracaoRodadas: 2, politicaAcumulo: "renovar", maxStacks: 1,
-        }] }, createdAt: agora, updatedAt: agora,
+        definition: { efeitos: [
+          {
+            key: "impacto", categoria: "controle", magnitude: 2, unidade: "dados_d10",
+            duracaoRodadas: 2, politicaAcumulo: "renovar", maxStacks: 1,
+          },
+          {
+            key: "area", categoria: "controle", magnitude: 1, unidade: "dados_d10",
+            duracaoRodadas: 2, politicaAcumulo: "acumular", maxStacks: 5,
+          },
+        ] }, createdAt: agora, updatedAt: agora,
       },
       {
         id: "rule-poder-proteger-http", ruleSetId, kind: "poder", key: "proteger",
@@ -509,6 +515,55 @@ describe("combate — várias fichas de uma membership", () => {
     });
     assert.equal(alvoForaDoEncontro.status, 422, await alvoForaDoEncontro.clone().text(),
       "um alvo da campanha que não participa do encontro não pode receber o efeito");
+
+    const acaoEfeitoEmLote = adicionarAcaoD10({
+      id: "efeito-aplicar-em-lote", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_A, CHAR_B],
+    });
+    const aplicarEmLote = {
+      operacao: "aplicar", requestId: "efeito-http-lote-0001",
+      actionRequestId: acaoEfeitoEmLote, efeitoKey: "atordoar.area",
+      targetCharacterIds: [CHAR_A, CHAR_B],
+      motivo: "O Mestre confirmou o efeito de área nos dois participantes.",
+    };
+    const respostaLote = await requisicao("POST", pathEfeitos, aplicarEmLote);
+    assert.equal(respostaLote.status, 200, await respostaLote.clone().text());
+    const corpoLote = await respostaLote.json() as {
+      replay: boolean; eventos: { evento: string; effectId: string; targetCharacterId: string }[];
+    };
+    assert.equal(corpoLote.eventos.length, 2, "o lote deve gerar um evento por alvo");
+    assert.deepEqual(corpoLote.eventos.map((evento) => evento.targetCharacterId).sort(), [CHAR_A, CHAR_B].sort());
+    const replayLote = await requisicao("POST", pathEfeitos, aplicarEmLote);
+    assert.equal(replayLote.status, 200, await replayLote.clone().text());
+    assert.equal((await replayLote.json() as { replay: boolean }).replay, true,
+      "replay do lote inteiro não pode duplicar eventos");
+
+    for (const [indice, evento] of corpoLote.eventos.entries()) {
+      const removido = await requisicao("POST", pathEfeitos, {
+        operacao: "remover", requestId: "efeito-http-lote-remover-" + indice,
+        effectId: evento.effectId, motivo: "Encerramento do teste de efeito em lote.",
+      });
+      assert.equal(removido.status, 200, await removido.clone().text());
+    }
+    const totalEventosAntesDoLoteInvalido = db.select().from(schema.combatEncounterActions).all()
+      .filter((linha) => linha.encounterId === encontroId
+        && (linha.payload as Record<string, unknown>).tipo === "efeito_evento").length;
+    const acaoLoteComAlvoInvalido = adicionarAcaoD10({
+      id: "efeito-lote-alvo-invalido", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_A, CHAR_OUTRO],
+    });
+    const loteComAlvoInvalido = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-lote-invalido-0001",
+      actionRequestId: acaoLoteComAlvoInvalido, efeitoKey: "atordoar.area",
+      targetCharacterIds: [CHAR_A, CHAR_OUTRO],
+      motivo: "Este lote deve falhar integralmente por conter alvo fora do encontro.",
+    });
+    assert.equal(loteComAlvoInvalido.status, 422, await loteComAlvoInvalido.clone().text());
+    const totalEventosDepoisDoLoteInvalido = db.select().from(schema.combatEncounterActions).all()
+      .filter((linha) => linha.encounterId === encontroId
+        && (linha.payload as Record<string, unknown>).tipo === "efeito_evento").length;
+    assert.equal(totalEventosDepoisDoLoteInvalido, totalEventosAntesDoLoteInvalido,
+      "um alvo inválido deve desfazer todo o lote, sem persistir efeito para o primeiro alvo");
 
     const acaoResistida = adicionarAcaoD10({
       id: "efeito-resistencia", categoria: "controle", poderKey: "atordoar",
