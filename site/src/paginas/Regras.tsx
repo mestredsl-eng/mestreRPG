@@ -1371,8 +1371,8 @@ function ModalElemento({
               </label>
               <label>Efeitos de combate (JSON do ruleset)
                 <textarea rows={7} value={form.efeitosJson} onChange={(e) => setForm({ ...form, efeitosJson: e.target.value })}
-                  placeholder={'[{"key":"atordoar","categoria":"controle","magnitude":2,"unidade":"dados_d10","duracaoRodadas":2,"politicaAcumulo":"renovar","maxStacks":1}]'} />
-                <small className="meta">Magnitude e unidade são tipadas. Poderes da mesma categoria devem usar a mesma unidade, para comparar XP sem misturar HP, dados ou atributos. A duração é em rodadas completas a partir da ativação. Políticas: acumular, substituir, renovar ou rejeitar.</small>
+                  placeholder={'[{"key":"aura","categoria":"buff","magnitude":2,"unidade":"dados_d10","duracaoRodadas":2,"politicaAcumulo":"renovar","maxStacks":1,"modificadorD10":"bonus_dados"}]'} />
+                <small className="meta">Categorias: buff, debuff, controle e suporte. Buff exige modificadorD10 bonus_dados; debuff exige penalidade_dados; ambos usam unidade dados_d10. Controle/Suporte alimentam os critérios de XP e podem usar unidades tipadas. A duração é em rodadas completas. Políticas: acumular, substituir, renovar ou rejeitar.</small>
               </label>
             </>
           )}
