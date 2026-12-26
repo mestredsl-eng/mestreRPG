@@ -1783,7 +1783,8 @@ function socket_handlers(
             if (!link) return 0;
             const encounterId = typeof link.encontroId === "string" ? link.encontroId : "";
             const actionRequestId = typeof link.requestId === "string" ? link.requestId : "";
-            if (!encounterId || !actionRequestId) throw new Error("vinculo_efeito_d10_invalido");
+            const actionHash = typeof link.hash === "string" ? link.hash : "";
+            if (!encounterId || !actionRequestId || !actionHash) throw new Error("vinculo_efeito_d10_invalido");
             const [encontro] = tx.select().from(combatEncounters).where(and(
               eq(combatEncounters.id, encounterId),
               eq(combatEncounters.campaignId, tRow.campaignId),
@@ -1792,14 +1793,18 @@ function socket_handlers(
             const dadosEncontro = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
               ? encontro.data as Record<string, unknown> : {};
             const acoesEncontro = Array.isArray(dadosEncontro.acoes) ? dadosEncontro.acoes : [];
-            const acaoVinculada = acoesEncontro.some((valor) => {
+            const acaoVinculada = acoesEncontro.find((valor): valor is Record<string, unknown> => {
               if (!valor || typeof valor !== "object" || Array.isArray(valor)) return false;
               const acao = valor as Record<string, unknown>;
               return acao.requestId === actionRequestId
+                && acao.hash === actionHash
                 && acao.testId === tRow.id
-                && acao.characterId === cRow.id;
+                && acao.characterId === cRow.id
+                && acao.estado === "rolada"
+                && typeof acao.atorId === "string";
             });
             if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
+            const atorIdAcao = acaoVinculada.atorId as string;
             const participantes = Array.isArray(encontro.participantes)
               ? encontro.participantes.filter((valor): valor is Record<string, unknown> =>
                 !!valor && typeof valor === "object" && !Array.isArray(valor))
@@ -1811,7 +1816,7 @@ function socket_handlers(
               const atorId = typeof participante.atorId === "string" ? participante.atorId : "";
               const congelado = typeof identidades[atorId] === "string" ? identidades[atorId]
                 : participante.tipo === "npc" ? participante.refId : participante.characterId;
-              return atorId.length > 0 && congelado === cRow.id;
+              return atorId === atorIdAcao && congelado === cRow.id;
             });
             if (!participaDoEncontro) throw new Error("personagem_efeito_d10_fora_do_encontro");
 
@@ -2281,7 +2286,7 @@ function socket_handlers(
         await registrarChat(io, {
           campaignId: tRow.campaignId, sessionId: tRow.sessionId!, authorId: u.id,
           kind: "rolagem",
-          content: `${roladorNome} rolou ${r.vitalidade ? `${r.vitalidade.dadosOriginais}d${tRow.diceSides} → vitalidade ${r.vitalidade.nome} (−${r.vitalidade.penalidadeDados}) → ${r.countFinal}d${tRow.diceSides}` : `${tRow.diceCount}d${tRow.diceSides}`} → ${r.resultados.length ? r.resultados.join(", ") : "(sem dados)"} = ${r.total}${r.d10 ? ` · D10: ${r.d10.sucessos}/${r.d10.lancados} sucessos (mín ${r.d10.minimo})${r.d10.faixa ? ` · ${r.d10.faixa}` : ""}` : ""}${r.disputaTesteId ? " · disputa" : ""}`,
+          content: `${roladorNome} rolou ${r.vitalidade ? `${r.vitalidade.dadosOriginais}d${tRow.diceSides} → vitalidade ${r.vitalidade.nome} (−${r.vitalidade.penalidadeDados}) → ${r.countFinal}d${tRow.diceSides}` : `${tRow.diceCount}d${tRow.diceSides}`} → ${r.resultados.length ? r.resultados.join(", ") : "(sem dados)"} = ${r.total}${r.d10 ? ` · D10: ${r.d10.sucessos}/${r.d10.lancados} sucessos (mín ${r.d10.minimo})${r.d10.faixa ? ` · ${r.d10.faixa}` : ""}` : ""}${r.modificadorEfeitosDados !== 0 ? ` · efeitos D10 ${r.modificadorEfeitosDados > 0 ? "+" : "−"}${Math.abs(r.modificadorEfeitosDados)} dado(s)` : ""}${r.disputaTesteId ? " · disputa" : ""}`,
           visibility: visibilidadeChatDoTeste(tRow.visibility),
           recipients: classeRoll === "privada" && r.donoUserId ? [r.donoUserId] : undefined,
         });
