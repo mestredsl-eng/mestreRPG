@@ -86,7 +86,7 @@ export const eventoEfeitoXpSchema = z.object({
   effectKey: z.string().min(1).max(120),
   poderKey: z.string().min(1).max(80),
   poderNome: z.string().min(1).max(160),
-  categoria: z.enum(["controle", "suporte"]),
+  categoria: z.enum(["buff", "debuff", "controle", "suporte"]),
   magnitude: z.number().int().min(1).max(10000),
   unidade: z.enum(["pontos_hp", "dados_d10", "pontos_atributo", "nivel_condicao"]),
   duracaoRodadas: z.number().int().min(1).max(1000),
