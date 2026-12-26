@@ -1784,7 +1784,11 @@ function socket_handlers(
             const encounterId = typeof link.encontroId === "string" ? link.encontroId : "";
             const actionRequestId = typeof link.requestId === "string" ? link.requestId : "";
             const actionHash = typeof link.hash === "string" ? link.hash : "";
-            if (!encounterId || !actionRequestId || !actionHash) throw new Error("vinculo_efeito_d10_invalido");
+            const actionRound = typeof link.rodada === "number" ? link.rodada : -1;
+            if (!encounterId || !actionRequestId || !actionHash
+              || !Number.isSafeInteger(actionRound) || actionRound < 1) {
+              throw new Error("vinculo_efeito_d10_invalido");
+            }
             const [encontro] = tx.select().from(combatEncounters).where(and(
               eq(combatEncounters.id, encounterId),
               eq(combatEncounters.campaignId, tRow.campaignId),
@@ -1800,11 +1804,24 @@ function socket_handlers(
                 && acao.hash === actionHash
                 && acao.testId === tRow.id
                 && acao.characterId === cRow.id
+                && acao.rodada === actionRound
                 && acao.estado === "rolada"
                 && typeof acao.atorId === "string";
             });
             if (!acaoVinculada) throw new Error("acao_efeito_d10_nao_vinculada");
             const atorIdAcao = acaoVinculada.atorId as string;
+            const hashOriginalAcao = createHash("sha256").update(JSON.stringify({
+              encontroId: encontro.id,
+              testId: tRow.id,
+              atorId: atorIdAcao,
+              characterId: cRow.id,
+              rodada: actionRound,
+              categoria: acaoVinculada.categoria,
+              acao: acaoVinculada.acao,
+            })).digest("hex");
+            if (actionRound !== encontro.rodada || actionHash !== hashOriginalAcao) {
+              throw new Error("acao_efeito_d10_rodada_ou_hash_divergente");
+            }
             const participantes = Array.isArray(encontro.participantes)
               ? encontro.participantes.filter((valor): valor is Record<string, unknown> =>
                 !!valor && typeof valor === "object" && !Array.isArray(valor))
