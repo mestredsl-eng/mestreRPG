@@ -1537,9 +1537,20 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
         const linha = todos.find((item) => item.requestId === actionRequestId);
         if (!linha) fail(422, "acao_d10_efeito_inexistente");
         const payload = objetoXp(linha.payload);
+        const hashOriginalAcao = payload ? hashEventoEfeitoXp({
+          encontroId: encontro.id,
+          testId: payload.testId,
+          atorId: payload.atorId,
+          characterId: payload.characterId,
+          rodada: payload.rodada,
+          categoria: payload.categoria,
+          acao: payload.acao,
+        }) : null;
         if (!payload || linha.payloadHash !== hashEventoEfeitoXp(payload)
           || payload.requestId !== actionRequestId || payload.tipo !== "teste"
-          || payload.estado !== "decidida") {
+          || payload.estado !== "decidida"
+          || payload.rodada !== encontro.rodada
+          || payload.hash !== hashOriginalAcao) {
           fail(409, "acao_d10_efeito_invalida");
         }
         return payload;
