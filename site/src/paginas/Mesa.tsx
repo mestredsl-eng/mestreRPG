@@ -1799,16 +1799,14 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                                   return `ef-${(a >>> 0).toString(16)}${(b >>> 0).toString(16)}`;
                                 };
                                 void (async () => {
-                                  for (const targetCharacterId of alvosEfeitoConfirmado) {
-                                    await api.registrarEfeitoEncontroCombate(campaignId, t.encontroId!, {
-                                      operacao: resultadoComSucesso ? "aplicar" : "resistir",
-                                      requestId: hashEstavel([t.id, efeitoKeySelecionado, targetCharacterId, resultadoComSucesso ? "aplicar" : "resistir"].join("|")),
-                                      actionRequestId: acaoRequestId,
-                                      efeitoKey: efeitoKeySelecionado,
-                                      targetCharacterId,
-                                      motivo: nota!.trim(),
-                                    });
-                                  }
+                                  await api.registrarEfeitoEncontroCombate(campaignId, t.encontroId!, {
+                                    operacao: resultadoComSucesso ? "aplicar" : "resistir",
+                                    requestId: hashEstavel([t.id, efeitoKeySelecionado, resultadoComSucesso ? "aplicar" : "resistir"].join("|")),
+                                    actionRequestId: acaoRequestId,
+                                    efeitoKey: efeitoKeySelecionado,
+                                    targetCharacterIds: alvosEfeitoConfirmado,
+                                    motivo: nota!.trim(),
+                                  });
                                   await recarregarEfeitosEncontro(t.encontroId!);
                                 })().catch((erro) => {
                                   reportarErro(erro instanceof Error ? erro.message : "Não foi possível registrar o ciclo do efeito.");
