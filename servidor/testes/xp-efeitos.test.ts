@@ -3,6 +3,8 @@ import { describe, it } from "node:test";
 import {
   capturarSnapshotsEfeitosXp,
   catalogarEfeitosXp,
+  calcularModificadorEfeitosD10,
+  aplicarModificadorEfeitosD10AoPool,
   definicaoEfeitoXpSchema,
   eventoEfeitoXpSchema,
   eventosExpiracaoEfeitosXp,
@@ -58,6 +60,54 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       duracaoRodadas: 2,
       politicaAcumulo: "renovar",
     }).success, false);
+  });
+
+  it("valida buff e debuff com modificadores D10 explícitos e unidades compatíveis", () => {
+    const base = {
+      key: "aura", magnitude: 2, unidade: "dados_d10", duracaoRodadas: 2,
+      politicaAcumulo: "acumular" as const, maxStacks: 2,
+    };
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      ...base, categoria: "buff", modificadorD10: "bonus_dados",
+    }).success, true);
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      ...base, categoria: "debuff", modificadorD10: "penalidade_dados",
+    }).success, true);
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      ...base, categoria: "buff", modificadorD10: "penalidade_dados",
+    }).success, false);
+    assert.equal(definicaoEfeitoXpSchema.safeParse({
+      ...base, categoria: "debuff", unidade: "pontos_hp", modificadorD10: "penalidade_dados",
+    }).success, false);
+  });
+
+  it("aplica bônus e penalidades D10 somente ao alvo e limita o pool entre zero e trinta", () => {
+    const buff = baseEvento({
+      requestId: "efeito:buff-d10-0001",
+      effectId: "22222222-2222-4222-8222-222222222222",
+      effectKey: "aura.buff", poderKey: "aura", poderNome: "Aura",
+      categoria: "buff", magnitude: 3, modificadorD10: "bonus_dados",
+      politicaAcumulo: "acumular", maxStacks: 2,
+    });
+    const debuff = baseEvento({
+      requestId: "efeito:debuff-d10-0001",
+      effectId: "33333333-3333-4333-8333-333333333333",
+      effectKey: "aura.debuff", poderKey: "aura", poderNome: "Aura",
+      categoria: "debuff", magnitude: 1, modificadorD10: "penalidade_dados",
+      politicaAcumulo: "acumular", maxStacks: 2,
+    });
+    const ativos = projetarEfeitosXp([buff, debuff], 1).ativos;
+    assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2);
+    assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
+    assert.deepEqual(aplicarModificadorEfeitosD10AoPool(2, 2), {
+      dadosFinais: 4, modificadorAplicado: 2,
+    });
+    assert.deepEqual(aplicarModificadorEfeitosD10AoPool(2, -5), {
+      dadosFinais: 0, modificadorAplicado: -2,
+    });
+    assert.deepEqual(aplicarModificadorEfeitosD10AoPool(29, 5), {
+      dadosFinais: 30, modificadorAplicado: 1,
+    });
   });
 
   it("monta catálogo a partir do ruleset e rejeita unidades incompatíveis na mesma categoria", () => {
