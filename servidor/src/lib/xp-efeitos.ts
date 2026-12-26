@@ -9,13 +9,24 @@ import { z } from "zod";
  */
 export const definicaoEfeitoXpSchema = z.object({
   key: z.string().trim().min(1).max(80).regex(/^[a-z0-9_]+$/),
-  categoria: z.enum(["controle", "suporte"]),
+  categoria: z.enum(["buff", "debuff", "controle", "suporte"]),
   magnitude: z.number().int().min(1).max(10000),
   unidade: z.enum(["pontos_hp", "dados_d10", "pontos_atributo", "nivel_condicao"]),
   duracaoRodadas: z.number().int().min(1).max(1000),
   politicaAcumulo: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
   maxStacks: z.number().int().min(1).max(20).default(1),
-}).strict();
+  modificadorD10: z.enum(["bonus_dados", "penalidade_dados"]).optional(),
+}).strict().superRefine((efeito, ctx) => {
+  if (efeito.modificadorD10 && efeito.unidade !== "dados_d10") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["unidade"], message: "Modificadores D10 exigem a unidade dados_d10" });
+  }
+  if (efeito.categoria === "buff" && efeito.modificadorD10 !== "bonus_dados") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Buff exige bônus de dados D10" });
+  }
+  if (efeito.categoria === "debuff" && efeito.modificadorD10 !== "penalidade_dados") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Debuff exige penalidade de dados D10" });
+  }
+});
 
 export type DefinicaoEfeitoXp = z.infer<typeof definicaoEfeitoXpSchema>;
 
@@ -81,6 +92,7 @@ export const eventoEfeitoXpSchema = z.object({
   duracaoRodadas: z.number().int().min(1).max(1000),
   politicaAcumulo: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
   maxStacks: z.number().int().min(1).max(20),
+  modificadorD10: z.enum(["bonus_dados", "penalidade_dados"]).optional(),
   sourceActorId: z.string().min(1).max(300),
   sourceCharacterId: z.string().min(1).max(200),
   targetActorId: z.string().min(1).max(300),
@@ -93,6 +105,15 @@ export const eventoEfeitoXpSchema = z.object({
   em: z.string().datetime({ offset: true }),
   motivo: z.string().trim().min(3).max(500),
 }).strict().superRefine((evento, ctx) => {
+  if (evento.modificadorD10 && evento.unidade !== "dados_d10") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["unidade"], message: "Modificadores D10 exigem a unidade dados_d10" });
+  }
+  if (evento.categoria === "buff" && evento.modificadorD10 !== "bonus_dados") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Buff exige bônus de dados D10" });
+  }
+  if (evento.categoria === "debuff" && evento.modificadorD10 !== "penalidade_dados") {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Debuff exige penalidade de dados D10" });
+  }
   if (evento.evento === "expirado") {
     if (evento.expiresAtRoundExclusive > evento.rodada) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["expiresAtRoundExclusive"], message: "Expiração só pode ser registrada na rodada de vencimento ou depois dela" });
@@ -254,6 +275,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
     const definicao = JSON.stringify([
       evento.poderKey, evento.poderNome, evento.categoria, evento.magnitude,
       evento.unidade, evento.duracaoRodadas, evento.politicaAcumulo, evento.maxStacks,
+      evento.modificadorD10 ?? null,
     ]);
     const definicaoAnterior = definicoesPorChave.get(evento.effectKey);
     if (definicaoAnterior && definicaoAnterior !== definicao) {
@@ -289,6 +311,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
       || ativo.duracaoRodadas !== evento.duracaoRodadas
       || ativo.politicaAcumulo !== evento.politicaAcumulo
       || ativo.maxStacks !== evento.maxStacks
+      || ativo.modificadorD10 !== evento.modificadorD10
       || ativo.poderNome !== evento.poderNome
       || ativo.targetActorId !== evento.targetActorId
       || ativo.targetCharacterId !== evento.targetCharacterId
@@ -349,6 +372,45 @@ export function eventosExpiracaoEfeitosXp(
       motivo: "Duração definida no ruleset encerrada no início da rodada.",
     });
     });
+}
+
+/** Limite comum do resolvedor D10; efeitos nunca ultrapassam este teto. */
+export const LIMITE_POOL_D10_EFEITOS = 30;
+
+/** Soma bônus/penalidades dos efeitos ativos sobre uma ficha na rodada atual. */
+export function calcularModificadorEfeitosD10(
+  ativos: readonly EfeitoAtivoXp[],
+  targetCharacterId: string,
+  rodadaAtual: number,
+): number {
+  if (!targetCharacterId.trim() || !Number.isSafeInteger(rodadaAtual) || rodadaAtual < 1) {
+    throw new Error("contexto_modificador_efeito_d10_invalido");
+  }
+  let total = 0;
+  for (const efeito of ativos) {
+    if (efeito.targetCharacterId !== targetCharacterId
+      || efeito.expiresAtRoundExclusive <= rodadaAtual
+      || !efeito.modificadorD10) continue;
+    if (efeito.unidade !== "dados_d10" || !Number.isSafeInteger(efeito.magnitude)
+      || efeito.magnitude <= 0) throw new Error("modificador_efeito_d10_invalido");
+    total += efeito.modificadorD10 === "bonus_dados" ? efeito.magnitude : -efeito.magnitude;
+    if (!Number.isSafeInteger(total)) throw new Error("modificador_efeito_d10_fora_do_intervalo");
+  }
+  return total;
+}
+
+/** Aplica o modificador respeitando o piso zero e o teto de 30 dados do D10. */
+export function aplicarModificadorEfeitosD10AoPool(
+  poolBase: number,
+  modificadorSolicitado: number,
+): { dadosFinais: number; modificadorAplicado: number } {
+  if (!Number.isSafeInteger(poolBase) || poolBase < 0 || poolBase > LIMITE_POOL_D10_EFEITOS
+    || !Number.isSafeInteger(modificadorSolicitado)) {
+    throw new Error("pool_modificador_d10_invalido");
+  }
+  const dadosFinais = Math.min(LIMITE_POOL_D10_EFEITOS,
+    Math.max(0, poolBase + modificadorSolicitado));
+  return { dadosFinais, modificadorAplicado: dadosFinais - poolBase };
 }
 
 /**
@@ -417,6 +479,7 @@ export function resumirContribuicaoEfeitosXp(
   }
   for (const [chave, porRodada] of porAlvoCriterioRodada) {
     const [characterId, _targetCharacterId, categoria] = chave.split("|");
+    if (categoria !== "controle" && categoria !== "suporte") continue;
     const metrica = porPersonagem.get(characterId!) ?? { controle: 0, suporte: 0 };
     let total = 0;
     for (const magnitudeRodada of porRodada.values()) total += magnitudeRodada;
