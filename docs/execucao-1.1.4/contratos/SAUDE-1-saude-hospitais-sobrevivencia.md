@@ -2,7 +2,7 @@
 
 **Escopo:** contrato funcional para a linha Mestre RPG 1.1.4.  
 **Origem:** Quiz 11 — Saúde, hospitais e sobrevivência (20 requisitos selecionados).  
-**Tipo desta PR:** documentação de requisitos; não implementa rotas, tabelas, telas, NPCs ou simulação.
+**Tipo desta PR:** contrato documental SAUDE-1 + correção funcional delimitada em `POST /saude/atendimentos/:bookingId/concluir`. A parte funcional protege a transição de uma reserva existente para atendimento clínico; não implementa a rede hospitalar autônoma, novas unidades, equipes, leitos, estoque, NPCs ou simulação de saúde.
 
 ## Objetivo
 
@@ -146,7 +146,7 @@ Definir um sistema de saúde integrado ao mundo persistente, aos NPCs, aos jogad
 
 ## Fora do escopo desta PR
 
-Esta PR não implementa funcionalidades. Também não autoriza alteração dos territórios existentes da campanha, criação de dados clínicos reais, uso de prontuários de pessoas reais, coordenadas inventadas, migração destrutiva ou alteração do banco de campanha. A implementação deverá ser dividida em entregas pequenas, testáveis e integradas, com CI e revisão próprios.
+A única funcionalidade de produção incluída nesta PR é a proteção da conclusão de bookings existentes: somente reservas abertas, confirmadas ou em curso podem gerar prontuário/cobrança; a conclusão marca a reserva como realizada na mesma transação, registra os estados anterior/novo e preserva replay idempotente. Esta PR não implementa o sistema SAUDE-1 integral descrito neste contrato. Unidades operacionais, profissionais e escalas, triagem, leitos, ambulâncias, estoque/farmácia, evolução clínica, doenças contagiosas, seguros e autonomia de NPCs permanecem para entregas funcionais próprias, com CI e revisão específicas. Também não autoriza alteração dos territórios existentes da campanha, criação de dados clínicos reais, uso de prontuários de pessoas reais, coordenadas inventadas, migração destrutiva ou alteração do banco real da campanha; testes devem usar SQLite temporário/descartável.
 
 ## Dependências e coordenação
 
