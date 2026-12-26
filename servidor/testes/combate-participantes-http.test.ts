@@ -561,6 +561,29 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(hashOriginalAdulterado.status, 409, await hashOriginalAdulterado.clone().text(),
       "payloadHash íntegro não substitui a validação do hash original da ação D10");
 
+    const acaoComPoderAdulterado = adicionarAcaoD10({
+      id: "efeito-poder-original-adulterado", categoria: "controle", poderKey: "atordoar",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const linhaAcaoPoderAdulterado = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.requestId, acaoComPoderAdulterado)).get();
+    assert.ok(linhaAcaoPoderAdulterado);
+    const payloadAcaoPoderAdulterado = {
+      ...(linhaAcaoPoderAdulterado.payload as Record<string, unknown>),
+      poderKey: "proteger",
+    };
+    db.update(schema.combatEncounterActions).set({
+      payload: payloadAcaoPoderAdulterado,
+      payloadHash: createHash("sha256").update(JSON.stringify(payloadAcaoPoderAdulterado)).digest("hex"),
+    }).where(eq(schema.combatEncounterActions.requestId, acaoComPoderAdulterado)).run();
+    const poderOriginalAdulterado = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-poder-adulterado-0001",
+      actionRequestId: acaoComPoderAdulterado, efeitoKey: "atordoar.impacto",
+      targetCharacterId: CHAR_B, motivo: "Tentativa de trocar o Poder da ação D10.",
+    });
+    assert.equal(poderOriginalAdulterado.status, 409, await poderOriginalAdulterado.clone().text(),
+      "payloadHash íntegro não permite trocar o Poder vinculado ao hash original da ação");
+
     const acaoEfeitoEmLote = adicionarAcaoD10({
       id: "efeito-aplicar-em-lote", categoria: "controle", poderKey: "atordoar",
       outcome: "acerto", alvos: [CHAR_A, CHAR_B],
