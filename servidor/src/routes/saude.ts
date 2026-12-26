@@ -208,6 +208,12 @@ saudeRouter.post("/atendimentos/:bookingId/concluir", requirePapel("mestre", "jo
         return { replay: true, booking: bk, saude: saudeAtual };
       }
       if (saudeAtual?.concluido_em_mundo_ms) fail(409, "atendimento_ja_concluido");
+      // Só reservas abertas/confirmadas/em curso podem virar atendimento.
+      // Cancelada, expirada, no_show ou já realizada nunca pode gerar
+      // prontuário/cobrança por este endpoint.
+      if (!["aberta", "confirmada", "em_curso"].includes(bk.status)) {
+        fail(409, "reserva_encerrada");
+      }
       const mundoMs = mundoAgoraNaTx(tx, campaignId);
       // Cobrança: custo explícito → preço do booking; restante não
       // pago cobra do paciente (mesmo padrão confirmar F1).
@@ -255,11 +261,17 @@ saudeRouter.post("/atendimentos/:bookingId/concluir", requirePapel("mestre", "jo
       };
       dados.saude = saude;
       const upd = tx.update(bookings).set({
+        status: "realizada",
         dados, dadosRestritos: true, updatedAt: new Date(),
-      }).where(eq(bookings.id, bk.id)).returning().all();
+      }).where(and(
+        eq(bookings.id, bk.id),
+        inArray(bookings.status, ["aberta", "confirmada", "em_curso"]),
+      )).returning().all();
+      if (upd.length !== 1) fail(409, "reserva_encerrada");
       const novo = upd[0] ?? bk;
       auditNaTx(tx, req.usuario!.id, campaignId, "saude.atendimento_concluido", {
         bookingId: bk.id, placeId: place.id, custoCents: d.custo_cents ?? null,
+        bookingStatusAntes: bk.status, bookingStatusDepois: "realizada",
       });
       // Evento civil PÚBLICO sanitizado — diagnóstico/tratamento são
       // dadosRestritos e NUNCA saem no depois.
@@ -268,9 +280,9 @@ saudeRouter.post("/atendimentos/:bookingId/concluir", requirePapel("mestre", "jo
         acao: "saude.atendimento",
         entidade: "booking",
         entidadeId: bk.id,
-        antes: null,
+        antes: { bookingStatus: bk.status },
         depois: {
-          status: saude.status, placeId: place.id,
+          bookingStatus: "realizada", status: saude.status, placeId: place.id,
           customerType: bk.customerType, customerId: bk.customerId,
         },
       });
