@@ -764,10 +764,13 @@ describe("combate — várias fichas de uma membership", () => {
     const encontroAposRetrocesso = db.select().from(schema.combatEncounters)
       .where(eq(schema.combatEncounters.id, encontroId)).get();
     assert.equal(encontroAposRetrocesso?.rodada, 1);
-    const snapshotsAposRetrocesso = (encontroAposRetrocesso?.data as Record<string, unknown>)
-      .__xpEfeitosRodadas as { rodada: number }[];
+    const dadosAposRetrocesso = encontroAposRetrocesso?.data as Record<string, unknown>;
+    const snapshotsAposRetrocesso = dadosAposRetrocesso.__xpEfeitosRodadas as { rodada: number }[];
+    const snapshotsXpAposRetrocesso = dadosAposRetrocesso.__xpRodadas as { rodada: number }[];
     assert.deepEqual(snapshotsAposRetrocesso.map((snapshot) => snapshot.rodada), [1],
-      "snapshots futuros são truncados e serão reconstruídos ao avançar novamente");
+      "snapshots futuros de efeitos são truncados e reconstruídos ao avançar novamente");
+    assert.deepEqual(snapshotsXpAposRetrocesso.map((snapshot) => snapshot.rodada), [1],
+      "snapshots factuais XP futuros são invalidados para recaptura após o retrocesso");
 
     const acaoSuporte = adicionarAcaoD10({
       id: "efeito-expirar-suporte", categoria: "suporte", poderKey: "proteger",
