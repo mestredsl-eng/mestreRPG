@@ -464,7 +464,6 @@ describe("combate — várias fichas de uma membership", () => {
         ruleSetId,
         ruleSetFingerprint,
         acao,
-        poderKey: opcoes.poderKey,
         outcomeMestre: opcoes.outcome,
         estado: "decidida",
         justificativaMestre: "Decisão confirmada pelo Mestre no teste HTTP.",
