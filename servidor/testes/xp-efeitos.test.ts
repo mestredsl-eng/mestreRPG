@@ -105,14 +105,24 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       politicaAcumulo: "acumular", maxStacks: 2,
     });
     const ativos = projetarEfeitosXp([buff, debuff], 1).ativos;
-    assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2);
-    assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
+    assert.equal(calcularModificadorEfeitosD10(
+      ativos, "char2", 1, "2026-12-22T12:00:01.000Z",
+    ), 2);
+    assert.equal(calcularModificadorEfeitosD10(
+      ativos, "char1", 1, "2026-12-22T12:00:01.000Z",
+    ), 0);
+    assert.equal(calcularModificadorEfeitosD10(
+      ativos, "char2", 1, "2026-12-22T11:59:59.000Z",
+    ), 0, "uma ação criada antes da aplicação não recebe Buff retroativo");
+    assert.equal(calcularModificadorEfeitosD10(
+      ativos, "char2", 1, "2026-12-22T12:00:00.000Z",
+    ), 0, "uma ação criada no mesmo instante não fica atrás do evento no ledger");
     const expiracoes = eventosExpiracaoEfeitosXp(
       ativos, 3, "2026-12-22T12:03:00.000Z",
     );
     const ativosAposExpiracao = projetarEfeitosXp([buff, debuff, ...expiracoes], 3);
     assert.equal(ativosAposExpiracao.invalidos.length, 0);
-    assert.equal(calcularModificadorEfeitosD10(ativosAposExpiracao.ativos, "char2", 3), 0,
+    assert.equal(calcularModificadorEfeitosD10(ativosAposExpiracao.ativos, "char2", 3, "2026-12-22T12:03:01.000Z"), 0,
       "Buff/Debuff deixam de alterar rolagens na primeira rodada fora da duração");
     assert.equal(resumirContribuicaoEfeitosXp([buff, debuff], 2).size, 0,
       "Buff e Debuff alteram o pool, mas não pontuam nos critérios XP de Controle/Suporte");
