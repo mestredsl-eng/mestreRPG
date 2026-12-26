@@ -1809,12 +1809,13 @@ export interface DefinicaoElemento {
   exigeTeste?: boolean;
   efeitos?: {
     key: string;
-    categoria: "controle" | "suporte";
+    categoria: "buff" | "debuff" | "controle" | "suporte";
     magnitude: number;
     unidade: "pontos_hp" | "dados_d10" | "pontos_atributo" | "nivel_condicao";
     duracaoRodadas: number;
     politicaAcumulo: "acumular" | "substituir" | "renovar" | "rejeitar";
     maxStacks?: number;
+    modificadorD10?: "bonus_dados" | "penalidade_dados";
   }[];
   disponivel?: boolean;
   ordem?: number;
