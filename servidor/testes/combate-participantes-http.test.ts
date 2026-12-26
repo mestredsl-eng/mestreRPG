@@ -803,6 +803,18 @@ describe("combate — várias fichas de uma membership", () => {
     const expirados = eventosFinal.filter((payload) => payload.evento === "expirado");
     assert.equal(expirados.length, 1);
     assert.equal(expirados[0]?.rodada, 2);
+    const retrocederComEfeitosFuturos = await requisicao(
+      "POST", base + "/" + encontroId + "/turno", { acao: "voltar" },
+    );
+    assert.equal(retrocederComEfeitosFuturos.status, 409,
+      await retrocederComEfeitosFuturos.clone().text());
+    assert.equal(
+      (await retrocederComEfeitosFuturos.json() as { erro: string }).erro,
+      "nao_pode_recuar_rodada_com_efeitos_registrados",
+      "o cursor não pode voltar para uma rodada anterior ao último evento de efeito append-only",
+    );
+    assert.equal(db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, encontroId)).get()?.rodada, 2);
     assert.ok(eventosFinal.every((payload) =>
       typeof payload.requestId === "string"
       && db.select().from(schema.combatEncounterActions).all().some((linha) =>
