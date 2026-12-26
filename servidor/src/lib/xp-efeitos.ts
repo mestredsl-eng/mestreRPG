@@ -97,6 +97,8 @@ export const eventoEfeitoXpSchema = z.object({
   politicaAcumulo: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
   maxStacks: z.number().int().min(1).max(20),
   modificadorD10: z.enum(["bonus_dados", "penalidade_dados"]).optional(),
+  ruleSetId: z.string().trim().min(1).max(200),
+  ruleSetFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   sourceActorId: z.string().min(1).max(300),
   sourceCharacterId: z.string().min(1).max(200),
   targetActorId: z.string().min(1).max(300),
@@ -288,7 +290,7 @@ export function projetarEfeitosXp(eventos: readonly unknown[], rodadaAtual: numb
     const definicao = JSON.stringify([
       evento.poderKey, evento.poderNome, evento.categoria, evento.magnitude,
       evento.unidade, evento.duracaoRodadas, evento.politicaAcumulo, evento.maxStacks,
-      evento.modificadorD10 ?? null,
+      evento.modificadorD10 ?? null, evento.ruleSetId, evento.ruleSetFingerprint,
     ]);
     const definicaoAnterior = definicoesPorChave.get(evento.effectKey);
     if (definicaoAnterior && definicaoAnterior !== definicao) {
