@@ -1486,6 +1486,7 @@ function socket_handlers(
             const payloadHashAcao = createHash("sha256").update(JSON.stringify({
               encontroId: encontro.id, testId: id, atorId: participante.atorId,
               characterId: char.id, rodada: encontro.rodada, categoria, acao: acaoTxt,
+              ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
             })).digest("hex");
             const metadadosXp = {
               encontroId: encontro.id, requestId: requestIdAcao, hash: payloadHashAcao,
