@@ -618,6 +618,13 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(aplicacaoRulesetDivergente.status, 409,
       await aplicacaoRulesetDivergente.clone().text(),
       "o servidor deve rejeitar efeito autorizado por uma versão antiga do ruleset");
+    const consultaRulesetDivergente = await requisicao("GET", pathEfeitos);
+    assert.equal(consultaRulesetDivergente.status, 200, await consultaRulesetDivergente.clone().text());
+    const efeitoAntigoBloqueado = (await consultaRulesetDivergente.json() as {
+      ativos: { effectKey: string; rulesetCompativel?: boolean }[];
+    }).ativos.find((efeito) => efeito.effectKey === "atordoar.impacto");
+    assert.equal(efeitoAntigoBloqueado?.rulesetCompativel, false,
+      "o painel deve receber o efeito histórico marcado como incompatível com o ruleset atual");
     db.update(schema.ruleDefinitions).set({
       definition: definicaoAtordoarOriginal.definition,
       updatedAt: definicaoAtordoarOriginal.updatedAt,
