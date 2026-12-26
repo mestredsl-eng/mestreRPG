@@ -1271,6 +1271,12 @@ combateRouter.post("/:encontroId/turno", requirePapel("mestre"), async (req, res
       const dataAtual = (e.data ?? {}) as Record<string, unknown>;
       let dataAtualizada = dataAtual;
       const agora = new Date();
+      if (deltaRodada < 0) {
+        const eventosExistentes = eventosEfeitoNaTx(tx, e.id);
+        if (eventosExistentes.some((evento) => evento.rodada > rodada)) {
+          fail(409, "nao_pode_recuar_rodada_com_efeitos_registrados");
+        }
+      }
       if (deltaRodada > 0) {
         const eventosAntes = eventosEfeitoNaTx(tx, e.id);
         const estadoAntes = projetarEfeitosXp(eventosAntes, e.rodada);
