@@ -596,10 +596,11 @@ describe("combate — várias fichas de uma membership", () => {
     }).eventos[0];
     assert.equal(eventoBuff?.categoria, "buff");
     assert.equal(eventoBuff?.modificadorD10, "bonus_dados");
-    const efeitoBuffId = (await requisicao("GET", pathEfeitos)).status === 200
-      ? (await requisicao("GET", pathEfeitos)).json() as Promise<{ ativos: { effectId: string; effectKey: string }[] }>
-      : Promise.resolve({ ativos: [] as { effectId: string; effectKey: string }[] });
-    const ativosBuff = (await efeitoBuffId).ativos.find((efeito) => efeito.effectKey === "aura.vigor");
+    const consultaBuff = await requisicao("GET", pathEfeitos);
+    assert.equal(consultaBuff.status, 200, await consultaBuff.clone().text());
+    const ativosBuff = (await consultaBuff.json() as {
+      ativos: { effectId: string; effectKey: string }[];
+    }).ativos.find((efeito) => efeito.effectKey === "aura.vigor");
     assert.ok(ativosBuff);
     const removerBuff = await requisicao("POST", pathEfeitos, {
       operacao: "remover", requestId: "efeito-http-remover-buff-0001",
