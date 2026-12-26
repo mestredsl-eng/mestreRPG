@@ -26,6 +26,10 @@ export const definicaoEfeitoXpSchema = z.object({
   if (efeito.categoria === "debuff" && efeito.modificadorD10 !== "penalidade_dados") {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Debuff exige penalidade de dados D10" });
   }
+  if ((efeito.categoria === "controle" || efeito.categoria === "suporte")
+    && efeito.modificadorD10 !== undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Controle/Suporte não podem alterar diretamente o pool D10" });
+  }
 });
 
 export type DefinicaoEfeitoXp = z.infer<typeof definicaoEfeitoXpSchema>;
@@ -113,6 +117,10 @@ export const eventoEfeitoXpSchema = z.object({
   }
   if (evento.categoria === "debuff" && evento.modificadorD10 !== "penalidade_dados") {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Debuff exige penalidade de dados D10" });
+  }
+  if ((evento.categoria === "controle" || evento.categoria === "suporte")
+    && evento.modificadorD10 !== undefined) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["modificadorD10"], message: "Controle/Suporte não podem alterar diretamente o pool D10" });
   }
   if (evento.evento === "expirado") {
     if (evento.expiresAtRoundExclusive > evento.rodada) {
