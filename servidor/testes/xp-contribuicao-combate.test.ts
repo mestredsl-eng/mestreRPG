@@ -1172,17 +1172,25 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.danoAbsorvido, 0);
   });
 
-  it("Buff/Debuff não suprimem a evidência legada de Controle/Suporte do mesmo teste", () => {
+  it("Buff/Debuff não pontuam nem pela contagem legada de Controle/Suporte", () => {
     const participantesComFicha = [
       { ...participantes[0]!, characterId: "char-j1" },
       { ...participantes[1]!, characterId: "boss-1" },
     ];
-    const acao = acaoTesteComAlvos({
+    const acaoControle = acaoTesteComAlvos({
       requestId: "teste:encontro-1:controle-com-buff",
       hash: "hash-controle-com-buff",
+      categoria: "controle",
       alvosEfeitoConfirmado: ["boss-1"],
     });
-    const eventoBuff = {
+    const acaoSuporte = acaoTesteComAlvos({
+      requestId: "teste:encontro-1:suporte-com-buff",
+      hash: "hash-suporte-com-buff",
+      testId: "suporte-com-buff",
+      categoria: "suporte",
+      alvosEfeitoConfirmado: ["boss-1"],
+    });
+    const eventoBuffControle = {
       tipo: "efeito_evento",
       evento: "aplicado",
       requestId: "efeito:buff-no-controle-0001",
@@ -1199,45 +1207,36 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       duracaoRodadas: 2,
       politicaAcumulo: "acumular",
       maxStacks: 1,
-      modificadorD10: "bonus_dados",
       sourceActorId: "membership-j1",
       sourceCharacterId: "char-j1",
       targetActorId: "npc:boss-1",
       targetCharacterId: "boss-1",
-      actionRequestId: acao.requestId,
+      actionRequestId: acaoControle.requestId,
       solicitacaoHash: "a".repeat(64),
       rodada: 1,
       expiresAtRoundExclusive: 3,
       em: "2026-12-14T12:02:00.000Z",
-      motivo: "Buff aplicado depois do teste de Controle.",
+      motivo: "Buff aplicado depois do teste.",
     };
-    const resumoBuff = resumirContribuicaoCombate(
-      participantesComFicha, [], [acao, eventoBuff], contextoEncontroXp,
-    );
-    const jogadorBuff = resumoBuff.participantes.find((p) => p.characterId === "char-j1");
-    assert.equal(resumoBuff.completa, true);
-    assert.equal(jogadorBuff?.alvosControleConfirmados, 1,
-      "o Buff não substitui nem apaga a evidência legada de Controle");
-
-    const eventoControle = {
-      ...eventoBuff,
-      requestId: "efeito:controle-tipado-0001",
+    const eventoBuffSuporte = {
+      ...eventoBuffControle,
+      requestId: "efeito:buff-no-suporte-0002",
       effectId: "22222222-2222-4222-8222-222222222222",
-      effectKey: "atordoar.impacto",
-      poderKey: "atordoar",
-      poderNome: "Atordoar",
-      categoria: "controle",
-      modificadorD10: undefined,
-      motivo: "Controle tipado aplicado no mesmo alvo.",
+      actionRequestId: acaoSuporte.requestId,
+      solicitacaoHash: "b".repeat(64),
     };
-    const resumoControle = resumirContribuicaoCombate(
-      participantesComFicha, [], [acao, eventoControle], contextoEncontroXp,
+    const resumo = resumirContribuicaoCombate(
+      participantesComFicha, [], [
+        acaoControle, eventoBuffControle, acaoSuporte, eventoBuffSuporte,
+      ], contextoEncontroXp,
     );
-    const jogadorControle = resumoControle.participantes.find((p) => p.characterId === "char-j1");
-    assert.equal(resumoControle.completa, true);
-    assert.equal(jogadorControle?.alvosControleConfirmados, 0,
-      "Controle tipado substitui a contagem legada do mesmo alvo para evitar duplicidade");
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.alvosControleConfirmados, 0);
+    assert.equal(jogador?.alvosSuporteConfirmados, 0,
+      "Buff não pode gerar XP de Suporte só porque o teste de origem estava categorizado como Suporte");
   });
+
 
   it("não aceita alvo de efeito em falha, categoria incompatível ou lista duplicada", () => {
     const invalidas = [
