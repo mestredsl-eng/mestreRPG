@@ -23,7 +23,7 @@ import {
 } from "../lib/combate.js";
 import { atualizarCenasAtivas, atualizarLogRequestsCena, limparCenasAtivasNaRerolagem } from "../lib/combate-cenas.js";
 import { estruturaFichaSchema, todosCampos, type EstruturaFicha } from "../lib/ficha.js";
-import { carregarRegrasSincrono } from "../lib/regras.js";
+import { carregarRegrasSincrono, impressaoDigitalRegras } from "../lib/regras.js";
 import { categoriaEspecieMorte } from "../lib/mortes.js";
 import {
   armaComMaterialDaMunicao, armaDeCadastro, armaDesarmado, dadosProtecaoArmadura, dadosProtecaoNaturalEspecie,
@@ -1589,7 +1589,12 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
         } : null;
         const hashOriginalAcao = hashOriginalBase
           ? hashEventoEfeitoXp(typeof payload?.poderKey === "string"
-            ? { ...hashOriginalBase, poderKey: payload.poderKey }
+            ? {
+                ...hashOriginalBase,
+                poderKey: payload.poderKey,
+                ruleSetId: payload.ruleSetId,
+                ruleSetFingerprint: payload.ruleSetFingerprint,
+              }
             : hashOriginalBase)
           : null;
         if (!payload || linha.payloadHash !== hashEventoEfeitoXp(payload)
@@ -1603,6 +1608,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
       };
 
       const regras = carregarRegrasSincrono(tx, campaignId);
+      const ruleSetIdAtual = typeof regras?.ruleSetId === "string" ? regras.ruleSetId : "";
+      const ruleSetFingerprintAtual = regras ? impressaoDigitalRegras(regras) : "";
       const catalogo = catalogarEfeitosXp([...(regras?.elementos.values() ?? [])]);
       const serializarEvento = (
         evento: EventoEfeitoXp["evento"],
@@ -1633,6 +1640,11 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
         const atorOrigem = typeof acao.atorId === "string" ? acao.atorId : "";
         const fichaOrigem = typeof acao.characterId === "string" ? acao.characterId : "";
         if (!poderKey || !atorOrigem || !fichaOrigem) fail(422, "poder_ou_origem_ausente");
+        if (!ruleSetIdAtual || !ruleSetFingerprintAtual
+          || acao.ruleSetId !== ruleSetIdAtual
+          || acao.ruleSetFingerprint !== ruleSetFingerprintAtual) {
+          fail(409, "ruleset_efeito_divergente_da_acao_d10");
+        }
         const origem = participanteEfeitoPorFicha(participantes, identidades, fichaOrigem);
         if (!origem || origem.atorId !== atorOrigem) fail(422, "origem_efeito_fora_do_encontro");
         validarIdentidadeEfeitoNaTx(tx, campaignId, origem, fichaOrigem);
@@ -1651,6 +1663,10 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
           const ativo = estado.ativos.find((item) => item.effectId === d.effectId);
           if (!ativo) fail(409, "efeito_nao_ativo");
           if (ativo.sourceActorId !== atorOrigem || ativo.sourceCharacterId !== fichaOrigem) fail(403, "somente_origem_pode_renovar_efeito");
+          if (ativo.ruleSetId !== ruleSetIdAtual
+            || ativo.ruleSetFingerprint !== ruleSetFingerprintAtual) {
+            fail(409, "ruleset_efeito_alterado_no_meio_do_encontro");
+          }
           alvo = { atorId: ativo.targetActorId, tipo: participantes.find((p) => p.atorId === ativo.targetActorId)?.tipo as "jogador" | "npc", refId: typeof participantes.find((p) => p.atorId === ativo.targetActorId)?.refId === "string" ? String(participantes.find((p) => p.atorId === ativo.targetActorId)?.refId) : "" };
           if (!alvo.tipo || !alvo.refId) fail(422, "alvo_efeito_fora_do_encontro");
           validarIdentidadeEfeitoNaTx(tx, campaignId, alvo, ativo.targetCharacterId);
@@ -1726,7 +1742,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                   magnitude: efeito.magnitude, unidade: efeito.unidade,
                   duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
                   expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
-                  maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+                  maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10,
+                  ruleSetId: ruleSetIdAtual, ruleSetFingerprint: ruleSetFingerprintAtual, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
                   targetActorId: target.atorId, targetCharacterId: alvoId!,
                 } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
               }
@@ -1745,7 +1762,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
                 magnitude: efeito.magnitude, unidade: efeito.unidade,
                 duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
                   expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
-                maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+                maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10,
+                  ruleSetId: ruleSetIdAtual, ruleSetFingerprint: ruleSetFingerprintAtual, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
                 targetActorId: target.atorId, targetCharacterId: alvoId!,
               } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "aplicar:" + effectId, d.actionRequestId));
             }
@@ -1758,7 +1776,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
               magnitude: efeito.magnitude, unidade: efeito.unidade,
               duracaoRodadas: efeito.duracaoRodadas, politicaAcumulo: efeito.politicaAcumulo,
                   expiresAtRoundExclusive: encontro.rodada + efeito.duracaoRodadas,
-              maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
+              maxStacks: efeito.maxStacks, modificadorD10: efeito.modificadorD10,
+                  ruleSetId: ruleSetIdAtual, ruleSetFingerprint: ruleSetFingerprintAtual, sourceActorId: atorOrigem, sourceCharacterId: fichaOrigem,
               targetActorId: target.atorId, targetCharacterId: alvoId!,
             } as Omit<EventoEfeitoXp, "evento" | "requestId" | "solicitacaoHash" | "rodada" | "em" | "motivo">, "resistir:" + effectId, d.actionRequestId));
           }
