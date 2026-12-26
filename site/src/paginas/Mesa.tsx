@@ -1636,9 +1636,15 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                       && participante.characterId === personagem.id)),
                 );
                 const efeitosEncontro = t.encontroId ? efeitosPorEncontro[t.encontroId] : undefined;
-                const efeitosDaCategoria = efeitosEncontro?.catalogo.filter((item) =>
-                  item.categoria === t.acaoCategoria || item.categoria === "buff" || item.categoria === "debuff",
-                ) ?? [];
+                const skillRefTeste = t.skillRef && typeof t.skillRef === "object" && !Array.isArray(t.skillRef)
+                  ? t.skillRef as Record<string, unknown> : {};
+                const poderKeyTeste = typeof skillRefTeste.poderKey === "string" ? skillRefTeste.poderKey : "";
+                const efeitosDaCategoria = poderKeyTeste
+                  ? efeitosEncontro?.catalogo.filter((item) =>
+                    item.poderKey === poderKeyTeste
+                    && (item.categoria === t.acaoCategoria || item.categoria === "buff" || item.categoria === "debuff"),
+                  ) ?? []
+                  : [];
                 const permiteSelecionarEfeito = !!t.encontroId
                   && ((t.acaoCategoria === "controle" || t.acaoCategoria === "suporte") || efeitosDaCategoria.length > 0)
                   && (t.pool?.dadosLados ?? t.diceSides) === 10;
