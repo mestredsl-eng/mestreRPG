@@ -330,6 +330,34 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.deepEqual(resumo.get("char1"), { controle: 6, suporte: 0 });
   });
 
+  it("expira após renovação sem serializar metadados internos do estado projetado", () => {
+    const aplicado = baseEvento();
+    const renovado = baseEvento({
+      evento: "renovado",
+      requestId: "efeito:request-renovacao-expiracao",
+      solicitacaoHash: "b".repeat(64),
+      rodada: 2,
+      expiresAtRoundExclusive: 4,
+      em: "2026-12-22T12:02:00.000Z",
+      motivo: "Renovação antes da expiração original.",
+    });
+    const estadoRenovado = projetarEfeitosXp([aplicado, renovado], 3);
+    assert.equal(estadoRenovado.invalidos.length, 0);
+    assert.equal(estadoRenovado.ativos[0]?.inicioEm, aplicado.em);
+    const expirado = eventosExpiracaoEfeitosXp(
+      estadoRenovado.ativos, 4, "2026-12-22T12:04:00.000Z",
+    )[0]!;
+    assert.equal(eventoEfeitoXpSchema.safeParse(expirado).success, true,
+      "inicioEm é metadado do estado projetado, não pertence ao evento persistido");
+    const final = projetarEfeitosXp([aplicado, renovado, expirado], 4);
+    assert.equal(final.invalidos.length, 0);
+    assert.equal(final.ativos.length, 0);
+    assert.deepEqual(
+      resumirContribuicaoEfeitosXp([aplicado, renovado, expirado], 3).get("char1"),
+      { controle: 6, suporte: 0 },
+    );
+  });
+
   it("rejeita renovação que não estende a expiração existente", () => {
     const aplicado = baseEvento();
     const renovadoSemExtensao = baseEvento({
