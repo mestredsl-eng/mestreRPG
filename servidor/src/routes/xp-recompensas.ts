@@ -1691,11 +1691,11 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           } as const;
         }
         // O desafio já foi validado como definitivamente derrotado nesta transação;
-      // a vitória coletiva precisa integrar tanto o retrato quanto o rateio.
-      const indicadores = calcularIndicadoresAutomaticosXp({
-        ...candidato.metrica,
-        resultadoColetivoConfirmado: true,
-      });
+        // a vitória coletiva precisa integrar tanto o retrato quanto o rateio.
+        const indicadores = calcularIndicadoresAutomaticosXp({
+          ...candidato.metrica,
+          resultadoColetivoConfirmado: true,
+        });
         indicadoresAtuais[candidato.metrica.characterId] = indicadores;
         contribuicoesAtuais.push({
           membershipId: candidato.membershipId,
