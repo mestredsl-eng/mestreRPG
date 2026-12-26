@@ -239,9 +239,9 @@ export interface EfeitosEncontroCombate {
   ativos: EfeitoAtivoCombate[];
 }
 export type OperacaoEfeitoCombate =
-  | { operacao: "aplicar"; requestId: string; actionRequestId: string; efeitoKey: string; targetCharacterId: string; motivo: string }
+  | { operacao: "aplicar"; requestId: string; actionRequestId: string; efeitoKey: string; targetCharacterId?: string; targetCharacterIds?: string[]; motivo: string }
   | { operacao: "renovar"; requestId: string; actionRequestId: string; effectId: string; motivo: string }
-  | { operacao: "resistir"; requestId: string; actionRequestId: string; efeitoKey: string; targetCharacterId: string; motivo: string }
+  | { operacao: "resistir"; requestId: string; actionRequestId: string; efeitoKey: string; targetCharacterId?: string; targetCharacterIds?: string[]; motivo: string }
   | { operacao: "remover"; requestId: string; effectId: string; motivo: string };
 
 export interface EncontroCombateMesa {
