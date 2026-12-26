@@ -280,6 +280,17 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     assert.equal(estado.ativos.length, 2);
   });
 
+  it("conta a última rodada ativa sem exigir expiração da rodada seguinte", () => {
+    const aplicado = baseEvento({
+      politicaAcumulo: "acumular",
+      magnitude: 3,
+      requestId: "efeito:ultima-rodada-0001",
+    });
+    const resumo = resumirContribuicaoEfeitosXp([aplicado], 2);
+    assert.deepEqual(resumo.get("char1"), { controle: 6, suporte: 0 },
+      "duração exclusiva 3 mantém contribuição nas rodadas 1 e 2, mesmo que o encontro termine na 2");
+  });
+
   it("renova o mesmo efeito sem reiniciar sua rodada inicial nem duplicar sua duração no XP", () => {
     const aplicado = baseEvento();
     const renovado = baseEvento({
