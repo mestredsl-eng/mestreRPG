@@ -386,6 +386,22 @@ describe("combate — várias fichas de uma membership", () => {
         ] }, createdAt: agora, updatedAt: agora,
       },
       {
+        id: "rule-poder-aura-http", ruleSetId, kind: "poder", key: "aura",
+        name: "Aura", category: "Buff", parentKey: null,
+        definition: { efeitos: [
+          {
+            key: "vigor", categoria: "buff", magnitude: 2, unidade: "dados_d10",
+            duracaoRodadas: 2, politicaAcumulo: "renovar", maxStacks: 1,
+            modificadorD10: "bonus_dados",
+          },
+          {
+            key: "fraqueza", categoria: "debuff", magnitude: 1, unidade: "dados_d10",
+            duracaoRodadas: 2, politicaAcumulo: "acumular", maxStacks: 2,
+            modificadorD10: "penalidade_dados",
+          },
+        ] }, createdAt: agora, updatedAt: agora,
+      },
+      {
         id: "rule-poder-proteger-http", ruleSetId, kind: "poder", key: "proteger",
         name: "Proteger", category: "Suporte", parentKey: null,
         definition: { efeitos: [{
@@ -419,7 +435,7 @@ describe("combate — várias fichas de uma membership", () => {
 
     const adicionarAcaoD10 = (opcoes: {
       id: string;
-      categoria: "controle" | "suporte";
+      categoria: "controle" | "suporte" | "combate" | "investigacao";
       poderKey: string;
       outcome: "acerto" | "erro";
       alvos: string[];
@@ -564,6 +580,59 @@ describe("combate — várias fichas de uma membership", () => {
         && (linha.payload as Record<string, unknown>).tipo === "efeito_evento").length;
     assert.equal(totalEventosDepoisDoLoteInvalido, totalEventosAntesDoLoteInvalido,
       "um alvo inválido deve desfazer todo o lote, sem persistir efeito para o primeiro alvo");
+
+    const acaoBuff = adicionarAcaoD10({
+      id: "efeito-buff-d10-http", categoria: "combate", poderKey: "aura",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const aplicarBuff = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-buff-0001",
+      actionRequestId: acaoBuff, efeitoKey: "aura.vigor",
+      targetCharacterId: CHAR_B, motivo: "O Mestre confirmou o bônus de dados D10.",
+    });
+    assert.equal(aplicarBuff.status, 200, await aplicarBuff.clone().text());
+    const eventoBuff = (await aplicarBuff.json() as {
+      eventos: { categoria: string; modificadorD10?: string }[];
+    }).eventos[0];
+    assert.equal(eventoBuff?.categoria, "buff");
+    assert.equal(eventoBuff?.modificadorD10, "bonus_dados");
+    const efeitoBuffId = (await requisicao("GET", pathEfeitos)).status === 200
+      ? (await requisicao("GET", pathEfeitos)).json() as Promise<{ ativos: { effectId: string; effectKey: string }[] }>
+      : Promise.resolve({ ativos: [] as { effectId: string; effectKey: string }[] });
+    const ativosBuff = (await efeitoBuffId).ativos.find((efeito) => efeito.effectKey === "aura.vigor");
+    assert.ok(ativosBuff);
+    const removerBuff = await requisicao("POST", pathEfeitos, {
+      operacao: "remover", requestId: "efeito-http-remover-buff-0001",
+      effectId: ativosBuff.effectId, motivo: "Fim do teste do bônus D10.",
+    });
+    assert.equal(removerBuff.status, 200, await removerBuff.clone().text());
+
+    const acaoDebuff = adicionarAcaoD10({
+      id: "efeito-debuff-d10-http", categoria: "investigacao", poderKey: "aura",
+      outcome: "acerto", alvos: [CHAR_B],
+    });
+    const aplicarDebuff = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-debuff-0001",
+      actionRequestId: acaoDebuff, efeitoKey: "aura.fraqueza",
+      targetCharacterId: CHAR_B, motivo: "O Mestre confirmou a penalidade de dados D10.",
+    });
+    assert.equal(aplicarDebuff.status, 200, await aplicarDebuff.clone().text());
+    const eventoDebuff = (await aplicarDebuff.json() as {
+      eventos: { categoria: string; modificadorD10?: string }[];
+    }).eventos[0];
+    assert.equal(eventoDebuff?.categoria, "debuff");
+    assert.equal(eventoDebuff?.modificadorD10, "penalidade_dados");
+    const consultaDebuff = await requisicao("GET", pathEfeitos);
+    assert.equal(consultaDebuff.status, 200, await consultaDebuff.clone().text());
+    const ativosDebuff = (await consultaDebuff.json() as {
+      ativos: { effectId: string; effectKey: string }[];
+    }).ativos.find((efeito) => efeito.effectKey === "aura.fraqueza");
+    assert.ok(ativosDebuff);
+    const removerDebuff = await requisicao("POST", pathEfeitos, {
+      operacao: "remover", requestId: "efeito-http-remover-debuff-0001",
+      effectId: ativosDebuff.effectId, motivo: "Fim do teste da penalidade D10.",
+    });
+    assert.equal(removerDebuff.status, 200, await removerDebuff.clone().text());
 
     const acaoResistida = adicionarAcaoD10({
       id: "efeito-resistencia", categoria: "controle", poderKey: "atordoar",
