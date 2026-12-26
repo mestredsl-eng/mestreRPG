@@ -423,6 +423,33 @@ try {
         pedidoOrigem?.ok === true, JSON.stringify(pedidoOrigem).slice(0, 180));
       if (pedidoOrigem?.ok === true) {
         const testIdOrigem = pedidoOrigem.id ?? pedidoOrigem.testId;
+        const dbRulesetAntesRoll = abrirDb(BANCO);
+        const regraAuraAntesRoll = dbRulesetAntesRoll.prepare(
+          "select id, definition, updated_at from rule_definitions where rule_set_id=? and kind='poder' and key='aura'",
+        ).get(regraAtiva.id);
+        if (!regraAuraAntesRoll) throw new Error("regra Aura ausente antes da rolagem");
+        const definitionAuraOriginal = JSON.parse(regraAuraAntesRoll.definition);
+        const updatedAtAuraOriginal = regraAuraAntesRoll.updated_at;
+        const definitionAuraAlterada = {
+          ...definitionAuraOriginal,
+          efeitos: [{
+            ...definicaoAura,
+            magnitude: definicaoAura.magnitude + 1,
+          }],
+        };
+        dbRulesetAntesRoll.prepare("update rule_definitions set definition=?, updated_at=? where id=?")
+          .run(JSON.stringify(definitionAuraAlterada), updatedAtAuraOriginal + 1000, regraAuraAntesRoll.id);
+        dbRulesetAntesRoll.close();
+        const rolagemRulesetDivergente = await emitirCb(
+          sockM, "mesa:teste:rolar", { testId: testIdOrigem },
+        );
+        t("socket rejeita D10 quando ruleset muda após a declaração",
+          rolagemRulesetDivergente?.ok === false,
+          JSON.stringify(rolagemRulesetDivergente).slice(0, 200));
+        const dbRulesetRestaurar = abrirDb(BANCO);
+        dbRulesetRestaurar.prepare("update rule_definitions set definition=?, updated_at=? where id=?")
+          .run(JSON.stringify(definitionAuraOriginal), updatedAtAuraOriginal, regraAuraAntesRoll.id);
+        dbRulesetRestaurar.close();
         const rolagemOrigem = await emitirCb(sockM, "mesa:teste:rolar", { testId: testIdOrigem });
         t("primeira rolagem vinculada aceita antes da ativação do Buff",
           rolagemOrigem?.ok === true
