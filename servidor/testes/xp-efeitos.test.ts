@@ -99,6 +99,8 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     const ativos = projetarEfeitosXp([buff, debuff], 1).ativos;
     assert.equal(calcularModificadorEfeitosD10(ativos, "char2", 1), 2);
     assert.equal(calcularModificadorEfeitosD10(ativos, "char1", 1), 0);
+    assert.equal(resumirContribuicaoEfeitosXp([buff, debuff], 2).size, 0,
+      "Buff e Debuff alteram o pool, mas não pontuam nos critérios XP de Controle/Suporte");
     assert.deepEqual(aplicarModificadorEfeitosD10AoPool(2, 2), {
       dadosFinais: 4, modificadorAplicado: 2,
     });
