@@ -1193,6 +1193,7 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       categoria: "buff",
       magnitude: 2,
       unidade: "dados_d10",
+      modificadorD10: "bonus_dados",
       ruleSetId: "ruleset-xp-effects-test",
       ruleSetFingerprint: "a".repeat(64),
       duracaoRodadas: 2,
