@@ -521,6 +521,32 @@ describe("combate — várias fichas de uma membership", () => {
     const leituraJogador = await requisicao("GET", pathEfeitos, undefined, TOKEN_JOGADOR);
     assert.equal(leituraJogador.status, 403, "catálogo e alvos internos são exclusivos do Mestre");
 
+    const acaoD8Adulterada = adicionarAcaoD10({
+      id: "efeito-origem-nao-d10",
+      categoria: "controle",
+      poderKey: "atordoar",
+      outcome: "acerto",
+      alvos: [CHAR_B],
+    });
+    const linhaAcaoD8 = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.requestId, acaoD8Adulterada)).get();
+    assert.ok(linhaAcaoD8);
+    const payloadAcaoD8 = {
+      ...(linhaAcaoD8.payload as Record<string, unknown>),
+      dadosLados: 8,
+    };
+    db.update(schema.combatEncounterActions).set({
+      payload: payloadAcaoD8,
+      payloadHash: createHash("sha256").update(JSON.stringify(payloadAcaoD8)).digest("hex"),
+    }).where(eq(schema.combatEncounterActions.requestId, acaoD8Adulterada)).run();
+    const tentativaEfeitoD8 = await requisicao("POST", pathEfeitos, {
+      operacao: "aplicar", requestId: "efeito-http-nao-d10-0001",
+      actionRequestId: acaoD8Adulterada, efeitoKey: "atordoar.impacto",
+      targetCharacterId: CHAR_B, motivo: "Tentativa de usar resultado que não veio de D10.",
+    });
+    assert.equal(tentativaEfeitoD8.status, 409, await tentativaEfeitoD8.clone().text(),
+      "uma ação confirmada de D8 não pode originar efeito canônico D10");
+
     const acaoControle = adicionarAcaoD10({
       id: "efeito-aplicar-controle", categoria: "controle", poderKey: "atordoar",
       outcome: "acerto", alvos: [CHAR_B],
