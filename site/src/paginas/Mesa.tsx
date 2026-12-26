@@ -1676,7 +1676,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                         )}
                         {ehMestreAtual && permiteSelecionarEfeito && (
                           <label style={{ minWidth: 220 }}>
-                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : "Alvos beneficiados pelo Suporte"}
+                            {t.acaoCategoria === "controle" ? "Alvos afetados pelo Controle" : t.acaoCategoria === "suporte" ? "Alvos beneficiados pelo Suporte" : "Alvos do efeito"}
                             <select id={`alvos-efeito-${t.id}`} multiple size={Math.min(4, Math.max(2, alvosEfeitoElegiveis.length))} aria-label="Personagens afetados pelo efeito">
                               {alvosEfeitoElegiveis.map((p) => (
                                 <option key={p.id} value={p.id}>{p.name}{p.isNpc ? " (NPC)" : " (Jogador)"}</option>
@@ -1839,7 +1839,7 @@ function MesaView({ campaignId, sessao, souMestre, restKey = 0, aoSair }: {
                         <div className="elemento-info">
                           <strong>{efeito.poderNome} — {efeito.effectKey}</strong>
                           <span className="tag">{efeito.categoria === "controle" ? "Controle" : "Suporte"}</span>
-                          <span className="meta">{efeito.magnitude} {efeito.unidade} · ativo desde a rodada {efeito.inicioRodada} · expira no início da rodada {efeito.expiresAtRoundExclusive}</span>
+                          <span className="meta">{efeito.magnitude} {efeito.unidade}{efeito.modificadorD10 ? ` · D10 ${efeito.modificadorD10 === "bonus_dados" ? "+" : "−"}${efeito.magnitude} dado(s)` : ""} · ativo desde a rodada {efeito.inicioRodada} · expira no início da rodada {efeito.expiresAtRoundExclusive}</span>
                         </div>
                         <button className="mini perigo" onClick={() => {
                           void api.registrarEfeitoEncontroCombate(campaignId, encontro.id, {
