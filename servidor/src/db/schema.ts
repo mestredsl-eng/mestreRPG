@@ -1839,6 +1839,83 @@ export const publicOrganResources = sqliteTable("public_organ_resources", {
   check("public_organ_resource_type_check", sql`resource_type IN ('veiculo','equipamento','inventario')`),
 ]);
 
+// POL-2B: despacho oficial por ocorrência, com reservas transacionais.
+// sourceId é referência fraca a incidents.id ou emergency_calls.id (um dos dois).
+export const publicPoliceDispatches = sqliteTable("public_police_dispatches", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").references(() => publicOrgans.id, { onDelete: "set null" }),
+  sourceType: text("source_type").notNull(), // incidente|emergencia
+  sourceId: text("source_id").notNull(),
+  occurrenceType: text("occurrence_type").notNull(),
+  mission: text("mission").notNull(),
+  placeId: text("place_id").notNull(),
+  priority: integer("priority"),
+  // pendente|despachado|em_transito|em_cena|cancelado|concluido
+  status: text("status").notNull().default("pendente"),
+  motivoPendente: text("motivo_pendente"),
+  abertoMundoMs: integer("aberto_mundo_ms").notNull(),
+  despachadoMundoMs: integer("despachado_mundo_ms"),
+  chegadaMundoMs: integer("chegada_mundo_ms"),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_police_dispatch_source_unique_idx")
+    .on(t.campaignId, t.sourceType, t.sourceId, t.mission),
+  index("public_police_dispatch_status_priority_idx")
+    .on(t.campaignId, t.status, t.priority, t.abertoMundoMs, t.id),
+  index("public_police_dispatch_organ_status_idx")
+    .on(t.campaignId, t.organId, t.status),
+  check("public_police_dispatch_source_type_check", sql`source_type IN ('incidente','emergencia')`),
+  check("public_police_dispatch_priority_check", sql`priority IS NULL OR (priority >= 1 AND priority <= 100)`),
+  check("public_police_dispatch_status_check", sql`status IN ('pendente','despachado','em_transito','em_cena','cancelado','concluido')`),
+]);
+
+export const publicPoliceDispatchMembers = sqliteTable("public_police_dispatch_members", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  dispatchId: text("dispatch_id").notNull().references(() => publicPoliceDispatches.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  orgMemberId: text("org_member_id").notNull().references(() => orgMembers.id, { onDelete: "cascade" }),
+  characterId: text("character_id").notNull().references(() => characters.id, { onDelete: "cascade" }),
+  origemPlaceId: text("origem_place_id"),
+  placeIds: text("place_ids", { mode: "json" }).notNull().default([]),
+  routeIds: text("route_ids", { mode: "json" }).notNull().default([]),
+  // reservado|em_transito|em_cena|liberado|cancelado
+  status: text("status").notNull().default("reservado"),
+  data: text("data", { mode: "json" }).notNull().default({}),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_police_dispatch_member_unique_idx").on(t.dispatchId, t.orgMemberId),
+  uniqueIndex("public_police_dispatch_member_active_idx").on(t.campaignId, t.orgMemberId)
+    .where(sql`status IN ('reservado','em_transito','em_cena')`),
+  index("public_police_dispatch_member_dispatch_idx").on(t.campaignId, t.dispatchId, t.status),
+  index("public_police_dispatch_member_character_idx").on(t.campaignId, t.characterId, t.status),
+  check("public_police_dispatch_member_status_check", sql`status IN ('reservado','em_transito','em_cena','liberado','cancelado')`),
+]);
+
+export const publicPoliceDispatchResources = sqliteTable("public_police_dispatch_resources", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  dispatchId: text("dispatch_id").notNull().references(() => publicPoliceDispatches.id, { onDelete: "cascade" }),
+  organResourceId: text("organ_resource_id").notNull().references(() => publicOrganResources.id, { onDelete: "cascade" }),
+  resourceType: text("resource_type").notNull(),
+  resourceId: text("resource_id").notNull(),
+  // reservado|liberado|cancelado
+  status: text("status").notNull().default("reservado"),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, (t) => [
+  uniqueIndex("public_police_dispatch_resource_unique_idx").on(t.dispatchId, t.organResourceId),
+  uniqueIndex("public_police_dispatch_resource_active_idx").on(t.campaignId, t.resourceType, t.resourceId)
+    .where(sql`status = 'reservado'`),
+  index("public_police_dispatch_resource_dispatch_idx").on(t.campaignId, t.dispatchId, t.status),
+  check("public_police_dispatch_resource_type_check", sql`resource_type IN ('veiculo','equipamento','inventario')`),
+  check("public_police_dispatch_resource_status_check", sql`status IN ('reservado','liberado','cancelado')`),
+]);
+
 // Avaliações de mandato/cargo (1.1.3 F5b-A, #411 — contrato TG v2
 // `7298291059` + GO parcial Dono `7298456382`). APPEND-ONLY: triggers
 // `org_avalacoes_no_update`/`org_avalacoes_no_delete` na migration 0068

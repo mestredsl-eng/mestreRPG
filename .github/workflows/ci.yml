@@ -300,7 +300,7 @@ jobs:
           fi
       - name: Testes de ACL por observador de facções (SOC-1)
         run: npm run test:faccoes --workspace servidor
-      - name: Testes de escala policial e jurisdição (POL-2A)
+      - name: Testes de escala, despacho e reservas policiais (POL-2A/POL-2B)
         run: npx tsx --test servidor/testes/pol2-escala.test.ts
       - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
         run: node teste-522-soc1-http.mjs

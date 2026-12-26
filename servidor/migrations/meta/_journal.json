@@ -764,6 +764,13 @@
       "when": 1797811200000,
       "tag": "0110_pol2_escalas_jurisdicao_recursos",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1797814800000,
+      "tag": "0111_pol2b_despachos_equipes_reservas",
+      "breakpoints": true
     }
   ]
 }
