@@ -508,8 +508,7 @@ export function resumirContribuicaoEfeitosXp(
   const porPersonagem = new Map<string, { controle: number; suporte: number }>();
   // O XP usa a primeira ocorrência canônica por alvo/categoria/rodada.
   // Stacks e efeitos diferentes sobrepostos não fabricam contribuição
-  // duplicada; um efeito posterior só contribui nas rodadas que ainda
-  // não tenham sido cobertas por uma ocorrência anterior no ledger.
+  // duplicada; o primeiro evento do ledger recebe cada rodada ainda livre.
   const primeiraOcorrenciaPorAlvoRodada = new Map<
     string,
     Map<number, { sourceCharacterId: string; magnitude: number }>
@@ -524,7 +523,8 @@ export function resumirContribuicaoEfeitosXp(
       : Math.min(rodadaFinal + 1, expiresAt);
     const fimLimitado = Math.min(rodadaFinal + 1, fimExclusivo);
     if (fimLimitado <= evento.rodada) continue;
-    const chave = evento.targetCharacterId + "|" + evento.categoria;
+
+    const chave = JSON.stringify([evento.targetCharacterId, evento.categoria]);
     const porRodada = primeiraOcorrenciaPorAlvoRodada.get(chave) ?? new Map<
       number, { sourceCharacterId: string; magnitude: number }
     >();
@@ -538,18 +538,13 @@ export function resumirContribuicaoEfeitosXp(
     }
     primeiraOcorrenciaPorAlvoRodada.set(chave, porRodada);
   }
-  for (const porRodada of primeiraOcorrenciaPorAlvoRodada.values()) {
+
+  for (const [chave, porRodada] of primeiraOcorrenciaPorAlvoRodada) {
+    const [, categoria] = JSON.parse(chave) as [string, "controle" | "suporte"];
     for (const contribuicao of porRodada.values()) {
       const metrica = porPersonagem.get(contribuicao.sourceCharacterId)
         ?? { controle: 0, suporte: 0 };
-      metrica[contribuicao.magnitude >= 0 ? "controle" : "controle"] += 0;
-      // magnitude × rodadas continua sendo a contribuição base, mas a rodada
-      // só pode ser atribuída uma vez entre todos os efeitos sobre o mesmo alvo.
-      const total = contribuicao.magnitude;
-      const categoria = [...primeiraOcorrenciaPorAlvoRodada.entries()]
-        .find(([, mapa]) => [...mapa.values()].includes(contribuicao))?.[0]?.split("|")[1];
-      if (categoria === "controle") metrica.controle += total;
-      else if (categoria === "suporte") metrica.suporte += total;
+      metrica[categoria] += contribuicao.magnitude;
       porPersonagem.set(contribuicao.sourceCharacterId, metrica);
     }
   }
