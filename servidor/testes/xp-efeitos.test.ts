@@ -477,8 +477,8 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
       motivo: "Segundo stack permitido pelo ruleset.",
     });
     const resumo = resumirContribuicaoEfeitosXp([primeiro, segundo], 2);
-    assert.deepEqual(resumo.get("char1"), { controle: 8, suporte: 0 },
-      "dois stacks de 2 pontos durante duas rodadas somam oito unidades");
+    assert.deepEqual(resumo.get("char1"), { controle: 4, suporte: 0 },
+      "dois stacks simultâneos não duplicam as mesmas rodadas do alvo");
 
     const definicaoAlterada = baseEvento({
       evento: "aplicado",
@@ -492,6 +492,56 @@ describe("N-EFEITOS-1 — catálogo e ciclo de vida", () => {
     });
     assert.ok(projetarEfeitosXp([primeiro, definicaoAlterada], 2).invalidos
       .includes("ruleset_efeito_alterado_no_meio_do_encontro"));
+  });
+
+  it("deduplica efeitos sobrepostos e atribui cada alvo-rodada à primeira origem do ledger", () => {
+    const primeiro = baseEvento({
+      requestId: "efeito:overlap-primeiro-0001",
+      effectId: "88888888-8888-4888-8888-888888888888",
+      effectKey: "atordoar.impacto",
+      poderKey: "atordoar",
+      poderNome: "Atordoar",
+      magnitude: 2,
+      politicaAcumulo: "acumular",
+      duracaoRodadas: 2,
+      maxStacks: 1,
+      expiresAtRoundExclusive: 3,
+    });
+    const segundo = baseEvento({
+      requestId: "efeito:overlap-segundo-0002",
+      effectId: "99999999-9999-4999-8999-999999999999",
+      effectKey: "aura.contencao",
+      poderKey: "aura",
+      poderNome: "Aura",
+      sourceActorId: "jogador:m2:char3",
+      sourceCharacterId: "char3",
+      targetActorId: primeiro.targetActorId,
+      targetCharacterId: primeiro.targetCharacterId,
+      categoria: "controle",
+      magnitude: 5,
+      politicaAcumulo: "acumular",
+      duracaoRodadas: 2,
+      maxStacks: 1,
+      rodada: 2,
+      expiresAtRoundExclusive: 4,
+      solicitacaoHash: "b".repeat(64),
+      em: "2026-12-22T12:02:00.000Z",
+    });
+    const expiracaoPrimeiro = eventosExpiracaoEfeitosXp(
+      projetarEfeitosXp([primeiro, segundo], 2).ativos.filter(
+        (efeito) => efeito.effectId === primeiro.effectId,
+      ),
+      3,
+      "2026-12-22T12:03:00.000Z",
+    )[0]!;
+    const resumo = resumirContribuicaoEfeitosXp(
+      [primeiro, segundo, expiracaoPrimeiro],
+      3,
+    );
+    assert.deepEqual(resumo.get("char1"), { controle: 4, suporte: 0 },
+      "a primeira origem recebe as rodadas 1 e 2 que já estavam cobertas");
+    assert.deepEqual(resumo.get("char3"), { controle: 5, suporte: 0 },
+      "a segunda origem recebe apenas a rodada 3, não a sobreposição na rodada 2");
   });
 
   it("rejeita replay com requestId duplicado e expiração antecipada", () => {
