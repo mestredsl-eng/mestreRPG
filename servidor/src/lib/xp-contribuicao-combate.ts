@@ -577,8 +577,10 @@ export function resumirContribuicaoCombate(
   const alvosComCicloEfeito = new Set<string>();
   for (const bruto of acoesBrutas) {
     const evento = eventoEfeitoXpSchema.safeParse(bruto);
-    if (evento.success
-      && (evento.data.categoria === "controle" || evento.data.categoria === "suporte")) {
+    if (evento.success) {
+      // Qualquer efeito tipado substitui a contagem legada daquele alvo/ação.
+      // Buff/Debuff não pontuam em Controle/Suporte; Controle/Suporte tipados
+      // recebem a contribuição pelo cálculo magnitude × rodadas.
       alvosComCicloEfeito.add(evento.data.actionRequestId + "|" + evento.data.targetCharacterId);
     }
   }
