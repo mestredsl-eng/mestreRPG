@@ -1400,6 +1400,17 @@ function socket_handlers(
       // publicada apenas para resolver a natureza; falha/ausência = sem bônus.
       let estruturaNatureza = estruturaValida;
       const regrasNatureza = await carregarRegrasPedir();
+      const regrasD10Congeladas = poderKeyTeste && regrasNatureza && !regrasPedirFalhou
+        && typeof regrasNatureza.ruleSetId === "string" && regrasNatureza.ruleSetId
+        ? {
+            ruleSetId: regrasNatureza.ruleSetId,
+            ruleSetFingerprint: impressaoDigitalRegras(regrasNatureza),
+          }
+        : null;
+      if (poderKeyTeste && !regrasD10Congeladas) {
+        rejeitarCampo("ruleset indisponível para congelar a origem do Poder");
+        return;
+      }
       if (!estruturaNatureza && char.templateVersionId && regrasNatureza && !regrasPedirFalhou) {
         const [versaoNatureza] = await db.select({ structure: sheetVersions.structure })
           .from(sheetVersions).where(eq(sheetVersions.id, char.templateVersionId)).limit(1);
@@ -1487,10 +1498,12 @@ function socket_handlers(
               encontroId: encontro.id, testId: id, atorId: participante.atorId,
               characterId: char.id, rodada: encontro.rodada, categoria, acao: acaoTxt,
               ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+              ...(regrasD10Congeladas ?? {}),
             })).digest("hex");
             const metadadosXp = {
               encontroId: encontro.id, requestId: requestIdAcao, hash: payloadHashAcao,
               atorId: participante.atorId, rodada: encontro.rodada,
+              ...(regrasD10Congeladas ?? {}),
             };
             const acoesAnteriores = Array.isArray(dataAtual.acoes) ? dataAtual.acoes : [];
             const acaoExistente = acoesAnteriores.find((valor) =>
@@ -1521,6 +1534,7 @@ function socket_handlers(
               atorId: participante.atorId, characterId: char.id,
               tipo: "teste", testId: id, categoria, acao: acaoTxt,
               ...(poderKeyTeste ? { poderKey: poderKeyTeste } : {}),
+              ...(regrasD10Congeladas ?? {}),
               estado: "pendente", faixa: null, sangueGasto: 0,
               rodada: encontro.rodada, em: agora.toISOString(),
             };
