@@ -1609,7 +1609,8 @@ combateRouter.post("/:encontroId/efeitos", requirePapel("mestre"), async (req, r
 
       const regras = carregarRegrasSincrono(tx, campaignId);
       const ruleSetIdAtual = typeof regras?.ruleSetId === "string" ? regras.ruleSetId : "";
-      const ruleSetFingerprintAtual = regras ? impressaoDigitalRegras(regras) : "";
+      const ruleSetFingerprintAtual = regras
+        ? createHash("sha256").update(impressaoDigitalRegras(regras)).digest("hex") : "";
       const catalogo = catalogarEfeitosXp([...(regras?.elementos.values() ?? [])]);
       const serializarEvento = (
         evento: EventoEfeitoXp["evento"],
