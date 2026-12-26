@@ -1204,6 +1204,9 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
     const out = db.transaction((tx) => {
       const e = encontroNaTx(tx, campaignId, req.params.encontroId);
       if (e.estado === "encerrado") fail(409, "encontro_encerrado");
+      if (eventosEfeitoNaTx(tx, e.id).length > 0) {
+        fail(409, "nao_pode_rerrolar_iniciativa_com_efeitos_registrados");
+      }
       const dataAtual = (e.data ?? {}) as Record<string, unknown>;
       const pedidosIniciativaAnteriores = Array.isArray(dataAtual.__iniciativaRequests)
         ? dataAtual.__iniciativaRequests.filter((x): x is Record<string, unknown> =>
