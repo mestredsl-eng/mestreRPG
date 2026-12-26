@@ -449,8 +449,8 @@ describe("combate — várias fichas de uma membership", () => {
       const ruleSetFingerprint = createHash("sha256").update(impressaoDigitalRegras(regrasAcao!)).digest("hex");
       const hashOriginalAcao = createHash("sha256").update(JSON.stringify({
         encontroId, testId: opcoes.id, atorId: atorOrigem, characterId: CHAR_A,
-        rodada: 1, categoria: opcoes.categoria, acao, poderKey: opcoes.poderKey,
-        ruleSetId, ruleSetFingerprint,
+        rodada: 1, categoria: opcoes.categoria, acao, dadosLados: 10,
+        poderKey: opcoes.poderKey, ruleSetId, ruleSetFingerprint,
       })).digest("hex");
       const payload: Record<string, unknown> = {
         requestId,
@@ -460,6 +460,7 @@ describe("combate — várias fichas de uma membership", () => {
         characterId: CHAR_A,
         tipo: "teste",
         categoria: opcoes.categoria,
+        dadosLados: 10,
         poderKey: opcoes.poderKey,
         ruleSetId,
         ruleSetFingerprint,
