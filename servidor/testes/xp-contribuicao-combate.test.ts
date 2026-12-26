@@ -1177,19 +1177,23 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
       { ...participantes[0]!, characterId: "char-j1" },
       { ...participantes[1]!, characterId: "boss-1" },
     ];
-    const acaoControle = acaoTesteComAlvos({
-      requestId: "teste:encontro-1:controle-com-buff",
-      hash: "hash-controle-com-buff",
-      categoria: "controle",
-      alvosEfeitoConfirmado: ["boss-1"],
-    });
-    const acaoSuporte = acaoTesteComAlvos({
-      requestId: "teste:encontro-1:suporte-com-buff",
-      hash: "hash-suporte-com-buff",
+    const acaoControle = {
+      ...acaoTesteComAlvos({
+        requestId: "teste:encontro-1:controle-com-buff",
+        hash: "hash-controle-com-buff",
+        alvosEfeitoConfirmado: ["boss-1"],
+      }),
+      categoria: "controle" as const,
+    };
+    const acaoSuporte = {
+      ...acaoTesteComAlvos({
+        requestId: "teste:encontro-1:suporte-com-buff",
+        hash: "hash-suporte-com-buff",
+        alvosEfeitoConfirmado: ["boss-1"],
+      }),
       testId: "suporte-com-buff",
-      categoria: "suporte",
-      alvosEfeitoConfirmado: ["boss-1"],
-    });
+      categoria: "suporte" as const,
+    };
     const eventoBuffControle = {
       tipo: "efeito_evento",
       evento: "aplicado",
