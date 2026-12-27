@@ -1673,6 +1673,11 @@ try {
       JSON.stringify({ vizinhos: [lugarSemMapaB] }), agora, agora);
     inserirLugarSemMapa.run(lugarSemMapaB, campanhaSemMapaId, "Sala sem mapa",
       JSON.stringify({ vizinhos: [] }), agora, agora);
+    // Referência deliberadamente cruzada: arquivo pertence à campanha original,
+    // enquanto o lugar/NPC abaixo pertence à campanha isolada.
+    dbSemMapa.prepare(
+      "update world_places set mapa_file_id=? where id=? and campaign_id=?"
+    ).run(arquivoMapaSelecionado, lugarSemMapaA, campanhaSemMapaId);
     dbSemMapa.prepare(`insert into characters
       (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,
        current_place_id,created_at,updated_at)
@@ -1688,6 +1693,15 @@ try {
   } finally {
     dbSemMapa.close();
   }
+  const populacaoReferenciaCruzada = await req(BASE, "GET",
+    `/campaigns/${campanhaSemMapaId}/mapa/populacao?limite=100`, { cookie: c.cookieMestre });
+  const npcReferenciaCruzada = populacaoReferenciaCruzada.json?.npcs?.find((x) => x.id === personagemSemMapa);
+  t("população NPC omite mapaFileId de arquivo pertencente a outra campanha",
+    populacaoReferenciaCruzada.status === 200
+      && npcReferenciaCruzada?.lugarAtual?.id === lugarSemMapaA
+      && npcReferenciaCruzada?.lugarAtual?.mapaFileId == null,
+    JSON.stringify(npcReferenciaCruzada?.lugarAtual));
+
   const caminhoSemMapaApi = await req(BASE, "GET", `/campaigns/${campanhaSemMapaId}/caminhos`, {
     cookie: c.cookieMestre,
   });
