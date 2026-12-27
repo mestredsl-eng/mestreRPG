@@ -53,6 +53,7 @@ on:
       # Base da PR #329 (stack 1.1.0 comércio sobre #328) — faz o CI rodar nela.
       - feat/1.1.0-lojas-backend
       - feat/n-mapa-5-mapa-cena-jogadores-npcs # habilita CI para a PR empilhada de população NPC
+      - feat/world-geography-evolution # base da PR filha GPS Earth/georreferenciamento
     types:
       - opened
       - synchronize
@@ -65,6 +66,7 @@ on:
       - integracao/acervo
       - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
       - feat/world-geography-evolution # CI da evolução integrada do Atlas
+      - feat/atlas-earth-georef-nyc-sao-paulo # CI da camada GPS Earth e catálogo real
   workflow_dispatch:
     inputs:
       pr_number:
@@ -156,6 +158,12 @@ jobs:
           npm run db:generate --workspace servidor
       - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
         run: npx tsx --test servidor/testes/geocodificacao.test.ts
+      - name: Testes unitários da projeção geográfica GPS Earth
+        run: npx tsx --test servidor/testes/geografia-mapa.test.ts
+      - name: Testes de seleção inequívoca do catálogo GPS Earth
+        run: node --test scripts/atlas-earth-geocoder.test.mjs
+      - name: Contratos das campanhas São Paulo e Nova York
+        run: node --test scripts/atlas-earth-campaigns.test.mjs
       - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
         run: node teste-522-mapa-residencia.mjs
       - name: Testes da configuração inicial da população NPC N2a (#522)

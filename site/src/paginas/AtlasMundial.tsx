@@ -7,6 +7,7 @@ import {
   type OcupanteMapaAtlas,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
+import AtlasEarth from "./AtlasEarth";
 import "./AtlasMundial.css";
 
 interface Props {
@@ -309,6 +310,8 @@ export default function AtlasMundial({ campaignId }: Props) {
           )}
         </>
       )}
+
+      <AtlasEarth campaignId={campaignId} />
 
       <footer className="atlas-nota">
         Posições são as coordenadas normalizadas do Editor Cartográfico. Personagens sem lugar atual,
