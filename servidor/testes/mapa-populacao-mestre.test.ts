@@ -147,3 +147,12 @@ test("camada viva não desenha NPC morto, arquivado ou fora do estado jogável",
   assert.equal(participaCamadaVivaNpc("aprovada", { __morte: [{ em: "2026-12-19T12:00:00.000Z", revertidaEm: "2026-12-19T13:00:00.000Z" }] }, false), true);
   assert.equal(participaCamadaVivaNpc("aprovada", {}, true), false);
 });
+
+
+test("referência de mapa só é projetada quando o arquivo pertence à campanha", async () => {
+  const { projetarMapaFileIdDaCampanha } = await import("../src/lib/mapa-populacao-mestre.js");
+  const arquivosDaCampanha = new Set(["arquivo-campanha-atual"]);
+  assert.equal(projetarMapaFileIdDaCampanha("arquivo-campanha-atual", arquivosDaCampanha), "arquivo-campanha-atual");
+  assert.equal(projetarMapaFileIdDaCampanha("arquivo-outra-campanha", arquivosDaCampanha), null);
+  assert.equal(projetarMapaFileIdDaCampanha(null, arquivosDaCampanha), null);
+});
