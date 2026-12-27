@@ -505,7 +505,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
           inArray(files.id, idsMapaReferenciados),
         )).all().map((arquivo) => arquivo.id)
       : []);
-    const projetarLugar = (lugar: typeof lugares[number] | null | undefined) => lugar
+    const projetarLugar = (lugar: (typeof lugares)[number] | null | undefined) => lugar
       ? {
           ...lugar,
           mapaFileId: projetarMapaFileIdDaCampanha(lugar.mapaFileId, arquivosMapaDaCampanha),
@@ -528,10 +528,10 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
         proximoPlaceId: proximaParadaId,
         totalEtapas: proximaParadaId ? estado.deslocamento.totalEtapas : null,
         destino: estado.deslocamento.destinoPlaceId
-          ? lugarPorId.get(estado.deslocamento.destinoPlaceId) ?? null
+          ? projetarLugar(lugarPorId.get(estado.deslocamento.destinoPlaceId))
           : null,
         proximaParada: proximaParadaId
-          ? lugarPorId.get(proximaParadaId) ?? null
+          ? projetarLugar(lugarPorId.get(proximaParadaId))
           : null,
         geometriaTrecho: geometriaTrecho && projetarMapaFileIdDaCampanha(geometriaTrecho.mapaFileId, arquivosMapaDaCampanha)
           ? geometriaTrecho : null,
