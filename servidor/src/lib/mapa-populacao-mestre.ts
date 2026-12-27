@@ -86,6 +86,14 @@ export function projetarEstadoNpcMapa(data: unknown, lugarAtualId: string | null
   };
 }
 
+/** Só permite expor um arquivo de mapa cuja campanha já foi validada no banco. */
+export function projetarMapaFileIdDaCampanha(
+  mapaFileId: string | null,
+  arquivosDaCampanha: ReadonlySet<string>,
+): string | null {
+  return mapaFileId && arquivosDaCampanha.has(mapaFileId) ? mapaFileId : null;
+}
+
 export interface GeometriaTrechoMapaNpc {
   routeId: string;
   mapaFileId: string;
