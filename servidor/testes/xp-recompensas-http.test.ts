@@ -937,6 +937,35 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.equal(propostaVampiroValido.status, 201, await propostaVampiroValido.clone().text());
 
+    // A janela termina no updatedAt congelado pela proposta. Salvar a
+    // proposta altera combat_encounters.updatedAt; isso não pode permitir
+    // que uma morte/caixão de outro momento seja retroativamente atribuída
+    // ao encontro encerrado.
+    const EM_APOS_JANELA_CONGELADA = new Date(Date.now() - 60_000).toISOString();
+    db.update(schema.characters).set({
+      data: {
+        ...dadosVampiroValido,
+        __vampiro: {
+          ...dadosVampiroValido.__vampiro,
+          caixaoDestruidoEm: EM_APOS_JANELA_CONGELADA,
+        },
+        __morte: [{
+          ...dadosVampiroValido.__morte[0],
+          em: EM_APOS_JANELA_CONGELADA,
+        }],
+      },
+    }).where(eq(schema.characters.id, NPC_VAMPIRO_VALIDO)).run();
+    const aprovacaoVampiroForaDaJanela = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_VAMPIRO_VALIDO + "/aprovar",
+      { requestId: "aprovacao-xp-vampiro-fora-da-janela" },
+    );
+    assert.equal(aprovacaoVampiroForaDaJanela.status, 409,
+      "morte e destruição do caixão após o encerramento não podem ser aceitas porque a proposta atualizou updatedAt");
+    assert.match(
+      (await aprovacaoVampiroForaDaJanela.json() as { erro: string }).erro,
+      /derrota definitiva do desafio mudou|precisa estar registrada dentro deste encontro/i,
+    );
+
     const NPC_VAMPIRO_CAIXAO_PRIMEIRO = "npc-xp-vampiro-divergente";
     const ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO = "enc-xp-vampiro-divergente";
     db.insert(schema.characters).values({
