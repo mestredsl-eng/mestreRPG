@@ -185,11 +185,11 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     files: await db.select().from(files).where(eq(files.campaignId, campaignId)),
     folders: await db.select().from(folders).where(eq(folders.campaignId, campaignId)),
     noteAttachments: noteIds.length && fileIds.length
+      ? await db.select().from(noteAttachments).where(inArray(noteAttachments.noteId, noteIds))
+      : [],
     combatEncounters: encontrosCombate,
     combatEncounterResolutions: resolucoesCombateExportadas,
     combatEncounterActions: acoesCombateExportadas,
-      : [],
-    combatEncounters: await db.select().from(combatEncounters).where(eq(combatEncounters.campaignId, campaignId)),
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
