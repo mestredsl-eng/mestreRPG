@@ -955,6 +955,10 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         }],
       },
     }).where(eq(schema.characters.id, NPC_VAMPIRO_VALIDO)).run();
+    const fichaJogadorAntesDaAprovacaoInvalida = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const lotesAntesDaAprovacaoInvalida = db.select().from(schema.xpLotes)
+      .where(eq(schema.xpLotes.campaignId, CAMPANHA_ID)).all().length;
     const aprovacaoVampiroForaDaJanela = await requisicao(
       "POST", base + "/propostas/" + ENCONTRO_VAMPIRO_VALIDO + "/aprovar",
       { requestId: "aprovacao-xp-vampiro-fora-da-janela" },
@@ -965,6 +969,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       (await aprovacaoVampiroForaDaJanela.json() as { erro: string }).erro,
       /derrota definitiva do desafio mudou|precisa estar registrada dentro deste encontro/i,
     );
+    const fichaJogadorDepoisDaAprovacaoInvalida = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const lotesDepoisDaAprovacaoInvalida = db.select().from(schema.xpLotes)
+      .where(eq(schema.xpLotes.campaignId, CAMPANHA_ID)).all().length;
+    assert.deepEqual(
+      fichaJogadorDepoisDaAprovacaoInvalida?.data,
+      fichaJogadorAntesDaAprovacaoInvalida?.data,
+      "uma aprovação recusada não pode alterar saldo/histórico XP do jogador",
+    );
+    assert.equal(lotesDepoisDaAprovacaoInvalida, lotesAntesDaAprovacaoInvalida,
+      "uma aprovação recusada não pode criar lote no ledger");
 
     const NPC_VAMPIRO_CAIXAO_PRIMEIRO = "npc-xp-vampiro-divergente";
     const ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO = "enc-xp-vampiro-divergente";
