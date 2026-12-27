@@ -50,7 +50,8 @@ function normalizarLongitude(valor: number, tamanho: number) {
 }
 
 export default function AtlasEarth({ campaignId }: Props) {
-  const [cidade, setCidade] = useState<CidadeAtlas>("New York");
+  const [cidade, setCidade] = useState<CidadeAtlas | null>(null);
+  const cidadeSelecionada: CidadeAtlas = cidade ?? "New York";
   const [centro, setCentro] = useState<Centro>(CIDADES["New York"].centro);
   const [zoom, setZoom] = useState(12);
   const [tamanho, setTamanho] = useState({ width: 900, height: 520 });
@@ -63,6 +64,8 @@ export default function AtlasEarth({ campaignId }: Props) {
   const geracao = useRef(0);
 
   const carregar = useCallback(async () => {
+    if (!cidade) return;
+    const cidadeAtual = cidade;
     const atual = ++geracao.current;
     setCarregando(true);
     setErro(null);
@@ -73,7 +76,7 @@ export default function AtlasEarth({ campaignId }: Props) {
       do {
         const resposta = await api.listarLugaresMapa(campaignId, {
           georreferenciados: true,
-          cidade,
+          cidade: cidadeAtual,
           limite: 200,
           cursor,
         });
@@ -98,7 +101,35 @@ export default function AtlasEarth({ campaignId }: Props) {
     }
   }, [campaignId, cidade]);
 
-  useEffect(() => { void carregar(); }, [carregar]);
+  useEffect(() => {
+    let ativo = true;
+    setCidade(null);
+    setLugares([]);
+    setSelecionadoId("");
+    setCarregando(true);
+    void api.obterCampanha(campaignId).then(({ campanha }) => {
+      if (!ativo) return;
+      const identificacao = (campanha.name + "\\n" + (campanha.description ?? "")).toLocaleLowerCase("pt-BR");
+      const cidadeInicial: CidadeAtlas = identificacao.includes("city=sao-paulo")
+        || identificacao.includes("atlas earth — são paulo")
+        ? "São Paulo"
+        : "New York";
+      setCidade(cidadeInicial);
+      setCentro(CIDADES[cidadeInicial].centro);
+      setZoom(12);
+    }).catch(() => {
+      if (!ativo) return;
+      setCidade("New York");
+      setCentro(CIDADES["New York"].centro);
+      setZoom(12);
+      setErro("Não foi possível identificar a cidade desta campanha; Nova York foi selecionada como padrão.");
+    });
+    return () => { ativo = false; };
+  }, [campaignId]);
+
+  useEffect(() => {
+    if (cidade) void carregar();
+  }, [carregar, cidade]);
   useEffect(() => {
     const alvo = mapaRef.current;
     if (!alvo || typeof ResizeObserver === "undefined") return;
@@ -194,7 +225,7 @@ export default function AtlasEarth({ campaignId }: Props) {
         </div>
         <label>
           <span>Cidade</span>
-          <select value={cidade} onChange={(evento) => trocarCidade(evento.target.value as CidadeAtlas)}>
+          <select value={cidadeSelecionada} disabled={!cidade} onChange={(evento) => trocarCidade(evento.target.value as CidadeAtlas)}>
             <option value="New York">New York</option>
             <option value="São Paulo">São Paulo</option>
           </select>
@@ -207,7 +238,7 @@ export default function AtlasEarth({ campaignId }: Props) {
           className="atlas-earth-map"
           ref={mapaRef}
           role="application"
-          aria-label={`Mapa navegável de ${cidade}`}
+          aria-label={`Mapa navegável de ${cidadeSelecionada}`}
           onPointerDown={iniciarArrasto}
           onPointerMove={moverMapa}
           onPointerUp={finalizarArrasto}
@@ -242,7 +273,7 @@ export default function AtlasEarth({ campaignId }: Props) {
           <div className="atlas-earth-controls">
             <button type="button" aria-label="Aumentar zoom" onPointerDown={(evento) => evento.stopPropagation()} onClick={() => setZoom((atual) => Math.min(19, atual + 1))}>+</button>
             <button type="button" aria-label="Diminuir zoom" onPointerDown={(evento) => evento.stopPropagation()} onClick={() => setZoom((atual) => Math.max(4, atual - 1))}>−</button>
-            <button type="button" aria-label="Centralizar cidade" onPointerDown={(evento) => evento.stopPropagation()} onClick={() => setCentro(CIDADES[cidade].centro)}>⌖</button>
+            <button type="button" aria-label="Centralizar cidade" onPointerDown={(evento) => evento.stopPropagation()} onClick={() => setCentro(CIDADES[cidadeSelecionada].centro)}>⌖</button>
           </div>
           <div className="atlas-earth-credit">
             © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>
