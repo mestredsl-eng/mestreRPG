@@ -1092,8 +1092,11 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
         __iniciativaRequests: requestsIniciativa,
         cicloIniciativaId: crypto.randomUUID(),
       });
+      // Re-rolar muda a ordem e zera o cursor, não apaga rodadas já
+      // jogadas: snapshots e eventos históricos continuam vinculados à
+      // numeração original e precisam permanecer coerentes para o XP.
       const [row] = tx.update(combatEncounters).set({
-        iniciativa, ordem, atual: ordem.length ? 0 : null, rodada: 1,
+        iniciativa, ordem, atual: ordem.length ? 0 : null,
         data: dataNovo, updatedAt: new Date(),
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.iniciativa_rerolada", {
