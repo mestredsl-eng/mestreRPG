@@ -1,49 +1,45 @@
-# Atlas Earth — georreferenciamento de Nova York e São Paulo
+# GPS Earth — campanhas São Paulo e Nova York
 
-Estado: implementação proposta na branch `feat/atlas-earth-georef-nyc-sao-paulo`, empilhada sobre a PR #634.
+## Nomes oficiais
 
-## O que é incorporado
+As campanhas são nomeadas apenas pela cidade:
 
-- Reutiliza `world_places` como cadastro de locais visitáveis da campanha.
-- Reutiliza o endpoint de geocodificação `GET /geocodificar`, que consulta Nominatim/OpenStreetMap e devolve coordenadas, tipo/ID OSM e atribuição ODbL.
-- Armazena a coordenada do ponto real em `world_places.data.geografia`; `posX/posY` continuam reservados às posições relativas a uma imagem do Editor Cartográfico.
-- Armazena a fotografia no repositório de arquivos da campanha, associada por `data.imagemCenaFileId`, com autor, licença e link de origem em `data.imagemReferencia`.
-- Adiciona a visualização GPS Earth ao Atlas administrativo, com marcadores em latitude/longitude sobre tiles do OpenStreetMap.
-- O NAV continua sendo a única fonte de verdade para rotas, conectividade, distâncias de viagem e deslocamentos. Coordenadas GPS não criam automaticamente arestas `world_routes`.
+- **São Paulo** — Brasil.
+- **Nova York** — Estados Unidos.
 
-## Cidades e locais do catálogo
+“GPS Earth” é a funcionalidade de georreferenciamento dentro do Atlas de cada campanha, não parte do nome da campanha.
 
-A lista reproduzível está em `fixtures/geografia/atlas-earth-locais.json` e inclui seis locais por cidade: Statue of Liberty, Empire State Building, Brooklyn Bridge, Central Park, Grand Central Terminal e One World Trade Center; MASP, Edifício Copan, Catedral da Sé, Estação da Luz, Parque Ibirapuera e Theatro Municipal.
+## Catálogos no GitHub
 
-As coordenadas não são copiadas de um ponto de referência aproximado. O importador geocodifica o endereço/monumento específico, valida a cidade e o país retornados e só grava a resposta do provedor. Se a resposta não corresponder à cidade/país esperados, o local falha com erro e não recebe coordenadas inventadas.
+- Perfis das campanhas: `fixtures/geografia/atlas-earth-campanhas.json`.
+- Doze pontos geográficos, seis por cidade: `fixtures/geografia/atlas-earth-locais.json`.
+- Cada ponto possui consulta geográfica, categoria e referência fotográfica com autor, licença e fonte.
+- O importador idempotente permanece em `scripts/importar-atlas-earth.mjs` para uso por uma instância da aplicação autenticada.
 
-## Imagens e licenças
+**São Paulo:** MASP, Edifício Copan, Catedral da Sé, Estação da Luz, Parque Ibirapuera e Theatro Municipal.
 
-As fotos vêm de páginas individuais do Wikimedia Commons. O catálogo registra página de origem, autor, licença e URL da licença. O importador baixa o arquivo, envia para a biblioteca da campanha e grava a referência de crédito. A licença indicada em cada entrada aplica-se àquela fotografia, não aos dados OpenStreetMap.
+**Nova York:** Statue of Liberty, Empire State Building, Brooklyn Bridge, Central Park, Grand Central Terminal e One World Trade Center.
 
-## Uso do mapa base
+## Implementação técnica
 
-O Atlas solicita apenas os tiles necessários à área visível do provedor configurado em `VITE_ATLAS_TILE_URL` (padrão `https://tile.openstreetmap.org`), sem baixar regiões inteiras ou pré-carregar uma cidade. A aplicação mantém a URL configurável para permitir troca de provedor sem alterar o componente. A atribuição `© OpenStreetMap contributors` fica visível no mapa e aponta para a página de copyright. O uso de tiles deve respeitar a política do provedor e o cache HTTP.
+- Reutiliza `world_places` como cadastro canônico de lugares.
+- Reutiliza o geocodificador Nominatim/OpenStreetMap.
+- Armazena latitude/longitude em `world_places.data.geografia`.
+- Armazena fotografia do POI em `imagemCenaFileId` e os créditos em `data.imagemReferencia`.
+- O Atlas renderiza marcadores georreferenciados sobre tiles OpenStreetMap, com atribuição ODbL visível.
+- Ao abrir a aba, o marcador técnico da campanha seleciona a cidade inicial correta.
+- NAV/`world_routes` continua sendo a autoridade para rotas, conectividade e deslocamentos. GPS não cria rotas artificiais.
+- `posX/posY` continuam exclusivos do Editor Cartográfico.
 
-## Importação
+## Importante: GitHub não é o banco de campanhas
 
-Requisitos: servidor ativo, conta de Mestre, token de sessão autorizado, Node.js 20.19+.
+Esta entrega prepara e versiona no GitHub os perfis, catálogos, código e testes. O repositório sozinho não cria registros em `campaigns` nem em `world_places`: isso exige uma instância do MestreRPG conectada ao banco e uma sessão autorizada de Mestre.
 
-```powershell
-$env:MESTRE_API_BASE_URL = "http://localhost:3001/api"
-$env:MESTRE_SESSION_TOKEN = "<token-da-sessao-de-mestre>"
-node .\scripts\importar-atlas-earth.mjs --campaign-id="<ID-DA-CAMPANHA>" --city=all --dry
-node .\scripts\importar-atlas-earth.mjs --campaign-id="<ID-DA-CAMPANHA>" --city=all
-```
+Como o escopo disponível nesta execução é somente o GitHub, nenhum ID de campanha foi inventado e nenhum registro foi declarado como criado. A criação e a carga efetivas ficam para quando a aplicação estiver disponível; o código do importador já está versionado para essa etapa.
 
-Para importar só uma cidade, use `--city="New York"` ou `--city="São Paulo"`. A operação é idempotente pela chave `catalogKey`: pontos completos são ignorados; registros existentes sem geografia/imagem completa são atualizados, não duplicados.
+## Cartografia e licenças
 
-O script **não escolhe uma campanha automaticamente**, não modifica o banco de produção por conta própria e não cria posições em mapas locais, caminhos NAV ou rotas. O Mestre escolhe a campanha explicitamente na execução.
-
-## Limites
-
-- A camada usada é cartográfica OSM, não imagem de satélite do Google Earth.
+- A base visual usa tiles OpenStreetMap; não é imagem de satélite do Google Earth.
 - Nominatim é geocodificador, não roteador.
-- A visualização geográfica é administrativa do Mestre nesta etapa.
-- As coordenadas de cada POI localizam o próprio marco, não o centro de uma cidade nem um endereço aproximado quando há uma identificação mais precisa disponível.
-- `imagemCenaFileId` guarda fotografia do POI; não é o arquivo de fundo `mapaFileId`.
+- Fotos do Wikimedia Commons mantêm autor, página de origem e licença por ponto.
+- O importador rejeita candidatos geográficos ambíguos ou sem correspondência nominal e não sobrescreve cadastro manual que só coincida no nome.
