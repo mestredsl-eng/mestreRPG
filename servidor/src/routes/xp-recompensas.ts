@@ -800,7 +800,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   const acoes = acoesPersistidas.combinadas;
   const resumo = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
     inicio: encontro.createdAt,
-    fim: encontro.updatedAt,
+    fim: fimCongelado ?? encontro.updatedAt,
     rodadas: encontro.rodada,
     identidadesCongeladas: identidadesCongeladasDoEncontro(data),
   });
