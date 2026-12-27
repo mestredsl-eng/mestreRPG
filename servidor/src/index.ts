@@ -60,6 +60,7 @@ import { eleicoesRouter } from "./routes/eleicoes.js";
 import { educacaoRouter } from "./routes/educacao.js";
 import { segurancaRouter } from "./routes/seguranca.js";
 import { defesaRouter } from "./routes/defesa.js";
+import { resgateRouter } from "./routes/resgate.js";
 import { transporteRouter } from "./routes/transporte.js";
 import { prisionalRouter } from "./routes/prisional.js";
 import { combateRouter } from "./routes/combate.js";
@@ -221,6 +222,8 @@ app.use("/api/campaigns/:campaignId/educacao", educacaoRouter);
 app.use("/api/campaigns/:campaignId/seguranca", segurancaRouter);
 // C-DC1 (#411): defesa civil + fundo de emergência
 app.use("/api/campaigns/:campaignId/defesa-civil", defesaRouter);
+// RESGATE-2: bases operacionais, quadro e escalas de bombeiros.
+app.use("/api/campaigns/:campaignId/resgate", resgateRouter);
 // C-T2 (#411): transporte público + carga
 app.use("/api/campaigns/:campaignId/transporte", transporteRouter);
 app.use("/api/campaigns/:campaignId/prisional", prisionalRouter);
