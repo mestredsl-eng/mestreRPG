@@ -941,7 +941,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     // proposta altera combat_encounters.updatedAt; isso não pode permitir
     // que uma morte/caixão de outro momento seja retroativamente atribuída
     // ao encontro encerrado.
-    const EM_APOS_JANELA_CONGELADA = new Date(Date.now() - 60_000).toISOString();
+    const EM_APOS_JANELA_CONGELADA = "2026-12-20T10:46:00.000Z";
     db.update(schema.characters).set({
       data: {
         ...dadosVampiroValido,
