@@ -2,7 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { escolherResultado } from "./atlas-earth-geocoder.mjs";
+import { escolherResultado, resolverLugarExistente } from "./atlas-earth-geocoder.mjs";
 
 const raiz = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const catalogo = JSON.parse(await readFile(resolve(raiz, "fixtures/geografia/atlas-earth-locais.json"), "utf8"));
@@ -45,8 +45,7 @@ async function esperar(ms) { await new Promise((resolve) => setTimeout(resolve, 
 async function encontrarExistente(item) {
   const qs = new URLSearchParams({ busca: item.name, limite: "200" });
   const resposta = await requisicao(`/campaigns/${campanhaId}/lugares?${qs}`);
-  return (resposta.lugares || []).find((lugar) =>
-    lugar.nome === item.name || lugar.data?.catalogKey === item.key) || null;
+  return resolverLugarExistente(resposta.lugares || [], item);
 }
 
 async function baixarImagem(foto) {

@@ -44,3 +44,28 @@ export function escolherResultado(resultados, cidade, pais, nome) {
     : "retornou " + candidatos.length + " candidatos ambíguos";
   throw new Error("Nominatim " + detalhe + " para " + nome + " em " + cidade + ", " + pais + ".");
 }
+
+
+/**
+ * Só atualiza um ponto que já pertença explicitamente ao catálogo.
+ * Um cadastro manual com o mesmo nome é tratado como colisão, nunca adotado.
+ */
+export function resolverLugarExistente(lugares, item) {
+  if (!Array.isArray(lugares)) {
+    throw new Error("A resposta de lugares da campanha é inválida.");
+  }
+
+  const porChave = lugares.find((lugar) => lugar?.data?.catalogKey === item.key);
+  if (porChave) return porChave;
+
+  const porNome = lugares.find((lugar) => lugar?.nome === item.name);
+  if (porNome) {
+    throw new Error(
+      "Já existe um lugar chamado " + item.name
+      + " sem a chave " + item.key
+      + "; o importador não alterou esse cadastro manual.",
+    );
+  }
+
+  return null;
+}

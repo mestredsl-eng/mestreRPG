@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { escolherResultado } from "./atlas-earth-geocoder.mjs";
+import { escolherResultado, resolverLugarExistente } from "./atlas-earth-geocoder.mjs";
 
 describe("seleção de coordenadas GPS do catálogo", () => {
   it("prefere a correspondência nominal exata mesmo quando não é o primeiro resultado", () => {
@@ -52,6 +52,23 @@ describe("seleção de coordenadas GPS do catálogo", () => {
       () => escolherResultado(candidatos, "New York", "United States", "Brooklyn Bridge"),
       /candidatos ambíguos/,
     );
+  });
+
+  it("reutiliza apenas registros que já tenham a catalogKey correspondente", () => {
+    const catalogo = { key: "nyc-central-park", name: "Central Park" };
+    const existente = { id: "place-1", nome: "Central Park (renomeado)", data: { catalogKey: catalogo.key } };
+    assert.equal(resolverLugarExistente([existente], catalogo), existente);
+    assert.equal(resolverLugarExistente([], catalogo), null);
+  });
+
+  it("não sobrescreve um cadastro manual apenas porque o nome coincide", () => {
+    const catalogo = { key: "nyc-central-park", name: "Central Park" };
+    const manual = { id: "place-manual", nome: "Central Park", data: { notasMestre: "preservar" } };
+    assert.throws(
+      () => resolverLugarExistente([manual], catalogo),
+      /não alterou esse cadastro manual/,
+    );
+    assert.deepEqual(manual.data, { notasMestre: "preservar" });
   });
 
   it("rejeita resultados fora da cidade ou do país solicitados", () => {
