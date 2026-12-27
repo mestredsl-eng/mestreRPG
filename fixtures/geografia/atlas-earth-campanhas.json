@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "purpose": "Duas campanhas geográficas independentes para o Atlas GPS Earth.",
+  "campaigns": [
+    {
+      "key": "sao-paulo",
+      "name": "Atlas Earth — São Paulo",
+      "catalogCity": "São Paulo",
+      "country": "Brasil",
+      "marker": "[[MESTRERPG_ATLAS_EARTH_V1:city=sao-paulo]]",
+      "description": "Campanha geográfica independente do Atlas Earth para São Paulo, Brasil. Contém pontos reais georreferenciados e referências fotográficas licenciadas. Não altera rotas NAV nem mapas locais do Editor Cartográfico."
+    },
+    {
+      "key": "new-york",
+      "name": "Atlas Earth — Nova York",
+      "catalogCity": "New York",
+      "country": "United States",
+      "marker": "[[MESTRERPG_ATLAS_EARTH_V1:city=new-york]]",
+      "description": "Campanha geográfica independente do Atlas Earth para Nova York, Estados Unidos. Contém pontos reais georreferenciados e referências fotográficas licenciadas. Não altera rotas NAV nem mapas locais do Editor Cartográfico."
+    }
+  ]
+}

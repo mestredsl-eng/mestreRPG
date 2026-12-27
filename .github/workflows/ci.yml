@@ -162,6 +162,8 @@ jobs:
         run: npx tsx --test servidor/testes/geografia-mapa.test.ts
       - name: Testes de seleção inequívoca do catálogo GPS Earth
         run: node --test scripts/atlas-earth-geocoder.test.mjs
+      - name: Testes do provisionamento das campanhas GPS Earth
+        run: node --test scripts/atlas-earth-campaigns.test.mjs
       - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
         run: node teste-522-mapa-residencia.mjs
       - name: Testes da configuração inicial da população NPC N2a (#522)
