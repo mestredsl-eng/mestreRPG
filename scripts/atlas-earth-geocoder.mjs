@@ -1,7 +1,7 @@
 function normalizar(valor) {
   return String(valor ?? "")
     .normalize("NFKD")
-    .replace(/[\\u0300-\\u036f]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("en-US")
     .trim();
 }
@@ -29,7 +29,7 @@ export function escolherResultado(resultados, cidade, pais, nome) {
     return paisOk && cidadeOk;
   });
 
-  const nomeNormalizado = normalizar(nome).replace(/\\s*\\([^)]*\\)\\s*$/, "").trim();
+  const nomeNormalizado = normalizar(nome).replace(/\s*\([^)]*\)\s*$/, "").trim();
   const correspondenciasNominais = candidatos.filter((item) => {
     const exibido = normalizar(item?.displayName);
     return exibido.length > 0 && nomeNormalizado.length > 0
@@ -39,9 +39,8 @@ export function escolherResultado(resultados, cidade, pais, nome) {
   if (correspondenciasNominais.length === 1) return correspondenciasNominais[0];
   if (candidatos.length === 1) return candidatos[0];
 
-  throw new Error(
-    candidatos.length === 0
-      ? `Nominatim não retornou correspondência para ${nome} em ${cidade}, ${pais}.`
-      : `Nominatim retornou ${candidatos.length} candidatos ambíguos para ${nome} em ${cidade}, ${pais}; nenhum correspondeu ao nome do local.`,
-  );
+  const detalhe = candidatos.length === 0
+    ? "não retornou correspondência"
+    : "retornou " + candidatos.length + " candidatos ambíguos";
+  throw new Error("Nominatim " + detalhe + " para " + nome + " em " + cidade + ", " + pais + ".");
 }
