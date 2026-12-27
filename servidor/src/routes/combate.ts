@@ -1582,7 +1582,15 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
   const d = b.data;
   const ehMestre = req.membership!.role === "mestre";
   if (d.cena && !ehMestre) return erro(res, 403, "cena_exclusiva_do_mestre");
-  const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
+  // Mesmo clientes legados que não enviam requestId precisam produzir
+  // uma resolução XP verificável. O ID interno é único; quando o cliente
+  // fornece um ID, ele continua sendo a chave de replay contratual.
+  const requestIdResolucao = d.requestId ?? "ataque:" + crypto.randomUUID();
+  const hash = hashRequest(req.membership!.id, {
+    encontro: req.params.encontroId,
+    ...d,
+    requestId: requestIdResolucao,
+  });
   try {
     const chaveProveniencia = await obterChaveAssinatura(db);
     const out = db.transaction((tx) => {
@@ -1773,7 +1781,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         econ.porAtor[alvoP.atorId] = { ...usoAlvo, reacao: true };
       }
       const resolucao: ResolucaoGravada = {
-        requestId: d.requestId ?? null, hash,
+        requestId: requestIdResolucao, hash,
         em: agora.toISOString(), rodada: e.rodada,
         atacante: { atorId, nome: atacanteP.nome, characterId: fichaAtacante.characterId },
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
@@ -1807,7 +1815,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.ataque", {
-        encontroId: e.id, requestId: d.requestId ?? null,
+        encontroId: e.id, requestId: requestIdResolucao,
+        requestIdCliente: d.requestId ?? null,
         atacante: atorId, alvo: alvoP.atorId,
         danoFinal: resultado.dano?.final ?? 0, imunidade: resultado.imunidade,
         ...(resolucao.cena ? { cena: resolucao.cena, motivoResolucao: resultado.motivo } : {}),
