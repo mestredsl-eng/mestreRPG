@@ -3,7 +3,7 @@ import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "dr
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
 import { getDb } from "../db/index.js";
-import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces } from "../db/schema.js";
+import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters, worldPlaces, files } from "../db/schema.js";
 import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
 import { personagemDoUsuarioNaTx } from "../lib/civil-organs.js";
 import { requireAuth } from "../middleware/auth.js";
@@ -35,7 +35,7 @@ import { gerarCobrancasUtilidadesNaTx } from "../lib/utilidades.js";
 import { varrerValidadesLojasNaTx } from "../lib/estoque-lojas.js";
 import { liquidarAcordoTx } from "./internet-patrocinios.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
-import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc, participaCamadaVivaNpc } from "../lib/mapa-populacao-mestre.js";
+import { projetarEstadoNpcMapa, projetarGeometriaTrechoNpc, participaCamadaVivaNpc, projetarMapaFileIdDaCampanha } from "../lib/mapa-populacao-mestre.js";
 import { caminhosAprovadosValidosEmLoteNaTx } from "../lib/caminhos.js";
 import {
   criarMarcadorSchema, editarMarcadorComVersaoSchema, listarMarcadoresMestreNaTx,
@@ -493,6 +493,24 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
         )).all()
       : [];
     const lugarPorId = new Map(lugares.map((lugar) => [lugar.id, lugar]));
+    // Nunca propagar IDs de arquivos de outra campanha pela projeção global
+    // (nem em lugarAtual/destino/próxima parada, nem na geometria da viagem).
+    const idsMapaReferenciados = [...new Set([
+      ...lugares.map((lugar) => lugar.mapaFileId),
+      ...estados.map(({ geometriaTrecho }) => geometriaTrecho?.mapaFileId ?? null),
+    ].filter((id): id is string => typeof id === "string" && id.length > 0))];
+    const arquivosMapaDaCampanha = new Set(idsMapaReferenciados.length > 0
+      ? tx.select({ id: files.id }).from(files).where(and(
+          eq(files.campaignId, req.params.campaignId),
+          inArray(files.id, idsMapaReferenciados),
+        )).all().map((arquivo) => arquivo.id)
+      : []);
+    const projetarLugar = (lugar: typeof lugares[number] | null | undefined) => lugar
+      ? {
+          ...lugar,
+          mapaFileId: projetarMapaFileIdDaCampanha(lugar.mapaFileId, arquivosMapaDaCampanha),
+        }
+      : null;
 
     const npcs = estados.map(({ npc, estado, proximaParadaId, geometriaTrecho }) => ({
       id: npc.id,
@@ -503,7 +521,7 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
         npc.data,
         !!(npc.currentPlaceId && lugarPorId.get(npc.currentPlaceId)?.arquivado),
       ),
-      lugarAtual: npc.currentPlaceId ? lugarPorId.get(npc.currentPlaceId) ?? null : null,
+      lugarAtual: npc.currentPlaceId ? projetarLugar(lugarPorId.get(npc.currentPlaceId)) : null,
       atividade: estado.atividade,
       deslocamento: estado.deslocamento ? {
         ...estado.deslocamento,
@@ -515,7 +533,8 @@ campanhasRouter.get("/:campaignId/mapa/populacao", requirePapel("mestre"), (req,
         proximaParada: proximaParadaId
           ? lugarPorId.get(proximaParadaId) ?? null
           : null,
-        geometriaTrecho,
+        geometriaTrecho: geometriaTrecho && projetarMapaFileIdDaCampanha(geometriaTrecho.mapaFileId, arquivosMapaDaCampanha)
+          ? geometriaTrecho : null,
       } : null,
     }));
 
