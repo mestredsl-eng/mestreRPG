@@ -18,11 +18,13 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     arquivos: process.env.MESTRE_ARQUIVOS,
     backups: process.env.MESTRE_BACKUPS,
     state: process.env.MESTRE_STATE_DIR,
+    sqlTrace: process.env.MESTRE_SQL_TRACE,
   };
   process.env.MESTRE_BANCO = join(dir, "teste.db");
   process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
   process.env.MESTRE_BACKUPS = join(dir, "backups");
   process.env.MESTRE_STATE_DIR = join(dir, "state");
+  process.env.MESTRE_SQL_TRACE = "1";
   const { getDb, fecharBanco } = await import("../src/db/index.js");
   try {
     // Imports que alcançam titularidade.ts/getDb só ocorrem após MESTRE_BANCO
@@ -632,6 +634,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       for (const [key, value] of Object.entries({
         MESTRE_BANCO: env.banco, MESTRE_ARQUIVOS: env.arquivos,
         MESTRE_BACKUPS: env.backups, MESTRE_STATE_DIR: env.state,
+        MESTRE_SQL_TRACE: env.sqlTrace,
       })) {
         if (value === undefined) delete process.env[key]; else process.env[key] = value;
       }
