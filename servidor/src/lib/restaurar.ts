@@ -1987,7 +1987,6 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   // Decisões D10 normalizadas seguem o encontro pai; pacotes antigos que não
   // declaram a tabela continuam válidos com os eventos legados em data.acoes.
   inserir(tx, combatEncounterActions, dados.combatEncounterActions);
-  inserir(tx, combatEncounters, dados.combatEncounters ?? []);
   return rel;
 }
 
