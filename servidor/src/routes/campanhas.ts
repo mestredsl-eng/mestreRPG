@@ -203,6 +203,7 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
   // exige fechamento exato do segmento do relógio lógico NA MESMA TX.
   let statusAnterior: string | undefined;
   let velocidadeCaminhadaAnterior: number | null | undefined;
+  let geografiaAnterior: unknown;
   if (dados.status !== undefined || body.data.transporte !== undefined || body.data.geografia !== undefined) {
     db.transaction((tx) => {
       const [antes] = tx.select({ status: campaigns.status, settings: campaigns.settings }).from(campaigns)
