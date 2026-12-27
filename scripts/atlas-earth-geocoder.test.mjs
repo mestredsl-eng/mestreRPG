@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { escolherResultado } from "./atlas-earth-geocoder.mjs";
+
+describe("seleção de coordenadas GPS do catálogo", () => {
+  it("prefere a correspondência nominal exata mesmo quando não é o primeiro resultado", () => {
+    const candidatos = [
+      {
+        city: "New York",
+        country: "United States",
+        displayName: "New York City Hall, Manhattan, New York",
+        lat: 40.7128,
+        lon: -74.006,
+      },
+      {
+        city: "New York",
+        country: "United States",
+        displayName: "Statue of Liberty National Monument, New York",
+        lat: 40.6892,
+        lon: -74.0445,
+      },
+    ];
+
+    assert.equal(
+      escolherResultado(candidatos, "New York", "United States", "Statue of Liberty").lat,
+      40.6892,
+    );
+  });
+
+  it("aceita um único resultado da cidade/país para nomes de catálogo com alias", () => {
+    const candidato = {
+      city: "São Paulo",
+      country: "Brasil",
+      displayName: "Museu de Arte de São Paulo Assis Chateaubriand, São Paulo",
+      lat: -23.5614,
+      lon: -46.6559,
+    };
+
+    assert.equal(
+      escolherResultado([candidato], "São Paulo", "Brasil", "Museu de Arte de São Paulo (MASP)"),
+      candidato,
+    );
+  });
+
+  it("rejeita múltiplos candidatos sem correspondência nominal", () => {
+    const candidatos = [
+      { city: "New York", country: "United States", displayName: "Central Park Zoo" },
+      { city: "New York", country: "United States", displayName: "New York Central Library" },
+    ];
+
+    assert.throws(
+      () => escolherResultado(candidatos, "New York", "United States", "Brooklyn Bridge"),
+      /candidatos ambíguos/,
+    );
+  });
+
+  it("rejeita resultados fora da cidade ou do país solicitados", () => {
+    const candidatos = [
+      {
+        city: "Jersey City",
+        country: "United States",
+        displayName: "Statue of Liberty ferry terminal, Jersey City",
+      },
+      {
+        city: "São Paulo",
+        country: "Brasil",
+        displayName: "Brooklyn Bridge replica, São Paulo",
+      },
+    ];
+
+    assert.throws(
+      () => escolherResultado(candidatos, "New York", "United States", "Statue of Liberty"),
+      /não retornou correspondência/,
+    );
+  });
+});

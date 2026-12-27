@@ -2,6 +2,7 @@
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { escolherResultado } from "./atlas-earth-geocoder.mjs";
 
 const raiz = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const catalogo = JSON.parse(await readFile(resolve(raiz, "fixtures/geografia/atlas-earth-locais.json"), "utf8"));
@@ -21,7 +22,6 @@ if (!["all", "New York", "São Paulo"].includes(cidadeFiltro)) {
   throw new Error("--city aceita all, New York ou São Paulo.");
 }
 const cookie = `mestre_rpg_session=${encodeURIComponent(token)}`;
-const normalizar = (valor) => String(valor || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("en-US");
 const ascii = (valor) => String(valor).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\x20-\x7E]/g, "");
 
 async function requisicao(path, { method = "GET", body, headers = {} } = {}) {
@@ -41,24 +41,6 @@ async function requisicao(path, { method = "GET", body, headers = {} } = {}) {
 }
 
 async function esperar(ms) { await new Promise((resolve) => setTimeout(resolve, ms)); }
-
-function escolherResultado(resultados, cidade, pais, nome) {
-  const paisNormalizado = normalizar(pais);
-  const aliasesPais = paisNormalizado === "brasil" ? ["brasil", "brazil"] : [paisNormalizado];
-  const cidadeNormalizada = normalizar(cidade);
-  const candidatos = resultados.filter((item) => {
-    const paisResultado = normalizar(item.country) || normalizar(item.displayName);
-    const paisOk = aliasesPais.some((alias) => paisResultado.includes(alias));
-    const cidadeOk = normalizar(item.city).includes(cidadeNormalizada)
-      || normalizar(item.displayName).includes(cidadeNormalizada);
-    return paisOk && cidadeOk;
-  });
-  if (!candidatos.length) {
-    throw new Error(`Nominatim não retornou correspondência inequívoca para ${nome} em ${cidade}, ${pais}.`);
-  }
-  const nomeNormalizado = normalizar(nome);
-  return candidatos.find((item) => normalizar(item.displayName).includes(nomeNormalizado)) || candidatos[0];
-}
 
 async function encontrarExistente(item) {
   const qs = new URLSearchParams({ busca: item.name, limite: "200" });
