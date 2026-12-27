@@ -981,6 +981,50 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(lotesDepoisDaAprovacaoInvalida, lotesAntesDaAprovacaoInvalida,
       "uma aprovação recusada não pode criar lote no ledger");
 
+    // A leitura de evidências também precisa respeitar o fim congelado:
+    // a proposta já atualizou updatedAt, mas uma ação posterior ao encontro
+    // não pode aparecer como contribuição válida no detalhe.
+    const encontroComProposta = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, ENCONTRO_VAMPIRO_VALIDO)).get();
+    assert.ok(encontroComProposta, "encontro com proposta deve continuar disponível");
+    const dadosEncontroComProposta = encontroComProposta.data as Record<string, unknown>;
+    const acoesOriginais = Array.isArray(dadosEncontroComProposta.acoes)
+      ? dadosEncontroComProposta.acoes as Record<string, unknown>[]
+      : [];
+    assert.equal(acoesOriginais.length, 1, "fixture deve ter uma ação válida dentro da janela");
+    const acaoForaDaJanela = {
+      ...acoesOriginais[0],
+      requestId: "acao-livre:" + ENCONTRO_VAMPIRO_VALIDO + ":fora-da-janela",
+      hash: "hash-acao-livre-fora-da-janela",
+      em: EM_APOS_JANELA_CONGELADA,
+    };
+    db.update(schema.combatEncounters).set({
+      data: {
+        ...dadosEncontroComProposta,
+        acoes: [...acoesOriginais, acaoForaDaJanela],
+      },
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_VAMPIRO_VALIDO)).run();
+
+    const leituraEvidenciaComAcaoTardia = await requisicao(
+      "GET", base + "/encontros/" + ENCONTRO_VAMPIRO_VALIDO + "/evidencias",
+    );
+    assert.equal(leituraEvidenciaComAcaoTardia.status, 200, await leituraEvidenciaComAcaoTardia.clone().text());
+    const evidenciaComAcaoTardia = await leituraEvidenciaComAcaoTardia.json() as {
+      evidencia: { completa: boolean; motivoIncompleto: string | null; acoesInvalidas: number; acoesContadas: number };
+      participantes: Array<{ characterId: string; metricasObservadas: { acoesLivres: number } }>;
+    };
+    assert.equal(evidenciaComAcaoTardia.evidencia.completa, false,
+      "ação posterior à janela congelada deve deixar a evidência incompleta");
+    assert.equal(evidenciaComAcaoTardia.evidencia.motivoIncompleto, "acoes_invalidas");
+    assert.equal(evidenciaComAcaoTardia.evidencia.acoesInvalidas, 1);
+    assert.equal(evidenciaComAcaoTardia.evidencia.acoesContadas, 1,
+      "somente a ação originalmente registrada dentro da janela pode ser contada");
+    assert.equal(
+      evidenciaComAcaoTardia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR)?.metricasObservadas.acoesLivres,
+      1,
+      "o painel não pode atribuir a ação posterior ao combate",
+    );
+
     const NPC_VAMPIRO_CAIXAO_PRIMEIRO = "npc-xp-vampiro-divergente";
     const ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO = "enc-xp-vampiro-divergente";
     db.insert(schema.characters).values({
