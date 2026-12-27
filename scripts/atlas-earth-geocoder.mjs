@@ -11,7 +11,7 @@ function normalizar(valor) {
  * Quando o provedor devolve candidatos ambíguos, falha em vez de gravar um GPS
  * possivelmente incorreto na campanha.
  */
-export function escolherResultado(resultados, cidade, pais, nome) {
+export function escolherResultado(resultados, cidade, pais, nome, aliases = []) {
   if (!Array.isArray(resultados)) {
     throw new Error("Nominatim retornou uma lista de resultados inválida.");
   }
@@ -29,11 +29,12 @@ export function escolherResultado(resultados, cidade, pais, nome) {
     return paisOk && cidadeOk;
   });
 
-  const nomeNormalizado = normalizar(nome).replace(/\s*\([^)]*\)\s*$/, "").trim();
+  const nomesEsperados = [nome, ...(Array.isArray(aliases) ? aliases : [])]
+    .map((valor) => normalizar(valor).replace(/\s*\([^)]*\)\s*$/, "").trim())
+    .filter(Boolean);
   const correspondenciasNominais = candidatos.filter((item) => {
     const exibido = normalizar(item?.displayName);
-    return exibido.length > 0 && nomeNormalizado.length > 0
-      && exibido.includes(nomeNormalizado);
+    return exibido.length > 0 && nomesEsperados.some((esperado) => exibido.includes(esperado));
   });
 
   if (correspondenciasNominais.length === 1) return correspondenciasNominais[0];

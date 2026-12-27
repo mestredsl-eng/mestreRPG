@@ -42,6 +42,27 @@ describe("seleção de coordenadas GPS do catálogo", () => {
     );
   });
 
+  it("aceita alias oficial do geocodificador cadastrado no catálogo", () => {
+    const candidato = {
+      city: "São Paulo",
+      country: "Brasil",
+      displayName: "Catedral Metropolitana de São Paulo, Praça da Sé, São Paulo",
+      lat: -23.5514,
+      lon: -46.6343,
+    };
+
+    assert.equal(
+      escolherResultado(
+        [candidato],
+        "São Paulo",
+        "Brasil",
+        "Catedral da Sé",
+        ["Catedral Metropolitana de São Paulo"],
+      ),
+      candidato,
+    );
+  });
+
   it("rejeita até um único candidato quando o nome do ponto não confere", () => {
     const candidato = {
       city: "New York",
@@ -65,7 +86,7 @@ describe("seleção de coordenadas GPS do catálogo", () => {
 
     assert.throws(
       () => escolherResultado(candidatos, "New York", "United States", "Brooklyn Bridge"),
-      /candidatos ambíguos/,
+      /nenhum confirmou o nome/,
     );
   });
 

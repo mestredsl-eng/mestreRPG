@@ -107,7 +107,7 @@ for (const cidade of catalogo.cities.filter((item) => cidadeFiltro === "all" || 
 
       const qs = new URLSearchParams({ q: item.query });
       const geoResposta = await requisicao(`/campaigns/${campanhaId}/geocodificar?${qs}`);
-      const geocodificado = escolherResultado(geoResposta.resultados || [], cidade.city, cidade.country, item.name);
+      const geocodificado = escolherResultado(geoResposta.resultados || [], cidade.city, cidade.country, item.name, item.geocoderAliases);
       if (!Number.isFinite(geocodificado.lat) || !Number.isFinite(geocodificado.lon)) {
         throw new Error("Nominatim retornou coordenadas inválidas.");
       }
