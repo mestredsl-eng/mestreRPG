@@ -1,0 +1,16 @@
+{
+  "name": "São Paulo Capital",
+  "system": "Vampiro: A Máscara",
+  "description": "Crônica urbana original ambientada na cidade de São Paulo, Brasil. A referência geográfica da campanha é o centro municipal aproximado de São Paulo; ela serve apenas para situar a cidade e não representa a localização de personagens, residências ou edifícios específicos. A crônica pode percorrer diferentes regiões da capital, mas cada local visitável, posição de mapa e conexão de deslocamento precisa ser cadastrado e validado no mapa/NAV da própria campanha. Não deduza rotas, distâncias ou posições a partir do centro municipal.",
+  "geografia": {
+    "cidade": "São Paulo",
+    "estado": "São Paulo",
+    "pais": "Brasil",
+    "centro": {
+      "lat": -23.5505,
+      "lon": -46.6333
+    },
+    "precisao": "centro_municipal_aproximado",
+    "fonte": "referencia_manual"
+  }
+}

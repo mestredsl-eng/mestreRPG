@@ -2,6 +2,7 @@ import { Router } from "express";
 import { and, eq, desc, inArray, sql, gt, lte, asc, isNotNull, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { randomBytes, createHash } from "node:crypto";
+import { geografiaCampanhaSchema } from "../lib/geografia-campanha.js";
 import { getDb } from "../db/index.js";
 import { campaigns, memberships, invitations, users, guilds, internetPatrocinios, campaignRelogioMundo, characters } from "../db/schema.js";
 import { DenunciaErro, registrarDenunciaNaTx, DENUNCIA_RELATO_MAX } from "../lib/denuncias.js";
@@ -55,6 +56,7 @@ const criarSchema = z.object({
   name: z.string().min(2).max(120),
   description: z.string().max(4000).optional(),
   system: z.string().max(120).optional(), // texto livre — qualquer sistema de RPG
+  geografia: geografiaCampanhaSchema.optional(),
   // Issue #65: criar já dentro de uma guilda exige ser GM dela (ou ADMIN);
   // o criador vira mestre da campanha — guilda NÃO concede papel de mesa.
   guildId: z.string().optional(),
@@ -68,6 +70,7 @@ const atualizarSchema = criarSchema.partial().extend({
   status: z.enum(STATUS).optional(),
   coverImage: z.string().max(500).nullable().optional(),
   summary: z.string().max(20000).nullable().optional(),
+  geografia: geografiaCampanhaSchema.nullable().optional(),
   transporte: transporteCampanhaSchema.optional(),
 });
 
@@ -144,7 +147,7 @@ campanhasRouter.post("/", async (req, res) => {
       status: "preparacao",
       ownerId: req.usuario!.id,
       guildId,
-      settings: {},
+      settings: body.data.geografia ? { geografia: body.data.geografia } : {},
       createdAt: agora,
       updatedAt: agora,
     }).run();
@@ -201,7 +204,8 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
   // exige fechamento exato do segmento do relógio lógico NA MESMA TX.
   let statusAnterior: string | undefined;
   let velocidadeCaminhadaAnterior: number | null | undefined;
-  if (dados.status !== undefined || body.data.transporte !== undefined) {
+  let geografiaAnterior: unknown;
+  if (dados.status !== undefined || body.data.transporte !== undefined || body.data.geografia !== undefined) {
     db.transaction((tx) => {
       const [antes] = tx.select({ status: campaigns.status, settings: campaigns.settings }).from(campaigns)
         .where(eq(campaigns.id, cid)).limit(1).all();
@@ -222,6 +226,14 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
             velocidade_caminhada_kmh: body.data.transporte.velocidadeCaminhadaKmh,
           },
         };
+      }
+      if (body.data.geografia !== undefined) {
+        const settingsAtuais = antes?.settings !== null && typeof antes?.settings === "object" && !Array.isArray(antes.settings)
+          ? antes.settings as Record<string, unknown> : {};
+        geografiaAnterior = settingsAtuais.geografia;
+        const settingsBase = dados.settings !== null && typeof dados.settings === "object" && !Array.isArray(dados.settings)
+          ? dados.settings as Record<string, unknown> : settingsAtuais;
+        dados.settings = { ...settingsBase, geografia: body.data.geografia };
       }
       const persistir = () => {
         tx.update(campaigns).set(dados).where(eq(campaigns.id, cid)).run();
@@ -245,6 +257,13 @@ campanhasRouter.patch("/:campaignId", requirePapel("mestre"), async (req, res) =
         de: velocidadeCaminhadaAnterior ?? null,
         para: body.data.transporte.velocidadeCaminhadaKmh,
       },
+    }, { campaignId: cid });
+  }
+  if (body.data.geografia !== undefined
+    && JSON.stringify(geografiaAnterior ?? null) !== JSON.stringify(body.data.geografia)) {
+    await audit(req, "campanha.geografia", {
+      de: geografiaAnterior ?? null,
+      para: body.data.geografia,
     }, { campaignId: cid });
   }
   emitirCampanha(cid, "campanha:atualizada", campanhaPublica(atualizada));

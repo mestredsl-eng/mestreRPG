@@ -367,6 +367,30 @@ test("contrato do runtime separa modo operacional do tipo de geração narrativa
   assert.equal(saidaTurnoMestreIASchema.safeParse(saidaTurnoTeste).success, true);
 });
 
+test("contexto Mestre IA aceita geografia municipal e rejeita coordenadas inválidas", () => {
+  const geografia = {
+    cidade: "São Paulo",
+    estado: "São Paulo",
+    pais: "Brasil",
+    centro: { lat: -23.5505, lon: -46.6333 },
+    precisao: "centro_municipal_aproximado" as const,
+    fonte: "referencia_manual" as const,
+  };
+  const entradaComCidade = entradaTurnoMestreIASchema.parse({
+    ...entradaTurnoTeste,
+    campanha: { ...entradaTurnoTeste.campanha, geografia },
+  });
+  assert.deepEqual(entradaComCidade.campanha.geografia, geografia);
+  assert.equal(entradaTurnoMestreIASchema.parse(entradaTurnoTeste).campanha.geografia, null);
+  assert.equal(entradaTurnoMestreIASchema.safeParse({
+    ...entradaTurnoTeste,
+    campanha: {
+      ...entradaTurnoTeste.campanha,
+      geografia: { ...geografia, centro: { lat: -23.5505, lon: 240 } },
+    },
+  }).success, false);
+});
+
 test("Mestre IA não pode solicitar testes privados sem fluxo de consentimento próprio", () => {
   const saidaPrivada = {
     ...saidaTurnoTeste,

@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb } from "../db/index.js";
+import { geografiaCampanhaSchema } from "../lib/geografia-campanha.js";
 import {
   campaigns, sessions, chatMessages, memberships, characters, notes,
   campaignRuleBooks, ruleBooks, iaMestreTurnJobs, sheetVersions, sheetTemplates,
@@ -98,11 +99,32 @@ export async function montarContextoPublicoTurnoMestreIA(
     id: campaigns.id,
     nome: campaigns.name,
     sistema: campaigns.system,
+    descricao: campaigns.description,
+    settings: campaigns.settings,
   }).from(campaigns).where(eq(campaigns.id, campaignId)).limit(1);
   if (!campanha) {
     throw new ErroContextoPublicoMestreIA(404, "campanha_nao_encontrada", "Campanha não encontrada.");
   }
   validarConfiguracaoMestreIA(campanha.sistema, configPersistida);
+
+  // Somente a georreferência municipal pública entra no contexto autônomo.
+  // Localizações residenciais individuais pertencem ao fluxo NAV e nunca são
+  // projetadas para o provedor como coordenadas GPS dos personagens.
+  const settingsCampanha = campanha.settings !== null
+    && typeof campanha.settings === "object" && !Array.isArray(campanha.settings)
+    ? campanha.settings as Record<string, unknown> : {};
+  const geografiaRaw = settingsCampanha.geografia;
+  let geografia: ReturnType<typeof geografiaCampanhaSchema.parse> | null = null;
+  if (geografiaRaw !== undefined && geografiaRaw !== null) {
+    const geografiaParseada = geografiaCampanhaSchema.safeParse(geografiaRaw);
+    if (!geografiaParseada.success) {
+      throw new ErroContextoPublicoMestreIA(
+        409, "geografia_campanha_invalida",
+        "A georreferência pública da campanha está inválida; corrija-a antes de ativar o Mestre IA.",
+      );
+    }
+    geografia = geografiaParseada.data;
+  }
 
   const [sessao] = await db.select({
     id: sessions.id,
@@ -437,7 +459,11 @@ export async function montarContextoPublicoTurnoMestreIA(
       sistema: limitarTexto(campanha.sistema, 180) || "Sistema não definido",
       universo: configPersistida.universo,
       edicao: configPersistida.edicao,
-      resumo: "",
+      // A descrição é pública e funciona como cenário/cânone de ambientação.
+      // campaigns.summary continua fora do contexto autônomo por poder conter
+      // planejamento ou spoilers reservados ao Mestre.
+      resumo: limitarTexto(campanha.descricao, 4000),
+      geografia,
     },
     sessao: {
       id: "sessao_ativa",
