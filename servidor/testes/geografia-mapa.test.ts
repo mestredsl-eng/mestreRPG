@@ -40,6 +40,20 @@ describe("projeção GPS Earth do Atlas", () => {
     });
   });
 
+  it("não permite links de crédito fora dos domínios esperados", () => {
+    const resultado = projetarGeografiaMapa({
+      geografia: { lat: 0, lon: 0 },
+      imagemReferencia: {
+        sourcePageUrl: "https://example.com/file",
+        author: "Autor",
+        license: "CC BY 4.0",
+        licenseUrl: "http://creativecommons.org/licenses/by/4.0/",
+      },
+    });
+    assert.equal(resultado?.imagemReferencia?.sourcePageUrl, null);
+    assert.equal(resultado?.imagemReferencia?.licenseUrl, null);
+  });
+
   it("rejeita coordenadas ausentes, texto ou fora do intervalo", () => {
     assert.equal(projetarGeografiaMapa({ geografia: { lat: "40.7", lon: -73 } }), null);
     assert.equal(projetarGeografiaMapa({ geografia: { lat: 91, lon: -73 } }), null);
