@@ -101,7 +101,7 @@ function seed() {
   ]).run();
 
   db.insert(schema.campaigns).values([
-    { id: CAMPAIGN, name: "Campanha IA", ownerId: MASTER, system: "Criação original", summary: "Uma cidade isolada e um segredo antigo.", createdAt: now, updatedAt: now },
+    { id: CAMPAIGN, name: "Campanha IA", ownerId: MASTER, system: "Criação original", description: "Cenário público de teste: São Paulo Capital, Brasil.", summary: "Uma cidade isolada e um segredo antigo.", settings: { geografia: { cidade: "São Paulo", estado: "São Paulo", pais: "Brasil", centro: { lat: -23.5505, lon: -46.6333 }, precisao: "centro_municipal_aproximado", fonte: "referencia_manual" } }, createdAt: now, updatedAt: now },
     { id: OTHER_CAMPAIGN, name: "Outra campanha", ownerId: MASTER2, system: "Criação original", createdAt: now, updatedAt: now },
   ]).run();
 
@@ -1021,7 +1021,15 @@ test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e h
   const serializado = JSON.stringify(entrada);
 
   assert.equal(entrada.modoOperacional, "mestre_ia");
-  assert.equal(entrada.campanha.resumo, "");
+  assert.equal(entrada.campanha.resumo, "Cenário público de teste: São Paulo Capital, Brasil.");
+  assert.deepEqual(entrada.campanha.geografia, {
+    cidade: "São Paulo",
+    estado: "São Paulo",
+    pais: "Brasil",
+    centro: { lat: -23.5505, lon: -46.6333 },
+    precisao: "centro_municipal_aproximado",
+    fonte: "referencia_manual",
+  });
   assert.equal(entrada.sessao.resumo, "");
   assert.equal(entrada.sessao.nome, null);
   assert.equal(entrada.mensagemJogador.id, "mensagem_atual");
@@ -1039,6 +1047,9 @@ test("contexto público do Mestre IA usa apenas mensagens públicas, aliases e h
   assert.ok(entrada.contextoPublico.historico.some((item) => item.conteudo.includes("FATO PÚBLICO")));
   assert.equal(entrada.contextoPublico.historico.some((item) => item.conteudo.includes("AÇÃO PÚBLICA")), false);
   assert.equal(serializado.includes(futura), false, "mensagens posteriores não podem alterar o contexto de um turno anterior");
+  assert.ok(serializado.includes("São Paulo Capital"));
+  assert.ok(serializado.includes("-23.5505"));
+  assert.ok(serializado.includes("-46.6333"));
   db.delete(schema.chatMessages).where((await import("drizzle-orm")).eq(schema.chatMessages.id, "msg-ia-after-origin")).run();
 
   assert.ok(entrada.contextoPublico.referenciasRegras.some((item) => item.edicao === "V20"));
