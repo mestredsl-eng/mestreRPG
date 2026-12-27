@@ -21,7 +21,7 @@ const CIDADES: Record<CidadeAtlas, { centro: Centro; zoom: number; pais: string 
 };
 const TILE_SIZE = 256;
 const LATITUDE_MAXIMA_MERCATOR = 85.05112878;
-const TILE_URL = "https://tile.openstreetmap.org";
+const TILE_URL = (import.meta.env.VITE_ATLAS_TILE_URL || "https://tile.openstreetmap.org").replace(/\\/$/, "");
 
 function mundo(lugar: Centro, zoom: number) {
   const tamanho = TILE_SIZE * 2 ** zoom;
