@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "title": "Pontos geográficos reais — Nova York e São Paulo",
+  "description": "Locais públicos e marcos urbanos para inserir em world_places. As coordenadas são obtidas em tempo de importação pelo geocodificador Nominatim já existente; nenhuma latitude/longitude é presumida neste arquivo.",
+  "attribution": "OpenStreetMap contributors · ODbL; fotografias individuais sob licenças listadas por registro.",
+  "cities": [
+    {
+      "city": "New York",
+      "country": "United States",
+      "places": [
+        {
+          "key": "nyc-statue-of-liberty",
+          "name": "Statue of Liberty",
+          "category": "monumento",
+          "query": "Statue of Liberty, Liberty Island, New York, NY, United States",
+          "photo": {
+            "fileName": "Statue of Liberty, NY.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Statue_of_Liberty,_NY.jpg",
+            "author": "William Warby",
+            "license": "CC BY 2.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by/2.0/"
+          }
+        },
+        {
+          "key": "nyc-empire-state-building",
+          "name": "Empire State Building",
+          "category": "edificio",
+          "query": "Empire State Building, 20 West 34th Street, Manhattan, New York, NY, United States",
+          "photo": {
+            "fileName": "Empire State Building NY.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Empire_State_Building_NY.jpg",
+            "author": "GK12",
+            "license": "CC0 1.0",
+            "licenseUrl": "https://creativecommons.org/publicdomain/zero/1.0/"
+          }
+        },
+        {
+          "key": "nyc-brooklyn-bridge",
+          "name": "Brooklyn Bridge",
+          "category": "ponte",
+          "query": "Brooklyn Bridge, New York, NY, United States",
+          "photo": {
+            "fileName": "Brooklyn Bridge 1 New York.JPG",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Brooklyn_Bridge_1_New_York.JPG",
+            "author": "Christoph Radtke",
+            "license": "CC BY 3.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by/3.0/"
+          }
+        },
+        {
+          "key": "nyc-central-park",
+          "name": "Central Park",
+          "category": "parque",
+          "query": "Central Park, Manhattan, New York, NY, United States",
+          "photo": {
+            "fileName": "Central Park - New York City.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Central_Park_-_New_York_City.jpg",
+            "author": "Anthony Quintano",
+            "license": "CC BY 2.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by/2.0/"
+          }
+        },
+        {
+          "key": "nyc-grand-central-terminal",
+          "name": "Grand Central Terminal",
+          "category": "terminal",
+          "query": "Grand Central Terminal, 89 East 42nd Street, Manhattan, New York, NY, United States",
+          "photo": {
+            "fileName": "Grand Central Terminal, New York City, 20231002 1113 1584.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Grand_Central_Terminal,_New_York_City,_20231002_1113_1584.jpg",
+            "author": "Jakub Hałun",
+            "license": "CC BY 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
+          }
+        },
+        {
+          "key": "nyc-one-world-trade-center",
+          "name": "One World Trade Center",
+          "category": "edificio",
+          "query": "One World Trade Center, 285 Fulton Street, Manhattan, New York, NY, United States",
+          "photo": {
+            "fileName": "One world trade center - New York.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:One_world_trade_center_-_New_York.jpg",
+            "author": "Kurt Klinner",
+            "license": "CC BY-SA 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        }
+      ]
+    },
+    {
+      "city": "São Paulo",
+      "country": "Brasil",
+      "places": [
+        {
+          "key": "sp-masp",
+          "name": "Museu de Arte de São Paulo (MASP)",
+          "category": "museu",
+          "query": "Museu de Arte de São Paulo Assis Chateaubriand MASP, Avenida Paulista, São Paulo, Brasil",
+          "photo": {
+            "fileName": "MASP São Paulo.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:MASP_S%C3%A3o_Paulo.jpg",
+            "author": "Naldo Arruda",
+            "license": "CC BY 2.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by/2.0/"
+          }
+        },
+        {
+          "key": "sp-edificio-copan",
+          "name": "Edifício Copan",
+          "category": "edificio",
+          "query": "Edifício Copan, Avenida Ipiranga, São Paulo, Brasil",
+          "photo": {
+            "fileName": "COPAN 1.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:COPAN_1.jpg",
+            "author": "Kleber Narvaes",
+            "license": "CC BY-SA 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        },
+        {
+          "key": "sp-catedral-se",
+          "name": "Catedral da Sé",
+          "category": "monumento",
+          "query": "Catedral Metropolitana de São Paulo, Praça da Sé, São Paulo, Brasil",
+          "photo": {
+            "fileName": "Cathedral da Sé.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Cathedral_da_S%C3%A9.jpg",
+            "author": "LuixCelso",
+            "license": "CC BY-SA 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        },
+        {
+          "key": "sp-estacao-luz",
+          "name": "Estação da Luz",
+          "category": "estacao",
+          "query": "Estação da Luz, Praça da Luz, São Paulo, Brasil",
+          "photo": {
+            "fileName": "Estação da Luz - Museu da Língua Portuguesa 01.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Esta%C3%A7%C3%A3o_da_Luz_-_Museu_da_L%C3%ADngua_Portuguesa_01.jpg",
+            "author": "Dianarchitect",
+            "license": "CC BY-SA 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        },
+        {
+          "key": "sp-parque-ibirapuera",
+          "name": "Parque Ibirapuera",
+          "category": "parque",
+          "query": "Parque Ibirapuera, São Paulo, Brasil",
+          "photo": {
+            "fileName": "Parque do ibirapuera visto do céu.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Parque_do_ibirapuera_visto_do_c%C3%A9u.jpg",
+            "author": "Fernando Stankuns",
+            "license": "CC BY-SA 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        },
+        {
+          "key": "sp-theatro-municipal",
+          "name": "Theatro Municipal de São Paulo",
+          "category": "teatro",
+          "query": "Theatro Municipal de São Paulo, Praça Ramos de Azevedo, São Paulo, Brasil",
+          "photo": {
+            "fileName": "Theatro mvnicipal de são paulo.jpg",
+            "sourcePageUrl": "https://commons.wikimedia.org/wiki/File:Theatro_mvnicipal_de_s%C3%A3o_paulo.jpg",
+            "author": "Fernando Stankuns",
+            "license": "CC BY-SA 4.0",
+            "licenseUrl": "https://creativecommons.org/licenses/by-sa/4.0/"
+          }
+        }
+      ]
+    }
+  ]
+}
