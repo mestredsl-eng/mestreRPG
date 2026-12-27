@@ -31,6 +31,17 @@ function texto(valor: unknown): string | null {
     : null;
 }
 
+function urlHttps(valor: unknown, dominio: string): string | null {
+  const candidato = texto(valor);
+  if (!candidato) return null;
+  try {
+    const url = new URL(candidato);
+    return url.protocol === "https:" && url.hostname === dominio ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Projeta somente os campos geográficos e de atribuição necessários ao Atlas.
  * A fonte completa continua em world_places.data e não é devolvida em bloco.
@@ -49,10 +60,10 @@ export function projetarGeografiaMapa(dataBruta: unknown): GeografiaLugarMapaPro
 
   const referencia = registro(data?.imagemReferencia);
   const imagemReferencia = referencia ? {
-    sourcePageUrl: texto(referencia.sourcePageUrl),
+    sourcePageUrl: urlHttps(referencia.sourcePageUrl, "commons.wikimedia.org"),
     author: texto(referencia.author),
     license: texto(referencia.license),
-    licenseUrl: texto(referencia.licenseUrl),
+    licenseUrl: urlHttps(referencia.licenseUrl, "creativecommons.org"),
   } : null;
 
   return {
