@@ -33,16 +33,27 @@ export function escolherResultado(resultados, cidade, pais, nome) {
   const correspondenciasNominais = candidatos.filter((item) => {
     const exibido = normalizar(item?.displayName);
     return exibido.length > 0 && nomeNormalizado.length > 0
-      && (exibido.includes(nomeNormalizado) || nomeNormalizado.includes(exibido));
+      && exibido.includes(nomeNormalizado);
   });
 
   if (correspondenciasNominais.length === 1) return correspondenciasNominais[0];
-  if (candidatos.length === 1) return candidatos[0];
+  if (correspondenciasNominais.length > 1) {
+    throw new Error(
+      "Nominatim retornou múltiplas correspondências nominais para "
+      + nome + " em " + cidade + ", " + pais + ".",
+    );
+  }
+  if (candidatos.length === 0) {
+    throw new Error(
+      "Nominatim não retornou resultado na cidade/país esperados para "
+      + nome + " em " + cidade + ", " + pais + ".",
+    );
+  }
 
-  const detalhe = candidatos.length === 0
-    ? "não retornou correspondência"
-    : "retornou " + candidatos.length + " candidatos ambíguos";
-  throw new Error("Nominatim " + detalhe + " para " + nome + " em " + cidade + ", " + pais + ".");
+  throw new Error(
+    "Nominatim retornou " + candidatos.length + " resultado(s) na cidade/país, "
+    + "mas nenhum confirmou o nome de " + nome + ". Nenhuma coordenada foi aceita.",
+  );
 }
 
 

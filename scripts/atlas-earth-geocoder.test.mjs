@@ -27,7 +27,7 @@ describe("seleção de coordenadas GPS do catálogo", () => {
     );
   });
 
-  it("aceita um único resultado da cidade/país para nomes de catálogo com alias", () => {
+  it("aceita o nome oficial do ponto mesmo quando o catálogo usa abreviação", () => {
     const candidato = {
       city: "São Paulo",
       country: "Brasil",
@@ -39,6 +39,21 @@ describe("seleção de coordenadas GPS do catálogo", () => {
     assert.equal(
       escolherResultado([candidato], "São Paulo", "Brasil", "Museu de Arte de São Paulo (MASP)"),
       candidato,
+    );
+  });
+
+  it("rejeita até um único candidato quando o nome do ponto não confere", () => {
+    const candidato = {
+      city: "New York",
+      country: "United States",
+      displayName: "New York City Hall, Manhattan",
+      lat: 40.7128,
+      lon: -74.006,
+    };
+
+    assert.throws(
+      () => escolherResultado([candidato], "New York", "United States", "Empire State Building"),
+      /nenhum confirmou o nome/,
     );
   });
 
