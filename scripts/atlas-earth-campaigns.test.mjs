@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { readFile } from "node:fs/promises";
 import { localizarCampanhaAtlas } from "./atlas-earth-campaigns.mjs";
+
+const campaignFixture = JSON.parse(await readFile(new URL("../fixtures/geografia/atlas-earth-campanhas.json", import.meta.url), "utf8"));
+const locationFixture = JSON.parse(await readFile(new URL("../fixtures/geografia/atlas-earth-locais.json", import.meta.url), "utf8"));
 
 const spec = {
   key: "sao-paulo",
@@ -45,6 +49,22 @@ describe("provisionamento idempotente das campanhas GPS Earth", () => {
       () => localizarCampanhaAtlas(campaigns, spec),
       /Mais de uma campanha contém o marcador/,
     );
+  });
+
+  it("define exatamente duas campanhas independentes com marcadores únicos", () => {
+    assert.equal(campaignFixture.campaigns.length, 2);
+    assert.equal(new Set(campaignFixture.campaigns.map((item) => item.key)).size, 2);
+    assert.equal(new Set(campaignFixture.campaigns.map((item) => item.marker)).size, 2);
+    assert.equal(new Set(campaignFixture.campaigns.map((item) => item.name)).size, 2);
+  });
+
+  it("vincula seis locais do catálogo à campanha correta de cada cidade", () => {
+    for (const campaign of campaignFixture.campaigns) {
+      const city = locationFixture.cities.find((item) => item.city === campaign.catalogCity);
+      assert.ok(city, "Catálogo geográfico ausente para " + campaign.catalogCity);
+      assert.equal(city.country, campaign.country);
+      assert.equal(city.places.length, 6, "Esperados seis pontos em " + campaign.catalogCity);
+    }
   });
 
   it("rejeita marcador associado a nome divergente", () => {
