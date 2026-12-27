@@ -5,11 +5,12 @@
 // Tudo NaTx; dinheiro via pernaFolha; eventos civis sanitizados.
 import { and, eq, inArray, sql } from "drizzle-orm";
 import {
-  campaigns, characters, companies, employments, emergencyCalls,
+  campaigns, characters, companies, employments, emergencyCalls, memberships,
   equipmentEntries, financialAccounts, inventoryEntries, itemTemplates, worldPlaces,
 } from "../db/schema.js";
 import { contaCorrentePersonagemNaTx, pernaFolha, type Tx } from "./folha.js";
 import { chaveItemDe } from "./internet.js";
+import { morteVigente } from "./morte.js";
 
 export const TIPOS_EMERGENCIA = ["medica", "incendio", "seguranca", "desastre"] as const;
 export const STATUS_EMERGENCIA_ATIVOS = ["aberto", "despachado", "em_campo"] as const;
@@ -116,25 +117,39 @@ export function custoEmergenciaCentsNaTx(
   return typeof v === "number" && v > 0 ? Math.round(v) : null;
 }
 
-/** NPC de emergência disponível: employment ATIVO na operadora +
- *  is_npc + nenhuma chamada ativa despachada a ele. Determinístico:
- *  employment.createdAt, character.id (mesmo padrão do pool de
- *  corridas — sem LLM). */
+/** NPC de emergência disponível: emprego ativo na operadora, ficha
+ *  aprovada/reaberta, NPC, membership ativa, sem morte vigente e sem
+ *  outra chamada ativa. Ordenação determinística por employment.createdAt
+ *  e character.id (mesmo padrão do pool de corridas — sem LLM). */
 export function npcEmergenciaDisponivelNaTx(
   tx: Tx, campaignId: string, operadoraCompanyId: string, excetoCallId?: string,
 ): typeof characters.$inferSelect | null {
   const rows = tx.select({ character: characters, employmentId: employments.id, empCreated: employments.createdAt })
     .from(employments)
     .innerJoin(characters, eq(characters.id, employments.characterId))
+    .innerJoin(memberships, and(
+      eq(memberships.id, characters.membershipId),
+      eq(memberships.campaignId, campaignId),
+    ))
     .where(and(
       eq(employments.campaignId, campaignId),
       eq(employments.companyId, operadoraCompanyId),
       eq(employments.status, "ativo"),
       eq(characters.campaignId, campaignId),
+      inArray(characters.status, ["aprovada", "reaberta"]),
       eq(characters.isNpc, true),
+      eq(memberships.status, "ativo"),
     )).all()
     .sort((x, y) => (x.empCreated?.getTime() ?? 0) - (y.empCreated?.getTime() ?? 0) || x.character.id.localeCompare(y.character.id));
   for (const r of rows) {
+    // Um vínculo de emprego ativo não basta: mortes e fichas não jogáveis
+    // são estados canônicos da personagem e não podem receber um novo chamado.
+    const dadosPersonagem = r.character.data;
+    const dadosSeguros: Record<string, unknown> =
+      dadosPersonagem && typeof dadosPersonagem === "object" && !Array.isArray(dadosPersonagem)
+        ? dadosPersonagem as Record<string, unknown>
+        : {};
+    if (morteVigente(dadosSeguros)) continue;
     const ocupado = tx.select({ id: emergencyCalls.id }).from(emergencyCalls)
       .where(and(
         eq(emergencyCalls.campaignId, campaignId),

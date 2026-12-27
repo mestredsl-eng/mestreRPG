@@ -14,9 +14,10 @@ import {
   experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
   payrollObligations, payrollSettlements,
-  sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   combatEncounters, combatEncounterResolutions, combatEncounterActions, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
+  combatEncounters, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
+  factionDossiers, factionDossierEvents,
 } from "../db/schema.js";
 
 export interface EstadoCampanha {
@@ -57,10 +58,10 @@ export interface EstadoCampanha {
   folders: (typeof folders.$inferSelect)[];
   noteAttachments: (typeof noteAttachments.$inferSelect)[];
   // Combate C1: opcional como deathOccurrences — pacotes antigos não
-  // carregam o campo; restore trata ausência como lista vazia.
-  combatEncounters?: (typeof combatEncounters.$inferSelect)[];
   combatEncounterResolutions?: (typeof combatEncounterResolutions.$inferSelect)[];
   combatEncounterActions?: (typeof combatEncounterActions.$inferSelect)[];
+  // carregam o campo; restore trata ausência como lista vazia.
+  combatEncounters?: (typeof combatEncounters.$inferSelect)[];
   // SOC-1: facções ocultas — preservadas na exportação/restauração com
   // ACL e escopo de campanha; replay não duplica estado.
   factions: (typeof factions.$inferSelect)[];
@@ -68,6 +69,10 @@ export interface EstadoCampanha {
   factionKnowledge: (typeof factionKnowledge.$inferSelect)[];
   factionAccessGrants: (typeof factionAccessGrants.$inferSelect)[];
   factionEvidence: (typeof factionEvidence.$inferSelect)[];
+  // EXP-2: opcionais para pacotes anteriores a 0110; novos backups preservam
+  // o dossiê e sua trilha de eventos junto às evidências.
+  factionDossiers?: (typeof factionDossiers.$inferSelect)[];
+  factionDossierEvents?: (typeof factionDossierEvents.$inferSelect)[];
   properties?: (typeof properties.$inferSelect)[];
   experimentalInstallations?: (typeof experimentalInstallations.$inferSelect)[];
   experimentalInstallationStaff?: (typeof experimentalInstallationStaff.$inferSelect)[];
@@ -96,8 +101,6 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
   const charIds = (await db.select({ id: characters.id }).from(characters).where(eq(characters.campaignId, campaignId))).map((r) => r.id);
   const sessIds = (await db.select({ id: sessions.id }).from(sessions).where(eq(sessions.campaignId, campaignId))).map((r) => r.id);
   const ruleSetIds = (await db.select({ id: ruleSets.id }).from(ruleSets).where(eq(ruleSets.campaignId, campaignId))).map((r) => r.id);
-  const noteIds = (await db.select({ id: notes.id }).from(notes).where(eq(notes.campaignId, campaignId))).map((r) => r.id);
-  const fileIds = (await db.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId))).map((r) => r.id);
   const encontrosCombate = await db.select().from(combatEncounters)
     .where(eq(combatEncounters.campaignId, campaignId));
   const idsEncontrosCombate = encontrosCombate.map((encontro) => encontro.id);
@@ -121,6 +124,8 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
   acoesCombateExportadas.sort((a, b) =>
     a.encounterId.localeCompare(b.encounterId) || a.sequence - b.sequence,
   );
+  const noteIds = (await db.select({ id: notes.id }).from(notes).where(eq(notes.campaignId, campaignId))).map((r) => r.id);
+  const fileIds = (await db.select({ id: files.id }).from(files).where(eq(files.campaignId, campaignId))).map((r) => r.id);
 
   const { id: _id, createdAt: _c, updatedAt: _u, ownerId: _o, ...restoCampanha } = campanha ?? {};
 
@@ -180,11 +185,11 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     files: await db.select().from(files).where(eq(files.campaignId, campaignId)),
     folders: await db.select().from(folders).where(eq(folders.campaignId, campaignId)),
     noteAttachments: noteIds.length && fileIds.length
-      ? await db.select().from(noteAttachments).where(inArray(noteAttachments.noteId, noteIds))
-      : [],
     combatEncounters: encontrosCombate,
     combatEncounterResolutions: resolucoesCombateExportadas,
     combatEncounterActions: acoesCombateExportadas,
+      : [],
+    combatEncounters: await db.select().from(combatEncounters).where(eq(combatEncounters.campaignId, campaignId)),
     // Contadores de mortes (v1.1.4): ledger de ocorrências viaja com o
     // pacote — restore/snapshot preservam contadores e atribuições.
     deathOccurrences: await db.select().from(deathOccurrences).where(eq(deathOccurrences.campaignId, campaignId)),
@@ -198,6 +203,8 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     factionKnowledge: await db.select().from(factionKnowledge).where(eq(factionKnowledge.campaignId, campaignId)),
     factionAccessGrants: await db.select().from(factionAccessGrants).where(eq(factionAccessGrants.campaignId, campaignId)),
     factionEvidence: await db.select().from(factionEvidence).where(eq(factionEvidence.campaignId, campaignId)),
+    factionDossiers: await db.select().from(factionDossiers).where(eq(factionDossiers.campaignId, campaignId)),
+    factionDossierEvents: await db.select().from(factionDossierEvents).where(eq(factionDossierEvents.campaignId, campaignId)),
   };
 }
 
