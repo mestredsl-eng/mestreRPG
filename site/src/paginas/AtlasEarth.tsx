@@ -103,13 +103,14 @@ export default function AtlasEarth({ campaignId }: Props) {
 
   useEffect(() => {
     let ativo = true;
+    geracao.current += 1;
     setCidade(null);
     setLugares([]);
     setSelecionadoId("");
     setCarregando(true);
     void api.obterCampanha(campaignId).then(({ campanha }) => {
       if (!ativo) return;
-      const identificacao = (campanha.name + "\\n" + (campanha.description ?? "")).toLocaleLowerCase("pt-BR");
+      const identificacao = (campanha.name + " " + (campanha.description ?? "")).toLocaleLowerCase("pt-BR");
       const cidadeInicial: CidadeAtlas = identificacao.includes("city=sao-paulo")
         || identificacao.includes("atlas earth — são paulo")
         ? "São Paulo"
@@ -122,7 +123,6 @@ export default function AtlasEarth({ campaignId }: Props) {
       setCidade("New York");
       setCentro(CIDADES["New York"].centro);
       setZoom(12);
-      setErro("Não foi possível identificar a cidade desta campanha; Nova York foi selecionada como padrão.");
     });
     return () => { ativo = false; };
   }, [campaignId]);
