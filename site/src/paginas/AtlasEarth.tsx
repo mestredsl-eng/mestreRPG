@@ -111,8 +111,12 @@ export default function AtlasEarth({ campaignId }: Props) {
     void api.obterCampanha(campaignId).then(({ campanha }) => {
       if (!ativo) return;
       const identificacao = (campanha.name + " " + (campanha.description ?? "")).toLocaleLowerCase("pt-BR");
+      const nomeCampanha = campanha.name.normalize("NFD")
+        .replace(/[\\u0300-\\u036f]/g, "")
+        .trim()
+        .toLocaleLowerCase("en-US");
       const cidadeInicial: CidadeAtlas = identificacao.includes("city=sao-paulo")
-        || identificacao.includes("atlas earth — são paulo")
+        || nomeCampanha === "sao paulo"
         ? "São Paulo"
         : "New York";
       setCidade(cidadeInicial);
