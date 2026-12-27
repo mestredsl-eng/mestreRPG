@@ -1122,6 +1122,37 @@ test("contexto público recusa mensagem privada, mensagem do Mestre e sessão de
 });
 
 
+test("contexto autônomo falha de forma segura com geografia municipal inválida", async () => {
+  const { montarContextoPublicoTurnoMestreIA, ErroContextoPublicoMestreIA } =
+    await import("../src/ia-mestra/contexto-publico.js");
+  const { eq } = await import("drizzle-orm");
+  const [campanhaAntes] = await db.select({ settings: schema.campaigns.settings })
+    .from(schema.campaigns).where(eq(schema.campaigns.id, CAMPAIGN)).limit(1);
+  assert.ok(campanhaAntes);
+
+  db.update(schema.campaigns).set({
+    settings: { geografia: {
+      cidade: "São Paulo", estado: "São Paulo", pais: "Brasil",
+      centro: { lat: -23.5505, lon: 240 },
+      precisao: "centro_municipal_aproximado", fonte: "referencia_manual",
+    } },
+  }).where(eq(schema.campaigns.id, CAMPAIGN)).run();
+
+  try {
+    await assert.rejects(
+      () => montarContextoPublicoTurnoMestreIA(
+        CAMPAIGN, SESSION, "msg-ia-action",
+        { universo: "vampire_the_masquerade", edicao: "V20" },
+      ),
+      (error: unknown) => error instanceof ErroContextoPublicoMestreIA
+        && error.status === 409 && error.codigo === "geografia_campanha_invalida",
+    );
+  } finally {
+    db.update(schema.campaigns).set({ settings: campanhaAntes.settings })
+      .where(eq(schema.campaigns.id, CAMPAIGN)).run();
+  }
+});
+
 test("consumidor real executa geração, persiste a decisão e publica somente a projeção pública", async () => {
   const { iniciarConsumidorTurnosMestreIA } = await import("../src/ia-mestra/consumidor-turnos.js");
   const { eq } = await import("drizzle-orm");
