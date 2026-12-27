@@ -44,10 +44,11 @@ async function esperar(ms) { await new Promise((resolve) => setTimeout(resolve, 
 
 function escolherResultado(resultados, cidade, pais, nome) {
   const paisNormalizado = normalizar(pais);
+  const aliasesPais = paisNormalizado === "brasil" ? ["brasil", "brazil"] : [paisNormalizado];
   const cidadeNormalizada = normalizar(cidade);
   const candidatos = resultados.filter((item) => {
-    const paisOk = normalizar(item.country).includes(paisNormalizado)
-      || normalizar(item.displayName).includes(paisNormalizado);
+    const paisResultado = normalizar(item.country) || normalizar(item.displayName);
+    const paisOk = aliasesPais.some((alias) => paisResultado.includes(alias));
     const cidadeOk = normalizar(item.city).includes(cidadeNormalizada)
       || normalizar(item.displayName).includes(cidadeNormalizada);
     return paisOk && cidadeOk;
@@ -130,6 +131,12 @@ for (const cidade of catalogo.cities.filter((item) => cidadeFiltro === "all" || 
         throw new Error("Nominatim retornou coordenadas inválidas.");
       }
 
+      if (dryRun) {
+        console.log(`DRY ${existente ? "UPDATE" : "CREATE"} ${item.name} @ ${geocodificado.lat}, ${geocodificado.lon}`);
+        estatisticas.ignorados += 1;
+        continue;
+      }
+
       const atualImageId = existente?.data?.imagemCenaFileId;
       let imageFileId = typeof atualImageId === "string" ? atualImageId : null;
       if (!imageFileId) {
@@ -174,11 +181,6 @@ for (const cidade of catalogo.cities.filter((item) => cidadeFiltro === "all" || 
         },
       };
 
-      if (dryRun) {
-        console.log(`DRY ${existente ? "UPDATE" : "CREATE"} ${item.name} @ ${geocodificado.lat}, ${geocodificado.lon}`);
-        estatisticas.ignorados += 1;
-        continue;
-      }
       if (existente) {
         await requisicao(`/campaigns/${campanhaId}/lugares/${encodeURIComponent(existente.id)}`, {
           method: "PATCH", body: payload,
