@@ -203,6 +203,27 @@ describe("combate — várias fichas de uma membership", () => {
     assert.ok(!rodadaSeguinte.encontro.data.__xpRodadas[1].completa,
       "a captura identifica a ausência do template de ficha no fixture, sem fingir snapshot completo");
 
+    // Re-rolar a ordem no meio do encontro não pode rebobinar a rodada,
+    // pois os eventos e snapshots anteriores continuam vinculados à
+    // numeração histórica original.
+    const rerolagem = await requisicao(
+      "POST", base + "/" + encontro.id + "/iniciativa",
+      { requestId: "combate-re-rolagem-round-2-0001" },
+    );
+    assert.equal(rerolagem.status, 200, await rerolagem.clone().text());
+    const corpoRerolagem = await rerolagem.json() as {
+      encontro: {
+        rodada: number;
+        atual: number | null;
+        data: { __xpRodadas: { rodada: number }[] };
+      };
+    };
+    assert.equal(corpoRerolagem.encontro.rodada, 2,
+      "re-rolagem não pode resetar o contador histórico de rodadas");
+    assert.equal(corpoRerolagem.encontro.atual, 0,
+      "re-rolagem continua reiniciando o cursor de iniciativa");
+    assert.deepEqual(corpoRerolagem.encontro.data.__xpRodadas.map((snapshot) => snapshot.rodada), [1, 2]);
+
     const leituraJogador = await requisicao("GET", base + "/" + encontro.id, undefined, TOKEN_JOGADOR);
     assert.equal(leituraJogador.status, 200, await leituraJogador.clone().text());
     const encontroPublico = (await leituraJogador.json() as {
