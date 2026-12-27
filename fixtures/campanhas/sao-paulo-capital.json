@@ -1,0 +1,49 @@
+{
+  "formato": "mestre-rpg-campanha-template-v1",
+  "nome": "São Paulo Capital",
+  "system": "Vampiro: A Máscara",
+  "description": "Crônica urbana original ambientada na cidade de São Paulo, Brasil. A referência geográfica da campanha é o centro municipal aproximado de São Paulo; ela serve apenas para situar a cidade e não representa a localização de personagens, residências ou edifícios específicos. A crônica pode percorrer diferentes regiões da capital, mas cada local visitável, posição de mapa e conexão de deslocamento precisa ser cadastrado e validado no mapa/NAV da própria campanha. Não deduza rotas, distâncias ou posições a partir do centro municipal.",
+  "summary": "Campanha urbana aberta para São Paulo Capital. Edição de Vampiro: A Máscara a selecionar pelo Mestre na configuração da IA (por exemplo, V20 ou V5).",
+  "settings": {
+    "geografia": {
+      "cidade": "São Paulo",
+      "estado": "São Paulo",
+      "pais": "Brasil",
+      "centro": {
+        "lat": -23.5505,
+        "lon": -46.6333
+      },
+      "precisao": "centro_municipal_aproximado",
+      "fonte": "referencia_manual"
+    }
+  },
+  "configuracaoMestreIA": {
+    "universo": "vampire_the_masquerade",
+    "edicao": "selecionar_na_ativacao",
+    "modoOperacional": "mestre_ia",
+    "nota": "A ativação exige consentimento explícito para envio externo. Contexto reservado é opcional e exige consentimento separado."
+  },
+  "lugaresSugeridos": [
+    "Centro / Sé",
+    "República",
+    "Liberdade",
+    "Bela Vista",
+    "Consolação",
+    "Pinheiros",
+    "Vila Mariana",
+    "Mooca",
+    "Santana",
+    "Lapa"
+  ],
+  "cenaInicial": {
+    "titulo": "O último trem da Sé",
+    "ganchoPublico": "Pouco depois da meia-noite, uma composição chega à estação com os vagões vazios e as portas abertas. Em uma das plataformas, uma testemunha procura alguém que possa explicar por que todos os relógios pararam no mesmo minuto.",
+    "perguntaAosJogadores": "O que seus personagens estavam fazendo naquela noite e por que decidiram investigar a ocorrência?"
+  },
+  "avisosDeIntegracao": [
+    "Este arquivo é um modelo de campanha, não uma campanha já gravada no banco de dados de uma instalação.",
+    "Os bairros listados são sugestões narrativas; não são world_places nem pontos GPS persistidos.",
+    "A coordenada representa apenas o centro municipal aproximado. Não substitui a geocodificação OSM de locais específicos.",
+    "A navegação real depende de world_places e world_routes registrados na campanha; o centro municipal não cria rotas."
+  ]
+}
