@@ -17,6 +17,7 @@ import {
   sessions, turns, chatMessages, rolls, tests, notes, files, folders, noteAttachments,
   combatEncounters, deathOccurrences, worldPlaces, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
+  factionDossiers, factionDossierEvents,
 } from "../db/schema.js";
 
 export interface EstadoCampanha {
@@ -66,6 +67,10 @@ export interface EstadoCampanha {
   factionKnowledge: (typeof factionKnowledge.$inferSelect)[];
   factionAccessGrants: (typeof factionAccessGrants.$inferSelect)[];
   factionEvidence: (typeof factionEvidence.$inferSelect)[];
+  // EXP-2: opcionais para pacotes anteriores a 0110; novos backups preservam
+  // o dossiê e sua trilha de eventos junto às evidências.
+  factionDossiers?: (typeof factionDossiers.$inferSelect)[];
+  factionDossierEvents?: (typeof factionDossierEvents.$inferSelect)[];
   properties?: (typeof properties.$inferSelect)[];
   experimentalInstallations?: (typeof experimentalInstallations.$inferSelect)[];
   experimentalInstallationStaff?: (typeof experimentalInstallationStaff.$inferSelect)[];
@@ -171,6 +176,8 @@ export async function exportarCampanha(campaignId: string): Promise<EstadoCampan
     factionKnowledge: await db.select().from(factionKnowledge).where(eq(factionKnowledge.campaignId, campaignId)),
     factionAccessGrants: await db.select().from(factionAccessGrants).where(eq(factionAccessGrants.campaignId, campaignId)),
     factionEvidence: await db.select().from(factionEvidence).where(eq(factionEvidence.campaignId, campaignId)),
+    factionDossiers: await db.select().from(factionDossiers).where(eq(factionDossiers.campaignId, campaignId)),
+    factionDossierEvents: await db.select().from(factionDossierEvents).where(eq(factionDossierEvents.campaignId, campaignId)),
   };
 }
 

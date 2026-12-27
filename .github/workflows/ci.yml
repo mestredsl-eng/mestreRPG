@@ -289,6 +289,8 @@ jobs:
         run: npx tsx --test servidor/testes/npc-internet.test.ts
       - name: Testes de ACL transacional das facções (SOC-1)
         run: npx tsx --test servidor/testes/faccoes.test.ts
+      - name: Testes da regra de evidências independentes (EXP-2)
+        run: npx tsx --test servidor/testes/exp2-evidencias.test.ts
       - name: Testes de ACL transacional das instalações compartimentadas (EXP-1)
         run: |
           if [ -f servidor/testes/instalacoes-experimentais.test.ts ]; then
