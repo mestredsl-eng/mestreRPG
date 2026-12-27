@@ -155,11 +155,11 @@ jobs:
       - name: Testes unitários do geocodificador OpenStreetMap da residência (#600)
         run: npx tsx --test servidor/testes/geocodificacao.test.ts
       - name: Homologação HTTP/SQLite da residência e retorno NAV (#600)
+        run: node teste-522-mapa-residencia.mjs
       - name: Homologação HTTP/SQLite do despacho de emergência e elegibilidade C-V2 (#612)
         run: node teste-411-cv2-emergencia.mjs
       - name: Regressão C-V2 — morte revertida, estados de ficha e ordem determinística (#612)
         run: node teste-411-emergencia-filtros-filho.mjs
-        run: node teste-522-mapa-residencia.mjs
       - name: Testes da configuração inicial da população NPC N2a (#522)
         run: npx tsx --test servidor/testes/npc-populacao-inicial.test.ts
       - name: Testes da validação de Poder por natureza na ficha (#522)
@@ -259,9 +259,9 @@ jobs:
           npm run test:editor-cartografico --workspace servidor
           npm run test:editor-cartografico-http --workspace servidor
       - name: Testes de integridade do pacote de marcadores e ocorrências de morte
+        run: npx tsx --test servidor/testes/map-markers.test.ts
       - name: Testes da projeção administrativa segura da população NPC
         run: npx tsx --test servidor/testes/mapa-populacao-mestre.test.ts
-        run: npx tsx --test servidor/testes/map-markers.test.ts
       - name: Testes unitários dos snapshots factuais XP por rodada (N-XP-1)
         run: npx tsx --test servidor/testes/xp-avaliacao-rodada.test.ts
       - name: Testes unitários de evidência de contribuição XP por combate (N-XP-1)
@@ -305,9 +305,9 @@ jobs:
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
       - name: Testes de ACL transacional das facções (SOC-1)
+        run: npx tsx --test servidor/testes/faccoes.test.ts
       - name: Testes da regra de evidências independentes (EXP-2)
         run: npx tsx --test servidor/testes/exp2-evidencias.test.ts
-        run: npx tsx --test servidor/testes/faccoes.test.ts
       - name: Testes de ACL transacional das instalações compartimentadas (EXP-1)
         run: |
           if [ -f servidor/testes/instalacoes-experimentais.test.ts ]; then
@@ -438,9 +438,9 @@ jobs:
       - name: F6c — API de vagas e candidaturas (#411)
         run: node teste-411-f6c-vagas.mjs
       - name: F9g — API de corridas, visibilidade e paginação (#411)
+        run: node teste-411-f9g-corridas.mjs
       - name: Homologação HTTP/SQLite da transição de reserva SAUDE-1 (#619)
         run: node teste-411-cv1-saude.mjs
-        run: node teste-411-f9g-corridas.mjs
       - name: Round-trip e anti-injeção da ficha (Issue #292)
         if: github.event_name != 'workflow_dispatch' || hashFiles('teste-ficha-roundtrip-292.mjs') != ''
         shell: bash
