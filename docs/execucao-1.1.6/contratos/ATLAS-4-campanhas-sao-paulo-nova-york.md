@@ -1,59 +1,40 @@
-# Duas campanhas Atlas Earth — São Paulo e Nova York
+# Campanhas Atlas Earth — São Paulo e Nova York
 
-Este procedimento provisiona duas campanhas independentes, usando a sessão do Mestre autenticada no servidor local. Cada campanha recebe somente os seis pontos da própria cidade.
+Este diretório versiona no GitHub os perfis de duas campanhas independentes. O nome de cada campanha é o nome da cidade, sem o prefixo “Atlas Earth”:
 
-## Campanhas preparadas
+| Campanha | País | Pontos no catálogo |
+|---|---|---:|
+| São Paulo | Brasil | 6 |
+| Nova York | Estados Unidos | 6 |
 
-| Campanha | Cidade de geocodificação | Conteúdo |
-|---|---|---|
-| Atlas Earth — São Paulo | São Paulo, Brasil | MASP, Edifício Copan, Catedral da Sé, Estação da Luz, Parque Ibirapuera e Theatro Municipal |
-| Atlas Earth — Nova York | New York, United States | Statue of Liberty, Empire State Building, Brooklyn Bridge, Central Park, Grand Central Terminal e One World Trade Center |
+O Atlas Earth é uma aba/função da campanha, não parte do nome da campanha. O marcador técnico permanece na descrição para identificar a cidade e selecionar o centro inicial do mapa.
 
-A criação é idempotente por marcador estável na descrição. Uma campanha preexistente com o mesmo nome, mas sem o marcador, gera colisão explícita; o script não a reutiliza nem altera.
+## Conteúdo vinculado
 
-## Requisitos
+**São Paulo:** MASP, Edifício Copan, Catedral da Sé, Estação da Luz, Parque Ibirapuera e Theatro Municipal.
 
-- Servidor MestreRPG ativo e acessível em `http://localhost:3001/api` (ou defina `MESTRE_API_BASE_URL`).
-- Sessão autenticada de um Mestre em `MESTRE_SESSION_TOKEN`.
-- Node.js com suporte a `fetch` (Node 22 ou superior recomendado).
-- Executar a partir da raiz do repositório.
+**Nova York:** Statue of Liberty, Empire State Building, Brooklyn Bridge, Central Park, Grand Central Terminal e One World Trade Center.
 
-## PowerShell — Windows
+Os dados detalhados, consultas geográficas, referências Wikimedia Commons, autores e licenças ficam em `fixtures/geografia/atlas-earth-locais.json`. Os perfis de campanha ficam em `fixtures/geografia/atlas-earth-campanhas.json`.
 
-```powershell
-Set-Location "$HOME\Projects\mestreRPG"
+## O que está pronto no GitHub
 
-git fetch origin
-git switch feat/atlas-earth-georef-nyc-sao-paulo
-git pull --ff-only origin feat/atlas-earth-georef-nyc-sao-paulo
+- Os dois perfis com os nomes finais corretos.
+- Os doze pontos geográficos separados por cidade.
+- Catálogo de imagens com autoria, fonte e licença.
+- Importador idempotente por `catalogKey`, com proteção contra coordenadas ambíguas e contra sobrescrita de lugares manuais.
+- GPS Earth que identifica o marcador da campanha e abre inicialmente na cidade correspondente.
+- Testes automatizados que garantem os nomes, a separação das cidades, seis pontos por campanha e doze chaves únicas.
 
-$env:MESTRE_API_BASE_URL = "http://localhost:3001/api"
-$env:MESTRE_SESSION_TOKEN = "SUA_SESSAO_REAL"
+## Limite entre GitHub e campanhas em execução
 
-# Primeiro, validar as campanhas existentes e a geocodificação sem gravar nada.
-node .\scripts\preparar-campanhas-atlas-earth.mjs --dry
+O GitHub armazena código, perfis, catálogos e testes. Ele não possui, por si só, o banco de dados de campanhas do MestreRPG. Portanto, esta PR prepara as duas campanhas no código, mas não cria registros de campanha nem grava os doze lugares em um banco inexistente/inacessível.
 
-# Criar/reutilizar as duas campanhas e importar os seis pontos de cada cidade.
-node .\scripts\preparar-campanhas-atlas-earth.mjs
+A criação de registros reais e a carga dos pontos acontecerão quando a aplicação MestreRPG estiver implantada e conectada ao seu banco. Nenhum ID, proprietário ou registro foi inventado nesta alteração.
 
-# Alternativa: criar/reutilizar apenas as campanhas, sem importar os pontos.
-# node .\scripts\preparar-campanhas-atlas-earth.mjs --create-only
+## Cartografia e navegação
 
-Remove-Item Env:MESTRE_SESSION_TOKEN
-```
-
-Use o token real somente no terminal local. Não o envie no chat, em issues ou em commits. Se o clone estiver em outro diretório, ajuste o primeiro `Set-Location`.
-
-## Segurança e retomada
-
-- `--dry` não cria campanhas nem grava POIs. Para uma campanha que já exista, executa o importador em modo dry-run e exibe os pontos elegíveis.
-- Sem `--dry`, o script cria somente campanhas sem marcador correspondente e inicia a importação de cada cidade.
-- Se houver uma falha parcial, execute novamente: a campanha é reconhecida pelo marcador, POIs gerenciados pela `catalogKey` são atualizados idempotentemente e cadastros manuais com nomes coincidentes são preservados.
-- O script tenta as duas campanhas mesmo quando uma delas falha e retorna código de saída diferente de zero se houver falhas.
-- Nenhum ID de campanha é presumido. Os IDs reais são exibidos após a criação.
-- O importador consulta Nominatim e só aceita um resultado nominal confirmado na cidade/país esperados. Pontos sem correspondência exata ou alias oficial são recusados, nunca recebem coordenadas aproximadas.
-- As imagens são importadas para a biblioteca de cada campanha com autor, fonte e licença. As rotas continuam sob autoridade NAV; GPS não inventa rotas.
-
-## Natureza da base cartográfica
-
-O mapa é baseado em tiles do OpenStreetMap, não em imagens de satélite do Google Earth. A atribuição OSM/ODbL permanece visível no Atlas.
+- O mapa visual usa tiles OpenStreetMap com atribuição ODbL visível; não é imagem de satélite do Google Earth.
+- Nominatim fornece geocodificação; não calcula rotas.
+- NAV/`world_routes` permanece como autoridade única para deslocamentos e distâncias dentro do RPG.
+- `posX/posY` continuam pertencendo ao Editor Cartográfico, separados de latitude/longitude GPS.

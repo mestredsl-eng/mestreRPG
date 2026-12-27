@@ -1,81 +1,55 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
 import { readFile } from "node:fs/promises";
-import { localizarCampanhaAtlas } from "./atlas-earth-campaigns.mjs";
+import { describe, it } from "node:test";
 
-const campaignFixture = JSON.parse(await readFile(new URL("../fixtures/geografia/atlas-earth-campanhas.json", import.meta.url), "utf8"));
-const locationFixture = JSON.parse(await readFile(new URL("../fixtures/geografia/atlas-earth-locais.json", import.meta.url), "utf8"));
+const campanhas = JSON.parse(await readFile(
+  new URL("../fixtures/geografia/atlas-earth-campanhas.json", import.meta.url),
+  "utf8",
+));
+const catalogo = JSON.parse(await readFile(
+  new URL("../fixtures/geografia/atlas-earth-locais.json", import.meta.url),
+  "utf8",
+));
 
-const spec = {
-  key: "sao-paulo",
-  name: "Atlas Earth — São Paulo",
-  marker: "[[MESTRERPG_ATLAS_EARTH_V1:city=sao-paulo]]",
-};
-
-describe("provisionamento idempotente das campanhas GPS Earth", () => {
-  it("reutiliza a campanha Atlas correta pelo marcador e ID estável", () => {
-    const campanha = {
-      id: "campaign-sp-1",
-      name: spec.name,
-      description: "Campanha de mapa. " + spec.marker,
-    };
-    assert.equal(localizarCampanhaAtlas([campanha], spec), campanha);
-  });
-
-  it("retorna null quando a campanha ainda precisa ser criada", () => {
-    assert.equal(localizarCampanhaAtlas([], spec), null);
-  });
-
-  it("não adota campanha manual apenas por ter o mesmo nome", () => {
-    const manual = {
-      id: "campaign-manual",
-      name: spec.name,
-      description: "Campanha criada manualmente pelo Mestre.",
-    };
-    assert.throws(
-      () => localizarCampanhaAtlas([manual], spec),
-      /sem o marcador Atlas esperado/,
-    );
-    assert.equal(manual.description, "Campanha criada manualmente pelo Mestre.");
-  });
-
-  it("rejeita marcadores duplicados para evitar campanhas Atlas ambíguas", () => {
-    const campaigns = [1, 2].map((n) => ({
-      id: "campaign-" + n,
-      name: spec.name,
-      description: spec.marker,
-    }));
-    assert.throws(
-      () => localizarCampanhaAtlas(campaigns, spec),
-      /Mais de uma campanha contém o marcador/,
+describe("perfis das campanhas Atlas Earth", () => {
+  it("define exatamente as campanhas São Paulo e Nova York", () => {
+    assert.deepEqual(
+      campanhas.campaigns.map((campanha) => campanha.name),
+      ["São Paulo", "Nova York"],
     );
   });
 
-  it("define exatamente duas campanhas independentes com marcadores únicos", () => {
-    assert.equal(campaignFixture.campaigns.length, 2);
-    assert.equal(new Set(campaignFixture.campaigns.map((item) => item.key)).size, 2);
-    assert.equal(new Set(campaignFixture.campaigns.map((item) => item.marker)).size, 2);
-    assert.equal(new Set(campaignFixture.campaigns.map((item) => item.name)).size, 2);
+  it("mantém chaves e marcadores de campanha únicos", () => {
+    assert.equal(new Set(campanhas.campaigns.map((item) => item.key)).size, 2);
+    assert.equal(new Set(campanhas.campaigns.map((item) => item.marker)).size, 2);
+    assert.ok(campanhas.campaigns.every((item) => item.marker.startsWith("[[MESTRERPG_ATLAS_EARTH_V1:")));
   });
 
-  it("vincula seis locais do catálogo à campanha correta de cada cidade", () => {
-    for (const campaign of campaignFixture.campaigns) {
-      const city = locationFixture.cities.find((item) => item.city === campaign.catalogCity);
-      assert.ok(city, "Catálogo geográfico ausente para " + campaign.catalogCity);
-      assert.equal(city.country, campaign.country);
-      assert.equal(city.places.length, 6, "Esperados seis pontos em " + campaign.catalogCity);
-    }
+  it("associa São Paulo aos seis pontos brasileiros", () => {
+    const campanha = campanhas.campaigns.find((item) => item.name === "São Paulo");
+    const cidade = catalogo.cities.find((item) => item.city === "São Paulo");
+    assert.ok(campanha);
+    assert.ok(cidade);
+    assert.equal(cidade.country, "Brasil");
+    assert.equal(cidade.places.length, 6);
+    assert.equal(campanha.catalogCity, cidade.city);
+    assert.equal(campanha.country, cidade.country);
   });
 
-  it("rejeita marcador associado a nome divergente", () => {
-    const campanha = {
-      id: "campaign-sp-1",
-      name: "Nome alterado",
-      description: spec.marker,
-    };
-    assert.throws(
-      () => localizarCampanhaAtlas([campanha], spec),
-      /nome ou ID inconsistente/,
-    );
+  it("associa Nova York aos seis pontos dos Estados Unidos", () => {
+    const campanha = campanhas.campaigns.find((item) => item.name === "Nova York");
+    const cidade = catalogo.cities.find((item) => item.city === "New York");
+    assert.ok(campanha);
+    assert.ok(cidade);
+    assert.equal(cidade.country, "United States");
+    assert.equal(cidade.places.length, 6);
+    assert.equal(campanha.catalogCity, cidade.city);
+    assert.equal(campanha.country, cidade.country);
+  });
+
+  it("não repete a chave de nenhum ponto do catálogo", () => {
+    const chaves = catalogo.cities.flatMap((cidade) => cidade.places.map((ponto) => ponto.key));
+    assert.equal(chaves.length, 12);
+    assert.equal(new Set(chaves).size, 12);
   });
 });
