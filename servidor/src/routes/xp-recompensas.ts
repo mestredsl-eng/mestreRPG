@@ -321,6 +321,22 @@ function propostaDoEncontro(data: unknown): PropostaXpPersistida | null {
   return proposta as unknown as PropostaXpPersistida;
 }
 
+/**
+ * Usa nas leituras o mesmo fim congelado da proposta. Se a janela foi
+ * removida/adulterada, uma data inválida faz a validação falhar fechada.
+ */
+function fimCongeladoDaProposta(dataValue: unknown): Date | undefined {
+  const proposta = propostaDoEncontro(dataValue);
+  if (!proposta) return undefined;
+  const avaliacao = objeto(proposta.avaliacao);
+  const janela = objeto(avaliacao?.janelaEvidencia);
+  if (typeof janela?.fim !== "string") return new Date(Number.NaN);
+  const fim = new Date(janela.fim);
+  return Number.isFinite(fim.getTime()) && fim.toISOString() === janela.fim
+    ? fim
+    : new Date(Number.NaN);
+}
+
 function identidadesCongeladasDoEncontro(dataValue: unknown): Record<string, string> {
   const identidades = objeto(objeto(dataValue)?.__xpPersonagens) ?? {};
   const resultado: Record<string, string> = {};
@@ -714,7 +730,8 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
   const itens = encontros.map((encontro) => {
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const resolucoes = resolucoesPorEncontro.get(encontro.id);
-  const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
+    const fimCongelado = fimCongeladoDaProposta(encontro.data);
+    const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
       const npc = npcPorId.get(p.refId);
       if (!npc) return [];
       const tier = tierNpc(npc.data);
@@ -723,7 +740,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
         nome: npc.name,
         tier,
         derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(
-          npc.data, npc.id, encontro, resolucoes,
+          npc.data, npc.id, encontro, resolucoes, fimCongelado,
         ),
       }] : [];
     });
@@ -756,6 +773,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   )).limit(1).get();
   if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
   const data = objeto(encontro.data) ?? {};
+  const fimCongelado = fimCongeladoDaProposta(data);
   if (evidenciaXpImportadaNaoVerificada(data)) {
     return erro(
       res,
@@ -859,7 +877,9 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       characterId: npc.id,
       nome: npc.name,
       tier,
-      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro, resolucoes),
+      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(
+        npc.data, npc.id, encontro, resolucoes, fimCongelado,
+      ),
     }] : [];
   });
   return res.json({
