@@ -114,15 +114,17 @@ export async function montarContextoPublicoTurnoMestreIA(
     && typeof campanha.settings === "object" && !Array.isArray(campanha.settings)
     ? campanha.settings as Record<string, unknown> : {};
   const geografiaRaw = settingsCampanha.geografia;
-  const geografiaParseada = geografiaRaw === undefined || geografiaRaw === null
-    ? null : geografiaCampanhaSchema.safeParse(geografiaRaw);
-  if (geografiaParseada !== null && !geografiaParseada.success) {
-    throw new ErroContextoPublicoMestreIA(
-      409, "geografia_campanha_invalida",
-      "A georreferência pública da campanha está inválida; corrija-a antes de ativar o Mestre IA.",
-    );
+  let geografia: ReturnType<typeof geografiaCampanhaSchema.parse> | null = null;
+  if (geografiaRaw !== undefined && geografiaRaw !== null) {
+    const geografiaParseada = geografiaCampanhaSchema.safeParse(geografiaRaw);
+    if (!geografiaParseada.success) {
+      throw new ErroContextoPublicoMestreIA(
+        409, "geografia_campanha_invalida",
+        "A georreferência pública da campanha está inválida; corrija-a antes de ativar o Mestre IA.",
+      );
+    }
+    geografia = geografiaParseada.data;
   }
-  const geografia = geografiaParseada?.data ?? null;
 
   const [sessao] = await db.select({
     id: sessions.id,
