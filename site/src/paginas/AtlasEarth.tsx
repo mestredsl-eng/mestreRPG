@@ -46,10 +46,6 @@ function normalizarLongitude(valor: number, tamanho: number) {
   return ((valor % tamanho) + tamanho) % tamanho;
 }
 
-function atribuirChave(lugar: LugarMapaCanvas) {
-  return lugar.geografia ? lugar.id : "";
-}
-
 export default function AtlasEarth({ campaignId }: Props) {
   const [cidade, setCidade] = useState<CidadeAtlas>("New York");
   const [centro, setCentro] = useState<Centro>(CIDADES["New York"].centro);
