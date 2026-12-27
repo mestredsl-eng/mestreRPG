@@ -23,7 +23,7 @@ As fotos vêm de páginas individuais do Wikimedia Commons. O catálogo registra
 
 ## Uso do mapa base
 
-O Atlas solicita apenas os tiles necessários à área visível de `tile.openstreetmap.org`, sem baixar regiões inteiras ou pré-carregar uma cidade. A atribuição `© OpenStreetMap contributors` fica visível no mapa e aponta para a página de copyright. O uso de tiles deve respeitar a política do provedor e o cache HTTP.
+O Atlas solicita apenas os tiles necessários à área visível do provedor configurado em `VITE_ATLAS_TILE_URL` (padrão `https://tile.openstreetmap.org`), sem baixar regiões inteiras ou pré-carregar uma cidade. A aplicação mantém a URL configurável para permitir troca de provedor sem alterar o componente. A atribuição `© OpenStreetMap contributors` fica visível no mapa e aponta para a página de copyright. O uso de tiles deve respeitar a política do provedor e o cache HTTP.
 
 ## Importação
 
