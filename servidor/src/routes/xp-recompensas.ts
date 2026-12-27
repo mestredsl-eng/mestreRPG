@@ -431,11 +431,14 @@ function tierNpc(data: unknown): TierXp | null {
 function instanteDentroDoEncontro(
   instanteValue: unknown,
   encontro: typeof combatEncounters.$inferSelect,
+  fimCongelado?: Date,
 ): boolean {
   if (typeof instanteValue !== "string") return false;
   const instante = new Date(instanteValue);
   const inicio = encontro.createdAt.getTime();
-  const fim = encontro.updatedAt.getTime();
+  // updatedAt também muda ao salvar proposta/ajuste. Depois que a proposta
+  // congela a janela, nunca permita que essas operações ampliem o encontro.
+  const fim = (fimCongelado ?? encontro.updatedAt).getTime();
   return Number.isFinite(instante.getTime())
     && instante.toISOString() === instanteValue
     && Number.isFinite(inicio)
@@ -457,16 +460,17 @@ function desafioDefinitivamenteDerrotado(
   characterId: string,
   encontro: typeof combatEncounters.$inferSelect,
   resolucoesOverride?: unknown,
+  fimCongelado?: Date,
 ): boolean {
   const data = objeto(dataValue);
   if (!data) return false;
   const morte = morteVigente(data);
-  if (!morte || !instanteDentroDoEncontro(morte.em, encontro)) return false;
+  if (!morte || !instanteDentroDoEncontro(morte.em, encontro, fimCongelado)) return false;
 
   if (Object.prototype.hasOwnProperty.call(data, "__vampiro")) {
     const estado = lerEstadoVampiro(data);
     if (!estado?.caixaoDestruidoEm
-      || !instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro)) return false;
+      || !instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro, fimCongelado)) return false;
 
     // O ciclo canônico permite as duas ordens:
     // - HP chega a zero primeiro: a morte é registrada quando o caixão é destruído;
@@ -486,8 +490,8 @@ function desafioDefinitivamenteDerrotado(
     return alvo?.characterId === characterId
       && danoHp?.morte === true
       && danoHp?.morteEm === morte.em
-      && instanteDentroDoEncontro(danoHp?.morteEm, encontro)
-      && instanteDentroDoEncontro(resolucao?.em, encontro);
+      && instanteDentroDoEncontro(danoHp?.morteEm, encontro, fimCongelado)
+      && instanteDentroDoEncontro(resolucao?.em, encontro, fimCongelado);
   });
 }
 
@@ -497,6 +501,7 @@ function buscarDesafioNaTx(
   encontro: typeof combatEncounters.$inferSelect,
   characterId: string,
   resolucoesOverride?: unknown,
+  fimCongelado?: Date,
 ) {
   const participante = participantesDoSnapshot(encontro.participantes)
     .find((p) => p.tipo === "npc" && p.refId === characterId && p.atorId === "npc:" + characterId);
@@ -524,7 +529,7 @@ function buscarDesafioNaTx(
   const resolucoes = resolucoesOverride === undefined
     ? resolucoesEncontroNaTx(tx, encontro)
     : resolucoesOverride;
-  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro, resolucoes)) {
+  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro, resolucoes, fimCongelado)) {
     return {
       erro: "A derrota definitiva precisa estar registrada dentro deste encontro; morte anterior, HP zero ou torpor de vampiro não bastam",
       codigo: "desafio_nao_derrotado",
@@ -1427,7 +1432,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || proposta.avaliacao.hashEvidenciaCombate !== hashEvidenciaCombateAtual) {
       return { tipo: "falha", status: 409, erro: "A janela, as resoluções, ações ou identidades usadas para calcular a contribuição mudaram ou perderam integridade após a proposta; aprovação bloqueada" } as const;
     }
-    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId, resolucoes);
+    const desafio = buscarDesafioNaTx(
+      tx, campaignId, encontro, proposta.desafio.characterId, resolucoes,
+      janelaValida ? fimJanela! : undefined,
+    );
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
       return { tipo: "falha", status: 409, codigo: "desafio_xp_divergente", erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
     }
