@@ -123,7 +123,7 @@ describe("seleção de coordenadas GPS do catálogo", () => {
 
     assert.throws(
       () => escolherResultado(candidatos, "New York", "United States", "Statue of Liberty"),
-      /não retornou correspondência/,
+      /não retornou resultado/,
     );
   });
 });
