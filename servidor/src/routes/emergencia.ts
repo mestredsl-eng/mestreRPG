@@ -54,6 +54,17 @@ const cancelarSchema = z.object({
   requestId: requestIdCampo,
 }).strict();
 
+const chegadaIncendioSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  motivo: z.string().max(500).optional(),
+}).strict();
+
+const resolverIncendioSchema = z.object({
+  resultado: z.enum(["controlado", "falso_alarme", "encerrado_manual", "inconclusivo"]),
+  motivo: z.string().trim().min(1).max(500),
+  requestId: z.string().trim().min(8).max(100),
+}).strict();
+
 function auditNaTx(tx: Tx, actorId: string | undefined, campaignId: string, action: string, detail: unknown) {
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: actorId ?? null, campaignId,
@@ -176,7 +187,9 @@ emergenciaRouter.post("/", requirePapel("mestre", "jogador"), async (req, res) =
       // custo null = sem valor inventado.
       const op = operadoraEmergenciaNaTx(tx, campaignId, d.tipo);
       const operadoraCompany = op !== "ausente" && op !== "ambigua" && op !== "sem_conta" ? op.company : null;
-      const custoCents = operadoraCompany ? custoEmergenciaCentsNaTx(tx, campaignId, operadoraCompany, d.tipo) : null;
+      // Incêndios usam o contrato específico de RESGATE, não a operadora genérica.
+      const custoCents = d.tipo === "incendio" ? null
+        : operadoraCompany ? custoEmergenciaCentsNaTx(tx, campaignId, operadoraCompany, d.tipo) : null;
       const id = crypto.randomUUID();
       const agora = new Date();
       tx.insert(emergencyCalls).values({
@@ -258,25 +271,6 @@ emergenciaRouter.get("/:callId", requirePapel("mestre", "jogador"), async (req, 
   const detalhe = isMestre(req) || (call.characterId != null && meus.includes(call.characterId));
   res.json({ chamada: detalhe ? chamadaDetalheJson(call) : chamadaPublicaJson(call) });
 });
-
-  operadoraEmergenciaNaTx, ratearCustoEmergenciaNaTx, TIPOS_EMERGENCIA,
-import { liberarDespachoIncendioNaTx, marcarIncendioEmCampoNaTx } from "../lib/resgate-despacho.js";
-const chegadaIncendioSchema = z.object({
-  requestId: z.string().trim().min(8).max(100),
-  motivo: z.string().max(500).optional(),
-}).strict();
-
-const resolverIncendioSchema = z.object({
-  resultado: z.enum(["controlado", "falso_alarme", "encerrado_manual", "inconclusivo"]),
-  motivo: z.string().trim().min(1).max(500),
-  requestId: z.string().trim().min(8).max(100),
-}).strict();
-
-      // RESGATE-4 não cobra incêndio pela operadora genérica C-V2.
-      // Tarifação de bombeiros será vinculada à operadora/base no contrato
-      // de custos de combate, sem atribuir receita à empresa errada.
-      const custoCents = d.tipo === "incendio" ? null
-        : operadoraCompany ? custoEmergenciaCentsNaTx(tx, campaignId, operadoraCompany, d.tipo) : null;
 
 // -------------------------------------------------------- chegada incêndio
 // A API não estima ETA: o Mestre confirma a chegada da guarnição quando a
@@ -426,6 +420,9 @@ emergenciaRouter.post("/:callId/cancelar", requirePapel("mestre", "jogador"), as
       if (!mestre && !ehChamador) fail(403, "sem_papel_chamador");
       if (!["aberto", "despachado", "em_campo"].includes(call.status)) fail(409, "chamada_encerrada");
       const mundoMs = mundoAgoraNaTx(tx, campaignId);
+      if (call.tipo === "incendio") {
+        liberarDespachoIncendioNaTx(tx, call, mundoMs, "cancelado", d.motivo ?? "cancelado");
+      }
       const data = {
         ...((call.data ?? {}) as Record<string, unknown>),
         ...(d.requestId ? { cancelamento: { request_id: d.requestId, payload_hash: hash } } : {}),
