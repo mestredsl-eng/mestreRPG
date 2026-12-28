@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { and, asc, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, companies, employments, fireStationCrew, fireStations,
+  auditLogs, characters, companies, employments, fireDispatchCrew, fireDispatches, fireStationCrew, fireStations,
   fireStationResourceMovements, fireStationStocks, fireStationVehicles,
   memberships, territories, vehicles, worldPlaces,
 } from "../db/schema.js";
@@ -249,6 +249,14 @@ resgateRouter.patch("/bases/:baseId", requirePapel("mestre"), (req, res) => {
         if (existentes.length !== d.coberturaTerritorios.length) falhar(422, "territorio_de_cobertura_invalido");
       }
       const statusNovo = d.status ?? base.status;
+      if (statusNovo === "extinto" && base.status !== "extinto") {
+        const despachoAtivo = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationId, base.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (despachoAtivo) falhar(409, "base_com_operacao_em_andamento");
+      }
       tx.update(fireStations).set({
         status: statusNovo,
         coberturaTerritorios: d.coberturaTerritorios ?? base.coberturaTerritorios,
@@ -418,6 +426,12 @@ resgateRouter.patch("/bases/:baseId/equipe/:equipeId", requirePapel("mestre"), (
       )).get();
       if (!atual) falhar(404, "vinculo_equipe_inexistente");
       if (atual.status === "desligado") falhar(409, "vinculo_desligado_terminal");
+      const reservaAtiva = tx.select({ id: fireDispatchCrew.id }).from(fireDispatchCrew).where(and(
+        eq(fireDispatchCrew.campaignId, campaignId),
+        eq(fireDispatchCrew.crewMemberId, atual.id),
+        eq(fireDispatchCrew.status, "reservado"),
+      )).get();
+      if (reservaAtiva) falhar(409, "integrante_em_operacao");
 
       const base = tx.select().from(fireStations).where(and(
         eq(fireStations.id, atual.stationId),
@@ -654,6 +668,12 @@ resgateRouter.patch("/bases/:baseId/viaturas/:viaturaId", requirePapel("mestre")
       )).get();
       if (!atual) falhar(404, "viatura_vinculo_inexistente");
       if (atual.status === "desvinculada") falhar(409, "viatura_desvinculada_terminal");
+      const despachoAtivo = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+        eq(fireDispatches.campaignId, campaignId),
+        eq(fireDispatches.stationVehicleId, atual.id),
+        inArray(fireDispatches.status, ["despachado", "em_campo"]),
+      )).get();
+      if (despachoAtivo) falhar(409, "viatura_em_operacao");
       const base = baseNaTx(tx, campaignId, atual.stationId);
       const novoStatus = d.status ?? atual.status;
       if (novoStatus === "desvinculada") {
@@ -833,6 +853,12 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/consumir", requirePapel("me
           eq(fireStationVehicles.status, "operacional"),
         )).get();
         if (!viatura) falhar(409, "viatura_indisponivel");
+        const despachoAtivo = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationVehicleId, viatura.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (despachoAtivo) falhar(409, "recurso_viatura_em_operacao");
       }
       const saldoAntes = stock.quantidade;
       const saldoDepois = roundQuantity(saldoAntes - d.quantidade);
@@ -925,6 +951,12 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("
           inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
         )).get();
         if (!vinculo) falhar(422, "viatura_destino_nao_vinculada");
+        const destinoEmOperacao = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationVehicleId, vinculo.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (destinoEmOperacao) falhar(409, "viatura_destino_em_operacao");
       }
       if (origem.vehicleId) {
         const vinculoOrigem = tx.select({ id: fireStationVehicles.id }).from(fireStationVehicles).where(and(
@@ -934,6 +966,12 @@ resgateRouter.post("/bases/:baseId/recursos/:stockId/transferir", requirePapel("
           inArray(fireStationVehicles.status, ["operacional", "manutencao", "inoperante"]),
         )).get();
         if (!vinculoOrigem) falhar(409, "viatura_origem_desvinculada");
+        const origemEmOperacao = tx.select({ id: fireDispatches.id }).from(fireDispatches).where(and(
+          eq(fireDispatches.campaignId, campaignId),
+          eq(fireDispatches.stationVehicleId, vinculoOrigem.id),
+          inArray(fireDispatches.status, ["despachado", "em_campo"]),
+        )).get();
+        if (origemEmOperacao) falhar(409, "viatura_origem_em_operacao");
       }
       const saldoOrigemAntes = origem.quantidade;
       const saldoOrigemDepois = roundQuantity(saldoOrigemAntes - d.quantidade);
