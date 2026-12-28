@@ -63,7 +63,8 @@ try {
 
   const itemInstituicao = mestre.locator(".orgao-item", { hasText: "Escola Horizonte" }).first();
   await itemInstituicao.waitFor({ timeout: 15000 });
-  await itemInstituicao.click();
+  // A criação já seleciona automaticamente o novo registro no componente;
+  // clicar novamente alternaria a seleção para null e fecharia o detalhe.
   const detalheMestre = mestre.locator("section[aria-label='Detalhe da instituição']");
   await detalheMestre.getByRole("heading", { name: "Escola Horizonte", exact: true }).waitFor();
   await detalheMestre.getByText("Segredo do Mestre", { exact: true }).waitFor();
