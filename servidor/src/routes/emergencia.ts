@@ -412,10 +412,6 @@ emergenciaRouter.post("/:callId/resolver", requirePapel("mestre"), (req, res) =>
   }
 });
 
-      if (call.tipo === "incendio") {
-        liberarDespachoIncendioNaTx(tx, call, mundoMs, "cancelado", d.motivo ?? "cancelado");
-      }
-
 // ------------------------------------------------------------- cancelar
 emergenciaRouter.post("/:callId/cancelar", requirePapel("mestre", "jogador"), async (req, res) => {
   const campaignId = cid(req);
