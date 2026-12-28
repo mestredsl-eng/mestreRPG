@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/626-resgate3-sync-0117-v2 # validação RESGATE-3
       - feat/625-resgate2-sync-0116 # validação RESGATE-2
       - feat/626-resgate3-sync-0117 # base empilhada RESGATE-3
       - feat/626-resgate3-sync-0117 # base empilhada RESGATE-3
