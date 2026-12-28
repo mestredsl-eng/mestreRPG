@@ -388,7 +388,7 @@ jobs:
               exit 1
             fi
             echo "===== $s ====="
-            if ! timeout --foreground --signal=TERM --kill-after=10s 6m node "$s"; then
+            if ! timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
@@ -708,7 +708,7 @@ jobs:
               continue
             fi
             echo "===== INÍCIO $s ====="
-            if timeout --foreground --signal=TERM --kill-after=10s 6m node "$s"; then
+            if timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               echo "===== FIM OK $s ====="
             else
               falhas+=("$s")
