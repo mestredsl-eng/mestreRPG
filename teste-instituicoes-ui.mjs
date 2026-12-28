@@ -55,9 +55,9 @@ try {
   const formInstituicao = mestre.locator("form.formulario").filter({
     has: mestre.getByRole("heading", { name: "Nova instituição", exact: true }),
   });
-  await formInstituicao.getByLabel("Nome").fill("Escola Horizonte");
-  await formInstituicao.getByLabel("Tipo").selectOption("escola");
-  await formInstituicao.getByLabel("Estado operacional").selectOption("ativa");
+  await formInstituicao.getByLabel("Nome", { exact: true }).fill("Escola Horizonte");
+  await formInstituicao.getByLabel("Tipo", { exact: true }).selectOption("escola");
+  await formInstituicao.getByLabel("Estado operacional", { exact: true }).selectOption("ativa");
   await formInstituicao.getByLabel(/Notas do Mestre/).fill("Segredo do Mestre");
   await formInstituicao.getByRole("button", { name: "Criar instituição", exact: true }).click();
 
@@ -72,8 +72,8 @@ try {
   const formInstalacao = mestre.locator("form.formulario").filter({
     has: mestre.getByRole("heading", { name: "Nova instalação", exact: true }),
   });
-  await formInstalacao.getByLabel("Nome").fill("Laboratório de Ciências");
-  await formInstalacao.getByLabel("Tipo").fill("laboratório");
+  await formInstalacao.getByLabel("Nome", { exact: true }).fill("Laboratório de Ciências");
+  await formInstalacao.getByLabel("Tipo", { exact: true }).fill("laboratório");
   await formInstalacao.getByRole("button", { name: "Criar instalação", exact: true }).click();
   await detalheMestre.getByText("Laboratório de Ciências", { exact: true }).waitFor();
 
