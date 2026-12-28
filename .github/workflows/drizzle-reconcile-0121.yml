@@ -1,0 +1,76 @@
+name: Reconcile COMUNIDADE-2 Drizzle schema
+
+on:
+  push:
+    branches:
+      - feat/629-comunidade2-sync-0120
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: drizzle-reconcile-0121
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Generate official migration 0121 and verify schema convergence
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const journal = JSON.parse(fs.readFileSync("servidor/migrations/meta/_journal.json", "utf8"));
+          if (journal.entries.at(-1)?.idx !== 120 || journal.entries.at(-1)?.tag !== "0120_comunidade_2_instituicoes") {
+            throw new Error("A cadeia não termina em 0120_comunidade_2_instituicoes; abortando.");
+          }
+          NODE
+          npm run db:generate --workspace servidor -- --name=institutions_schema_reconcile
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          const dir = "servidor/migrations";
+          const journal = JSON.parse(fs.readFileSync(dir + "/meta/_journal.json", "utf8"));
+          const entry = journal.entries.at(-1);
+          if (entry?.idx !== 121 || !entry.tag.startsWith("0121_")) throw new Error("Drizzle não gerou exatamente a migration 0121.");
+          const sql = fs.readFileSync(dir + "/" + entry.tag + ".sql", "utf8");
+          const snapshot = JSON.parse(fs.readFileSync(dir + "/meta/0121_snapshot.json", "utf8"));
+          const previous = JSON.parse(fs.readFileSync(dir + "/meta/0120_snapshot.json", "utf8"));
+          if (!sql.trim() || String(snapshot.version) !== "7" || snapshot.prevId !== previous.id) {
+            throw new Error("SQL/snapshot 0121 inválidos ou cadeia prevId quebrada.");
+          }
+          console.log("Migration oficial criada:", entry.tag);
+          console.log("Snapshot 0121:", snapshot.id, "prevId:", snapshot.prevId);
+          NODE
+          npm run test:db-migrations --workspace servidor
+          npm run db:check --workspace servidor
+          npm run db:verify-generate --workspace servidor
+      - name: Commit official reconciliation and request full PR CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add servidor/migrations/meta/_journal.json servidor/migrations/0121_*.sql servidor/migrations/meta/0121_snapshot.json
+          git rm .github/workflows/drizzle-reconcile-0121.yml
+          git commit -m "fix(db): reconcile institutional schema with Drizzle [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/dispatches" \
+            -d '{"ref":"'${GITHUB_REF_NAME}'","inputs":{"pr_number":"654"}}'
