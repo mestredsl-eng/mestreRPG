@@ -1,9 +1,9 @@
-import { randomInt, randomUUID } from "node:crypto";
+import { createHash, randomInt, randomUUID } from "node:crypto";
 import type { Server as SocketIOServer, Socket } from "socket.io";
-import { and, eq, inArray, sql, getTableColumns } from "drizzle-orm";
+import { and, desc, eq, inArray, sql, getTableColumns } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files,
+  sessions, turns, chatMessages, rolls, tests, characters, memberships, users, sheetVersions, files, combatEncounters, combatEncounterActions,
 } from "../db/schema.js";
 import { estruturaFichaSchema, mapaCampos, campoElegivelParaTeste, campoElegivelParaTesteNivel, type CampoDef, type EstruturaFicha } from "../lib/ficha.js";
 import { mensagemVisivel } from "../routes/sessoes.js";
@@ -20,6 +20,7 @@ import {
   FAIXAS_RESULTADO_D10, CATEGORIAS_ACAO_D10,
   type AvaliacaoDadoD10, type FaixaResultadoD10, type TentativaAcaoD10,
 } from "../lib/d10.js";
+import { identificadorObjetivoXpValido } from "../lib/xp-contribuicao-combate.js";
 import { npcFichaVisivel } from "../lib/npc-visibility.js";
 import { inferirGeneroVozDaFicha } from "../lib/voz.js";
 import {
@@ -288,6 +289,39 @@ function resolverCobrancaSangueD10(
   // idempotentes (contrato #219 @ 7be6aab) — e saldo insuficiente é
   // fail-closed antes de qualquer efeito parcial.
   return { tipo: "debitar", custo: CUSTO_USO_PODER, poderKey: elementoKey };
+}
+
+/**
+ * Identidade factual do Poder usado em uma ação D10 vinculada ao encontro.
+ * A evidência do Poder é independente da cobrança de Sangue: campanhas em
+ * modo legado podem não debitar o recurso, mas o campo ainda pode ser um
+ * Poder adquirido e validado na ficha/ruleset atuais.
+ */
+function identificarPoderD10(
+  skillRef: unknown,
+  dadosFicha: Record<string, unknown>,
+  regras: RegrasCampanha,
+  campoSel: CampoDef | null,
+): string | null {
+  if (!skillRef || typeof skillRef !== "object" || Array.isArray(skillRef) || !campoSel) return null;
+  const ehPoder = campoSel.regraKind === "poder" || campoSel.regra?.kind === "poder";
+  if (!ehPoder) return null;
+  const ref = skillRef as Record<string, unknown>;
+  const elementoKey = typeof ref.elementoKey === "string" && ref.elementoKey.length > 0
+    ? ref.elementoKey
+    : campoSel.regra?.kind === "poder" ? campoSel.regra.key : "";
+  if (!elementoKey || !regras.elementos.has(`poder:${elementoKey}`)) return null;
+
+  if (typeof ref.elementoKey === "string" && ref.elementoKey.length > 0) {
+    const campoId = typeof ref.campoId === "string" ? ref.campoId : "";
+    const lista = campoId && Array.isArray(dadosFicha[campoId])
+      ? dadosFicha[campoId] as { key?: unknown }[] : [];
+    if (!lista.some((item) => item && typeof item === "object" && item.key === elementoKey)) return null;
+  } else {
+    const nivel = dadosFicha[campoSel.id];
+    if (typeof nivel !== "number" || !Number.isFinite(nivel) || nivel <= 0) return null;
+  }
+  return elementoKey;
 }
 
 async function nomeUsuario(id: string | null | undefined): Promise<string> {
@@ -1079,7 +1113,7 @@ function socket_handlers(
       return Object.keys(out).length ? out : null;
     };
     on(socket, "mesa:teste:pedir", async (payload: {
-      sessionId?: string; characterId?: string; rotulo?: string;
+      sessionId?: string; characterId?: string; encontroId?: string; rotulo?: string;
       campoId?: string; elementoKey?: string; skillRef?: unknown; bonus?: number; malus?: number;
       dadosLados?: number; dadosCount?: number; minimo?: number;
       visibilidade?: "publica" | "privada"; requestId?: string;
@@ -1125,6 +1159,13 @@ function socket_handlers(
         cb?.({ ok: false, erro: "Categoria de ação inválida" });
         return;
       }
+      if (payload.encontroId !== undefined) {
+        if (typeof payload.encontroId !== "string" || !payload.encontroId.trim()
+          || !acaoTxt || acaoCategoriaTxt === "combate") {
+          cb?.({ ok: false, erro: "Vínculo de combate exige encontro e uma ação D10 não ofensiva declarada" });
+          return;
+        }
+      }
       if (ehPedidoJogador) {
         // somente o próprio personagem — NPC/alheio nunca é declarado
         // por jogador (capacidade tem que ser da ficha dele)
@@ -1164,6 +1205,10 @@ function socket_handlers(
       // dados calculados no servidor: campoId → valor numérico da ficha; senão dadosCount explícito.
       // Testes de ficha (atributo/habilidade/ataque) são sempre D10 — o cliente não escolhe o dado.
       const dadosLados = payload.campoId ? 10 : (LADOS_VALIDOS.has(payload.dadosLados ?? 0) ? payload.dadosLados! : 20);
+      if (payload.encontroId && dadosLados !== 10) {
+        cb?.({ ok: false, erro: "Ações vinculadas ao combate precisam usar o resolvedor D10" });
+        return;
+      }
       const dadosFicha = (char.data ?? {}) as Record<string, unknown>;
       let valorCampo: number | null = null;
       // Rótulo de exibição autoritativo: com campoId válido, o nome do
@@ -1376,26 +1421,120 @@ function socket_handlers(
       await pausaTesteEmit(JSON.stringify(payload));
       const id = payload.requestId ?? randomUUID();
       const agora = new Date();
+      const modifiersBase = { bonus: payload.bonus ?? 0, malus: negativos, valorCampo, positivos };
       try {
-        await db.insert(tests).values({
-          id, campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id,
-          characterId: char.id, requestedBy: u.id,
-          skillRef: skillRefFinal as never,
-          modifiers: { bonus: payload.bonus ?? 0, malus: negativos, valorCampo, positivos } as never,
-          diceCount: count, diceSides: dadosLados,
-          target: payload.minimo ?? null,
-          status: "pendente",
-          visibility: visReq,
-          requestId: payload.requestId ?? null,
-          acao: acaoTxt || null,
-          acaoCategoria: acaoCategoriaTxt || null,
-          oponenteRef: oponenteRefFinal,
-          createdAt: agora, updatedAt: agora,
-        });
+        if (payload.encontroId) {
+          db.transaction((tx) => {
+            const [encontro] = tx.select().from(combatEncounters).where(and(
+              eq(combatEncounters.id, payload.encontroId!),
+              eq(combatEncounters.campaignId, ctx.sessao.campaignId),
+            )).limit(1).all();
+            if (!encontro || encontro.estado !== "ativo") throw new Error("encontro_nao_ativo");
+            const participantes = Array.isArray(encontro.participantes)
+              ? encontro.participantes as { atorId?: string; tipo?: string; refId?: string; characterId?: string }[] : [];
+            const dataAtual = encontro.data && typeof encontro.data === "object" && !Array.isArray(encontro.data)
+              ? encontro.data as Record<string, unknown> : {};
+            const identidadesXp = dataAtual.__xpPersonagens && typeof dataAtual.__xpPersonagens === "object"
+              && !Array.isArray(dataAtual.__xpPersonagens)
+              ? dataAtual.__xpPersonagens as Record<string, unknown> : {};
+            const participante = participantes.find((p) => {
+              if (p.tipo === "npc") return p.refId === char.id && p.atorId === "npc:" + char.id;
+              if (p.tipo !== "jogador" || p.refId !== char.membershipId) return false;
+              if (p.characterId) return p.characterId === char.id;
+              if (typeof p.atorId !== "string") return false;
+              const characterIdCongelado = identidadesXp[p.atorId];
+              if (characterIdCongelado === char.id) return true;
+              return p.atorId === char.membershipId && characterIdCongelado === undefined;
+            });
+            if (!participante || typeof participante.atorId !== "string") throw new Error("personagem_fora_do_encontro");
+            if (ctx.papel === "jogador" && (participante.tipo !== "jogador" || participante.refId !== ctx.membership.id)) {
+              throw new Error("personagem_nao_pertence_ao_jogador");
+            }
+            const ordem = Array.isArray(encontro.ordem) ? encontro.ordem : [];
+            if (!Number.isSafeInteger(encontro.atual) || ordem[encontro.atual!] !== participante.atorId) {
+              throw new Error("nao_e_a_vez_do_personagem");
+            }
+            const econAtual = dataAtual.economia && typeof dataAtual.economia === "object" && !Array.isArray(dataAtual.economia)
+              ? dataAtual.economia as Record<string, unknown> : {};
+            const porAtorAtual = econAtual.rodada === encontro.rodada
+              && econAtual.porAtor && typeof econAtual.porAtor === "object" && !Array.isArray(econAtual.porAtor)
+              ? econAtual.porAtor as Record<string, Record<string, unknown>> : {};
+            const uso = porAtorAtual[participante.atorId] ?? {};
+            if (uso.acao === true) throw new Error("acao_ja_utilizada_nesta_rodada");
+            const porAtor = { ...porAtorAtual, [participante.atorId]: { ...uso, acao: true } };
+            const requestIdAcao = "teste:" + encontro.id + ":" + id;
+            const categoria = acaoCategoriaTxt || "outro";
+            const payloadHashAcao = createHash("sha256").update(JSON.stringify({
+              encontroId: encontro.id, testId: id, atorId: participante.atorId,
+              characterId: char.id, rodada: encontro.rodada, categoria, acao: acaoTxt,
+            })).digest("hex");
+            const metadadosXp = {
+              encontroId: encontro.id, requestId: requestIdAcao, hash: payloadHashAcao,
+              atorId: participante.atorId, rodada: encontro.rodada,
+            };
+            const acoesAnteriores = Array.isArray(dataAtual.acoes) ? dataAtual.acoes : [];
+            const acaoExistente = acoesAnteriores.find((valor) =>
+              valor && typeof valor === "object" && !Array.isArray(valor)
+              && (valor as Record<string, unknown>).requestId === requestIdAcao,
+            ) as Record<string, unknown> | undefined;
+            if (acaoExistente && acaoExistente.hash !== payloadHashAcao) {
+              throw new Error("request_id_acao_divergente");
+            }
+            if (acaoExistente) throw new Error("acao_ja_registrada");
+            tx.insert(tests).values({
+              id, campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id,
+              characterId: char.id, requestedBy: u.id,
+              skillRef: skillRefFinal as never,
+              modifiers: { ...modifiersBase, __xpCombate: metadadosXp } as never,
+              diceCount: count, diceSides: dadosLados,
+              target: payload.minimo ?? null,
+              status: "pendente",
+              visibility: visReq,
+              requestId: payload.requestId ?? null,
+              acao: acaoTxt,
+              acaoCategoria: categoria,
+              oponenteRef: oponenteRefFinal,
+              createdAt: agora, updatedAt: agora,
+            }).run();
+            const acaoCombate = {
+              requestId: requestIdAcao, hash: payloadHashAcao,
+              atorId: participante.atorId, characterId: char.id,
+              tipo: "teste", testId: id, categoria, acao: acaoTxt,
+              estado: "pendente", faixa: null, sangueGasto: 0,
+              rodada: encontro.rodada, em: agora.toISOString(),
+            };
+            tx.update(combatEncounters).set({
+              data: { ...dataAtual, economia: { rodada: encontro.rodada, porAtor }, acoes: [...acoesAnteriores, acaoCombate] },
+              updatedAt: agora,
+            }).where(eq(combatEncounters.id, encontro.id)).run();
+          });
+        } else {
+          await db.insert(tests).values({
+            id, campaignId: ctx.sessao.campaignId, sessionId: ctx.sessao.id,
+            characterId: char.id, requestedBy: u.id,
+            skillRef: skillRefFinal as never,
+            modifiers: modifiersBase as never,
+            diceCount: count, diceSides: dadosLados,
+            target: payload.minimo ?? null,
+            status: "pendente",
+            visibility: visReq,
+            requestId: payload.requestId ?? null,
+            acao: acaoTxt || null,
+            acaoCategoria: acaoCategoriaTxt || null,
+            oponenteRef: oponenteRefFinal,
+            createdAt: agora, updatedAt: agora,
+          });
+        }
       } catch (e) {
         if (String(e).includes("UNIQUE") && payload.requestId) {
           const [ex] = await db.select().from(tests).where(and(eq(tests.campaignId, ctx.sessao.campaignId), eq(tests.requestId, payload.requestId))).limit(1);
           cb?.({ ok: true, id: ex?.id, duplicado: true });
+          return;
+        }
+        const motivo = e instanceof Error ? e.message : "";
+        if (["encontro_nao_ativo", "personagem_fora_do_encontro", "personagem_nao_pertence_ao_jogador",
+          "nao_e_a_vez_do_personagem", "acao_ja_utilizada_nesta_rodada", "request_id_acao_divergente", "acao_ja_registrada"].includes(motivo)) {
+          cb?.({ ok: false, erro: motivo });
           return;
         }
         throw e;
@@ -1760,7 +1899,7 @@ function socket_handlers(
             const refSkill = tRow.skillRef && typeof tRow.skillRef === "object" && !Array.isArray(tRow.skillRef)
               ? tRow.skillRef as Record<string, unknown> : null;
             const refCampoId = typeof refSkill?.campoId === "string" ? refSkill.campoId : "";
-            if (regrasTx!.config.sangue?.habilitado === true && refCampoId && cRow.templateVersionId) {
+            if (refCampoId && cRow.templateVersionId) {
               const [verD10] = tx.select({ structure: sheetVersions.structure })
                 .from(sheetVersions).where(eq(sheetVersions.id, cRow.templateVersionId)).limit(1).all();
               const parseD10 = verD10 ? estruturaFichaSchema.safeParse(verD10.structure) : null;
@@ -1768,22 +1907,24 @@ function socket_handlers(
                 campoSel = mapaCampos(parseD10.data).get(refCampoId) ?? null;
               }
             }
+            const dadosFichaD10 = (cRow.data ?? {}) as Record<string, unknown>;
+            const poderIdentificado = identificarPoderD10(tRow.skillRef, dadosFichaD10, regrasTx!, campoSel);
             const cobranca = resolverCobrancaSangueD10(
               tRow.skillRef,
-              (cRow.data ?? {}) as Record<string, unknown>,
+              dadosFichaD10,
               regrasTx!,
               campoSel,
             );
             if (cobranca.tipo === "erro") {
-              if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" as const };
-              if (cobranca.erro === "poder_nao_identificado") return { tipo: "erro" as const, erro: "poder_nao_identificado" };
-              if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido" };
-              return { tipo: "erro" as const, erro: "poder_nao_adquirido" };
+              if (cobranca.erro === "poder_nao_adquirido") return { tipo: "poderNaoAdquirido" as const, poderKey: null };
+              if (cobranca.erro === "poder_nao_identificado") return { tipo: "erro" as const, erro: "poder_nao_identificado", poderKey: null };
+              if (cobranca.erro === "test_id_invalido") return { tipo: "erro" as const, erro: "test_id_invalido", poderKey: null };
+              return { tipo: "erro" as const, erro: "poder_nao_adquirido", poderKey: null };
             }
-            if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const };
+            if (cobranca.tipo !== "debitar") return { tipo: "semCobranca" as const, poderKey: poderIdentificado };
             // o ledger C2 só aceita ids UUID — testId fora do formato é
             // fail-closed (nunca debita com identidade ambígua)
-            if (!UUID_TESTE_RE.test(tRow.id)) return { tipo: "erro" as const, erro: "test_id_invalido" };
+            if (!UUID_TESTE_RE.test(tRow.id)) return { tipo: "erro" as const, erro: "test_id_invalido", poderKey: null };
             const resSangue = registrarUsoD10((cRow.data ?? {}) as Record<string, unknown>, {
               personagemId: cRow.id,
               testId: tRow.id,
@@ -1796,11 +1937,11 @@ function socket_handlers(
             if (!resSangue.ok) {
               if (resSangue.codigo === "saldo_insuficiente") {
                 // Não exponha o saldo calculado no ACK: a origem da capacidade pode ser um campo privado da ficha.
-                return { tipo: "sangueInsuficiente" as const, custo: cobranca.custo };
+                return { tipo: "sangueInsuficiente" as const, custo: cobranca.custo, poderKey: null };
               }
-              return { tipo: "erro" as const, erro: resSangue.codigo };
+              return { tipo: "erro" as const, erro: resSangue.codigo, poderKey: null };
             }
-            return { tipo: "debitar" as const, dados: resSangue.dados, info: { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo } };
+            return { tipo: "debitar" as const, poderKey: cobranca.poderKey, dados: resSangue.dados, info: { custo: cobranca.custo, saldoResultante: resSangue.estado.saldo } };
           };
           const erroCobranca = (r: ReturnType<typeof cobrarSangue>): TxTesteRolar | null => {
             if (r.tipo === "poderNaoAdquirido") return { tipo: "poderNaoAdquirido" };
@@ -1848,6 +1989,58 @@ function socket_handlers(
               outcomeSugerido: res.d10?.faixa ?? null,
               updatedAt: agora,
             }).where(eq(tests.id, alvo.tRow.id)).run();
+
+            // A ação ligada ao encontro muda de pendente para rolada na
+            // MESMA transação da rolagem e do débito de Poder/Sangue.
+            // Assim, XP nunca observa o pedido como ação concluída sem
+            // resolução mecânica persistida.
+            const modifiersXp = alvo.tRow.modifiers && typeof alvo.tRow.modifiers === "object"
+              && !Array.isArray(alvo.tRow.modifiers)
+              ? alvo.tRow.modifiers as Record<string, unknown> : {};
+            const linkXp = modifiersXp.__xpCombate && typeof modifiersXp.__xpCombate === "object"
+              && !Array.isArray(modifiersXp.__xpCombate)
+              ? modifiersXp.__xpCombate as Record<string, unknown> : null;
+            if (linkXp) {
+              const encontroIdXp = typeof linkXp.encontroId === "string" ? linkXp.encontroId : "";
+              const requestIdXp = typeof linkXp.requestId === "string" ? linkXp.requestId : "";
+              const hashXp = typeof linkXp.hash === "string" ? linkXp.hash : "";
+              const [encontroXp] = tx.select().from(combatEncounters).where(and(
+                eq(combatEncounters.id, encontroIdXp),
+                eq(combatEncounters.campaignId, alvo.tRow.campaignId),
+              )).limit(1).all();
+              if (!encontroXp || encontroXp.estado !== "ativo") {
+                throw new Error("encontro_vinculado_nao_ativo");
+              }
+              const dadosEncontroXp = encontroXp.data && typeof encontroXp.data === "object" && !Array.isArray(encontroXp.data)
+                ? encontroXp.data as Record<string, unknown> : {};
+              const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
+              let encontrouAcaoXp = false;
+              const acoesAtualizadasXp = acoesXp.map((valor) => {
+                if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+                const acaoXp = valor as Record<string, unknown>;
+                if (acaoXp.requestId !== requestIdXp) return valor;
+                if (acaoXp.hash !== hashXp || acaoXp.testId !== alvo.tRow.id || acaoXp.estado !== "pendente") {
+                  throw new Error("evidencia_teste_vinculada_divergente");
+                }
+                encontrouAcaoXp = true;
+                return {
+                  ...acaoXp,
+                  estado: "rolada",
+                  faixa: res.d10?.faixa ?? null,
+                  sucessos: res.d10?.sucessos ?? 0,
+                  falhas: res.d10?.falhas ?? 0,
+                  sangueGasto: cob.tipo === "debitar" ? cob.info.custo : 0,
+                  poderKey: typeof cob.poderKey === "string" ? cob.poderKey : null,
+                  resolvidaEm: agora.toISOString(),
+                };
+              });
+              if (!encontrouAcaoXp) throw new Error("evidencia_teste_vinculada_ausente");
+              tx.update(combatEncounters).set({
+                data: { ...dadosEncontroXp, acoes: acoesAtualizadasXp },
+                updatedAt: agora,
+              }).where(eq(combatEncounters.id, encontroXp.id)).run();
+            }
+
             let dadosComSangue: Record<string, unknown> | null = null;
             let sangueInfo: RollRealizada["sangue"];
             if (cob.tipo === "debitar") {
@@ -2102,9 +2295,10 @@ function socket_handlers(
     });
 
     // ---------- decisão do mestre ----------
-    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string }, cb?: (r: unknown) => void) => {
+    on(socket, "mesa:teste:decidir", async (payload: { testId?: string; outcome?: string; nota?: string; alvosEfeitoConfirmado?: string[]; resultadoObjetivo?: "avanco" | "conclusao"; objetivoId?: string; marcoId?: string; momentoCriticoConfirmado?: boolean }, cb?: (r: unknown) => void) => {
       const u = usuario();
       if (!u || !payload?.testId || !payload.outcome) { cb?.({ ok: false, erro: "Dados inválidos" }); return; }
+      const outcomeDecisao = payload.outcome;
       if (!consumirOuRecusar(socket, "testeDecidir", cb)) return;
       // mesma regra de teste:rolar — leitura inicial só localiza a
       // sessão; o registro é relido sob o lease antes de qualquer uso
@@ -2132,6 +2326,52 @@ function socket_handlers(
       // autoritativa — divergir dela exige justificativa narrativa
       // (outcomeNote), preservando a trilha de auditoria (spec §13.4).
       const notaDecisao = typeof payload.nota === "string" && payload.nota.trim() ? payload.nota.trim().slice(0, 2000) : null;
+      const alvosEfeitoBrutos: unknown = payload.alvosEfeitoConfirmado;
+      if (alvosEfeitoBrutos !== undefined && (
+        !Array.isArray(alvosEfeitoBrutos)
+        || alvosEfeitoBrutos.length > 20
+        || alvosEfeitoBrutos.some((id) => typeof id !== "string" || !id.trim() || id.trim() !== id || id.length > 100)
+        || new Set(alvosEfeitoBrutos).size !== alvosEfeitoBrutos.length
+      )) {
+        cb?.({ ok: false, erro: "A lista de alvos do efeito deve conter até 20 personagens distintos e válidos" });
+        return;
+      }
+      const alvosEfeitoConfirmado = (alvosEfeitoBrutos ?? []) as string[];
+      const resultadoObjetivo = payload.resultadoObjetivo;
+      const objetivoIdBruto: unknown = payload.objetivoId;
+      const marcoIdBruto: unknown = payload.marcoId;
+      if (resultadoObjetivo !== undefined
+        && (!identificadorObjetivoXpValido(objetivoIdBruto) || !identificadorObjetivoXpValido(marcoIdBruto))) {
+        cb?.({ ok: false, erro: "Informe IDs estáveis e únicos para o objetivo e o marco concluído (minúsculas, números, ponto, hífen, dois-pontos ou sublinhado; até 80 caracteres)." });
+        return;
+      }
+      if (resultadoObjetivo === undefined && (objetivoIdBruto !== undefined || marcoIdBruto !== undefined)) {
+        cb?.({ ok: false, erro: "Selecione avanço ou conclusão antes de informar os IDs do objetivo e do marco." });
+        return;
+      }
+      const objetivoId = resultadoObjetivo !== undefined ? objetivoIdBruto as string : undefined;
+      const marcoId = resultadoObjetivo !== undefined ? marcoIdBruto as string : undefined;
+      const momentoCriticoBruto: unknown = payload.momentoCriticoConfirmado;
+      if (momentoCriticoBruto !== undefined && typeof momentoCriticoBruto !== "boolean") {
+        cb?.({ ok: false, erro: "Marcação de momento crítico inválida" });
+        return;
+      }
+      if (momentoCriticoBruto === true && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique por que esta ação foi um momento crítico" });
+        return;
+      }
+      if (resultadoObjetivo !== undefined && !["avanco", "conclusao"].includes(resultadoObjetivo)) {
+        cb?.({ ok: false, erro: "Resultado de objetivo inválido" });
+        return;
+      }
+      if (resultadoObjetivo !== undefined && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique o avanço ou a conclusão do objetivo" });
+        return;
+      }
+      if (alvosEfeitoConfirmado.length > 0 && !notaDecisao) {
+        cb?.({ ok: false, erro: "Justifique a confirmação dos alvos afetados pelo efeito" });
+        return;
+      }
       if (teste.outcomeSugerido && teste.outcomeSugerido !== payload.outcome && !notaDecisao) {
         cb?.({ ok: false, erro: "Resultado diverge do calculado pelo motor — justificativa obrigatória" });
         return;
@@ -2139,10 +2379,162 @@ function socket_handlers(
       await pausaTesteEmit(JSON.stringify(payload));
       // Compare-and-set: apenas uma requisição pode transicionar rolado→decidido.
       // Replay, decisão concorrente ou estado cancelado nunca reescrevem o resultado.
-      const gravacao = db.update(tests)
-        .set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: new Date() })
-        .where(and(eq(tests.id, teste.id), eq(tests.status, "rolado")))
-        .run();
+      let gravacao: { changes: number };
+      try {
+        gravacao = db.transaction((tx) => {
+          const [atual] = tx.select().from(tests).where(eq(tests.id, teste.id)).limit(1).all();
+          if (!atual || atual.status !== "rolado") return { changes: 0 };
+          const agora = new Date();
+          const resultadoUpdate = tx.update(tests)
+            .set({ status: "decidido", outcome: payload.outcome, outcomeNote: notaDecisao, updatedAt: agora })
+            .where(and(eq(tests.id, atual.id), eq(tests.status, "rolado")))
+            .run();
+          if (resultadoUpdate.changes !== 1) return { changes: 0 };
+
+          const modifiersXp = atual.modifiers && typeof atual.modifiers === "object" && !Array.isArray(atual.modifiers)
+            ? atual.modifiers as Record<string, unknown> : {};
+          const linkXp = modifiersXp.__xpCombate && typeof modifiersXp.__xpCombate === "object" && !Array.isArray(modifiersXp.__xpCombate)
+            ? modifiersXp.__xpCombate as Record<string, unknown> : null;
+          if (linkXp) {
+            const encontroIdXp = typeof linkXp.encontroId === "string" ? linkXp.encontroId : "";
+            const requestIdXp = typeof linkXp.requestId === "string" ? linkXp.requestId : "";
+            const hashXp = typeof linkXp.hash === "string" ? linkXp.hash : "";
+            const [encontroXp] = tx.select().from(combatEncounters).where(and(
+              eq(combatEncounters.id, encontroIdXp), eq(combatEncounters.campaignId, atual.campaignId),
+            )).limit(1).all();
+            if (!encontroXp) throw new Error("encontro_vinculado_inexistente");
+            const dadosEncontroXp = encontroXp.data && typeof encontroXp.data === "object" && !Array.isArray(encontroXp.data)
+              ? encontroXp.data as Record<string, unknown> : {};
+            const acoesXp = Array.isArray(dadosEncontroXp.acoes) ? dadosEncontroXp.acoes : [];
+            if (resultadoObjetivo !== undefined && objetivoId && marcoId) {
+              // O mesmo marco é único no encontro, mesmo depois de sair do JSON
+              // pendente e migrar para o ledger append-only. Um objetivo concluído
+              // também não aceita novos avanços nem uma segunda conclusão.
+              const acoesNormalizadasXp = tx.select({ payload: combatEncounterActions.payload })
+                .from(combatEncounterActions)
+                .where(eq(combatEncounterActions.encounterId, encontroXp.id))
+                .all()
+                .map((linha) => linha.payload);
+              const historicoObjetivosXp = [...acoesXp, ...acoesNormalizadasXp];
+              const registrosObjetivoXp = historicoObjetivosXp.flatMap((valor) => {
+                if (!valor || typeof valor !== "object" || Array.isArray(valor)) return [];
+                const registro = valor as Record<string, unknown>;
+                return registro.requestId === requestIdXp ? [] : [registro];
+              });
+              if (registrosObjetivoXp.some((registro) =>
+                registro.objetivoId === objetivoId
+                && registro.marcoId === marcoId
+                && (registro.resultadoObjetivo === "avanco" || registro.resultadoObjetivo === "conclusao"))) {
+                throw new Error("marco_objetivo_ja_registrado");
+              }
+              if (registrosObjetivoXp.some((registro) =>
+                registro.objetivoId === objetivoId && registro.resultadoObjetivo === "conclusao")) {
+                throw new Error("objetivo_ja_concluido");
+              }
+            }
+            let acaoFinalXp: Record<string, unknown> | null = null;
+            const acoesAtualizadasXp = acoesXp.map((valor) => {
+              if (!valor || typeof valor !== "object" || Array.isArray(valor)) return valor;
+              const acaoXp = valor as Record<string, unknown>;
+              if (acaoXp.requestId !== requestIdXp) return valor;
+              if (acaoXp.hash !== hashXp || acaoXp.testId !== atual.id || acaoXp.estado !== "rolada" || acaoFinalXp) {
+                throw new Error("evidencia_teste_vinculada_divergente");
+              }
+              if (resultadoObjetivo !== undefined && (
+                acaoXp.categoria !== "objetivo"
+                || !["acerto", "acerto_critico"].includes(outcomeDecisao)
+              )) throw new Error("resultado_objetivo_exige_categoria_e_sucesso");
+              if (alvosEfeitoConfirmado.length > 0) {
+                const categoria = typeof acaoXp.categoria === "string" ? acaoXp.categoria : "";
+                if (!["controle", "suporte"].includes(categoria)
+                  || !["acerto", "acerto_critico"].includes(outcomeDecisao)) {
+                  throw new Error("alvos_efeito_exigem_controle_ou_suporte_com_sucesso");
+                }
+                const ids = tx.select({
+                  id: characters.id,
+                  membershipId: characters.membershipId,
+                  isNpc: characters.isNpc,
+                }).from(characters).where(and(
+                  eq(characters.campaignId, encontroXp.campaignId),
+                  inArray(characters.id, alvosEfeitoConfirmado),
+                )).all();
+                if (ids.length !== alvosEfeitoConfirmado.length) {
+                  throw new Error("alvo_efeito_fora_da_campanha");
+                }
+                const participantesSnapshot = Array.isArray(encontroXp.participantes)
+                  ? encontroXp.participantes as Record<string, unknown>[]
+                  : [];
+                const identidadesXp = dadosEncontroXp.__xpPersonagens
+                  && typeof dadosEncontroXp.__xpPersonagens === "object"
+                  && !Array.isArray(dadosEncontroXp.__xpPersonagens)
+                  ? dadosEncontroXp.__xpPersonagens as Record<string, unknown>
+                  : {};
+                for (const alvo of ids) {
+                  const pertenceAoEncontro = participantesSnapshot.some((bruto) => {
+                    if (!bruto || typeof bruto !== "object" || Array.isArray(bruto)) return false;
+                    const participante = bruto as Record<string, unknown>;
+                    if (alvo.isNpc) {
+                      return participante.tipo === "npc"
+                        && participante.refId === alvo.id
+                        && participante.atorId === "npc:" + alvo.id;
+                    }
+                    return participante.tipo === "jogador"
+                      && participante.refId === alvo.membershipId
+                      && typeof participante.atorId === "string"
+                      && (participante.characterId === alvo.id
+                        || identidadesXp[participante.atorId] === alvo.id);
+                  });
+                  if (!pertenceAoEncontro) throw new Error("alvo_efeito_nao_participa_do_encontro");
+                }
+              }
+              acaoFinalXp = {
+                ...acaoXp, estado: "decidida", outcomeMestre: payload.outcome,
+                justificativaMestre: notaDecisao, decididaEm: agora.toISOString(),
+                ...(alvosEfeitoConfirmado.length > 0 ? { alvosEfeitoConfirmado } : {}),
+                ...(resultadoObjetivo ? { resultadoObjetivo, objetivoId, marcoId } : {}),
+                ...(momentoCriticoBruto === true ? { momentoCriticoConfirmado: true } : {}),
+              };
+              return acaoFinalXp;
+            });
+            if (!acaoFinalXp) throw new Error("evidencia_teste_vinculada_ausente");
+
+            // A decisão é o evento final de contribuição: persiste em tabela
+            // append-only, com sequência por encontro e hash do payload completo.
+            // O hash original da solicitação fica preservado em `hash` para
+            // validar o vínculo TEST-1; `payload_hash` protege o registro imutável.
+            const payloadHashXp = createHash("sha256").update(JSON.stringify(acaoFinalXp)).digest("hex");
+            const ultimaAcaoXp = tx.select({ sequence: combatEncounterActions.sequence })
+              .from(combatEncounterActions)
+              .where(eq(combatEncounterActions.encounterId, encontroXp.id))
+              .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+            tx.insert(combatEncounterActions).values({
+              encounterId: encontroXp.id,
+              sequence: (ultimaAcaoXp?.sequence ?? -1) + 1,
+              requestId: requestIdXp,
+              payloadHash: payloadHashXp,
+              payload: acaoFinalXp,
+              createdAt: agora,
+            }).run();
+
+            // Mantém no JSON apenas ações ainda pendentes/roladas e eventos
+            // legados. A decisão concluída não é regravada em lista crescente.
+            const acoesRestantesXp = acoesAtualizadasXp.filter((valor) =>
+              !(valor && typeof valor === "object" && !Array.isArray(valor)
+                && (valor as Record<string, unknown>).requestId === requestIdXp),
+            );
+            tx.update(combatEncounters).set({
+              data: { ...dadosEncontroXp, acoes: acoesRestantesXp }, updatedAt: agora,
+            }).where(eq(combatEncounters.id, encontroXp.id)).run();
+          } else if (alvosEfeitoConfirmado.length > 0 || resultadoObjetivo !== undefined || momentoCriticoBruto === true) {
+            throw new Error("evidencia_exige_acao_vinculada_ao_encontro");
+          }
+          return { changes: resultadoUpdate.changes };
+        });
+      } catch (e) {
+        const motivo = e instanceof Error ? e.message : "falha";
+        cb?.({ ok: false, erro: "Não foi possível sincronizar a decisão com o encontro", codigo: motivo });
+        return;
+      }
       if (gravacao.changes !== 1) {
         const [atual] = await db.select({ status: tests.status }).from(tests).where(eq(tests.id, teste.id)).limit(1);
         cb?.({

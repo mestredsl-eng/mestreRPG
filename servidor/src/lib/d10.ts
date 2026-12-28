@@ -99,7 +99,8 @@ export type OutcomeResolucaoD10 = FaixaResultadoD10 | "empate";
 /** Categorias-semente de ação (contract TG); regras da campanha podem estender. */
 export const CATEGORIAS_ACAO_D10 = [
   "conducao", "manipulacao", "hacking", "investigacao", "policia",
-  "trabalho", "social", "exploracao", "combate", "outro",
+  "trabalho", "social", "exploracao", "combate", "cura", "controle",
+  "suporte", "objetivo", "interacao", "outro",
 ] as const;
 export type CategoriaAcaoD10 = (typeof CATEGORIAS_ACAO_D10)[number];
 
