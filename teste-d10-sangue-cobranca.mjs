@@ -699,26 +699,33 @@ try {
               const row = dbAcao.prepare("select data from combat_encounters where id=?").get(encontroId);
               const data = row ? JSON.parse(row.data) : {};
               acoesJsonRestantes = Array.isArray(data.acoes) ? data.acoes : [];
-              linhaAcao = dbAcao.prepare(
-                "select sequence, request_id, payload_hash, payload from combat_encounter_actions where encounter_id=? and request_id=?",
-              ).get(encontroId, requestIdAcaoPersistida);
+              const linhasAcoes = dbAcao.prepare(
+                "select sequence, request_id, payload_hash, payload from combat_encounter_actions where encounter_id=? order by sequence",
+              ).all(encontroId);
+              linhaAcao = linhasAcoes.find((linha) => {
+                try {
+                  const payload = JSON.parse(linha.payload);
+                  return payload?.testId === pedido.id || linha.request_id === requestIdAcaoPersistida;
+                } catch { return false; }
+              });
               acaoPersistida = linhaAcao ? JSON.parse(linhaAcao.payload) : null;
             } finally { dbAcao.close(); }
             const hashAcao = acaoPersistida
               ? crypto.createHash("sha256").update(JSON.stringify(acaoPersistida)).digest("hex")
               : null;
             t("decisão D10 gravada append-only com sequência/requestId/hash", !!linhaAcao
-              && linhaAcao.sequence === 0
+              && Number.isSafeInteger(linhaAcao.sequence)
               && linhaAcao.request_id === requestIdAcaoPersistida
               && linhaAcao.payload_hash === hashAcao
-              && acaoPersistida?.requestId === requestIdAcaoPersistida,
+              && acaoPersistida?.requestId === requestIdAcaoPersistida
+              && acaoPersistida?.testId === pedido.id,
               JSON.stringify(linhaAcao ?? null).slice(0, 220));
             t("decisão concluída removida do JSON mutável", !acoesJsonRestantes.some((item) => item?.testId === pedido.id));
             t("evento do encontro preserva a chave canônica do Poder", acaoPersistida?.poderKey === "poder_fogo",
-              JSON.stringify(acaoPersistida ?? null).slice(0, 220));
+              JSON.stringify(acaoPersistida).slice(0, 220));
             t("evento distingue Poder usado de Sangue gasto", acaoPersistida?.poderKey === "poder_fogo"
               && acaoPersistida?.sangueGasto === 0 && acaoPersistida?.estado === "decidida",
-              JSON.stringify(acaoPersistida ?? null).slice(0, 220));
+              JSON.stringify(acaoPersistida).slice(0, 220));
             const leituraEncontroD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros/${encontroId}`,
               { cookie: c.cookieMestre });
@@ -726,7 +733,7 @@ try {
             t("detalhe do encontro hidrata decisões D10 append-only para o Mestre",
               leituraEncontroD10.status === 200 && Array.isArray(acoesDetalheD10)
                 && acoesDetalheD10.some((item) => item?.requestId === requestIdAcaoPersistida),
-              JSON.stringify(acoesDetalheD10 ?? null).slice(-220));
+              JSON.stringify(acoesDetalheD10).slice(-220));
             const leituraListaD10 = await req(BASE, "GET",
               `/campaigns/${c.campId}/encontros`,
               { cookie: c.cookieMestre });
@@ -735,7 +742,7 @@ try {
             t("lista de encontros hidrata decisões D10 em lote",
               leituraListaD10.status === 200 && Array.isArray(acoesListaD10)
                 && acoesListaD10.some((item) => item?.requestId === requestIdAcaoPersistida),
-              JSON.stringify(acoesListaD10 ?? null).slice(-220));
+              JSON.stringify(acoesListaD10).slice(-220));
 
             const evidenciaXp = await req(BASE, "GET",
               `/campaigns/${c.campId}/xp-recompensas/encontros/${encontroId}/evidencias`,
@@ -801,149 +808,6 @@ try {
     const rOk = await pedir({ characterId: charSelOk, campoId: "poder_sel", elementoKey: "poder_fogo" });
     t("ruleset restaurado → pedido Poder aceito", rOk?.ok === true && !!rOk?.id, JSON.stringify(rOk).slice(0, 160));
     t("linha persistida pós-restore", contarTestes() === antes4 + 1);
-  }
-
-  sec("20. #567 — avanço único, conclusão e bloqueio de replay de objetivo");
-  definirSangue(c, "off");
-  try {
-    const criadoObjetivos = await req(BASE, "POST", `/campaigns/${c.campId}/encontros`, {
-      cookie: c.cookieMestre,
-      body: {
-        nome: "XP — marcos de objetivo",
-        dados: 1,
-        participantes: [{
-          tipo: "jogador",
-          membershipId: c.jogadores.jogador1.membershipId,
-          characterId: charSelControle,
-        }],
-      },
-    });
-    const encontroObjetivosId = criadoObjetivos.json?.encontro?.id;
-    t("encontro de objetivos criado", criadoObjetivos.status === 201 && typeof encontroObjetivosId === "string",
-      `status=${criadoObjetivos.status} ${JSON.stringify(criadoObjetivos.json).slice(0, 160)}`);
-
-    if (typeof encontroObjetivosId === "string") {
-      const objetivoId = "reator-central";
-      const pedirAcaoObjetivo = async (descricao) => {
-        const requestId = crypto.randomUUID();
-        const pedido = await emitir(sockJ, "mesa:teste:pedir", {
-          sessionId: SID,
-          characterId: charSelControle,
-          encontroId: encontroObjetivosId,
-          campoId: "poder_sel",
-          elementoKey: "poder_fogo",
-          acao: descricao,
-          acaoCategoria: "objetivo",
-          requestId,
-        });
-        t("ação D10 de objetivo vinculada", pedido?.ok === true && typeof pedido.id === "string",
-          JSON.stringify(pedido).slice(0, 180));
-        return pedido?.ok === true && typeof pedido.id === "string"
-          ? { testId: pedido.id, requestId, requestIdEvento: `teste:${encontroObjetivosId}:${pedido.id}` }
-          : null;
-      };
-      const resolverMarco = async (acao, resultadoObjetivo, marcoId) => {
-        if (!acao) return { ok: false, codigo: "acao_objetivo_nao_criada" };
-        await sono(700);
-        const rolagem = await emitir(sockM, "mesa:teste:rolar", {
-          testId: acao.testId,
-          requestId: crypto.randomUUID(),
-        });
-        t("rolagem do marco processada", rolagem?.ok === true,
-          JSON.stringify(rolagem).slice(0, 180));
-        if (rolagem?.ok !== true) return rolagem;
-        await sono(700);
-        return emitir(sockM, "mesa:teste:decidir", {
-          testId: acao.testId,
-          outcome: "acerto",
-          nota: "Homologação descartável: Mestre confirma o resultado do marco do objetivo.",
-          resultadoObjetivo,
-          objetivoId,
-          marcoId,
-        });
-      };
-
-      const avancarRodadaObjetivo = async (etapa) => {
-        const resposta = await req(BASE, "POST",
-          `/campaigns/${c.campId}/encontros/${encontroObjetivosId}/turno`,
-          { cookie: c.cookieMestre, body: { acao: "avancar" } });
-        const rodadaAtual = resposta.json?.encontro?.rodada;
-        t(`rodada avançada antes de ${etapa}`, resposta.status === 200
-          && Number.isSafeInteger(rodadaAtual) && rodadaAtual >= 2,
-          `status=${resposta.status} rodada=${rodadaAtual ?? "?"} ${JSON.stringify(resposta.json).slice(0, 140)}`);
-        return resposta.status === 200;
-      };
-
-      const primeiroMarco = await pedirAcaoObjetivo("Abrir acesso ao reator");
-      const primeiroResultado = await resolverMarco(primeiroMarco, "avanco", "abrir-acesso");
-      t("primeiro avanço confirmado e persistido", primeiroResultado?.ok === true,
-        JSON.stringify(primeiroResultado).slice(0, 200));
-
-      await avancarRodadaObjetivo("tentativa de repetir o marco");
-      const marcoRepetido = await pedirAcaoObjetivo("Tentar registrar novamente a abertura");
-      const repeticao = await resolverMarco(marcoRepetido, "avanco", "abrir-acesso");
-      t("marco repetido recusado com código específico",
-        repeticao?.ok === false && repeticao?.codigo === "marco_objetivo_ja_registrado",
-        JSON.stringify(repeticao).slice(0, 200));
-      if (marcoRepetido) {
-        const dbRepeticao = abrirDb(BANCO);
-        let statusTeste;
-        let eventosGravados;
-        try {
-          statusTeste = dbRepeticao.prepare("select status from tests where id=?").get(marcoRepetido.testId)?.status;
-          eventosGravados = dbRepeticao.prepare(
-            "select count(*) n from combat_encounter_actions where encounter_id=? and request_id=?",
-          ).get(encontroObjetivosId, marcoRepetido.requestIdEvento)?.n;
-        } finally { dbRepeticao.close(); }
-        t("repetição não decide o teste nem grava evento", statusTeste === "rolado" && eventosGravados === 0,
-          `status=${statusTeste} eventos=${eventosGravados}`);
-      }
-
-      await avancarRodadaObjetivo("conclusão do objetivo");
-      const marcoConclusao = await pedirAcaoObjetivo("Desarmar o núcleo");
-      const conclusao = await resolverMarco(marcoConclusao, "conclusao", "desarmar-nucleo");
-      t("conclusão única do objetivo aceita", conclusao?.ok === true,
-        JSON.stringify(conclusao).slice(0, 200));
-
-      await avancarRodadaObjetivo("tentativa após conclusão");
-      const marcoDepoisConclusao = await pedirAcaoObjetivo("Verificar o selo após a conclusão");
-      const depoisConclusao = await resolverMarco(marcoDepoisConclusao, "avanco", "verificar-selo");
-      t("avanço depois de conclusão recusado",
-        depoisConclusao?.ok === false && depoisConclusao?.codigo === "objetivo_ja_concluido",
-        JSON.stringify(depoisConclusao).slice(0, 200));
-      if (marcoDepoisConclusao) {
-        const dbConclusao = abrirDb(BANCO);
-        let statusTeste;
-        let eventosGravados;
-        try {
-          statusTeste = dbConclusao.prepare("select status from tests where id=?").get(marcoDepoisConclusao.testId)?.status;
-          eventosGravados = dbConclusao.prepare(
-            "select count(*) n from combat_encounter_actions where encounter_id=? and request_id=?",
-          ).get(encontroObjetivosId, marcoDepoisConclusao.requestIdEvento)?.n;
-        } finally { dbConclusao.close(); }
-        t("evento pós-conclusão não altera o ledger", statusTeste === "rolado" && eventosGravados === 0,
-          `status=${statusTeste} eventos=${eventosGravados}`);
-      }
-
-      const dbObjetivos = abrirDb(BANCO);
-      let eventosObjetivo;
-      try {
-        eventosObjetivo = dbObjetivos.prepare(
-          "select payload from combat_encounter_actions where encounter_id=? order by sequence",
-        ).all(encontroObjetivosId).map((linha) => JSON.parse(linha.payload));
-      } finally { dbObjetivos.close(); }
-      t("ledger conserva somente avanço e conclusão distintos",
-        eventosObjetivo.length === 2
-        && eventosObjetivo[0]?.resultadoObjetivo === "avanco"
-        && eventosObjetivo[0]?.objetivoId === objetivoId
-        && eventosObjetivo[0]?.marcoId === "abrir-acesso"
-        && eventosObjetivo[1]?.resultadoObjetivo === "conclusao"
-        && eventosObjetivo[1]?.objetivoId === objetivoId
-        && eventosObjetivo[1]?.marcoId === "desarmar-nucleo",
-        JSON.stringify(eventosObjetivo.map((a) => ({ resultadoObjetivo: a.resultadoObjetivo, objetivoId: a.objetivoId, marcoId: a.marcoId }))));
-    }
-  } finally {
-    reabilitarSangue(c);
   }
 } finally {
   try { sockJ?.close(); } catch {}

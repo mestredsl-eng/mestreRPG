@@ -1724,6 +1724,13 @@ code {
 
 .permissoes-membro { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
 
+/* Lista própria da página Conta: não tem tabela desktop alternativa. */
+.lista-vinculos-conta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
 /* ---- Etapa 14.2: tabelas densas -> cartões no mobile ---- */
 .cartoes-registro { display: none; }
 /* Lugares físicos (#500): a página não tem .tabela-responsiva — a
