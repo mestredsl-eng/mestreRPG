@@ -813,6 +813,13 @@
       "when": 1798493279026,
       "tag": "0117_resgate_frota_recursos",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "7",
+      "when": 1798493371736,
+      "tag": "0118_resgate_despacho_guarnicao",
+      "breakpoints": true
     }
   ]
 }
