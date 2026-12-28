@@ -17,7 +17,7 @@ import {
 
 
 
-test("migration 0112 aplica em SQLite descartável, preserva FKs/checks/índices e histórico", (t) => {
+test("migration 0113 aplica em SQLite descartável, preserva FKs/checks/índices e histórico", (t) => {
   const db = new Database(":memory:");
   t.after(() => db.close());
   db.pragma("foreign_keys = ON");
@@ -27,7 +27,7 @@ test("migration 0112 aplica em SQLite descartável, preserva FKs/checks/índices
   db.prepare("INSERT INTO users (id) VALUES (?)").run("user-c");
 
   const sql = fs.readFileSync(
-    new URL("../migrations/0112_account_identity_links.sql", import.meta.url), "utf8",
+    new URL("../migrations/0113_account_identity_links.sql", import.meta.url), "utf8",
   );
   db.exec(sql);
 

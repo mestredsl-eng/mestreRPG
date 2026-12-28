@@ -509,6 +509,7 @@ try {
     t("aprovação pelo navegador lança exatamente a parcela ajustada no ledger",
       saldoAprovado - saldoInicial === ajustado,
       `antes=${saldoInicial} depois=${saldoAprovado} parcela=${ajustado}`);
+    await cardAprovacao.getByText(/^Concedidos .+ em /).waitFor({ state: "visible", timeout: 15000 });
     t("proposta aprovada mostra o total concedido no histórico",
       (await cardAprovacao.textContent())?.includes("Concedidos") === true
         && (await cardAprovacao.textContent())?.includes("APROVADA") === true);
@@ -526,6 +527,10 @@ try {
     await cardRejeicao.getByLabel("Motivo da rejeição").fill("Homologação Playwright: Mestre rejeita esta proposta.");
     await cardRejeicao.getByRole("button", { name: "Rejeitar" }).click();
     await pg.getByText("Proposta rejeitada sem alterar XP.", { exact: true })
+      .waitFor({ state: "visible", timeout: 15000 });
+    await cardRejeicao.getByText("REJEITADA", { exact: true })
+      .waitFor({ state: "visible", timeout: 15000 });
+    await cardRejeicao.getByText(/Rejeitada: Homologação Playwright: Mestre rejeita esta proposta\./)
       .waitFor({ state: "visible", timeout: 15000 });
     t("Mestre rejeita proposta pelo navegador e registra o motivo",
       (await cardRejeicao.textContent())?.includes("REJEITADA") === true

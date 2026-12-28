@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { resumirContribuicaoCombate } from "../src/lib/xp-contribuicao-combate.js";
+import { resumirContribuicaoCombate, temContribuicaoMinimaXp } from "../src/lib/xp-contribuicao-combate.js";
 import { atorIdJogador } from "../src/lib/combate-identidade.js";
 import { hpAtualEfetivo } from "../src/lib/vida.js";
 import { calcularIndicadoresAutomaticosXp } from "../src/lib/xp-recompensas.js";
@@ -519,6 +519,37 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(defensor?.danoRecebido, 6);
     assert.equal(defensor?.danoAbsorvido, 4,
       "a proteção absorvida é contribuição defensiva do alvo");
+    assert.equal(defensor?.contribuicaoMinima.unidades, 0,
+      "absorção passiva não prova oportunidade consumida");
+    assert.equal(temContribuicaoMinimaXp(defensor!), false,
+      "absorção isolada não recebe o piso mínimo de XP");
+    const indicadoresPassivos = calcularIndicadoresAutomaticosXp(defensor!);
+    assert.equal(indicadoresPassivos.quantidade, 0);
+    assert.equal(indicadoresPassivos.impactoTatico, 4,
+      "a absorção continua contribuindo para impacto quando o personagem se tornar elegível por outra ação");
+  });
+
+  it("mantém absorção como impacto quando o defensor também consumiu reação", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [
+      ataque({
+        resultado: {
+          sucesso: true,
+          testes: [{ etapa: "luta", passou: true }],
+          defesa: { teste: { etapa: "defesa", passou: false }, esquivou: false, motivo: null },
+          imunidade: false,
+          dano: { quantidade: 1, lados: 20, resultados: [10], bruto: 10, protecao: 4, final: 6 },
+        },
+        danoHp: { antes: 30, depois: 24, morte: false },
+      }),
+    ]);
+    const defensor = resumo.participantes.find((p) => p.characterId === "boss-1");
+    assert.equal(defensor?.defesasTentadas, 1);
+    assert.equal(defensor?.contribuicaoMinima.oportunidadesConsumidas.reacao, 1);
+    assert.equal(defensor?.contribuicaoMinima.unidades, 1);
+    assert.equal(temContribuicaoMinimaXp(defensor!), true);
+    const indicadores = calcularIndicadoresAutomaticosXp(defensor!);
+    assert.equal(indicadores.quantidade, 1);
+    assert.equal(indicadores.impactoTatico, 4);
   });
 
   it("limita absorção ao dano bruto quando a proteção excede o golpe", () => {
@@ -617,6 +648,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumo.acoesLidas, 1);
     assert.equal(resumo.acoesContadas, 1);
     assert.equal(jogador?.movimentos, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.movimento, 1);
+    assert.equal(jogador?.contribuicaoMinima.unidades, 2);
     assert.deepEqual(jogador?.rodadas, [1, 2]);
     assert.equal(jogador?.primeiraAcaoEm, "2026-12-14T12:07:00.000Z");
     assert.equal(jogador?.ultimaAcaoEm, "2026-12-14T12:08:00.000Z");
@@ -648,6 +682,11 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.poderesUsados, 1);
     assert.deepEqual(jogador?.poderesPorKey, { celeridade: 1 });
     assert.equal(jogador?.sangueGasto, 1);
+    assert.equal(jogador?.contribuicaoMinima.tiposAcoes.testesD10, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 2,
+      "ataque e D10 consumiram duas ações principais em eventos distintos");
+    assert.deepEqual(jogador?.contribuicaoMinima.recursosGastos, { sangue: 1, municao: 1, poderes: 1 });
+    assert.equal(jogador?.contribuicaoMinima.unidades, 2);
     assert.deepEqual(jogador?.acoesPorCategoria, { suporte: 1 });
     assert.deepEqual(resumo.metricasPorRodada.map((r) => ({
       rodada: r.rodada, ataques: r.ataques, testesAcao: r.testesAcao,
@@ -681,6 +720,9 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     const rodada = resumo.metricasPorRodada.find((r) => r.rodada === 2);
     assert.equal(resumo.completa, true);
     assert.equal(jogador?.poderesUsados, 1);
+    assert.deepEqual(jogador?.contribuicaoMinima.recursosGastos, { sangue: 0, municao: 1, poderes: 1 });
+    assert.equal(jogador?.contribuicaoMinima.unidades, 2,
+      "o D10 continua contribuindo pelo slot consumido mesmo sem débito de Sangue");
     assert.deepEqual(jogador?.poderesPorKey, { auspex: 1 });
     assert.equal(jogador?.sangueGasto, 0);
     assert.equal(rodada?.poderesUsados, 1);
@@ -1036,6 +1078,20 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     ...overrides,
   });
 
+  const acaoLegitimaValida = (overrides: Record<string, unknown> = {}) => ({
+    requestId: "acao-legitima:encontro-1:principal-1",
+    hash: "hash-acao-legitima",
+    atorId: "membership-j1",
+    characterId: "char-j1",
+    tipo: "acao_legitima",
+    categoria: "social",
+    descricao: "Tentou convencer o guarda, mas não conseguiu.",
+    justificativaMestre: "Tentou convencer o guarda, mas não conseguiu.",
+    impactoTaticoConfirmado: false,
+    estado: "decidida", rodada: 1, em: "2026-12-14T12:03:30.000Z",
+    ...overrides,
+  });
+
   it("aceita resoluções e ações dentro do período e das rodadas do encontro", () => {
     const resumoAtaque = resumirContribuicaoCombate(
       participantes,
@@ -1055,13 +1111,16 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(resumoMovimento.acoesContadas, 1);
   });
 
-  it("conta ação livre somente após confirmação de impacto tático real pelo Mestre", () => {
+  it("conta ação livre com impacto confirmado e preserva os indicadores mecânicos separados", () => {
     const resumo = resumirContribuicaoCombate(participantes, [], [acaoLivreValida()], contextoEncontroXp);
     const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
     const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
     assert.equal(resumo.completa, true);
     assert.equal(resumo.acoesContadas, 1);
     assert.equal(jogador?.acoesLivres, 1);
+    assert.equal(jogador?.contribuicaoMinima.tiposAcoes.acoesGratuitasComImpacto, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 0);
+    assert.equal(jogador?.contribuicaoMinima.unidades, 1);
     assert.equal(jogador?.acoesPorCategoria.combate, 1);
     assert.equal(jogador?.danoAplicado, 0);
     assert.equal(jogador?.danoAbsorvido, 0);
@@ -1070,30 +1129,58 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(rodada?.acoesPorCategoria.combate, 1);
   });
 
-  it("rejeita ação livre sem descrição, confirmação, categoria ou prefixo", () => {
+  it("conta ação principal legítima sem efeito somente quando adjudicada e separa ação gratuita", () => {
+    const resumo = resumirContribuicaoCombate(participantes, [], [
+      acaoLegitimaValida(),
+      acaoLivreValida({
+        requestId: "acao-livre:encontro-1:legada-sem-impacto",
+        impactoTaticoConfirmado: undefined,
+      }),
+    ], contextoEncontroXp);
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    const rodada = resumo.metricasPorRodada.find((p) => p.rodada === 1);
+    assert.equal(resumo.completa, true);
+    assert.equal(resumo.acoesContadas, 1);
+    assert.equal(jogador?.acoesLegitimas, 1);
+    assert.equal(jogador?.contribuicaoMinima.tiposAcoes.acoesLegitimas, 1);
+    assert.equal(jogador?.contribuicaoMinima.oportunidadesConsumidas.acaoPrincipal, 1);
+    assert.equal(jogador?.contribuicaoMinima.unidades, 1);
+    assert.equal(jogador?.acoesLivres, 0,
+      "ação gratuita histórica sem impacto confirmado não pontua");
+    assert.equal(jogador?.acoesPorCategoria.social, 1);
+    assert.equal(jogador?.danoAplicado, 0);
+    assert.equal(jogador?.danoAbsorvido, 0);
+    assert.equal(jogador?.curaAplicada, 0);
+    assert.equal(jogador?.momentosCriticosConfirmados, 0);
+    assert.equal(rodada?.acoesLegitimas, 1);
+    assert.deepEqual(calcularIndicadoresAutomaticosXp(jogador!), {
+      quantidade: 1, impactoTatico: 0, objetivos: 0, momentoCritico: 0,
+      controle: 0, suporte: 0, resultadoColetivo: 0,
+    });
+  });
+
+  it("rejeita ação livre sem descrição, confirmação explícita, categoria ou prefixo", () => {
     const resumo = resumirContribuicaoCombate(participantes, [], [
       acaoLivreValida({ descricao: "" }),
       acaoLivreValida({ justificativaMestre: undefined }),
       acaoLivreValida({ categoria: "inexistente" }),
       acaoLivreValida({ requestId: "teste:acao-livre-4" }),
       acaoLivreValida({ impactoTaticoConfirmado: "sim" }),
+      acaoLivreValida({ impactoTaticoConfirmado: false }),
     ], contextoEncontroXp);
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
-    assert.equal(resumo.acoesInvalidas, 5);
+    assert.equal(resumo.acoesInvalidas, 6);
     assert.equal(resumo.acoesContadas, 0);
 
-    const semImpacto = resumirContribuicaoCombate(participantes, [], [
-      acaoLivreValida({ requestId: "acao-livre:encontro-1:sem-impacto", impactoTaticoConfirmado: false }),
+    const historica = resumirContribuicaoCombate(participantes, [], [
       acaoLivreValida({ requestId: "acao-livre:encontro-1:historica", impactoTaticoConfirmado: undefined }),
     ], contextoEncontroXp);
-    const jogador = semImpacto.participantes.find((p) => p.characterId === "char-j1");
-    assert.equal(semImpacto.completa, false,
-      "sem ação com impacto confirmado, não existe evidência elegível para rateio");
-    assert.equal(semImpacto.motivoIncompleto, "nenhuma_resolucao");
-    assert.equal(semImpacto.acoesContadas, 0);
-    assert.equal(jogador?.acoesLivres ?? 0, 0,
-      "ações gratuitas sem confirmação explícita de impacto, inclusive históricas, não pontuam");
+    assert.equal(historica.completa, false,
+      "sem ação explicitamente adjudicada, o histórico antigo não comprova contribuição");
+    assert.equal(historica.motivoIncompleto, "nenhuma_resolucao");
+    assert.equal(historica.acoesContadas, 0);
+    assert.equal(historica.participantes.length, 0);
   });
 
   const acaoTesteComAlvos = (overrides: Record<string, unknown> = {}) => ({
@@ -1148,12 +1235,23 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
   });
 
   it("preserva alvos confirmados de Controle e Suporte como evidência separada do HP", () => {
+    const atorJogador = atorIdJogador("membership-j1", "char-j1");
+    const participantesComFichas = [
+      { ...participantes[0], atorId: atorJogador, characterId: "char-j1" },
+      { ...participantes[1], characterId: "boss-1" },
+    ];
     const resumo = resumirContribuicaoCombate(
-      participantes,
+      participantesComFichas,
       [],
       [
-        acaoTesteComAlvos({ requestId: "teste:encontro-1:controle-1", hash: "hash-1", alvosEfeitoConfirmado: ["boss-1", "char-j1"] }),
         acaoTesteComAlvos({
+          atorId: atorJogador,
+          requestId: "teste:encontro-1:controle-1",
+          hash: "hash-1",
+          alvosEfeitoConfirmado: ["boss-1", "char-j1"],
+        }),
+        acaoTesteComAlvos({
+          atorId: atorJogador,
           requestId: "teste:encontro-1:suporte-1", hash: "hash-2", testId: "suporte-1",
           categoria: "suporte", alvosEfeitoConfirmado: ["boss-1"],
         }),
@@ -1172,21 +1270,42 @@ describe("N-XP-1 — evidência observável de contribuição em combate", () =>
     assert.equal(jogador?.danoAbsorvido, 0);
   });
 
-  it("não aceita alvo de efeito em falha, categoria incompatível ou lista duplicada", () => {
-    const invalidas = [
-      acaoTesteComAlvos({ outcomeMestre: "erro", faixa: "erro" }),
-      acaoTesteComAlvos({ categoria: "objetivo" }),
-      acaoTesteComAlvos({ alvosEfeitoConfirmado: ["boss-1", "boss-1"] }),
-    ];
+  it("usa o mapa de identidade congelado para validar alvos em encontros legados", () => {
     const resumo = resumirContribuicaoCombate(
       participantes,
+      [],
+      [acaoTesteComAlvos({ alvosEfeitoConfirmado: ["boss-1", "char-j1"] })],
+      {
+        ...contextoEncontroXp,
+        identidadesCongeladas: { "membership-j1": "char-j1" },
+      },
+    );
+    const jogador = resumo.participantes.find((p) => p.characterId === "char-j1");
+    assert.equal(resumo.completa, true);
+    assert.equal(jogador?.alvosControleConfirmados, 2);
+  });
+
+  it("não aceita alvo de efeito fora do snapshot, em falha, categoria incompatível ou lista duplicada", () => {
+    const atorJogador = atorIdJogador("membership-j1", "char-j1");
+    const participantesComFichas = [
+      { ...participantes[0], atorId: atorJogador, characterId: "char-j1" },
+      { ...participantes[1], characterId: "boss-1" },
+    ];
+    const invalidas = [
+      acaoTesteComAlvos({ atorId: atorJogador, outcomeMestre: "erro", faixa: "erro" }),
+      acaoTesteComAlvos({ atorId: atorJogador, categoria: "objetivo" }),
+      acaoTesteComAlvos({ atorId: atorJogador, alvosEfeitoConfirmado: ["boss-1", "boss-1"] }),
+      acaoTesteComAlvos({ atorId: atorJogador, alvosEfeitoConfirmado: ["npc-fora-do-encontro"] }),
+    ];
+    const resumo = resumirContribuicaoCombate(
+      participantesComFichas,
       [],
       invalidas,
       contextoEncontroXp,
     );
     assert.equal(resumo.completa, false);
     assert.equal(resumo.motivoIncompleto, "acoes_invalidas");
-    assert.equal(resumo.acoesInvalidas, 3);
+    assert.equal(resumo.acoesInvalidas, 4);
     assert.equal(resumo.acoesContadas, 0);
   });
 

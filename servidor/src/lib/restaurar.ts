@@ -22,6 +22,7 @@ import {
   elections, ballots, courses, certificates, enrollments, incidents, disasters, prisonRecords,
   combatEncounters, combatEncounterResolutions, combatEncounterActions, deathOccurrences, worldRoutes, mapMarkers,
   factions, factionMembers, factionKnowledge, factionAccessGrants, factionEvidence,
+  factionDossiers, factionDossierEvents,
   experimentalInstallations, experimentalInstallationStaff, experimentalInstallationAccess,
   experimentalInstallationTasks, experimentalInstallationAssets, experimentalInstallationSubjects,
 } from "../db/schema.js";
@@ -33,8 +34,8 @@ import { caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { ordenarPublicacoesPorDependencia } from "./ordenar-publicacoes.js";
 import { lerHp } from "./vida.js";
 import type { EstadoCampanha } from "./estado.js";
-import { obterChaveAssinatura } from "./assinatura-xp.js";
 import { marcarEncontrosImportadosSemEvidenciaXpVerificavel } from "./xp-recompensas-evidencia.js";
+import { obterChaveAssinatura } from "./assinatura-xp.js";
 import { comBypassTrilha } from "./trilha.js";
 import { reconciliarDescobridoresAusentes, reconciliarIdsMarcadoresEmConflito } from "./map-markers.js";
 import {
@@ -1914,8 +1915,10 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, factions, dados.factions);
   inserir(tx, factionMembers, dados.factionMembers);
   inserir(tx, factionKnowledge, dados.factionKnowledge);
+  inserir(tx, factionDossiers, dados.factionDossiers ?? []);
   inserir(tx, factionAccessGrants, dados.factionAccessGrants);
   inserir(tx, factionEvidence, dados.factionEvidence);
+  inserir(tx, factionDossierEvents, dados.factionDossierEvents ?? []);
   // F6b (#411): employments/company_managers referenciam companies +
   // characters/memberships — depois dos pais, antes das filhas de loja.
   inserir(tx, employments, dados.employments);
@@ -1969,7 +1972,6 @@ export function inserirEstado(tx: Tx, dados: EstadoCampanha, opts: { origem?: Or
   inserir(tx, files, dados.files);
   inserir(tx, noteAttachments, dados.noteAttachments);
   // Combate C1 (#286): encontros — sem arestas físicas (participantes/
-  // iniciativa são snapshots JSON); campaignId já validado na coerência.
   // Pacote externo não prova a autoria dos eventos/hash de contribuição XP.
   // Preservamos o histórico para consulta, mas bloqueamos novas recompensas
   // automáticas a partir de evidência que o destino não consegue verificar.
@@ -2215,6 +2217,10 @@ export async function restaurarEstado(campaignId: string, dados: EstadoCampanha,
     limpar(combatEncounters, eq(combatEncounters.campaignId, campaignId));
     // Facções SOC-1: wipe em ordem de FK antes de characters e memberships.
     if (dados.factions !== undefined) {
+      // EXP-2: remover primeiro os eventos e evidências dependentes; depois
+      // os dossiês; por fim a estrutura SOC-1 que serve de pai.
+      limpar(factionDossierEvents, eq(factionDossierEvents.campaignId, campaignId));
+      limpar(factionDossiers, eq(factionDossiers.campaignId, campaignId));
       limpar(factionAccessGrants, eq(factionAccessGrants.campaignId, campaignId));
       limpar(factionEvidence, eq(factionEvidence.campaignId, campaignId));
       limpar(factionKnowledge, eq(factionKnowledge.campaignId, campaignId));

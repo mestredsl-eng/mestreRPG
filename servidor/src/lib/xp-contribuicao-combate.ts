@@ -17,6 +17,32 @@ export interface ParticipanteEncontro {
   characterId?: string;
 }
 
+export interface EvidenciaContribuicaoMinimaXp {
+  /** Tipos de ação efetivamente registrados no encontro. */
+  tiposAcoes: {
+    ataques: number;
+    defesas: number;
+    movimentos: number;
+    testesD10: number;
+    acoesLegitimas: number;
+    acoesGratuitasComImpacto: number;
+  };
+  /** Oportunidades consumidas transacionalmente pelas rotas canônicas. */
+  oportunidadesConsumidas: {
+    acaoPrincipal: number;
+    reacao: number;
+    movimento: number;
+  };
+  /** Custos efetivamente debitados; não são presumidos a partir da ação. */
+  recursosGastos: {
+    sangue: number;
+    municao: number;
+    poderes: number;
+  };
+  /** Uma unidade por oportunidade consumida ou ação gratuita com impacto real. */
+  unidades: number;
+}
+
 export interface MetricaContribuicao {
   characterId: string;
   nome: string;
@@ -26,8 +52,10 @@ export interface MetricaContribuicao {
   ataquesBemSucedidos: number;
   /** Testes de ação TEST-1 vinculados explicitamente ao encontro. */
   testesAcao: number;
-  /** Ações táticas livres registradas e confirmadas pelo Mestre. */
+  /** Ações táticas gratuitas confirmadas pelo Mestre com impacto real. */
   acoesLivres: number;
+  /** Ações principais legítimas adjudicadas sem efeito tático. */
+  acoesLegitimas: number;
   testesAcaoBemSucedidos: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
@@ -62,6 +90,8 @@ export interface MetricaContribuicao {
   rodadas: number[];
   primeiraAcaoEm: string | null;
   ultimaAcaoEm: string | null;
+  /** Evidência estruturada que fundamenta o piso mínimo de contribuição. */
+  contribuicaoMinima: EvidenciaContribuicaoMinimaXp;
 }
 
 export interface MetricaContribuicaoRodada {
@@ -71,6 +101,7 @@ export interface MetricaContribuicaoRodada {
   testesAcao: number;
   testesAcaoBemSucedidos: number;
   acoesLivres: number;
+  acoesLegitimas: number;
   acoesPorCategoria: Record<string, number>;
   poderesUsados: number;
   poderesPorKey: Record<string, number>;
@@ -161,6 +192,7 @@ function adicionarMapa(
     testesAcao: 0,
     testesAcaoBemSucedidos: 0,
     acoesLivres: 0,
+    acoesLegitimas: 0,
     acoesPorCategoria: {},
     poderesUsados: 0,
     poderesPorKey: {},
@@ -186,6 +218,15 @@ function adicionarMapa(
     rodadas: [],
     primeiraAcaoEm: null,
     ultimaAcaoEm: null,
+    contribuicaoMinima: {
+      tiposAcoes: {
+        ataques: 0, defesas: 0, movimentos: 0, testesD10: 0,
+        acoesLegitimas: 0, acoesGratuitasComImpacto: 0,
+      },
+      oportunidadesConsumidas: { acaoPrincipal: 0, reacao: 0, movimento: 0 },
+      recursosGastos: { sangue: 0, municao: 0, poderes: 0 },
+      unidades: 0,
+    },
   };
   mapa.set(characterId, nova);
   return nova;
@@ -198,6 +239,8 @@ export interface ContextoEncontroXp {
   fim: Date;
   rodadas: number;
   encontroId?: string;
+  /** Mapeamento servidor-owned ator → ficha congelada, inclusive encontros legados. */
+  identidadesCongeladas?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -227,6 +270,13 @@ function instanteNaJanelaDoEncontro(
     && atual <= fim;
 }
 
+/** Piso XP só é elegível por oportunidade consumida ou ação gratuita com impacto confirmado. */
+export function temContribuicaoMinimaXp(
+  metrica: Pick<MetricaContribuicao, "contribuicaoMinima">,
+): boolean {
+  return metrica.contribuicaoMinima.unidades > 0;
+}
+
 export function resumirContribuicaoCombate(
   participantesEntrada: unknown,
   resolucoesEntrada: unknown,
@@ -237,16 +287,27 @@ export function resumirContribuicaoCombate(
     ? participantesEntrada.map(objeto).filter((x): x is Objeto => !!x)
     : [];
   const porAtor = new Map<string, ParticipanteEncontro>();
+  // Alvos de Controle/Suporte também precisam pertencer ao roster congelado.
+  // Para jogadores novos, somente o characterId explicitamente congelado
+  // prova a ficha; NPCs legados podem usar refId, que já é o próprio ID da ficha.
+  const personagensNoSnapshot = new Set<string>();
   for (const p of participantes) {
     const atorId = texto(p.atorId);
     const tipo = p.tipo === "npc" ? "npc" : p.tipo === "jogador" ? "jogador" : null;
     if (!atorId || !tipo) continue;
+    const characterIdExplicito = texto(p.characterId);
+    // A identidade resolvida pelo mapa histórico autoriza o alvo no roster,
+    // mas não transforma um participante legado em snapshot moderno:
+    // a validação do ator legado continua sendo refId === atorId.
+    const characterIdNoRoster = characterIdExplicito
+      ?? (tipo === "npc" ? texto(p.refId) : texto(contexto?.identidadesCongeladas?.[atorId]));
+    if (characterIdNoRoster) personagensNoSnapshot.add(characterIdNoRoster);
     porAtor.set(atorId, {
       atorId,
       nome: texto(p.nome) ?? atorId,
       tipo,
       refId: texto(p.refId) ?? "",
-      ...(texto(p.characterId) ? { characterId: texto(p.characterId)! } : {}),
+      ...(characterIdExplicito ? { characterId: characterIdExplicito } : {}),
     });
   }
 
@@ -271,7 +332,7 @@ export function resumirContribuicaoCombate(
     if (!atual) {
       atual = {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesLegitimas: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
         objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
@@ -625,12 +686,25 @@ export function resumirContribuicaoCombate(
         "exploracao", "combate", "cura", "controle", "suporte", "objetivo", "interacao", "outro"]
         .includes(acao.categoria);
     const descricaoAcaoLivre = texto(acao?.descricao);
+    const acaoLegitimaValida = tipo === "acao_legitima"
+      && requestId?.startsWith("acao-legitima:")
+      && acao?.estado === "decidida" && categoriaAcaoLivreValida
+      && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
+      && texto(acao?.justificativaMestre) === descricaoAcaoLivre
+      && acao?.impactoTaticoConfirmado === false
+      && acao?.momentoCriticoConfirmado !== true
+      && acao?.alvosEfeitoConfirmado === undefined
+      && acao?.curaAplicada === undefined
+      && acao?.sangueGasto === undefined
+      && acao?.poderKey === undefined
+      && resultadoObjetivoValido
+      && momentoCriticoValido;
     const acaoLivreValida = tipo === "acao_livre"
       && requestId?.startsWith("acao-livre:")
       && acao?.estado === "decidida" && categoriaAcaoLivreValida
       && !!descricaoAcaoLivre && descricaoAcaoLivre.length >= 3 && descricaoAcaoLivre.length <= 500
       && texto(acao?.justificativaMestre) === descricaoAcaoLivre
-      && (acao?.impactoTaticoConfirmado === undefined || typeof acao.impactoTaticoConfirmado === "boolean")
+      && (acao?.impactoTaticoConfirmado === undefined || acao.impactoTaticoConfirmado === true)
       && (acao?.momentoCriticoConfirmado !== true || acao.impactoTaticoConfirmado === true)
       && resultadoObjetivoValido
       && momentoCriticoValido;
@@ -642,6 +716,12 @@ export function resumirContribuicaoCombate(
         && alvosEfeitoBrutos.length <= 20
         && alvosEfeitoBrutos.every((id) => typeof id === "string" && id.length > 0 && id.length <= 100)
         && alvosEfeitoUnicos.size === alvosEfeitoBrutos.length);
+    // Revalidação independente da rota de decisão Mestre: evento adulterado,
+    // alvo removido/trocado ou payload importado não deve premiar alguém fora
+    // do roster que foi congelado quando o encontro começou.
+    const alvosEfeitoNoSnapshot = alvosEfeitoConfirmado.every((id) =>
+      typeof id === "string" && personagensNoSnapshot.has(id),
+    );
     const alvosEfeitoCoerentes = alvosEfeitoBrutos === undefined
       || (Array.isArray(alvosEfeitoBrutos) && (alvosEfeitoBrutos.length === 0
         || (["controle", "suporte"].includes(categoriaAcao ?? "")
@@ -659,17 +739,19 @@ export function resumirContribuicaoCombate(
 
     if (!acao || !requestId || !hash || !atorId || !characterId || !participante
       || !identidadeValida
-      || (tipo !== "movimento" && tipo !== "teste" && tipo !== "acao_livre")
+      || (tipo !== "movimento" && tipo !== "teste" && tipo !== "acao_livre" && tipo !== "acao_legitima")
       || !Number.isSafeInteger(rodada) || (rodada as number) < 1 || !em
       || !instanteNaJanelaDoEncontro(em ?? "", rodada as number, contexto)
       || (tipo === "movimento" && !requestId.startsWith("movimento:"))
       || (tipo === "acao_livre" && !acaoLivreValida)
+      || (tipo === "acao_legitima" && !acaoLegitimaValida)
       || (tipo === "teste" && (
         !requestId.startsWith("teste:") || !texto(acao?.testId)
         || acao?.estado !== "decidida"
         || !texto(acao?.outcomeMestre)
         || typeof acao?.categoria !== "string" || acao.categoria.length > 40
-        || !alvosEfeitoValidos || !alvosEfeitoCoerentes || !resultadoObjetivoValido || !momentoCriticoValido
+        || !alvosEfeitoValidos || !alvosEfeitoNoSnapshot || !alvosEfeitoCoerentes
+        || !resultadoObjetivoValido || !momentoCriticoValido
         || !["conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho", "social", "exploracao", "combate", "outro", "cura", "controle", "suporte", "objetivo", "interacao"].includes(acao.categoria)
         || (acao?.sangueGasto !== undefined && (
           typeof acao.sangueGasto !== "number"
@@ -723,8 +805,8 @@ export function resumirContribuicaoCombate(
     }
 
     if (tipo === "acao_livre" && acao?.impactoTaticoConfirmado !== true) {
-      // Eventos legados sem confirmação explícita permanecem no histórico,
-      // mas não pontuam: o registro antigo não prova impacto tático real.
+      // Eventos históricos sem confirmação explícita de impacto permanecem
+      // auditáveis, mas ações gratuitas não contam sem consequência real.
       continue;
     }
 
@@ -740,6 +822,21 @@ export function resumirContribuicaoCombate(
       }
       metrica.movimentos++;
       resumoRodada.movimentos++;
+    } else if (tipo === "acao_legitima") {
+      const categoria = acao?.categoria as string;
+      const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
+      const contagemCategoriaRodada = resumoRodada.acoesPorCategoria[categoria] ?? 0;
+      if (!Number.isSafeInteger(metrica.acoesLegitimas + 1)
+        || !Number.isSafeInteger(resumoRodada.acoesLegitimas + 1)
+        || !Number.isSafeInteger(contagemCategoria + 1)
+        || !Number.isSafeInteger(contagemCategoriaRodada + 1)) {
+        acoesInvalidas++;
+        continue;
+      }
+      metrica.acoesLegitimas++;
+      resumoRodada.acoesLegitimas++;
+      metrica.acoesPorCategoria[categoria] = contagemCategoria + 1;
+      resumoRodada.acoesPorCategoria[categoria] = contagemCategoriaRodada + 1;
     } else if (tipo === "acao_livre") {
       const categoria = acao?.categoria as string;
       const contagemCategoria = metrica.acoesPorCategoria[categoria] ?? 0;
@@ -974,11 +1071,44 @@ export function resumirContribuicaoCombate(
     acoesDuplicadas,
     acoesInvalidas,
     metricasPorRodada,
-    participantes: [...metricas.values()].map(m => ({
-      ...m,
-      atorIds: [...m.atorIds].sort(),
-      tipos: [...m.tipos].sort(),
-      rodadas: [...m.rodadas].sort((a,b) => a-b),
-    })).sort((a,b) => a.characterId.localeCompare(b.characterId)),
+    participantes: [...metricas.values()].map(m => {
+      const tiposAcoes = {
+        ataques: m.ataquesRegistrados,
+        defesas: m.defesasTentadas,
+        movimentos: m.movimentos,
+        testesD10: m.testesAcao,
+        acoesLegitimas: m.acoesLegitimas,
+        acoesGratuitasComImpacto: m.acoesLivres,
+      };
+      // Ataque, D10 e ação legítima consomem a ação principal; defesa consome
+      // reação; movimento consome sua oportunidade própria. Ação gratuita só
+      // entra quando o Mestre confirmou impacto tático real no evento.
+      const oportunidadesConsumidas = {
+        acaoPrincipal: tiposAcoes.ataques + tiposAcoes.testesD10 + tiposAcoes.acoesLegitimas,
+        reacao: tiposAcoes.defesas,
+        movimento: tiposAcoes.movimentos,
+      };
+      const recursosGastos = {
+        sangue: m.sangueGasto,
+        municao: m.municaoConsumida,
+        poderes: m.poderesUsados,
+      };
+      const unidades = oportunidadesConsumidas.acaoPrincipal
+        + oportunidadesConsumidas.reacao
+        + oportunidadesConsumidas.movimento
+        + tiposAcoes.acoesGratuitasComImpacto;
+      return {
+        ...m,
+        atorIds: [...m.atorIds].sort(),
+        tipos: [...m.tipos].sort(),
+        rodadas: [...m.rodadas].sort((a,b) => a-b),
+        contribuicaoMinima: {
+          tiposAcoes,
+          oportunidadesConsumidas,
+          recursosGastos,
+          unidades,
+        },
+      };
+    }).sort((a,b) => a.characterId.localeCompare(b.characterId)),
   };
 }
