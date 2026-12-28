@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - feat/625-resgate2-sync-0116 # validação RESGATE-2
+      - feat/626-resgate3-sync-0117 # base empilhada RESGATE-3
       - feat/610-pol2a-sync-0114 # validação POL-2A sincronizada
       - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
       - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
@@ -149,6 +151,8 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Homologação RESGATE-2 — bases, equipes e escalas de bombeiros
+        run: node teste-resgate-bases.mjs
       - name: Integridade da cadeia e geração de migrations SQLite (Drizzle v6/v7)
         run: |
           npm run test:db-migrations --workspace servidor
