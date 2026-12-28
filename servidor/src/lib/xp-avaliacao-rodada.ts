@@ -276,16 +276,26 @@ export function criarSnapshotAvaliacaoXpRodada(input: {
  */
 export function combinarAcoesXpNormalizadas(
   legadas: unknown,
-  linhas: readonly { requestId: string | null; payloadHash: string | null; payload: unknown }[],
+  linhas: readonly { requestId: string | null; payloadHash: string | null; payload: unknown; sequence?: number }[],
 ): { acoes: unknown; invalidas: boolean } {
   const legadoInvalido = legadas !== undefined && legadas !== null && !Array.isArray(legadas);
   let invalidas = legadoInvalido;
   const normalizadas = linhas.map((linha) => {
     const payload = objeto(linha.payload);
+    const ehEventoEfeito = typeof payload?.tipo === "string" && payload.tipo.startsWith("efeito_");
+    let integridadeEfeito = true;
+    if (ehEventoEfeito) {
+      const { hash, ...base } = payload!;
+      integridadeEfeito = Number.isSafeInteger(linha.sequence)
+        && payload!.sequence === linha.sequence
+        && typeof hash === "string"
+        && createHash("sha256").update(JSON.stringify(base)).digest("hex") === hash;
+    }
     const consistente = !!payload
       && typeof linha.requestId === "string" && linha.requestId.length > 0
       && typeof linha.payloadHash === "string" && linha.payloadHash.length > 0
       && payload.requestId === linha.requestId
+      && integridadeEfeito
       && createHash("sha256").update(JSON.stringify(payload)).digest("hex") === linha.payloadHash;
     if (!consistente) {
       invalidas = true;

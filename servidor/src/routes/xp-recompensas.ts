@@ -86,6 +86,7 @@ function acoesEncontroNoDb(encontro: typeof combatEncounters.$inferSelect) {
       requestId: linha.requestId,
       payloadHash: linha.payloadHash,
       payload: linha.payload,
+      sequence: linha.sequence,
     })),
   );
   return { combinadas: combinadas.acoes, normalizadas: linhas };
@@ -109,6 +110,7 @@ function acoesEncontroNaTx(tx: Tx, encontro: typeof combatEncounters.$inferSelec
       requestId: linha.requestId,
       payloadHash: linha.payloadHash,
       payload: linha.payload,
+      sequence: linha.sequence,
     })),
   );
   return { combinadas: combinadas.acoes, normalizadas: linhas };

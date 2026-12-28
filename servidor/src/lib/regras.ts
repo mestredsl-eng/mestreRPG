@@ -850,6 +850,34 @@ export const definicaoElementoSchema = z.object({
   fuel: econString(160),
   capacity: econString(160),
   veiculo: z.preprocess(sanitizarVeiculo, veiculoSchema.optional()),
+  // Metadados mecânicos opcionais de um efeito de Poder. O Mestre define
+  // a categoria/unidade e a lista FECHADA de magnitudes; o cliente nunca
+  // envia categoria/unidade/política livremente. Sem este bloco não existe
+  // aplicação mecânica nem XP por duração para esse Poder.
+  efeitoCombate: nuloComoAusente(z.object({
+    categoria: z.enum(["buff", "debuff", "controle", "suporte"]),
+    unidade: z.string().trim().min(1).max(40),
+    magnitudesPermitidas: z.array(z.number().finite().min(-1000).max(1000))
+      .min(1).max(20)
+      .refine((valores) => new Set(valores).size === valores.length,
+        "Magnitudes permitidas não podem se repetir"),
+    duracaoMaximaRodadas: z.number().int().min(1).max(100),
+    politicaEmpilhamento: z.enum(["acumular", "substituir", "renovar", "rejeitar"]),
+    modificadorD10: z.enum(["bonus_dados", "penalidade_dados"]).optional(),
+  }).strict().superRefine((efeito, ctx) => {
+    if (!efeito.modificadorD10) return;
+    const categoriaValida = efeito.modificadorD10 === "bonus_dados"
+      ? efeito.categoria === "buff"
+      : efeito.categoria === "debuff";
+    const magnitudesValidas = efeito.magnitudesPermitidas.every((valor) =>
+      Number.isSafeInteger(valor) && valor > 0);
+    if (efeito.unidade !== "dados" || !categoriaValida || !magnitudesValidas) {
+      ctx.addIssue({
+        code: "custom",
+        message: "Modificador D10 exige unidade dados, buff/bonus ou debuff/penalidade e magnitudes inteiras positivas.",
+      });
+    }
+  }).optional()),
   // Ausente significa regra legada: o Poder pode ser usado narrativamente.
   exigeTeste: z.boolean().optional(),
   disponivel: z.boolean().default(true),

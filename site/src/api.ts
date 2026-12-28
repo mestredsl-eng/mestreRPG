@@ -211,8 +211,10 @@ export interface EncontroCombateMesa {
   }[];
   ordem: string[];
   atual: number | null;
-  /** Dados privados presentes apenas na projeção Mestre; usados para refletir economia da rodada. */
+  /** JSON completo é visível apenas ao Mestre e inclui as ações do ledger. */
   data?: {
+    [key: string]: unknown;
+    /** Dados privados presentes apenas na projeção Mestre; usados para refletir economia da rodada. */
     economia?: { rodada: number; porAtor: Record<string, { acao?: boolean; movimento?: boolean; reacao?: boolean }> };
   };
 }
@@ -760,6 +762,8 @@ export const api = {
     requisicao<RegrasCampanha>(`/campaigns/${cid}/regras`),
   obterConfigRegras: (cid: string) =>
     requisicao<{ config: ConfigRegrasLeitura }>(`/campaigns/${cid}/regras/config`),
+  listarEfeitosCombate: (cid: string) =>
+    requisicao<{ elementos: ElementoRegra[] }>(`/campaigns/${cid}/regras/efeitos-combate`),
   listarAcervoCampanha: (cid: string) =>
     requisicao<{ livros: LivroAcervoCampanha[] }>("/campaigns/" + cid + "/regras/acervo"),
   aplicarLivroAcervo: (cid: string, bookId: string, decisoes: Record<string, DecisaoAcervo>, estadoToken: string) =>
@@ -967,6 +971,11 @@ export const api = {
     impactoTaticoConfirmado: true; momentoCriticoConfirmado?: boolean;
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
+    { method: "POST", body: JSON.stringify(dados) }),
+  removerEfeitoCombate: (cid: string, encontroId: string, effectId: string, dados: {
+    requestId: string; motivo: string;
+  }) => requisicao<{ ok: boolean; replay: boolean; encontro: EncontroCombateMesa }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/efeitos/${encodeURIComponent(effectId)}/remover`,
     { method: "POST", body: JSON.stringify(dados) }),
   registrarAcaoLegitimaCombate: (cid: string, encontroId: string, dados: {
     requestId: string; categoria: string; descricao: string;
@@ -1809,6 +1818,15 @@ export interface DefinicaoElemento {
   exclusivos?: string[];
   obrigatorios?: string[];
   reservaPontos?: string;
+  /** Definição mecânica canônica usada pelo ciclo persistente de efeitos. */
+  efeitoCombate?: {
+    categoria: "buff" | "debuff" | "controle" | "suporte";
+    unidade: string;
+    magnitudesPermitidas: number[];
+    duracaoMaximaRodadas: number;
+    politicaEmpilhamento: "acumular" | "substituir" | "renovar" | "rejeitar";
+    modificadorD10?: "bonus_dados" | "penalidade_dados";
+  };
   /** Uso deste Poder só deve ser registrado no fluxo de teste D10. */
   exigeTeste?: boolean;
   disponivel?: boolean;
