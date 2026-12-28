@@ -1018,7 +1018,7 @@ export function inserirLugares(tx: Tx, campaignId: string, pacote: readonly Worl
 function restaurarDominioCivil(tx: Tx, campaignId: string, d: DominioCivilPreservado, pacotesLugares: EstadoCampanha["worldPlaces"], pacotesRotas: EstadoCampanha["worldRoutes"], pacotesProperties: EstadoCampanha["properties"]) {
   const propriedadesParaRestaurar = pacotesProperties ?? d.properties;
   const vazio = !pacotesLugares?.length && !pacotesRotas?.length && !d.territories.length && !d.worldPlaces?.length && !d.worldRoutes.length && !d.travelRequests.length &&
-    !propriedadesParaRestaurar.length && !d.propertyRequests.length &&
+    !propriedadesParaRestaurar.length && !d.propertyRequests.length && !d.institutions.length && !d.institutionInstallations.length && !d.institutionRequests.length &&
     !d.recipes.length && !d.productionJobs.length && !d.bookings.length && !d.territoryUtilities.length &&
     !d.rideRequests.length && !d.emergencyCalls.length && !d.legalCases.length &&
     !d.laws.length && !d.gazetteIssues.length && !d.gazetteEntries.length &&
