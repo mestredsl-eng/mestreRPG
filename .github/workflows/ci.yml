@@ -735,6 +735,8 @@ jobs:
           node teste-convite-campanha-ui.mjs
       - name: E2E UI de Trabalho — categorias, vagas e candidaturas (#411)
         run: node teste-411-f6c-trabalho-ui.mjs
+      - name: E2E Playwright de instituições e instalações (COMUNIDADE-2)
+        run: node teste-instituicoes-ui.mjs
 
       - name: Editor cartográfico — homologação Playwright
         shell: bash
