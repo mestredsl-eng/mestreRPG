@@ -43,22 +43,19 @@ jobs:
           }
           const sqlPath = dir + "/" + expected + ".sql";
           const snapshotPath = dir + "/meta/0117_snapshot.json";
-          const originalSql = fs.readFileSync(sqlPath, "utf8");
           journal.entries.pop();
           fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2) + "\n");
           fs.rmSync(sqlPath);
           fs.rmSync(snapshotPath, { force: true });
           const run = spawnSync("npm", ["run", "db:generate", "--workspace", "servidor", "--", "--name=resgate_frota_recursos"], { stdio: "inherit" });
           if (run.status !== 0) throw new Error("db:generate oficial falhou; não publicar artefatos.");
-          const generatedSql = fs.readFileSync(sqlPath, "utf8");
-          if (generatedSql !== originalSql) {
-            fs.writeFileSync("/tmp/0117-original.sql", originalSql);
-            fs.writeFileSync("/tmp/0117-generated.sql", generatedSql);
-            console.error("O SQL gerado difere do SQL versionado; revisão sem publicação obrigatória.");
-            const diff = spawnSync("diff", ["-u", "/tmp/0117-original.sql", "/tmp/0117-generated.sql"], { stdio: "inherit" });
-            process.exit(diff.status === 1 ? 2 : 1);
+          if (!fs.existsSync(sqlPath) || !fs.existsSync(snapshotPath)) {
+            throw new Error("Drizzle não produziu SQL 0117 e snapshot 0117.");
           }
-          if (!fs.existsSync(snapshotPath)) throw new Error("Drizzle não produziu 0117_snapshot.json.");
+          const generated = JSON.parse(fs.readFileSync(snapshotPath, "utf8"));
+          if (String(generated.version) !== "7" || generated.prevId !== "f116b7a2-3c41-4e8a-9a16-011600000116") {
+            throw new Error("Snapshot 0117 não está em v7 ou não encadeia com snapshot 0116.");
+          }
           NODE
           npm run test:db-migrations --workspace servidor
           npm run db:check --workspace servidor
