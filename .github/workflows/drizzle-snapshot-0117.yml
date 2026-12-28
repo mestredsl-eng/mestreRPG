@@ -1,0 +1,83 @@
+name: Generate RESGATE-3 Drizzle snapshot
+
+on:
+  push:
+    branches:
+      - feat/626-resgate3-sync-0117-v2
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: drizzle-snapshot-0117
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Generate and validate official Drizzle snapshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import { spawnSync } from "node:child_process";
+          const dir = "servidor/migrations";
+          const journalPath = dir + "/meta/_journal.json";
+          const journal = JSON.parse(fs.readFileSync(journalPath, "utf8"));
+          const expected = "0117_resgate_frota_recursos";
+          const entry = journal.entries.find((x) => x.tag === expected);
+          if (!entry || journal.entries.at(-1)?.tag !== expected || entry.idx !== 117) {
+            throw new Error("A cadeia não termina exatamente em 0117_resgate_frota_recursos; abortando sem alterar o histórico.");
+          }
+          const sqlPath = dir + "/" + expected + ".sql";
+          const snapshotPath = dir + "/meta/0117_snapshot.json";
+          const originalSql = fs.readFileSync(sqlPath, "utf8");
+          journal.entries.pop();
+          fs.writeFileSync(journalPath, JSON.stringify(journal, null, 2) + "\n");
+          fs.rmSync(sqlPath);
+          fs.rmSync(snapshotPath, { force: true });
+          const run = spawnSync("npm", ["run", "db:generate", "--workspace", "servidor", "--", "--name=resgate_frota_recursos"], { stdio: "inherit" });
+          if (run.status !== 0) throw new Error("db:generate oficial falhou; não publicar artefatos.");
+          const generatedSql = fs.readFileSync(sqlPath, "utf8");
+          if (generatedSql !== originalSql) {
+            fs.writeFileSync("/tmp/0117-original.sql", originalSql);
+            fs.writeFileSync("/tmp/0117-generated.sql", generatedSql);
+            console.error("O SQL gerado difere do SQL versionado; revisão sem publicação obrigatória.");
+            const diff = spawnSync("diff", ["-u", "/tmp/0117-original.sql", "/tmp/0117-generated.sql"], { stdio: "inherit" });
+            process.exit(diff.status === 1 ? 2 : 1);
+          }
+          if (!fs.existsSync(snapshotPath)) throw new Error("Drizzle não produziu 0117_snapshot.json.");
+          NODE
+          npm run test:db-migrations --workspace servidor
+          npm run db:check --workspace servidor
+          npm run db:verify-generate --workspace servidor
+      - name: Commit generated snapshot and request full PR CI
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add servidor/migrations/meta/_journal.json servidor/migrations/meta/0117_snapshot.json servidor/migrations/0117_resgate_frota_recursos.sql
+          git rm .github/workflows/drizzle-snapshot-0117.yml
+          git commit -m "fix(db): generate official RESGATE-3 snapshot [skip ci]"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/dispatches" \
+            -d '{"ref":"'${GITHUB_REF_NAME}'","inputs":{"pr_number":"651"}}'
