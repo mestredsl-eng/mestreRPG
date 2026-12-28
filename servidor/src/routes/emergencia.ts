@@ -249,8 +249,11 @@ emergenciaRouter.get("/", requirePapel("mestre", "jogador"), async (req, res) =>
     .where(eq(emergencyCalls.campaignId, campaignId)).all();
   const meus = personagensDoUsuarioNaTx(db, campaignId, req.usuario!.id);
   res.json({
-    chamadas: rows.map((c) => (isMestre(req) || (c.characterId != null && meus.includes(c.characterId))
-      ? chamadaDetalheJson(c) : chamadaPublicaJson(c))),
+    chamadas: rows.map((c) => {
+      const podeVerDetalhe = isMestre(req) ||
+        (c.characterId != null && meus.includes(c.characterId));
+      return podeVerDetalhe ? chamadaDetalheJson(c) : chamadaPublicaJson(c);
+    }),
   });
 });
 
