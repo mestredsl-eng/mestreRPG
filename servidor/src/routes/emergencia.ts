@@ -16,6 +16,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import { reconciliarDespachosEncerradosNaTx } from "../lib/pol2-despacho.js";
 import {
   celularPresenteNaTx, custoEmergenciaCentsNaTx, despacharEmergenciaNaTx,
   operadoraEmergenciaNaTx, TIPOS_EMERGENCIA,
@@ -292,6 +293,8 @@ emergenciaRouter.post("/:callId/cancelar", requirePapel("mestre", "jogador"), as
       }).where(and(eq(emergencyCalls.id, call.id), inArray(emergencyCalls.status, ["aberto", "despachado", "em_campo"]))).returning().all();
       if (!upd.length) fail(409, "chamada_encerrada");
       eventoEmergencia(tx, campaignId, "emergencia.cancelado", upd[0]);
+      // Libera equipes policiais na mesma transação da chamada cancelada.
+      reconciliarDespachosEncerradosNaTx(tx, campaignId, mundoMs);
       auditNaTx(tx, req.usuario!.id, campaignId, "emergencia.cancelada", {
         callId: call.id, status: "cancelado", motivo: d.motivo ?? null,
       });

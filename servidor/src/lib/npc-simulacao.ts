@@ -19,7 +19,11 @@
 //  - `__simulacao` é chave interna server-managed — não projetada.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
-import { auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces } from "../db/schema.js";
+import {
+  auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces, memberships,
+  orgMembers, incidents, emergencyCalls, publicPoliceDispatches,
+  publicPoliceDispatchMembers, publicPoliceDispatchResources,
+} from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import { lerEstadoVampiro } from "./vampiros.js";
@@ -35,7 +39,9 @@ import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
 import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx, moverMotoristaNpcComPassageiroNaTx, transporteNpcValidoNaTx } from "./npc-transporte.js";
-import { DIA_MUNDO_MS } from "./relogio-mundo.js";
+import { DIA_MUNDO_MS, mandatoVigenteSql } from "./relogio-mundo.js";
+import { jurisdicaoPolicialAbrangeNaTx } from "./pol2-escala.js";
+import { recursosDespachoPolicialValidosNaTx } from "./pol2-despacho.js";
 import {
   faixaDeNecessidade,
   materializarNecessidadesPersonagemNaTx,
@@ -261,6 +267,9 @@ interface ViagemGravada {
   transitRouteId?: unknown;
   kmEstimado?: unknown;
   motivo?: unknown;
+  policeDispatchId?: unknown;
+  transportesPermitidos?: unknown;
+  vehicleIds?: unknown;
 }
 
 function idsStringArray(v: unknown): string[] | null {
@@ -274,6 +283,108 @@ interface ResultadoViagem {
   /** evento de atividade deste tick (viajar em trânsito) ou null
    *  quando a viagem não se aplica / acabou de chegar (decisão segue). */
   evento: { acao: AcaoNpcSimulada; motivo: string } | null;
+}
+
+/** Revalida despacho policial, membro, fonte, mandato e jurisdição na mesma tx do tick. */
+function despachoPolicialValidoNaTx(
+  tx: Tx, campaignId: string, characterId: string, viagem: ViagemGravada, mundoMs: number,
+): { dispatchId: string; memberId: string } | null {
+  if (typeof viagem.policeDispatchId !== "string") return null;
+  const [dispatch] = tx.select().from(publicPoliceDispatches).where(and(
+    eq(publicPoliceDispatches.id, viagem.policeDispatchId),
+    eq(publicPoliceDispatches.campaignId, campaignId),
+    inArray(publicPoliceDispatches.status, ["despachado", "em_transito"]),
+  )).limit(1).all();
+  if (!dispatch || !dispatch.organId || dispatch.placeId !== viagem.destinoPlaceId) return null;
+  const [membro] = tx.select().from(publicPoliceDispatchMembers).where(and(
+    eq(publicPoliceDispatchMembers.campaignId, campaignId),
+    eq(publicPoliceDispatchMembers.dispatchId, dispatch.id),
+    eq(publicPoliceDispatchMembers.characterId, characterId),
+    inArray(publicPoliceDispatchMembers.status, ["reservado", "em_transito", "em_cena"]),
+  )).limit(1).all();
+  if (!membro) return null;
+
+  // Revalida não só a existência: o ativo precisa continuar disponível,
+  // associado a um membro da equipe deste despacho e titularizado por ele.
+  if (!recursosDespachoPolicialValidosNaTx(tx, campaignId, dispatch.id, dispatch.organId, mundoMs)) return null;
+
+  const [orgMember] = tx.select({
+    id: orgMembers.id, status: orgMembers.status, membershipId: orgMembers.membershipId,
+    characterMembershipId: characters.membershipId, characterStatus: characters.status,
+    isNpc: characters.isNpc, data: characters.data, campaignId: characters.campaignId,
+    territoryId: worldPlaces.territoryId,
+    membershipStatus: memberships.status, membershipCampaignId: memberships.campaignId,
+  }).from(orgMembers)
+    .innerJoin(characters, and(
+      eq(orgMembers.characterId, characters.id), eq(orgMembers.campaignId, characters.campaignId),
+    ))
+    .innerJoin(worldPlaces, and(
+      eq(worldPlaces.id, dispatch.placeId), eq(worldPlaces.campaignId, dispatch.campaignId),
+    ))
+    .leftJoin(memberships, eq(orgMembers.membershipId, memberships.id))
+    .where(and(
+      eq(orgMembers.id, membro.orgMemberId),
+      eq(orgMembers.organId, dispatch.organId),
+      eq(orgMembers.campaignId, campaignId),
+    )).limit(1).all();
+  if (!orgMember || orgMember.status !== "ativo" || !orgMember.isNpc
+    || (orgMember.characterStatus !== "aprovada" && orgMember.characterStatus !== "reaberta")
+    || morteVigente(objetoOuVazio(orgMember.data))
+    || (orgMember.membershipId !== null && (
+      orgMember.membershipId !== orgMember.characterMembershipId
+      || orgMember.membershipStatus !== "ativo"
+      || orgMember.membershipCampaignId !== campaignId
+    ))
+    || !jurisdicaoPolicialAbrangeNaTx(tx, campaignId, dispatch.organId, orgMember.territoryId)) {
+    return null;
+  }
+  if (dispatch.sourceType === "incidente") {
+    const [fonte] = tx.select({ status: incidents.status }).from(incidents).where(and(
+      eq(incidents.id, dispatch.sourceId), eq(incidents.campaignId, campaignId),
+    )).limit(1).all();
+    if (!fonte || !["reportado", "em_atuacao"].includes(fonte.status)) return null;
+  } else if (dispatch.sourceType === "emergencia") {
+    const [fonte] = tx.select({ status: emergencyCalls.status }).from(emergencyCalls).where(and(
+      eq(emergencyCalls.id, dispatch.sourceId), eq(emergencyCalls.campaignId, campaignId),
+    )).limit(1).all();
+    if (!fonte || !["aberto", "despachado", "em_campo"].includes(fonte.status)) return null;
+  } else return null;
+  const [mandato] = tx.select({ id: orgMembers.id }).from(orgMembers).where(and(
+    eq(orgMembers.id, orgMember.id), mandatoVigenteSql(mundoMs),
+  )).limit(1).all();
+  return mandato ? { dispatchId: dispatch.id, memberId: membro.id } : null;
+}
+
+/** Uma invalidação policial cancela a viagem e libera as reservas uma única vez. */
+function cancelarReservaDespachoPolicialNaTx(
+  tx: Tx, campaignId: string, dispatchId: string, memberId: string, motivo: string, mundoMs: number,
+): void {
+  tx.update(publicPoliceDispatchMembers).set({ status: "cancelado", updatedAt: new Date() })
+    .where(and(
+      eq(publicPoliceDispatchMembers.dispatchId, dispatchId),
+      eq(publicPoliceDispatchMembers.campaignId, campaignId),
+      inArray(publicPoliceDispatchMembers.status, ["reservado", "em_transito", "em_cena"]),
+    )).run();
+  tx.update(publicPoliceDispatchResources).set({ status: "cancelado", updatedAt: new Date() })
+    .where(and(
+      eq(publicPoliceDispatchResources.dispatchId, dispatchId),
+      eq(publicPoliceDispatchResources.campaignId, campaignId),
+      eq(publicPoliceDispatchResources.status, "reservado"),
+    )).run();
+  tx.update(publicPoliceDispatches).set({
+    status: "cancelado", motivoPendente: motivo, updatedAt: new Date(),
+    data: { ...(tx.select({ data: publicPoliceDispatches.data }).from(publicPoliceDispatches)
+      .where(eq(publicPoliceDispatches.id, dispatchId)).get()?.data as Record<string, unknown> ?? {}),
+      canceladoMundoMs: mundoMs, motivoCancelamento: motivo },
+  }).where(and(
+    eq(publicPoliceDispatches.id, dispatchId),
+    inArray(publicPoliceDispatches.status, ["despachado", "em_transito", "em_cena"]),
+  )).run();
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+    action: "policia.despacho_cancelado",
+    detail: { dispatchId, memberId, motivo, mundoMs }, createdAt: new Date(),
+  }).run();
 }
 
 /** Grava cancelamento auditado de uma viagem em `data.__viagem`. */
@@ -336,11 +447,23 @@ function aplicarViagemTrabalhoNaTx(
   const passo = typeof v.passo === "number" && Number.isSafeInteger(v.passo) ? v.passo : 0;
   let inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
   const employmentId = typeof v.employmentId === "string" ? v.employmentId : null;
-  const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" ? v.finalidade : (employmentId ? "trabalho" : null);
+  const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" || v.finalidade === "policial"
+    ? v.finalidade : (employmentId ? "trabalho" : null);
   const propertyId = typeof v.propertyId === "string" ? v.propertyId : null;
   const destino = typeof v.destinoPlaceId === "string" ? v.destinoPlaceId : null;
   const cancelar = (motivo: string): ResultadoViagem => {
     cancelarViagemNaTx(tx, campaignId, characterId, dados, v, motivo, mundoMs, sequencia);
+    if (finalidade === "policial" && typeof v.policeDispatchId === "string") {
+      const [membroReserva] = tx.select({ id: publicPoliceDispatchMembers.id })
+        .from(publicPoliceDispatchMembers).where(and(
+          eq(publicPoliceDispatchMembers.dispatchId, v.policeDispatchId),
+          eq(publicPoliceDispatchMembers.characterId, characterId),
+          inArray(publicPoliceDispatchMembers.status, ["reservado", "em_transito", "em_cena"]),
+        )).limit(1).all();
+      if (membroReserva) cancelarReservaDespachoPolicialNaTx(
+        tx, campaignId, v.policeDispatchId, membroReserva.id, motivo, mundoMs,
+      );
+    }
     const [fresh] = tx.select({ data: characters.data }).from(characters)
       .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).limit(1).all();
     // Não iniciar outro modo de transporte nem consumir necessidades
@@ -356,6 +479,11 @@ function aplicarViagemTrabalhoNaTx(
       || placeIds.length < 2 || routeIds.length !== placeIds.length - 1
       || placeIds[passo] !== placeIdAtual || placeIds.at(-1) !== destino || passo < 0 || passo > routeIds.length) {
     return cancelar("viagem_invalida");
+  }
+  let membroDespacho: { dispatchId: string; memberId: string } | null = null;
+  if (finalidade === "policial") {
+    membroDespacho = despachoPolicialValidoNaTx(tx, campaignId, characterId, v, mundoMs);
+    if (!membroDespacho) return cancelar("autorizacao_ou_ocorrencia_policial_invalidada");
   }
   if (finalidade === "trabalho") {
     if (!employmentId) return cancelar("viagem_invalida");
@@ -388,8 +516,15 @@ function aplicarViagemTrabalhoNaTx(
     return cancelar("recurso_transporte_indisponivel");
   }
   if (pendente) {
+    const modosPermitidos = finalidade === "policial"
+      ? (Array.isArray(v.transportesPermitidos) ? v.transportesPermitidos.filter((x): x is string => typeof x === "string") : [])
+      : undefined;
+    const vehicleIdsPermitidos = finalidade === "policial"
+      ? (Array.isArray(v.vehicleIds) ? v.vehicleIds.filter((x): x is string => typeof x === "string") : [])
+      : undefined;
     const opcao = selecionarTransporteNpcNaTx(
       tx, campaignId, characterId, placeIdAtual!, destino, placeIds, routeIds, mundoMs,
+      modosPermitidos, vehicleIdsPermitidos?.length ? vehicleIdsPermitidos : undefined,
     );
     if (!opcao) {
       return {
@@ -418,6 +553,18 @@ function aplicarViagemTrabalhoNaTx(
     };
     pendente = false;
     inicio = iniciado.inicioMundoMs ?? mundoMs;
+    if (finalidade === "policial" && membroDespacho) {
+      tx.update(publicPoliceDispatchMembers).set({ status: "em_transito", updatedAt: new Date() })
+        .where(and(eq(publicPoliceDispatchMembers.id, membroDespacho.memberId), eq(publicPoliceDispatchMembers.status, "reservado"))).run();
+      tx.update(publicPoliceDispatches).set({ status: "em_transito", motivoPendente: null, updatedAt: new Date() })
+        .where(and(eq(publicPoliceDispatches.id, membroDespacho.dispatchId), inArray(publicPoliceDispatches.status, ["despachado", "em_transito"]))).run();
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+        action: "policia.equipe_em_transito",
+        detail: { dispatchId: membroDespacho.dispatchId, characterId, mundoMs, modoTransporte: iniciado.modo },
+        createdAt: new Date(),
+      }).run();
+    }
   }
   const duracoes = v.duracaoPorArestaMs;
   const modo = v.modoTransporte;
@@ -492,6 +639,16 @@ function aplicarViagemTrabalhoNaTx(
   const novosDados = { ...dados, __viagem: novoViagem };
   tx.update(characters).set({ data: novosDados, currentPlaceId: novoPlaceId, updatedAt: new Date() })
     .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).run();
+  if (chegada && finalidade === "policial" && membroDespacho) {
+    tx.update(publicPoliceDispatchMembers).set({ status: "em_cena", updatedAt: new Date() })
+      .where(eq(publicPoliceDispatchMembers.id, membroDespacho.memberId)).run();
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+      action: "policia.membro_chegou",
+      detail: { dispatchId: membroDespacho.dispatchId, characterId, placeId: novoPlaceId, mundoMs },
+      createdAt: new Date(),
+    }).run();
+  }
   if (chegada) {
     tx.insert(auditLogs).values({ id: crypto.randomUUID(), actorId: null, campaignId, guildId: null, action: "npc.viagem",
       detail: { npcId: characterId, resultado: "concluida", finalidade, mundoMs, sequencia, employmentId, propertyId, destinoPlaceId: destino, arestas: routeIds.length },
