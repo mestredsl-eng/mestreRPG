@@ -84,10 +84,10 @@ const base = (over = {}) => ({
     && r.motivoIncompleto === "resolucoes_invalidas",
     JSON.stringify({ c: r.resolucoesContadas, i: r.resolucoesInvalidas, m: r.motivoIncompleto }));
 }
-// 5) entradas não-array / não-objeto → fail-closed vazio.
+// 5) entradas não-array / não-objeto → fail-closed (container malformado conta como leitura inválida).
 {
   const r = resumirContribuicaoCombate("lixo", { nao: "array" });
-  t("5 entradas inválidas → vazias, completa=false", r.resolucoesLidas === 0 && r.completa === false, JSON.stringify(r.motivoIncompleto));
+  t("5 entradas inválidas → fail-closed, completa=false", r.resolucoesLidas === 1 && r.completa === false && r.motivoIncompleto === "resolucoes_invalidas", JSON.stringify({ l: r.resolucoesLidas, m: r.motivoIncompleto }));
 }
 // 6) requestId sem hash → contada mas incompleta (resolucoes_sem_hash).
 {
