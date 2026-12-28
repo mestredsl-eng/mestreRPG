@@ -820,6 +820,13 @@
       "when": 1797962100005,
       "tag": "0118_resgate_despacho_guarnicao",
       "breakpoints": true
+    },
+    {
+      "idx": 119,
+      "version": "7",
+      "when": 1797962100006,
+      "tag": "0119_resgate_fogo_fumaca",
+      "breakpoints": true
     }
   ]
 }
