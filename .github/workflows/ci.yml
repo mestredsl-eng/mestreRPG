@@ -149,6 +149,8 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Testes de instituições e instalações (COMUNIDADE-2)
+        run: npx tsx --test servidor/testes/instituicoes.test.ts
       - name: Integridade da cadeia e geração de migrations SQLite (Drizzle v6/v7)
         run: |
           npm run test:db-migrations --workspace servidor
