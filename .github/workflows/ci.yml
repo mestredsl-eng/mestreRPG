@@ -93,7 +93,7 @@ jobs:
   servidor:
     name: Servidor — typecheck, build e suítes sem navegador
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -396,7 +396,7 @@ jobs:
               exit 1
             fi
             echo "===== $s ====="
-            if ! node "$s"; then
+            if ! timeout --foreground --signal=TERM --kill-after=10s 6m node "$s"; then
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
@@ -594,7 +594,7 @@ jobs:
   navegador:
     name: Navegador — homologações Playwright
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -716,7 +716,7 @@ jobs:
               continue
             fi
             echo "===== INÍCIO $s ====="
-            if node "$s"; then
+            if timeout --foreground --signal=TERM --kill-after=10s 6m node "$s"; then
               echo "===== FIM OK $s ====="
             else
               falhas+=("$s")
