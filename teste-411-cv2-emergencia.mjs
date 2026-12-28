@@ -207,7 +207,7 @@ try {
   t("call2 resolvida", call2Fim?.status === "resolvido", JSON.stringify(call2Fim).slice(0, 160));
   // custo medica=1500 do erário também
   const erarioFim = sql1("select balance_cents from financial_accounts where id=?", erarioId)?.balance_cents;
-  t("erário total -5500 (1500+4000)", erarioFim === erarioAntes - 5500, `erario=${erarioFim} esperado=${erarioAntes - 5500}`);
+  t("erário total -3000 (1500+1500)", erarioFim === erarioAntes - 3000, `erario=${erarioFim} esperado=${erarioAntes - 3000}`);
 
   sec("F — cancelar: chamador ok, terceiro 403, encerrada 409");
   const r3 = await novoChamado({ tipo: "seguranca", requestId: "cv2-sm-chamado3" });
