@@ -3,6 +3,7 @@ import { after, before, describe, it } from "node:test";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { eq } from "drizzle-orm";
+import { createHash } from "node:crypto";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
 import { atorIdJogador } from "../src/lib/combate-identidade.js";
 import {
@@ -498,7 +499,7 @@ before(async () => {
     encounterId: ENCONTRO_ID,
     sequence: 0,
     requestId: resolucao.requestId,
-    payloadHash: resolucao.hash,
+    payloadHash: createHash("sha256").update(JSON.stringify(resolucao)).digest("hex"),
     payload: resolucao,
     createdAt: new Date("2026-12-20T10:30:00.000Z"),
   }).run();
@@ -581,7 +582,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(novas.length, 1);
     assert.equal(novas[0].sequence, 0);
     assert.equal(novas[0].requestId, resolucao.requestId);
-    assert.equal(novas[0].payloadHash, resolucao.hash);
+    assert.equal(novas[0].payloadHash, createHash("sha256").update(JSON.stringify(resolucao)).digest("hex"));
     assert.deepEqual(novas[0].payload, resolucao);
     assert.throws(() => db.insert(schema.combatEncounterResolutions).values({
       encounterId: ENCONTRO_ID,
@@ -812,6 +813,122 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(jogador.status, 403, "jogadores não podem consultar propostas do Mestre");
   });
 
+  it("não inclui absorção passiva no rateio e preserva o impacto na evidência HTTP", async () => {
+    const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
+    const ENCONTRO_ABSORCAO_PASSIVA = "enc-xp-absorcao-passiva-http";
+    const NPC = NPC_BOSS_MULTIFICHAS_ID;
+    const campanhaAntes = db.select().from(schema.campaigns)
+      .where(eq(schema.campaigns.id, CAMPANHA_ID)).get();
+    assert.ok(campanhaAntes);
+    const settingsOriginais = campanhaAntes.settings;
+    try {
+      const configurada = await requisicao("PUT", base + "/config", configuracao);
+      assert.equal(configurada.status, 200, await configurada.clone().text());
+    const ataqueLetal = resolucaoMultificha({
+      atorId: ATOR_JOGADOR_A,
+      characterId: PERSONAGEM_JOGADOR,
+      requestId: "atk-xp-absorver-passivo-final",
+      hash: "hash-atk-xp-absorver-passivo-final",
+      em: "2026-12-20T10:21:00.000Z",
+      hpAntes: 15,
+      hpDepois: 0,
+      danoFinal: 15,
+      morte: true,
+    });
+    const ataqueAbsorvidoPeloOutroJogador = {
+      requestId: "atk-boss-contra-ficha-passiva",
+      hash: "hash-boss-contra-ficha-passiva",
+      em: "2026-12-20T10:20:00.000Z",
+      rodada: 1,
+      atacante: { atorId: "npc:" + NPC, nome: "Boss Teste", characterId: NPC },
+      alvo: { atorId: ATOR_JOGADOR_B, nome: "Personagem B", characterId: PERSONAGEM_JOGADOR_B },
+      resultado: {
+        sucesso: true,
+        testes: [{ etapa: "ataque", passou: true, pool: 3 }],
+        defesa: { teste: null, esquivou: false, motivo: null },
+        imunidade: false,
+        dano: { quantidade: 1, lados: 10, resultados: [10], bruto: 10, protecao: 10, final: 0 },
+      },
+      danoHp: null,
+      arma: { tipo: "arma_branca", entryId: "arma-boss-passivo" },
+    };
+    db.insert(schema.combatEncounters).values({
+      id: ENCONTRO_ABSORCAO_PASSIVA,
+      campaignId: CAMPANHA_ID,
+      nome: "Absorção passiva não elegível",
+      estado: "encerrado",
+      rodada: 1,
+      iniciativa: [],
+      ordem: [ATOR_JOGADOR_A, ATOR_JOGADOR_B, "npc:" + NPC],
+      atual: 0,
+      participantes: [
+        { atorId: ATOR_JOGADOR_A, nome: "Personagem A", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR },
+        { atorId: ATOR_JOGADOR_B, nome: "Personagem B", tipo: "jogador", refId: MEM_JOGADOR, characterId: PERSONAGEM_JOGADOR_B },
+        { atorId: "npc:" + NPC, nome: "Boss Teste", tipo: "npc", refId: NPC },
+      ],
+      data: {
+        resolucoes: [ataqueLetal, ataqueAbsorvidoPeloOutroJogador],
+        acoes: [],
+        __xpPersonagens: {
+          [ATOR_JOGADOR_A]: PERSONAGEM_JOGADOR,
+          [ATOR_JOGADOR_B]: PERSONAGEM_JOGADOR_B,
+          ["npc:" + NPC]: NPC,
+        },
+        __xpRodadas: [snapshotXpMultifichasDoEncontro()],
+      },
+      createdBy: MESTRE_ID,
+      createdAt: new Date("2026-12-20T10:00:00.000Z"),
+      updatedAt: new Date("2026-12-20T10:45:00.000Z"),
+    }).run();
+
+    const evidenciaResp = await requisicao(
+      "GET", base + "/encontros/" + ENCONTRO_ABSORCAO_PASSIVA + "/evidencias",
+    );
+    assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
+    const evidencia = await evidenciaResp.json() as {
+      participantes: Array<{ characterId: string; indicadoresAutomaticos: { quantidade: number; impactoTatico: number } }>;
+      participantesSemContribuicaoMinima: Array<{
+        characterId: string;
+        motivo: string;
+        indicadoresAutomaticos: { quantidade: number; impactoTatico: number };
+        evidenciaContribuicaoMinima: { unidades: number };
+      }>;
+    };
+    assert.deepEqual(evidencia.participantes.map((p) => p.characterId), [PERSONAGEM_JOGADOR],
+      "somente a ficha com oportunidade consumida aparece como elegível");
+    const passivo = evidencia.participantesSemContribuicaoMinima.find(
+      (p) => p.characterId === PERSONAGEM_JOGADOR_B,
+    );
+    assert.ok(passivo, "o Mestre deve conseguir auditar a ficha sem oportunidade elegível");
+    assert.equal(passivo.evidenciaContribuicaoMinima.unidades, 0);
+    assert.equal(passivo.indicadoresAutomaticos.quantidade, 0);
+    assert.equal(passivo.indicadoresAutomaticos.impactoTatico, 10,
+      "absorção passiva continua visível como impacto tático");
+
+    const proposta = await requisicao("POST", base + "/propostas", {
+      ...payloadProposta,
+      requestId: "proposta-xp-absorcao-passiva",
+      encontroId: ENCONTRO_ABSORCAO_PASSIVA,
+      desafioCharacterId: NPC,
+      contribuicoes: [{
+        characterId: PERSONAGEM_JOGADOR,
+        justificativa: "Consumiu ação principal e concluiu o combate.",
+      }],
+    });
+    assert.equal(proposta.status, 201, await proposta.clone().text());
+    const criada = await proposta.json() as {
+      proposta: { calculo: { parcelas: Array<{ characterId: string }> } };
+    };
+    assert.deepEqual(criada.proposta.calculo.parcelas.map((p) => p.characterId), [PERSONAGEM_JOGADOR],
+      "a ficha que só absorveu dano não pode bloquear a proposta nem receber o piso");
+    } finally {
+      db.delete(schema.combatEncounters)
+        .where(eq(schema.combatEncounters.id, ENCONTRO_ABSORCAO_PASSIVA)).run();
+      db.update(schema.campaigns).set({ settings: settingsOriginais })
+        .where(eq(schema.campaigns.id, CAMPANHA_ID)).run();
+    }
+  });
+
   it("configura, propõe, ajusta, aprova e repete sem duplicar XP", async () => {
     const base = "/api/campaigns/" + CAMPANHA_ID + "/xp-recompensas";
 
@@ -840,8 +957,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       "o cliente não pode enviar nem forjar notas dos indicadores automáticos");
 
     // Vampiro: a morte só é definitiva após a destruição do caixão pessoal.
-    // O timestamp da destruição e a epoch canônica de morte precisam ser
-    // o mesmo evento e ambos ocorrer dentro da janela do encontro.
+    // As duas ordens são válidas (HP zero antes ou depois do caixão), desde que
+    // ambos os fatos ocorram na janela do encontro e a morte não anteceda o caixão.
     const NPC_VAMPIRO_VALIDO = "npc-xp-vampiro-valido";
     const ENCONTRO_VAMPIRO_VALIDO = "enc-xp-vampiro-valido";
     const EM_DESTRUICAO_CAIXAO = "2026-12-20T10:30:00.000Z";
@@ -924,20 +1041,108 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     });
     assert.equal(propostaVampiroValido.status, 201, await propostaVampiroValido.clone().text());
 
-    const NPC_VAMPIRO_DIVERGENTE = "npc-xp-vampiro-divergente";
-    const ENCONTRO_VAMPIRO_DIVERGENTE = "enc-xp-vampiro-divergente";
+    // A janela termina no updatedAt congelado pela proposta. Salvar a
+    // proposta altera combat_encounters.updatedAt; isso não pode permitir
+    // que uma morte/caixão de outro momento seja retroativamente atribuída
+    // ao encontro encerrado.
+    const EM_APOS_JANELA_CONGELADA = "2026-12-20T10:46:00.000Z";
+    db.update(schema.characters).set({
+      data: {
+        ...dadosVampiroValido,
+        __vampiro: {
+          ...dadosVampiroValido.__vampiro,
+          caixaoDestruidoEm: EM_APOS_JANELA_CONGELADA,
+        },
+        __morte: [{
+          ...dadosVampiroValido.__morte[0],
+          em: EM_APOS_JANELA_CONGELADA,
+        }],
+      },
+    }).where(eq(schema.characters.id, NPC_VAMPIRO_VALIDO)).run();
+    const fichaJogadorAntesDaAprovacaoInvalida = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const lotesAntesDaAprovacaoInvalida = db.select().from(schema.xpLotes)
+      .where(eq(schema.xpLotes.campaignId, CAMPANHA_ID)).all().length;
+    const aprovacaoVampiroForaDaJanela = await requisicao(
+      "POST", base + "/propostas/" + ENCONTRO_VAMPIRO_VALIDO + "/aprovar",
+      { requestId: "aprovacao-xp-vampiro-fora-da-janela" },
+    );
+    assert.equal(aprovacaoVampiroForaDaJanela.status, 409,
+      "morte e destruição do caixão após o encerramento não podem ser aceitas porque a proposta atualizou updatedAt");
+    assert.match(
+      (await aprovacaoVampiroForaDaJanela.json() as { erro: string }).erro,
+      /derrota definitiva do desafio mudou|precisa estar registrada dentro deste encontro/i,
+    );
+    const fichaJogadorDepoisDaAprovacaoInvalida = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
+    const lotesDepoisDaAprovacaoInvalida = db.select().from(schema.xpLotes)
+      .where(eq(schema.xpLotes.campaignId, CAMPANHA_ID)).all().length;
+    assert.deepEqual(
+      fichaJogadorDepoisDaAprovacaoInvalida?.data,
+      fichaJogadorAntesDaAprovacaoInvalida?.data,
+      "uma aprovação recusada não pode alterar saldo/histórico XP do jogador",
+    );
+    assert.equal(lotesDepoisDaAprovacaoInvalida, lotesAntesDaAprovacaoInvalida,
+      "uma aprovação recusada não pode criar lote no ledger");
+
+    // A leitura de evidências também precisa respeitar o fim congelado:
+    // a proposta já atualizou updatedAt, mas uma ação posterior ao encontro
+    // não pode aparecer como contribuição válida no detalhe.
+    const encontroComProposta = db.select().from(schema.combatEncounters)
+      .where(eq(schema.combatEncounters.id, ENCONTRO_VAMPIRO_VALIDO)).get();
+    assert.ok(encontroComProposta, "encontro com proposta deve continuar disponível");
+    const dadosEncontroComProposta = encontroComProposta.data as Record<string, unknown>;
+    const acoesOriginais = Array.isArray(dadosEncontroComProposta.acoes)
+      ? dadosEncontroComProposta.acoes as Record<string, unknown>[]
+      : [];
+    assert.equal(acoesOriginais.length, 1, "fixture deve ter uma ação válida dentro da janela");
+    const acaoForaDaJanela = {
+      ...acoesOriginais[0],
+      requestId: "acao-livre:" + ENCONTRO_VAMPIRO_VALIDO + ":fora-da-janela",
+      hash: "hash-acao-livre-fora-da-janela",
+      em: EM_APOS_JANELA_CONGELADA,
+    };
+    db.update(schema.combatEncounters).set({
+      data: {
+        ...dadosEncontroComProposta,
+        acoes: [...acoesOriginais, acaoForaDaJanela],
+      },
+    }).where(eq(schema.combatEncounters.id, ENCONTRO_VAMPIRO_VALIDO)).run();
+
+    const leituraEvidenciaComAcaoTardia = await requisicao(
+      "GET", base + "/encontros/" + ENCONTRO_VAMPIRO_VALIDO + "/evidencias",
+    );
+    assert.equal(leituraEvidenciaComAcaoTardia.status, 200, await leituraEvidenciaComAcaoTardia.clone().text());
+    const evidenciaComAcaoTardia = await leituraEvidenciaComAcaoTardia.json() as {
+      evidencia: { completa: boolean; motivoIncompleto: string | null; acoesInvalidas: number; acoesContadas: number };
+      participantes: Array<{ characterId: string; metricasObservadas: { acoesLivres: number } }>;
+    };
+    assert.equal(evidenciaComAcaoTardia.evidencia.completa, false,
+      "ação posterior à janela congelada deve deixar a evidência incompleta");
+    assert.equal(evidenciaComAcaoTardia.evidencia.motivoIncompleto, "acoes_invalidas");
+    assert.equal(evidenciaComAcaoTardia.evidencia.acoesInvalidas, 1);
+    assert.equal(evidenciaComAcaoTardia.evidencia.acoesContadas, 1,
+      "somente a ação originalmente registrada dentro da janela pode ser contada");
+    assert.equal(
+      evidenciaComAcaoTardia.participantes.find((p) => p.characterId === PERSONAGEM_JOGADOR)?.metricasObservadas.acoesLivres,
+      1,
+      "o painel não pode atribuir a ação posterior ao combate",
+    );
+
+    const NPC_VAMPIRO_CAIXAO_PRIMEIRO = "npc-xp-vampiro-divergente";
+    const ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO = "enc-xp-vampiro-divergente";
     db.insert(schema.characters).values({
-      id: NPC_VAMPIRO_DIVERGENTE,
+      id: NPC_VAMPIRO_CAIXAO_PRIMEIRO,
       campaignId: CAMPANHA_ID,
       membershipId: MEM_MESTRE,
-      name: "Vampiro com epoch divergente",
+      name: "Vampiro com caixão destruído antes do HP zero",
       status: "aprovada",
       isNpc: true,
       data: {
         ...dadosVampiroValido,
         __vampiro: {
           ...dadosVampiroValido.__vampiro,
-          caixaoInventoryEntryId: "caixao-vampiro-divergente",
+          caixaoInventoryEntryId: "caixao-vampiro-caixao-primeiro",
         },
         __morte: [{
           em: "2026-12-20T10:31:00.000Z",
@@ -949,9 +1154,9 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       updatedAt: new Date("2026-12-20T10:31:00.000Z"),
     }).run();
     db.insert(schema.combatEncounters).values({
-      id: ENCONTRO_VAMPIRO_DIVERGENTE,
+      id: ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO,
       campaignId: CAMPANHA_ID,
-      nome: "Encontro com epoch vampírica divergente",
+      nome: "Encontro com caixão destruído antes do HP zero",
       estado: "encerrado",
       rodada: 1,
       iniciativa: [],
@@ -959,41 +1164,37 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       atual: 0,
       participantes: [
         { atorId: MEM_JOGADOR, nome: "Jogador", tipo: "jogador", refId: MEM_JOGADOR },
-        { atorId: "npc:" + NPC_VAMPIRO_DIVERGENTE, nome: "Vampiro divergente", tipo: "npc", refId: NPC_VAMPIRO_DIVERGENTE },
+        { atorId: "npc:" + NPC_VAMPIRO_CAIXAO_PRIMEIRO, nome: "Vampiro com caixão destruído primeiro", tipo: "npc", refId: NPC_VAMPIRO_CAIXAO_PRIMEIRO },
       ],
       data: {
         resolucoes: [],
         acoes: [{
           ...movimento,
-          requestId: "movimento:" + ENCONTRO_VAMPIRO_DIVERGENTE + ":" + MEM_JOGADOR + ":1",
-          hash: "hash-movimento-vampiro-divergente",
+          requestId: "movimento:" + ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO + ":" + MEM_JOGADOR + ":1",
+          hash: "hash-movimento-vampiro-caixao-primeiro",
         }, {
           ...testeObjetivo,
-          requestId: "teste:" + ENCONTRO_VAMPIRO_DIVERGENTE + ":objetivo",
-          hash: "hash-teste-vampiro-divergente",
+          requestId: "teste:" + ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO + ":objetivo",
+          hash: "hash-teste-vampiro-caixao-primeiro",
         }],
         __xpPersonagens: {
           [MEM_JOGADOR]: PERSONAGEM_JOGADOR,
-          ["npc:" + NPC_VAMPIRO_DIVERGENTE]: NPC_VAMPIRO_DIVERGENTE,
+          ["npc:" + NPC_VAMPIRO_CAIXAO_PRIMEIRO]: NPC_VAMPIRO_CAIXAO_PRIMEIRO,
         },
-        __xpRodadas: [snapshotXpDoEncontro(NPC_VAMPIRO_DIVERGENTE)],
+        __xpRodadas: [snapshotXpDoEncontro(NPC_VAMPIRO_CAIXAO_PRIMEIRO)],
       },
       createdBy: MESTRE_ID,
       createdAt: new Date("2026-12-20T10:00:00.000Z"),
       updatedAt: new Date("2026-12-20T10:45:00.000Z"),
     }).run();
-    const propostaVampiroDivergente = await requisicao("POST", base + "/propostas", {
+    const propostaVampiroCaixaoPrimeiro = await requisicao("POST", base + "/propostas", {
       ...payloadProposta,
-      requestId: "proposta-xp-vampiro-divergente",
-      encontroId: ENCONTRO_VAMPIRO_DIVERGENTE,
-      desafioCharacterId: NPC_VAMPIRO_DIVERGENTE,
+      requestId: "proposta-xp-vampiro-caixao-primeiro",
+      encontroId: ENCONTRO_VAMPIRO_CAIXAO_PRIMEIRO,
+      desafioCharacterId: NPC_VAMPIRO_CAIXAO_PRIMEIRO,
     });
-    assert.equal(propostaVampiroDivergente.status, 409, await propostaVampiroDivergente.clone().text());
-    assert.equal(
-      (await propostaVampiroDivergente.json() as { codigo: string }).codigo,
-      "desafio_nao_derrotado",
-      "a epoch da morte vampírica deve corresponder ao instante da destruição do caixão",
-    );
+    assert.equal(propostaVampiroCaixaoPrimeiro.status, 201, await propostaVampiroCaixaoPrimeiro.clone().text(),
+      "caixão destruído antes do HP zero deve permitir a recompensa após a morte definitiva");
 
     const evidenciaResp = await requisicao("GET", base + "/encontros/" + ENCONTRO_ID + "/evidencias");
     assert.equal(evidenciaResp.status, 200, await evidenciaResp.clone().text());
@@ -1004,7 +1205,8 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       evidencia: { acoesContadas: number };
       evidenciaPorRodada: {
         rodada: number; ataques: number; defesas: number; testesAcao: number;
-        testesAcaoBemSucedidos: number; momentosCriticosConfirmados: number; acoesPorCategoria: Record<string, number>;
+        testesAcaoBemSucedidos: number; acoesLivres: number; acoesLegitimas: number;
+        momentosCriticosConfirmados: number; acoesPorCategoria: Record<string, number>;
         sucessosPorCategoria: Record<string, number>;
         movimentos: number; etapasD10: number; danoAplicado: number;
         danoAbsorvido: number; curaAplicada: number; poderesUsados: number;
@@ -1021,6 +1223,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         characterId: string;
         indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
         metricasObservadas: {
+          acoesLivres: number; acoesLegitimas: number;
           acoesPorCategoria: Record<string, number>;
           sucessosPorCategoria: Record<string, number>;
           acoesObjetivoD10ComSucesso: number;
@@ -1029,8 +1232,13 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
           municoesPorTipo: Record<string, number>;
           poderesUsados: number; poderesPorKey: Record<string, number>; sangueGasto: number;
           evidenciaContribuicaoMinima: {
-            acaoPrincipal: number; reacao: number; movimento: number;
-            sangueConsumido: number; municaoConsumida: number; poderesUsados: number;
+            tiposAcoes: {
+              ataques: number; defesas: number; movimentos: number; testesD10: number;
+              acoesLegitimas: number; acoesGratuitasComImpacto: number;
+            };
+            oportunidadesConsumidas: { acaoPrincipal: number; reacao: number; movimento: number };
+            recursosGastos: { sangue: number; municao: number; poderes: number };
+            unidades: number;
           };
         };
       }[];
@@ -1052,6 +1260,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       suporte: 0,
       resultadoColetivo: 0,
     });
+    assert.equal(participanteXp?.metricasObservadas.acoesLegitimas, 0);
     assert.deepEqual(participanteXp?.metricasObservadas.acoesPorCategoria, { objetivo: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.sucessosPorCategoria, { objetivo: 1 });
     assert.equal(participanteXp?.metricasObservadas.acoesObjetivoD10ComSucesso, 1);
@@ -1060,12 +1269,18 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(participanteXp?.metricasObservadas.poderesUsados, 1);
     assert.deepEqual(participanteXp?.metricasObservadas.poderesPorKey, { celeridade: 1 });
     assert.deepEqual(participanteXp?.metricasObservadas.evidenciaContribuicaoMinima, {
-      acaoPrincipal: 2, reacao: 0, movimento: 1,
-      sangueConsumido: 1, municaoConsumida: 1, poderesUsados: 1,
+      tiposAcoes: {
+        ataques: 1, defesas: 0, movimentos: 1, testesD10: 1,
+        acoesLegitimas: 0, acoesGratuitasComImpacto: 0,
+      },
+      oportunidadesConsumidas: { acaoPrincipal: 2, reacao: 0, movimento: 1 },
+      recursosGastos: { sangue: 1, municao: 1, poderes: 1 },
+      unidades: 3,
     });
     assert.deepEqual(evidencia.evidenciaPorRodada[0], {
       rodada: 1, ataques: 1, defesas: 0, testesAcao: 1, testesAcaoBemSucedidos: 1,
-      acoesLivres: 0, acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 },
+      acoesLivres: 0, acoesLegitimas: 0,
+      acoesPorCategoria: { objetivo: 1 }, sucessosPorCategoria: { objetivo: 1 },
       poderesUsados: 1, poderesPorKey: { celeridade: 1 }, movimentos: 1, etapasD10: 1,
       danoAplicado: 30, danoAbsorvido: 0, curaAplicada: 0,
       alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
@@ -1533,9 +1748,17 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
       .where(eq(schema.combatEncounterResolutions.encounterId, ENCONTRO_ID)).get();
     assert.ok(resolucaoNormalizada, "resolução deveria estar na tabela append-only");
     const payloadResolucaoOriginal = resolucaoNormalizada.payload;
+    const payloadOriginalObjeto = payloadResolucaoOriginal as Record<string, unknown>;
+    const resultadoOriginalObjeto = payloadOriginalObjeto.resultado as Record<string, unknown>;
+    const danoOriginalObjeto = resultadoOriginalObjeto.dano as Record<string, unknown>;
     const payloadResolucaoAlterado = {
-      ...(payloadResolucaoOriginal as Record<string, unknown>),
-      hash: "hash-atk-xp-http-adulterado",
+      ...payloadOriginalObjeto,
+      // Mantém o hash da requisição intacto e altera apenas o resultado
+      // calculado pelo servidor: o payloadHash deve detectar essa adulteração.
+      resultado: {
+        ...resultadoOriginalObjeto,
+        dano: { ...danoOriginalObjeto, final: Number(danoOriginalObjeto.final) + 1 },
+      },
     };
     db.update(schema.combatEncounterResolutions).set({
       payload: payloadResolucaoAlterado,
@@ -1712,6 +1935,18 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.equal(resultadoAprovacao.ok, true);
     assert.equal(resultadoAprovacao.totalXp, xpEsperado);
     assert.equal(resultadoAprovacao.parcelas[0].saldoResultante, xpEsperado);
+
+    // A listagem Mestre deve recuperar a confirmação persistida, inclusive
+    // o total concedido, para que o painel não dependa da resposta efêmera do POST.
+    const historicoAposAprovacao = await requisicao("GET", base + "/propostas?limite=50");
+    assert.equal(historicoAposAprovacao.status, 200, await historicoAposAprovacao.clone().text());
+    const propostasHistorico = (await historicoAposAprovacao.json() as {
+      propostas: Array<{ encontroId: string; proposta: { status: string; aprovacao?: { totalXp: number } } }>;
+    }).propostas;
+    const propostaHistoricoAprovada = propostasHistorico.find((item) => item.encontroId === ENCONTRO_ID);
+    assert.equal(propostaHistoricoAprovada?.proposta.status, "aprovada");
+    assert.equal(propostaHistoricoAprovada?.proposta.aprovacao?.totalXp, xpEsperado,
+      "listagem precisa preservar no histórico o total que foi efetivamente concedido");
 
     const personagemAtualizado = db.select().from(schema.characters)
       .where((await import("drizzle-orm")).eq(schema.characters.id, PERSONAGEM_JOGADOR)).get();
@@ -2007,7 +2242,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         encounterId: id,
         sequence: 0,
         requestId: payload.requestId,
-        payloadHash: payload.hash,
+        payloadHash: createHash("sha256").update(JSON.stringify(payload)).digest("hex"),
         payload,
         createdAt: agora,
       }],
@@ -2040,7 +2275,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
     assert.ok(restaurado, "resolução filha deve ser restaurada");
     assert.equal(restaurado.sequence, 0);
     assert.equal(restaurado.requestId, payload.requestId);
-    assert.equal(restaurado.payloadHash, payload.hash);
+    assert.equal(restaurado.payloadHash, createHash("sha256").update(JSON.stringify(payload)).digest("hex"));
     assert.deepEqual(restaurado.payload, payload);
     assert.equal(restaurado.createdAt.getTime(), agora.getTime());
 
@@ -2161,7 +2396,7 @@ describe("N-XP-1 — homologação HTTP/SQLite do fluxo Mestre de recompensa", (
         encounterId: encontroId,
         sequence: 0,
         requestId: ataque.requestId,
-        payloadHash: ataque.hash,
+        payloadHash: createHash("sha256").update(JSON.stringify(ataque)).digest("hex"),
         payload: ataque,
         createdAt: new Date(emAtaque),
       }).run();

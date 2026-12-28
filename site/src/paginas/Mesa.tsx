@@ -115,7 +115,7 @@ function FormularioAcaoLivreEncontro({
       return;
     }
     if (!impactoTaticoConfirmado) {
-      aoErro("Ação gratuita só conta quando o Mestre confirma impacto tático real.");
+      aoErro("Ação gratuita só conta quando o Mestre confirma impacto tático real. Para tentativa sem efeito que consome a ação do turno, use o registro de ação legítima.");
       return;
     }
     setSalvando(true);
@@ -143,7 +143,7 @@ function FormularioAcaoLivreEncontro({
     <form className="formulario lista-meta" onSubmit={(e) => void registrar(e)}
       style={{ borderTop: "1px solid var(--borda, #8885)", marginTop: 8, paddingTop: 8 }}>
       <strong>Registrar ação tática livre — rodada {encontro.rodada}</strong>
-      <p className="meta">Use quando uma ação legítima do personagem não exigir D10. Só registre para XP quando houver impacto tático real confirmado pelo Mestre; isso conta participação, mas não presume dano, cura nem HP.</p>
+      <p className="meta">Use quando uma ação gratuita do personagem não consumir a ação principal. Só registre para XP quando o Mestre confirmar impacto tático real; a ação não presume dano, cura, Controle, Suporte nem consequência mecânica automática.</p>
       <label>Ficha participante
         <select value={characterId} onChange={(e) => setCharacterId(e.target.value)} required>
           <option value="">Selecione a ficha</option>
@@ -167,7 +167,7 @@ function FormularioAcaoLivreEncontro({
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={impactoTaticoConfirmado}
           onChange={(e) => setImpactoTaticoConfirmado(e.target.checked)} />
-        Impacto tático real confirmado pelo Mestre (obrigatório para contar no XP)
+        Impacto tático real confirmado pelo Mestre (obrigatório para ação gratuita contar no XP)
       </label>
       <label style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
         <input type="checkbox" checked={momentoCriticoConfirmado}
@@ -176,6 +176,75 @@ function FormularioAcaoLivreEncontro({
       </label>
       <button type="submit" disabled={salvando || elegiveis.length === 0 || !characterId || descricao.trim().length < 3}>
         {salvando ? "Registrando…" : "Confirmar ação livre"}
+      </button>
+    </form>
+  );
+}
+
+
+function FormularioAcaoLegitimaEncontro({
+  campaignId,
+  encontro,
+  atorId,
+  aoAtualizado,
+  aoErro,
+}: {
+  campaignId: string;
+  encontro: EncontroCombateMesa;
+  atorId: string;
+  aoAtualizado: (encontro: EncontroCombateMesa) => void;
+  aoErro: (mensagem: string) => void;
+}) {
+  const [categoria, setCategoria] = useState("interacao");
+  const [descricao, setDescricao] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const economia = encontro.data?.economia;
+  const acaoJaUsada = economia?.rodada === encontro.rodada
+    && economia.porAtor?.[atorId]?.acao === true;
+  const atorAtual = encontro.participantes.find((p) => p.atorId === atorId);
+
+  const registrar = async (evento: FormEvent) => {
+    evento.preventDefault();
+    if (salvando || acaoJaUsada) return;
+    if (descricao.trim().length < 3) {
+      aoErro("Descreva a tentativa legítima (mínimo de 3 caracteres).");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const resposta = await api.registrarAcaoLegitimaCombate(campaignId, encontro.id, {
+        requestId: crypto.randomUUID(),
+        categoria,
+        descricao: descricao.trim(),
+      });
+      aoAtualizado(resposta.encontro);
+      setDescricao("");
+    } catch (erro) {
+      aoErro(erro instanceof Error ? erro.message : "Não foi possível registrar a ação principal.");
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  return (
+    <form className="formulario lista-meta" onSubmit={(e) => void registrar(e)}
+      style={{ borderTop: "1px solid var(--borda, #8885)", marginTop: 8, paddingTop: 8 }}>
+      <strong>Ação principal sem efeito — rodada {encontro.rodada}</strong>
+      <p className="meta">
+        {atorAtual?.nome ?? "Ator da vez"} · Use apenas para uma tentativa não-D10 permitida pelas regras que consumiu a ação principal, mas falhou ou não produziu efeito. Conta somente em Quantidade e consome a ação desta rodada. Ataques, testes D10 e movimentos devem usar seus registros próprios.
+      </p>
+      <label>Categoria
+        <select value={categoria} onChange={(e) => setCategoria(e.target.value)} required>
+          {CATEGORIAS_ACAO.map((item) => <option key={item.valor} value={item.valor}>{item.rotulo}</option>)}
+        </select>
+      </label>
+      <label>Descrição / adjudicação do Mestre
+        <textarea value={descricao} maxLength={500} rows={2}
+          onChange={(e) => setDescricao(e.target.value)}
+          placeholder="Ex.: tentou abrir a porta trancada, mas a fechadura não cedeu." required />
+      </label>
+      <button type="submit" disabled={salvando || acaoJaUsada || descricao.trim().length < 3}>
+        {salvando ? "Registrando…" : acaoJaUsada ? "Ação principal já consumida nesta rodada" : "Registrar tentativa sem efeito"}
       </button>
     </form>
   );
@@ -334,6 +403,10 @@ function PainelEncontrosCombate({
               </p>
               <p className="meta">{encontro.participantes.map((p) => (p.tipo === "npc" ? "NPC" : "Jogador") + " · " + p.nome).join(" · ")}</p>
               {encontro.estado === "ativo" && <FormularioAcaoLivreEncontro campaignId={campaignId} encontro={encontro} personagens={personagens} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
+              {encontro.estado === "ativo" && atorAtual
+                && <FormularioAcaoLegitimaEncontro campaignId={campaignId} encontro={encontro} atorId={atorAtual} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
+              {encontro.estado === "ativo" && atorAtual
+                && <FormularioAcaoLegitimaEncontro campaignId={campaignId} encontro={encontro} atorId={atorAtual} aoAtualizado={aoAtualizado} aoErro={aoErro} />}
               <div className="linha linha-botoes">
                 <button type="button" className="secundario" disabled={operacaoEncontro !== null || encontro.ordem.length === 0}
                   onClick={() => void atualizarTurno(encontro, "voltar")}>Voltar turno</button>
@@ -2076,32 +2149,113 @@ function DesafioD10({ sessionId, campaignId, personagens, encontros, aoErro, ehM
   // Fluxo principal: o formulário já abre visível — o mestre não precisa
   // descobrir uma ação escondida para solicitar teste pela ficha.
   const [aberto, setAberto] = useState(true);
+  const [tipoAlvo, setTipoAlvo] = useState<"jogador" | "npc">("jogador");
+  const [personagensAlvo, setPersonagensAlvo] = useState<PersonagemResumo[]>(
+    () => personagens.filter((p) => tipoAlvo === "npc" ? p.isNpc : !p.isNpc),
+  );
+  const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
+  const [carregandoMaisPersonagens, setCarregandoMaisPersonagens] = useState(false);
+  const seqListaRef = useRef(0);
   const [characterId, setCharacterId] = useState("");
   const [grupos, setGrupos] = useState<GrupoTeste[]>([]);
   const [selecao, setSelecao] = useState("");
   const [negativos, setNegativos] = useState(0);
   const [privado, setPrivado] = useState(false);
   const [carregando, setCarregando] = useState(false);
+  const seqFichaRef = useRef(0);
   // TEST-1: ação declarada + categoria são opcionais no pedido do mestre
   // (mesmo seed canônico do jogador; metadado, sem efeito mecânico).
   const [acao, setAcao] = useState("");
   const [acaoCategoria, setAcaoCategoria] = useState("");
   const [encontroId, setEncontroId] = useState("");
 
+  // O endpoint já filtra por tipo e pagina por cursor. O desafio não
+  // deve depender da primeira página genérica carregada pela Mesa: em
+  // campanhas grandes, centenas/milhares de NPCs podem existir depois dela.
+  useEffect(() => {
+    const seq = ++seqListaRef.current;
+    setPersonagensAlvo([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    setCarregandoPersonagens(true);
+    void api.listarPersonagens(campaignId, false, { tipo: tipoAlvo, limite: 100 })
+      .then((resposta) => {
+        if (seq !== seqListaRef.current) return;
+        setPersonagensAlvo(resposta.personagens);
+        setCursorPersonagens(resposta.nextCursor);
+      })
+      .catch((erro: unknown) => {
+        if (seq !== seqListaRef.current) return;
+        setPersonagensAlvo([]);
+        setCursorPersonagens(null);
+        aoErro(erro instanceof Error ? erro.message : "Não foi possível carregar personagens");
+      })
+      .finally(() => {
+        if (seq === seqListaRef.current) setCarregandoPersonagens(false);
+      });
+    return () => {
+      if (seq === seqListaRef.current) seqListaRef.current += 1;
+    };
+  }, [campaignId, tipoAlvo, aoErro]);
+
+  const carregarMaisPersonagens = async () => {
+    const cursor = cursorPersonagens;
+    if (!cursor || carregandoMaisPersonagens || carregandoPersonagens) return;
+    const seq = seqListaRef.current;
+    setCarregandoMaisPersonagens(true);
+    try {
+      const resposta = await api.listarPersonagens(campaignId, false, {
+        tipo: tipoAlvo, limite: 100, cursor,
+      });
+      if (seq !== seqListaRef.current) return;
+      setPersonagensAlvo((atuais) => {
+        const ids = new Set(atuais.map((p) => p.id));
+        return [...atuais, ...resposta.personagens.filter((p) => !ids.has(p.id))];
+      });
+      setCursorPersonagens(resposta.nextCursor);
+    } catch (erro) {
+      if (seq === seqListaRef.current) {
+        aoErro(erro instanceof Error ? erro.message : "Não foi possível carregar mais personagens");
+      }
+    } finally {
+      if (seq === seqListaRef.current) setCarregandoMaisPersonagens(false);
+    }
+  };
+
   const escolherPersonagem = async (id: string) => {
+    const seq = ++seqFichaRef.current;
     setCharacterId(id);
     setSelecao("");
     setGrupos([]);
-    if (!id) return;
+    if (!id) { setCarregando(false); return; }
     setCarregando(true);
     try {
-      setGrupos(await carregarGruposTeste(campaignId, id));
+      const novosGrupos = await carregarGruposTeste(campaignId, id);
+      if (seq === seqFichaRef.current) setGrupos(novosGrupos);
     } catch { /* sem ficha acessível */ }
+    finally {
+      if (seq === seqFichaRef.current) setCarregando(false);
+    }
+  };
+
+  const mudarTipoAlvo = (tipo: "jogador" | "npc") => {
+    ++seqFichaRef.current; // invalida uma consulta da ficha do grupo anterior
+    ++seqListaRef.current; // invalida a página pendente do tipo anterior
+    setTipoAlvo(tipo);
+    setPersonagensAlvo([]);
+    setCursorPersonagens(null);
+    setCarregandoMaisPersonagens(false);
+    setCarregandoPersonagens(true);
+    // A ficha e os campos anteriores não podem continuar selecionados
+    // quando o Mestre troca de grupo.
+    setCharacterId("");
+    setSelecao("");
+    setGrupos([]);
     setCarregando(false);
   };
 
   const campos = grupos.flatMap((g) => g.campos);
-  if (personagens.length === 0) return null;
   const campoSel = campos.find((c) => c.optId === selecao);
   const efetivos = campoSel ? Math.max(0, Math.round(campoSel.valor) - Math.max(0, Math.round(negativos) || 0)) : null;
 
@@ -2138,12 +2292,28 @@ function DesafioD10({ sessionId, campaignId, personagens, encontros, aoErro, ehM
             }
           });
         }}>
-          <label>Personagem
-            <select value={characterId} onChange={(e) => void escolherPersonagem(e.target.value)} required>
-              <option value="">Escolher…</option>
-              {personagens.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
-            </select>
-          </label>
+          <div className="grade-2">
+            <label>Tipo
+              <select value={tipoAlvo} onChange={(e) => mudarTipoAlvo(e.target.value as "jogador" | "npc")}>
+                <option value="jogador">Jogador</option>
+                <option value="npc">NPC</option>
+              </select>
+            </label>
+            <label>{tipoAlvo === "npc" ? "NPC" : "Jogador"}
+              <select value={characterId} onChange={(e) => void escolherPersonagem(e.target.value)} required disabled={carregandoPersonagens}>
+                <option value="">{carregandoPersonagens
+                  ? "Carregando lista…"
+                  : personagensAlvo.length ? "Escolher…" : tipoAlvo === "npc" ? "Nenhum NPC disponível" : "Nenhum jogador disponível"}</option>
+                {personagensAlvo.map((p) => <option key={p.id} value={p.id}>{p.name} ({p.displayName ?? p.dono})</option>)}
+              </select>
+            </label>
+            {cursorPersonagens && (
+              <button type="button" className="secundario" disabled={carregandoMaisPersonagens}
+                onClick={() => void carregarMaisPersonagens()}>
+                {carregandoMaisPersonagens ? "Carregando…" : "Carregar mais"}
+              </button>
+            )}
+          </div>
           <label>Habilidade/atributo (define os dados positivos)
             <select value={selecao} onChange={(e) => setSelecao(e.target.value)} required disabled={!characterId || carregando}>
               <option value="">{carregando ? "Carregando ficha…" : "Escolher…"}</option>

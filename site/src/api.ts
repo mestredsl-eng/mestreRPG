@@ -211,6 +211,10 @@ export interface EncontroCombateMesa {
   }[];
   ordem: string[];
   atual: number | null;
+  /** Dados privados presentes apenas na projeção Mestre; usados para refletir economia da rodada. */
+  data?: {
+    economia?: { rodada: number; porAtor: Record<string, { acao?: boolean; movimento?: boolean; reacao?: boolean }> };
+  };
 }
 
 export interface EncontroRecompensaXp {
@@ -222,6 +226,28 @@ export interface EncontroRecompensaXp {
   propostaStatus: "pendente" | "rejeitada" | "aprovada" | null;
   evidenciaVerificavel: boolean;
 }
+export interface EvidenciaContribuicaoMinimaXp {
+  tiposAcoes: {
+    ataques: number;
+    defesas: number;
+    movimentos: number;
+    testesD10: number;
+    acoesLegitimas: number;
+    acoesGratuitasComImpacto: number;
+  };
+  oportunidadesConsumidas: {
+    acaoPrincipal: number;
+    reacao: number;
+    movimento: number;
+  };
+  recursosGastos: {
+    sangue: number;
+    municao: number;
+    poderes: number;
+  };
+  unidades: number;
+}
+
 export interface MetricasObservadasXp {
   ataquesRegistrados: number;
   ataquesBemSucedidos: number;
@@ -235,6 +261,7 @@ export interface MetricasObservadasXp {
   testesAcao: number;
   testesAcaoBemSucedidos: number;
   acoesLivres: number;
+  acoesLegitimas: number;
   acoesPorCategoria: Record<string, number>;
   sucessosPorCategoria: Record<string, number>;
   acoesObjetivoD10ComSucesso: number;
@@ -243,14 +270,7 @@ export interface MetricasObservadasXp {
   sangueGasto: number;
   municaoConsumida: number;
   municoesPorTipo: Record<string, number>;
-  evidenciaContribuicaoMinima: {
-    acaoPrincipal: number;
-    reacao: number;
-    movimento: number;
-    sangueConsumido: number;
-    municaoConsumida: number;
-    poderesUsados: number;
-  };
+  evidenciaContribuicaoMinima: EvidenciaContribuicaoMinimaXp;
   rodadas: number[];
   movimentos: number;
   curaAplicada: number;
@@ -358,6 +378,14 @@ export interface EvidenciaEncontroXp {
     indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
     metricasObservadas: MetricasObservadasXp;
   }[];
+  participantesSemContribuicaoMinima: {
+    membershipId: string;
+    characterId: string;
+    nome: string;
+    motivo: string;
+    indicadoresAutomaticos: { quantidade: number; impactoTatico: number; objetivos: number; momentoCritico: number; controle: number; suporte: number; resultadoColetivo: number };
+    evidenciaContribuicaoMinima: EvidenciaContribuicaoMinimaXp;
+  }[];
   desafios: EncontroRecompensaXp["desafios"];
   rodadasNecessarias: number[];
   fatoresAutomaticosRodada: { rodada: number; dificuldade: number; risco: number }[];
@@ -365,7 +393,8 @@ export interface EvidenciaEncontroXp {
   motivoFatoresAutomaticos: string | null;
   evidenciaPorRodada: {
     rodada: number; ataques: number; defesas: number; testesAcao: number;
-    testesAcaoBemSucedidos: number; acoesLivres: number; acoesPorCategoria: Record<string, number>;
+    testesAcaoBemSucedidos: number; acoesLivres: number; acoesLegitimas: number;
+    acoesPorCategoria: Record<string, number>;
     sucessosPorCategoria: Record<string, number>;
     movimentos: number; etapasD10: number;
     danoAplicado: number; danoAbsorvido: number; curaAplicada: number;
@@ -939,6 +968,11 @@ export const api = {
   }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
     `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-livres`,
     { method: "POST", body: JSON.stringify(dados) }),
+  registrarAcaoLegitimaCombate: (cid: string, encontroId: string, dados: {
+    requestId: string; categoria: string; descricao: string;
+  }) => requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
+    `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/acoes-legitimas`,
+    { method: "POST", body: JSON.stringify(dados) }),
   encerrarEncontroCombate: (cid: string, encontroId: string, requestId: string) =>
     requisicao<{ encontro: EncontroCombateMesa; replay: boolean }>(
       `/campaigns/${cid}/encontros/${encodeURIComponent(encontroId)}/encerrar`,
@@ -1342,6 +1376,25 @@ export const api = {
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}`, { method: "PATCH", body: JSON.stringify(dados) }),
   caminhoArquivar: (cid: string, id: string) =>
     requisicao<{ caminho: CaminhoCampanha }>(`/campaigns/${cid}/caminhos/${encodeURIComponent(id)}/arquivar`, { method: "POST", body: "{}" }),
+
+  /** Reposicionamento administrativo de personagem para um lugar ativo.
+   *  O servidor recusa a ação se houver deslocamento pendente/em trânsito. */
+  reposicionarPersonagem: (cid: string, characterId: string, placeId: string) =>
+    requisicao<{ personagem: { id: string; currentPlaceId: string } }>(
+      `/campaigns/${cid}/personagens/${encodeURIComponent(characterId)}/reposicionar`,
+      { method: "POST", body: JSON.stringify({ placeId }) },
+    ),
+
+  // Visão integral e administrativa da população NPC — acesso exclusivo do Mestre.
+  mapaPopulacaoMestre: (cid: string, opcoes: { cursor?: string; limite?: number; busca?: string } = {}) => {
+    const params = new URLSearchParams();
+    if (opcoes.cursor) params.set("cursor", opcoes.cursor);
+    if (opcoes.busca?.trim()) params.set("busca", opcoes.busca.trim());
+    params.set("limite", String(opcoes.limite ?? 100));
+    return requisicao<PaginaPopulacaoMapaMestre>(
+      `/campaigns/${cid}/mapa/populacao?${params.toString()}`,
+    );
+  },
 
   // Geocodificação e residência de personagem (#600): moradia é registro
   // próprio; não escreve em characters.data nem altera residencePropertyId.
@@ -3109,6 +3162,56 @@ export interface MapaCenaPersonagem {
   proximoCursorPersonagens: string | null;
   fase?: unknown;
   visao: "mestre" | "habitante";
+}
+
+export interface LugarMapaMestre {
+  id: string;
+  nome: string;
+  tipo: string;
+  territoryId: string | null;
+  posX: number | null;
+  posY: number | null;
+  mapaFileId: string | null;
+  arquivado: boolean;
+}
+
+export interface NpcPopulacaoMapaMestre {
+  id: string;
+  nome: string;
+  status: string;
+  participaCamadaViva: boolean;
+  lugarAtual: LugarMapaMestre | null;
+  atividade: {
+    acao: string | null;
+    motivo: string | null;
+    mundoMs: number | null;
+    desdeMundoMs: number | null;
+    atualizadoEm: string | null;
+  };
+  deslocamento: {
+    status: "pendente" | "em_transito";
+    finalidade: string | null;
+    modoTransporte: string | null;
+    destinoPlaceId: string | null;
+    proximoPlaceId: string | null;
+    passo: number | null;
+    totalEtapas: number | null;
+    motivo: string | null;
+    destino: LugarMapaMestre | null;
+    proximaParada: LugarMapaMestre | null;
+    geometriaTrecho: {
+      routeId: string;
+      mapaFileId: string;
+      pontos: { x: number; y: number }[];
+    } | null;
+  } | null;
+}
+
+export interface PaginaPopulacaoMapaMestre {
+  npcs: NpcPopulacaoMapaMestre[];
+  proximoCursor: string | null;
+  temMais: boolean;
+  limite: number;
 }
 
 export interface MarcadorMapaInput {

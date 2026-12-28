@@ -10,6 +10,7 @@ import {
   type ResidenciaPersonagem,
 } from "../api";
 import { useSincronizacaoCampanha } from "../useSincronizacao";
+import MapaPopulacaoMestre from "./MapaPopulacaoMestre";
 import AvatarRetrato from "../AvatarRetrato";
 import ModalRetrato from "../ModalRetrato";
 import "./MapaCampanha.css";
@@ -71,6 +72,13 @@ function dividirIds(ids: string[], tamanho = 100): string[][] {
 export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [cursorPersonagens, setCursorPersonagens] = useState<string | null>(null);
+  const [cursorPopulacaoReferencia, setCursorPopulacaoReferencia] = useState<string | null>(null);
+  // Refs evitam que o callback estável de paginação capture o cursor NPC inicial (null).
+  const cursorPersonagensRef = useRef<string | null>(null);
+  const cursorPopulacaoReferenciaRef = useRef<string | null>(null);
+  const paginasPersonagensCarregadasRef = useRef(0);
+  const paginasPopulacaoCarregadasRef = useRef(0);
+  const primeiraPaginaPersonagensCarregadaRef = useRef(false);
   const [carregandoPersonagens, setCarregandoPersonagens] = useState(false);
   const [personagemId, setPersonagemId] = useState<string | null>(null);
   const [residencia, setResidencia] = useState<ResidenciaPersonagem | null>(null);
@@ -120,34 +128,88 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
   const carregarPersonagens = useCallback(async (
     cursor?: string, acumular = false, geracaoExplicita?: number,
   ) => {
-    // Toda recarga raiz invalida respostas antigas (ex.: Socket.IO durante
-    // uma página anterior); paginação continua pertencendo à geração atual.
+    // Uma recarga raiz (por exemplo, após restaurar a campanha) invalida
+    // respostas antigas; eventos comuns revalidam as páginas já carregadas.
     const minhaGeracao = geracaoExplicita
       ?? (acumular ? geracaoPersonagens.current : ++geracaoPersonagens.current);
+    if (!acumular) {
+      cursorPersonagensRef.current = null;
+      cursorPopulacaoReferenciaRef.current = null;
+      paginasPersonagensCarregadasRef.current = 0;
+      paginasPopulacaoCarregadasRef.current = 0;
+      primeiraPaginaPersonagensCarregadaRef.current = false;
+    }
     setCarregandoPersonagens(true);
     try {
-      const pagina = await api.listarPersonagens(campaignId, false, {
-        ...(souMestre ? {} : { tipo: "jogador" as const }),
-        limite: 50,
-        ...(cursor ? { cursor } : {}),
-      });
+      // O seletor do Mestre combina personagens de jogadores com a população
+      // NPC administrativa. Não depende do diretório/visibilidade pública do NPC.
+      // O cursor NPC vem de ref porque esta função é estável e não deve fechar
+      // sobre o null da renderização inicial.
+      const cursorNpcsAtual = cursorPopulacaoReferenciaRef.current;
+      const buscarJogadores = !acumular || !!cursor;
+      const buscarNpcs = souMestre && (!acumular || !!cursorNpcsAtual);
+      const [pagina, paginaNpcs] = await Promise.all([
+        buscarJogadores
+          ? api.listarPersonagens(campaignId, false, {
+              tipo: "jogador",
+              limite: 50,
+              ...(cursor ? { cursor } : {}),
+            })
+          : Promise.resolve(null),
+        buscarNpcs
+          ? api.mapaPopulacaoMestre(campaignId, {
+              limite: 50,
+              ...(acumular && cursorNpcsAtual
+                ? { cursor: cursorNpcsAtual } : {}),
+            })
+          : Promise.resolve(null),
+      ]);
       if (minhaGeracao !== geracaoPersonagens.current) return;
+      const npcResumo: PersonagemResumo[] = (paginaNpcs?.npcs ?? []).map((npc) => ({
+        id: npc.id,
+        name: npc.nome,
+        status: npc.status,
+        dono: null,
+        displayName: "Mestre (NPC)",
+        membershipId: null,
+        ehEu: false,
+        isNpc: true,
+        npcRevelado: false,
+        retrato: null,
+        arquivadoDe: null,
+        updatedAt: "",
+      }));
+      const recebidos = [...(pagina?.personagens ?? []), ...npcResumo];
       setPersonagens((anteriores) => {
         const base = acumular ? anteriores : [];
         const porId = new Map(base.map((p) => [p.id, p]));
-        for (const p of pagina.personagens) porId.set(p.id, p);
+        for (const p of recebidos) porId.set(p.id, p);
         return [...porId.values()];
       });
       if (minhaGeracao !== geracaoPersonagens.current) return;
-      setCursorPersonagens(pagina.nextCursor ?? null);
+      if (pagina) {
+        paginasPersonagensCarregadasRef.current = acumular
+          ? paginasPersonagensCarregadasRef.current + 1 : 1;
+        const proximoCursor = pagina.nextCursor ?? null;
+        cursorPersonagensRef.current = proximoCursor;
+        setCursorPersonagens(proximoCursor);
+      }
+      if (paginaNpcs) {
+        paginasPopulacaoCarregadasRef.current = acumular
+          ? paginasPopulacaoCarregadasRef.current + 1 : 1;
+        const proximoCursor = paginaNpcs.proximoCursor ?? null;
+        cursorPopulacaoReferenciaRef.current = proximoCursor;
+        setCursorPopulacaoReferencia(proximoCursor);
+      }
+      if (!acumular) primeiraPaginaPersonagensCarregadaRef.current = true;
       if (!souMestre) {
-        const proprio = pagina.personagens.find((p) => p.ehEu && !p.isNpc && STATUS_ATIVOS.has(p.status));
+        const proprio = pagina?.personagens.find((p) => p.ehEu && !p.isNpc && STATUS_ATIVOS.has(p.status));
         if (proprio) setPersonagemId((anterior) => anterior ?? proprio.id);
         else if (!acumular) setPersonagemId(null);
       } else if (!acumular) {
-        const primeiroAtivo = pagina.personagens.find((p) => STATUS_ATIVOS.has(p.status));
+        const primeiroAtivo = recebidos.find((p) => STATUS_ATIVOS.has(p.status));
         setPersonagemId((anterior) =>
-          anterior && pagina.personagens.some((p) => p.id === anterior) ? anterior : primeiroAtivo?.id ?? null,
+          anterior && recebidos.some((p) => p.id === anterior) ? anterior : primeiroAtivo?.id ?? null,
         );
       }
     } catch (e) {
@@ -159,11 +221,129 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
     }
   }, [campaignId, souMestre]);
 
+  // Eventos de mapa/personagens revalidam todas as páginas já abertas.
+  // Isso atualiza NPCs fora da primeira página sem descartar a paginação visível.
+  const atualizarPersonagensPreservandoPaginacao = useCallback(async () => {
+    const minhaGeracao = ++geracaoPersonagens.current;
+    const alvoPaginasJogadores = Math.max(1, paginasPersonagensCarregadasRef.current);
+    const alvoPaginasNpcs = souMestre
+      ? Math.max(1, paginasPopulacaoCarregadasRef.current)
+      : 0;
+    setCarregandoPersonagens(true);
+    try {
+      const jogadoresAtualizados: PersonagemResumo[] = [];
+      const npcsAtualizados: PersonagemResumo[] = [];
+      let cursorJogadores: string | undefined;
+      let cursorNpcs: string | undefined;
+      let jogadoresTemMais = true;
+      let npcsTemMais = true;
+      let cursorJogadoresFinal: string | null = null;
+      let cursorNpcsFinal: string | null = null;
+      let paginasJogadoresLidas = 0;
+      let paginasNpcsLidas = 0;
+      const quantidadePaginas = Math.max(alvoPaginasJogadores, alvoPaginasNpcs);
+
+      for (let indice = 0; indice < quantidadePaginas; indice += 1) {
+        const paginas: [
+          Awaited<ReturnType<typeof api.listarPersonagens>> | null,
+          Awaited<ReturnType<typeof api.mapaPopulacaoMestre>> | null,
+        ] = await Promise.all([
+          indice < alvoPaginasJogadores && jogadoresTemMais
+            ? api.listarPersonagens(campaignId, false, {
+                tipo: "jogador",
+                limite: 50,
+                ...(cursorJogadores ? { cursor: cursorJogadores } : {}),
+              })
+            : Promise.resolve(null),
+          indice < alvoPaginasNpcs && npcsTemMais
+            ? api.mapaPopulacaoMestre(campaignId, {
+                limite: 50,
+                ...(cursorNpcs ? { cursor: cursorNpcs } : {}),
+              })
+            : Promise.resolve(null),
+        ]);
+        const [pagina, paginaNpcs] = paginas;
+        if (minhaGeracao !== geracaoPersonagens.current) return;
+
+        if (pagina) {
+          jogadoresAtualizados.push(...pagina.personagens);
+          paginasJogadoresLidas += 1;
+          cursorJogadores = pagina.nextCursor ?? undefined;
+          cursorJogadoresFinal = cursorJogadores ?? null;
+          jogadoresTemMais = !!cursorJogadores;
+        }
+        if (paginaNpcs) {
+          npcsAtualizados.push(...paginaNpcs.npcs.map((npc) => ({
+            id: npc.id,
+            name: npc.nome,
+            status: npc.status,
+            dono: null,
+            displayName: "Mestre (NPC)",
+            membershipId: null,
+            ehEu: false,
+            isNpc: true,
+            npcRevelado: false,
+            retrato: null,
+            arquivadoDe: null,
+            updatedAt: "",
+          })));
+          paginasNpcsLidas += 1;
+          cursorNpcs = paginaNpcs.proximoCursor ?? undefined;
+          cursorNpcsFinal = cursorNpcs ?? null;
+          npcsTemMais = !!cursorNpcs;
+        }
+      }
+
+      if (minhaGeracao !== geracaoPersonagens.current) return;
+      const porId = new Map<string, PersonagemResumo>();
+      for (const personagem of [...jogadoresAtualizados, ...npcsAtualizados]) {
+        porId.set(personagem.id, personagem);
+      }
+      const recebidos = [...porId.values()];
+      setPersonagens(recebidos);
+
+      paginasPersonagensCarregadasRef.current = paginasJogadoresLidas;
+      paginasPopulacaoCarregadasRef.current = paginasNpcsLidas;
+      cursorPersonagensRef.current = cursorJogadoresFinal;
+      cursorPopulacaoReferenciaRef.current = cursorNpcsFinal;
+      setCursorPersonagens(cursorJogadoresFinal);
+      setCursorPopulacaoReferencia(cursorNpcsFinal);
+      primeiraPaginaPersonagensCarregadaRef.current = paginasJogadoresLidas > 0;
+
+      if (!souMestre) {
+        const proprio = recebidos.find((personagem) =>
+          personagem.ehEu && !personagem.isNpc && STATUS_ATIVOS.has(personagem.status));
+        setPersonagemId((anterior) =>
+          anterior && recebidos.some((p) => p.id === anterior && STATUS_ATIVOS.has(p.status))
+            ? anterior : proprio?.id ?? null,
+        );
+      } else {
+        const primeiroAtivo = recebidos.find((personagem) => STATUS_ATIVOS.has(personagem.status));
+        setPersonagemId((anterior) =>
+          anterior && recebidos.some((p) => p.id === anterior && STATUS_ATIVOS.has(p.status))
+            ? anterior : primeiroAtivo?.id ?? null,
+        );
+      }
+    } catch (e) {
+      if (minhaGeracao === geracaoPersonagens.current) {
+        setErro(e instanceof Error ? e.message : "Não foi possível atualizar os personagens.");
+      }
+    } finally {
+      if (minhaGeracao === geracaoPersonagens.current) setCarregandoPersonagens(false);
+    }
+  }, [campaignId, souMestre]);
+
   useEffect(() => {
     const minhaGeracao = ++geracaoPersonagens.current;
     setPersonagens([]);
     setPersonagemId(null);
     setCursorPersonagens(null);
+    setCursorPopulacaoReferencia(null);
+    cursorPersonagensRef.current = null;
+    cursorPopulacaoReferenciaRef.current = null;
+    paginasPersonagensCarregadasRef.current = 0;
+    paginasPopulacaoCarregadasRef.current = 0;
+    primeiraPaginaPersonagensCarregadaRef.current = false;
     setProjecao(null);
     setLugares([]);
     setCaminhos([]);
@@ -178,8 +358,11 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
         || !("campaignId" in payload) || payload.campaignId !== campaignId) return;
     }
     setAtualizacao((n) => n + 1);
-    if (evento === "mapa:atualizado" || evento === "personagens:atualizados" || evento === "campanha:restaurada") {
+    if (evento === "campanha:restaurada") {
+      // Restore pode substituir integralmente o conjunto de personagens.
       void carregarPersonagens(undefined, false);
+    } else if (evento === "mapa:atualizado" || evento === "personagens:atualizados") {
+      void atualizarPersonagensPreservandoPaginacao();
     }
   });
 
@@ -614,8 +797,8 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
               ))}
             </select>
           </label>
-          {cursorPersonagens && (
-            <button type="button" className="secundario" onClick={() => void carregarPersonagens(cursorPersonagens, true)} disabled={carregandoPersonagens}>
+          {(cursorPersonagens || cursorPopulacaoReferencia) && (
+            <button type="button" className="secundario" onClick={() => void carregarPersonagens(cursorPersonagens ?? undefined, true)} disabled={carregandoPersonagens}>
               {carregandoPersonagens ? "Carregando…" : "Carregar mais personagens"}
             </button>
           )}
@@ -924,6 +1107,7 @@ export default function MapaCampanha({ campaignId, souMestre }: Props) {
           </div>
         </>
       )}
+      {souMestre && <MapaPopulacaoMestre campaignId={campaignId} />}
       {personagemRetrato && (
         <ModalRetrato
           characterId={personagemRetrato.id}

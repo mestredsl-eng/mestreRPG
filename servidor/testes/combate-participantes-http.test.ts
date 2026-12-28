@@ -203,6 +203,27 @@ describe("combate — várias fichas de uma membership", () => {
     assert.ok(!rodadaSeguinte.encontro.data.__xpRodadas[1].completa,
       "a captura identifica a ausência do template de ficha no fixture, sem fingir snapshot completo");
 
+    // Re-rolar a ordem no meio do encontro não pode rebobinar a rodada,
+    // pois os eventos e snapshots anteriores continuam vinculados à
+    // numeração histórica original.
+    const rerolagem = await requisicao(
+      "POST", base + "/" + encontro.id + "/iniciativa",
+      { requestId: "combate-re-rolagem-round-2-0001" },
+    );
+    assert.equal(rerolagem.status, 200, await rerolagem.clone().text());
+    const corpoRerolagem = await rerolagem.json() as {
+      encontro: {
+        rodada: number;
+        atual: number | null;
+        data: { __xpRodadas: { rodada: number }[] };
+      };
+    };
+    assert.equal(corpoRerolagem.encontro.rodada, 2,
+      "re-rolagem não pode resetar o contador histórico de rodadas");
+    assert.equal(corpoRerolagem.encontro.atual, 0,
+      "re-rolagem continua reiniciando o cursor de iniciativa");
+    assert.deepEqual(corpoRerolagem.encontro.data.__xpRodadas.map((snapshot) => snapshot.rodada), [1, 2]);
+
     const leituraJogador = await requisicao("GET", base + "/" + encontro.id, undefined, TOKEN_JOGADOR);
     assert.equal(leituraJogador.status, 200, await leituraJogador.clone().text());
     const encontroPublico = (await leituraJogador.json() as {
@@ -279,10 +300,22 @@ describe("combate — várias fichas de uma membership", () => {
     const criar = await requisicao("POST", base, {
       requestId: "combate-acao-livre-criar-0001",
       nome: "Ação livre confirmada",
-      participantes: [{ tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A }],
+      participantes: [
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_A },
+        { tipo: "jogador", membershipId: MEM_JOGADOR, characterId: CHAR_B },
+      ],
     });
     assert.equal(criar.status, 201, await criar.clone().text());
-    const { encontro } = await criar.json() as { encontro: { id: string } };
+    const { encontro } = await criar.json() as {
+      encontro: {
+        id: string; ordem: string[]; atual: number | null;
+        participantes: { atorId: string; characterId?: string }[];
+      };
+    };
+    const atorDaVez = encontro.atual === null ? undefined : encontro.ordem[encontro.atual];
+    const fichaDaVez = encontro.participantes.find((p) => p.atorId === atorDaVez)?.characterId;
+    assert.ok(fichaDaVez === CHAR_A || fichaDaVez === CHAR_B,
+      "o encontro deve preservar qual das duas fichas está na vez");
     const pathAcao = base + "/" + encontro.id + "/acoes-livres";
     const dados = {
       requestId: "acao-livre-http-0001",
@@ -296,7 +329,7 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(jogadorNaoPode.status, 403, await jogadorNaoPode.clone().text());
 
     const fichaForaDoEncontro = await requisicao("POST", pathAcao, {
-      ...dados, requestId: "acao-livre-http-fora-0001", characterId: CHAR_B,
+      ...dados, requestId: "acao-livre-http-fora-0001", characterId: CHAR_OUTRO,
     });
     assert.equal(fichaForaDoEncontro.status, 422, await fichaForaDoEncontro.clone().text());
 
@@ -339,6 +372,62 @@ describe("combate — várias fichas de uma membership", () => {
     assert.equal(divergente.status, 409, await divergente.clone().text());
     assert.equal(db.select().from(schema.combatEncounterActions)
       .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all().length, 1);
+
+    const tentativaLivreSemImpacto = await requisicao("POST", pathAcao, {
+      ...dados, requestId: "acao-livre-http-sem-impacto-0001", impactoTaticoConfirmado: false,
+    });
+    assert.equal(tentativaLivreSemImpacto.status, 400,
+      "ação gratuita sem impacto não pode ser convertida em contribuição");
+
+    const pathLegitima = base + "/" + encontro.id + "/acoes-legitimas";
+    const acaoLegitima = {
+      requestId: "acao-principal-http-sem-efeito-0001",
+      categoria: "social",
+      descricao: "Tentou convencer o guarda, mas não conseguiu.",
+    };
+    const jogadorNaoPodeAdjudicar = await requisicao("POST", pathLegitima, acaoLegitima, TOKEN_JOGADOR);
+    assert.equal(jogadorNaoPodeAdjudicar.status, 403, await jogadorNaoPodeAdjudicar.clone().text());
+
+    const respostaLegitima = await requisicao("POST", pathLegitima, acaoLegitima);
+    assert.equal(respostaLegitima.status, 200, await respostaLegitima.clone().text());
+    const corpoLegitima = await respostaLegitima.json() as {
+      replay: boolean; encontro: { data: { acoes: Record<string, unknown>[]; economia: { porAtor: Record<string, { acao?: boolean }> } } };
+    };
+    assert.equal(corpoLegitima.replay, false);
+    const idLegitimo = "acao-legitima:" + acaoLegitima.requestId;
+    const eventoLegitimo = corpoLegitima.encontro.data.acoes.find((item) => item.requestId === idLegitimo);
+    assert.equal(eventoLegitimo?.tipo, "acao_legitima");
+    assert.equal(eventoLegitimo?.impactoTaticoConfirmado, false);
+    assert.equal(eventoLegitimo?.categoria, "social");
+    assert.equal(eventoLegitimo?.characterId, fichaDaVez,
+      "o Mestre adjudica a tentativa para a ficha realmente na vez, mesmo quando a membership tem várias fichas");
+    const atorDoJogador = String(eventoLegitimo?.atorId);
+    assert.equal(corpoLegitima.encontro.data.economia.porAtor[atorDoJogador]?.acao, true,
+      "o evento sem efeito consome a ação principal do ator naquela rodada");
+
+    const replayLegitima = await requisicao("POST", pathLegitima, acaoLegitima);
+    assert.equal(replayLegitima.status, 200, await replayLegitima.clone().text());
+    assert.equal((await replayLegitima.json() as { replay: boolean }).replay, true);
+
+    const divergenteLegitima = await requisicao("POST", pathLegitima, {
+      ...acaoLegitima, descricao: "Tentativa diferente com o mesmo requestId.",
+    });
+    assert.equal(divergenteLegitima.status, 409, await divergenteLegitima.clone().text());
+
+    const segundaAcaoDaRodada = await requisicao("POST", pathLegitima, {
+      ...acaoLegitima, requestId: "acao-principal-http-repetida-0001",
+    });
+    assert.equal(segundaAcaoDaRodada.status, 409, await segundaAcaoDaRodada.clone().text(),
+      "uma segunda ação principal não pode ser registrada na mesma rodada");
+
+    const acoesFinais = db.select().from(schema.combatEncounterActions)
+      .where(eq(schema.combatEncounterActions.encounterId, encontro.id)).all()
+      .sort((a, b) => a.sequence - b.sequence);
+    assert.equal(acoesFinais.length, 2);
+    assert.equal(acoesFinais[1]?.requestId, idLegitimo,
+      "a ordenação explícita por sequência deve preservar a segunda ação principal sem efeito");
+    assert.equal(acoesFinais[1]?.payloadHash,
+      createHash("sha256").update(JSON.stringify(acoesFinais[1]?.payload)).digest("hex"));
   });
 
   it("rejeita uma ficha aprovada pertencente a outra membership", async () => {

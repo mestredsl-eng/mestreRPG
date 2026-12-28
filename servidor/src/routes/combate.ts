@@ -128,10 +128,20 @@ const acaoLivreSchema = z.object({
     "interacao", "outro",
   ]),
   descricao: z.string().trim().min(3).max(500),
-  // Ação gratuita só entra na contribuição XP quando o Mestre confirma
-  // que houve impacto tático real; não cria dano/cura automaticamente.
+  // Ação realmente gratuita só pontua quando o Mestre confirma impacto.
+  // Tentativas sem efeito que consomem a ação principal usam a rota própria.
   impactoTaticoConfirmado: z.literal(true),
   momentoCriticoConfirmado: z.boolean().optional(),
+}).strict();
+
+const acaoLegitimaSchema = z.object({
+  requestId: z.string().trim().min(8).max(100),
+  categoria: z.enum([
+    "conducao", "manipulacao", "hacking", "investigacao", "policia", "trabalho",
+    "social", "exploracao", "combate", "cura", "controle", "suporte", "objetivo",
+    "interacao", "outro",
+  ]),
+  descricao: z.string().trim().min(3).max(500),
 }).strict();
 
 interface EconomiaRodada {
@@ -699,7 +709,8 @@ function resolucaoPorRequestIdNaTx(
     const payload = normalizada.payload;
     if (!payload || typeof payload !== "object" || Array.isArray(payload)
       || (payload as Record<string, unknown>).requestId !== normalizada.requestId
-      || (payload as Record<string, unknown>).hash !== normalizada.payloadHash) {
+      || typeof (payload as Record<string, unknown>).hash !== "string"
+      || createHash("sha256").update(JSON.stringify(payload)).digest("hex") !== normalizada.payloadHash) {
       fail(409, "resolucoes_invalidas");
     }
     return payload as ResolucaoGravada;
@@ -1081,8 +1092,11 @@ combateRouter.post("/:encontroId/iniciativa", requirePapel("mestre"), async (req
         __iniciativaRequests: requestsIniciativa,
         cicloIniciativaId: crypto.randomUUID(),
       });
+      // Re-rolar muda a ordem e zera o cursor, não apaga rodadas já
+      // jogadas: snapshots e eventos históricos continuam vinculados à
+      // numeração original e precisam permanecer coerentes para o XP.
       const [row] = tx.update(combatEncounters).set({
-        iniciativa, ordem, atual: ordem.length ? 0 : null, rodada: 1,
+        iniciativa, ordem, atual: ordem.length ? 0 : null,
         data: dataNovo, updatedAt: new Date(),
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.iniciativa_rerolada", {
@@ -1182,6 +1196,104 @@ combateRouter.post("/:encontroId/encerrar", requirePapel("mestre"), async (req, 
 });
 
 
+
+// Tentativa legítima sem efeito — consome a ação principal da vez.
+ // Somente o Mestre adjudica e descreve; o servidor valida ator, ficha,
+ // rodada, economia, torpor e grava evento append-only idempotente.
+combateRouter.post("/:encontroId/acoes-legitimas", requirePapel("mestre"), async (req, res) => {
+  const campaignId = cid(req);
+  const b = acaoLegitimaSchema.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const d = b.data;
+  const actionRequestId = "acao-legitima:" + d.requestId;
+  try {
+    const out = db.transaction((tx) => {
+      const encontro = encontroNaTx(tx, campaignId, req.params.encontroId);
+      const dados = objetoXp(encontro.data) ?? {};
+      if (dados.__xpEvidenciaImportadaNaoVerificada === true) fail(409, "evidencia_importada_nao_verificada");
+
+      const existente = tx.select().from(combatEncounterActions).where(and(
+        eq(combatEncounterActions.encounterId, encontro.id),
+        eq(combatEncounterActions.requestId, actionRequestId),
+      )).limit(1).get();
+      if (existente) {
+        const payload = objetoXp(existente.payload);
+        const hashPayload = payload ? createHash("sha256").update(JSON.stringify(payload)).digest("hex") : null;
+        const hashReplay = payload && typeof payload.atorId === "string"
+          && typeof payload.characterId === "string" && Number.isSafeInteger(payload.rodada)
+          ? hashRequest(req.membership!.id, {
+              encontroId: encontro.id, atorId: payload.atorId, characterId: payload.characterId,
+              categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+              rodada: payload.rodada,
+            })
+          : null;
+        if (!payload || existente.payloadHash !== hashPayload || payload.hash !== hashReplay
+          || payload.tipo !== "acao_legitima" || payload.categoria !== d.categoria || payload.descricao !== d.descricao) {
+          fail(409, "request_id_acao_legitima_divergente");
+        }
+        return { encontro, replay: true };
+      }
+
+      if (encontro.estado !== "ativo") fail(409, "encontro_nao_ativo");
+      const atorId = atorDaVez(encontro);
+      if (!atorId) fail(409, "sem_vez");
+      const participantes = encontro.participantes as ParticipanteResolvido[];
+      const participante = participantes.find((p) => p.atorId === atorId);
+      if (!participante) fail(422, "participante_invalido");
+      const identidadesCongeladas = objetoXp(dados.__xpPersonagens) ?? {};
+      if (typeof identidadesCongeladas[atorId] !== "string") {
+        fail(422, "identidade_da_ficha_nao_congelada");
+      }
+      const ficha = fichaDoParticipanteNaTx(tx, campaignId, participante, encontro.data);
+      if (!ficha || ficha.characterId !== identidadesCongeladas[atorId]) fail(422, "ficha_indisponivel");
+      if (Object.prototype.hasOwnProperty.call(ficha.dadosRow, "__vampiro")) {
+        const estadoVampiro = lerEstadoVampiro(ficha.dadosRow);
+        if (!estadoVampiro || estadoVampiro.torporDentroCaixao) fail(409, "vampiro_em_torpor_imovel");
+      }
+
+      const economia = economiaNaTx(encontro);
+      const uso = economia.porAtor[atorId] ?? {};
+      if (uso.acao) fail(409, "acao_ja_usada");
+
+      const agora = new Date();
+      const hash = hashRequest(req.membership!.id, {
+        encontroId: encontro.id, atorId, characterId: ficha.characterId,
+        categoria: d.categoria, descricao: d.descricao, requestId: d.requestId,
+        rodada: encontro.rodada,
+      });
+      const acao = {
+        requestId: actionRequestId, hash, atorId, characterId: ficha.characterId,
+        tipo: "acao_legitima", categoria: d.categoria, descricao: d.descricao,
+        justificativaMestre: d.descricao, estado: "decidida",
+        impactoTaticoConfirmado: false, rodada: encontro.rodada, em: agora.toISOString(),
+      };
+      const payloadHash = createHash("sha256").update(JSON.stringify(acao)).digest("hex");
+      const ultima = tx.select({ sequence: combatEncounterActions.sequence })
+        .from(combatEncounterActions).where(eq(combatEncounterActions.encounterId, encontro.id))
+        .orderBy(desc(combatEncounterActions.sequence)).limit(1).get();
+      tx.insert(combatEncounterActions).values({
+        encounterId: encontro.id, sequence: (ultima?.sequence ?? -1) + 1,
+        requestId: actionRequestId, payloadHash, payload: acao, createdAt: agora,
+      }).run();
+
+      economia.porAtor[atorId] = { ...uso, acao: true };
+      const [atualizado] = tx.update(combatEncounters).set({
+        data: { ...dados, economia }, updatedAt: agora,
+      }).where(eq(combatEncounters.id, encontro.id)).returning().all();
+      auditNaTx(tx, req.usuario!.id, campaignId, "combate.acao_legitima_sem_efeito", {
+        encontroId: encontro.id, atorId, characterId: ficha.characterId,
+        categoria: d.categoria, rodada: encontro.rodada, requestId: actionRequestId,
+        impactoTaticoConfirmado: false, acaoPrincipalConsumida: true,
+      });
+      return { encontro: atualizado, replay: false };
+    });
+    res.json({ encontro: encontroPublico(out.encontro, true), replay: out.replay });
+  } catch (e) {
+    const status = (e as { status?: number }).status;
+    if (status === 403 || status === 404 || status === 409 || status === 422) return erro(res, status, (e as Error).message);
+    throw e;
+  }
+});
 
  // Ação tática livre — confirmação exclusiva do Mestre, sem teste D10.
  // Registra quantidade/participação; não presume consequência mecânica.
@@ -1473,7 +1585,15 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
   const d = b.data;
   const ehMestre = req.membership!.role === "mestre";
   if (d.cena && !ehMestre) return erro(res, 403, "cena_exclusiva_do_mestre");
-  const hash = d.requestId ? hashRequest(req.membership!.id, { encontro: req.params.encontroId, ...d }) : null;
+  // Mesmo clientes legados que não enviam requestId precisam produzir
+  // uma resolução XP verificável. O ID interno é único; quando o cliente
+  // fornece um ID, ele continua sendo a chave de replay contratual.
+  const requestIdResolucao = d.requestId ?? "ataque:" + crypto.randomUUID();
+  const hash = hashRequest(req.membership!.id, {
+    encontro: req.params.encontroId,
+    ...d,
+    requestId: requestIdResolucao,
+  });
   try {
     const chaveProveniencia = await obterChaveAssinatura(db);
     const out = db.transaction((tx) => {
@@ -1664,7 +1784,7 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         econ.porAtor[alvoP.atorId] = { ...usoAlvo, reacao: true };
       }
       const resolucao: ResolucaoGravada = {
-        requestId: d.requestId ?? null, hash,
+        requestId: requestIdResolucao, hash,
         em: agora.toISOString(), rodada: e.rodada,
         atacante: { atorId, nome: atacanteP.nome, characterId: fichaAtacante.characterId },
         alvo: { atorId: alvoP.atorId, nome: alvoP.nome, characterId: fichaAlvo.characterId },
@@ -1687,7 +1807,9 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         encounterId: e.id,
         sequence,
         requestId: resolucao.requestId,
-        payloadHash: resolucao.hash,
+        // O hash da linha cobre o resultado completo gravado, além do hash
+        // separado da requisição em resolucao.hash.
+        payloadHash: createHash("sha256").update(JSON.stringify(resolucao)).digest("hex"),
         payload: resolucao,
         createdAt: agora,
       }).run();
@@ -1696,7 +1818,8 @@ combateRouter.post("/:encontroId/ataque", requirePapel("mestre", "jogador"), asy
         updatedAt: agora,
       }).where(eq(combatEncounters.id, e.id)).returning().all();
       auditNaTx(tx, req.usuario!.id, campaignId, "combate.ataque", {
-        encontroId: e.id, requestId: d.requestId ?? null,
+        encontroId: e.id, requestId: requestIdResolucao,
+        requestIdCliente: d.requestId ?? null,
         atacante: atorId, alvo: alvoP.atorId,
         danoFinal: resultado.dano?.final ?? 0, imunidade: resultado.imunidade,
         ...(resolucao.cena ? { cena: resolucao.cena, motivoResolucao: resultado.motivo } : {}),

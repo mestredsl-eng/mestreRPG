@@ -1711,46 +1711,77 @@ navRouter.post("/personagens/:characterId/reposicionar", requirePapel("mestre"),
   if (!parsed.success) return erro(res, 400, "dados_invalidos");
   const char = await carregarPersonagem(cid, req.params.characterId);
   if (!char) return erro(res, 404, "personagem_inexistente");
-  const lugar = await db.select().from(worldPlaces)
-    .where(and(eq(worldPlaces.id, parsed.data.placeId), eq(worldPlaces.campaignId, cid))).get();
-  if (!lugar) return erro(res, 404, "lugar_inexistente");
   const agora = new Date();
-  const resultado: { movimento?: ResultadoTorporMovimento; erro?: string } = {};
-  let localizacaoAlterada = false;
-  db.transaction((tx) => {
-    const atual = tx.select({ currentPlaceId: characters.currentPlaceId }).from(characters)
-      .where(and(eq(characters.id, char.id), eq(characters.campaignId, cid))).limit(1).get();
-    if (!atual) { resultado.erro = "personagem_inexistente"; return; }
-    if (atual.currentPlaceId !== lugar.id) {
-      const movimento = aplicarRegraTorporAoMoverNaTx(
-        tx, cid, char.id, parsed.data.transportaCaixaoPessoal === true, true,
-      );
-      resultado.movimento = movimento;
-      if (!movimento.ok) return;
-      localizacaoAlterada = true;
+
+  // Movimento, validação do local, regra de torpor e currentPlaceId são
+  // aplicados no mesmo snapshot SQLite. A leitura anterior de carregarPersonagem
+  // serve apenas para localizar o registro; a decisão usa o registro atual.
+  const resultado = db.transaction((tx) => {
+    const atual = tx.select().from(characters).where(and(
+      eq(characters.id, char.id),
+      eq(characters.campaignId, cid),
+    )).get();
+    if (!atual) return { ok: false as const, status: 404, erro: "personagem_inexistente" };
+
+    const dados = atual.data && typeof atual.data === "object" && !Array.isArray(atual.data)
+      ? atual.data as Record<string, unknown> : {};
+    const viagem = dados.__viagem && typeof dados.__viagem === "object" && !Array.isArray(dados.__viagem)
+      ? dados.__viagem as Record<string, unknown> : {};
+    if (viagem.status === "pendente" || viagem.status === "em_transito") {
+      return { ok: false as const, status: 409, erro: "deslocamento_ativo" };
     }
+
+    const lugar = tx.select().from(worldPlaces).where(and(
+      eq(worldPlaces.id, parsed.data.placeId),
+      eq(worldPlaces.campaignId, cid),
+      eq(worldPlaces.arquivado, false),
+    )).get();
+    if (!lugar) return { ok: false as const, status: 404, erro: "lugar_inexistente" };
+
+    const localizacaoAlterada = atual.currentPlaceId !== lugar.id;
+    let movimento: ResultadoTorporMovimento | undefined;
+    if (localizacaoAlterada) {
+      movimento = aplicarRegraTorporAoMoverNaTx(
+        tx, cid, atual.id, parsed.data.transportaCaixaoPessoal === true, true,
+      );
+      if (!movimento.ok) {
+        return { ok: false as const, status: 409, erro: movimento.erro };
+      }
+    }
+
     tx.update(characters).set({ currentPlaceId: lugar.id, updatedAt: agora })
-      .where(and(eq(characters.id, char.id), eq(characters.campaignId, cid))).run();
+      .where(and(eq(characters.id, atual.id), eq(characters.campaignId, cid))).run();
     registrarEventoCivil(tx, {
-      campaignId: cid, atorId: req.usuario!.id, characterId: char.id,
+      campaignId: cid, atorId: req.usuario!.id, characterId: atual.id,
       acao: "deslocamento.reposicionar", entidade: "world_place", entidadeId: lugar.id,
+      antes: { characterId: atual.id, placeId: atual.currentPlaceId },
       depois: {
-        characterId: char.id,
+        characterId: atual.id,
         placeId: lugar.id,
-        caixaoAcompanhou: resultado.movimento?.ok ? resultado.movimento.caixaoAcompanhou : false,
-        torporInterrompido: resultado.movimento?.ok ? resultado.movimento.torporInterrompido : false,
+        caixaoAcompanhou: movimento?.ok ? movimento.caixaoAcompanhou : false,
+        torporInterrompido: movimento?.ok ? movimento.torporInterrompido : false,
       },
     });
+    return {
+      ok: true as const,
+      characterId: atual.id,
+      previousPlaceId: atual.currentPlaceId,
+      placeId: lugar.id,
+      localizacaoAlterada,
+      movimento,
+    };
   });
-  if (resultado.erro) return erro(res, 404, resultado.erro);
-  if (resultado.movimento && !resultado.movimento.ok) return erro(res, 409, resultado.movimento.erro);
+
+  if (!resultado.ok) return erro(res, resultado.status, resultado.erro);
   await audit(req, "nav.reposicionar", {
-    characterId: char.id, placeId: lugar.id,
+    characterId: resultado.characterId,
+    previousPlaceId: resultado.previousPlaceId,
+    placeId: resultado.placeId,
     caixaoAcompanhou: resultado.movimento?.ok ? resultado.movimento.caixaoAcompanhou : false,
     torporInterrompido: resultado.movimento?.ok ? resultado.movimento.torporInterrompido : false,
   }, { campaignId: cid });
-  if (localizacaoAlterada) emitirCampanha(cid, "mapa:atualizado", {});
-  res.json({ personagem: { id: char.id, currentPlaceId: lugar.id } });
+  if (resultado.localizacaoAlterada) emitirCampanha(cid, "mapa:atualizado", {});
+  res.json({ personagem: { id: resultado.characterId, currentPlaceId: resultado.placeId } });
 });
 
 navRouter.get("/personagens/:characterId/localizacao", requirePapel("mestre", "jogador"), async (req, res) => {

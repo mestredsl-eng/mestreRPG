@@ -301,7 +301,7 @@ try {
       await page.waitForTimeout(1200);
       // o DesafioD10 já abre expandido por padrão (aberto=true) — o
       // formulário está visível assim que a sessão carrega
-      const selPersonagem = page.locator(".formulario select").first();
+      const selPersonagem = page.locator(".formulario select").nth(1);
       await selPersonagem.selectOption(CHAR);
       await page.waitForSelector(".painel-sangue-leitura", { timeout: 15000 }).catch(() => null);
       const temPainel = await page.locator(".painel-sangue-leitura").count();
@@ -342,7 +342,7 @@ try {
     if (await sessaoRow.count()) {
       await sessaoRow.click();
       await page.waitForTimeout(1200);
-      const sel = page.locator(".formulario select").first();
+      const sel = page.locator(".formulario select").nth(1);
       // A primeiro (GET fica pendente 2.5s), depois troca para B
       await sel.selectOption(CHAR);
       await page.waitForTimeout(300);

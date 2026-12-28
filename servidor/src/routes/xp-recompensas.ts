@@ -11,7 +11,7 @@ import { aplicarXp } from "../lib/progressao.js";
 import { emitirCampanha } from "../lib/io.js";
 import { morteVigente } from "../lib/morte.js";
 import { lerEstadoVampiro } from "../lib/vampiros.js";
-import { resumirContribuicaoCombate } from "../lib/xp-contribuicao-combate.js";
+import { resumirContribuicaoCombate, temContribuicaoMinimaXp } from "../lib/xp-contribuicao-combate.js";
 import { resolverGruposIdentidadeContas } from "../lib/identidade-contas.js";
 import { evidenciaXpImportadaNaoVerificada } from "../lib/xp-recompensas-evidencia.js";
 import {
@@ -45,11 +45,15 @@ function payloadResolucaoConsistente(linha: {
   payload: unknown;
 }): unknown {
   const payload = objeto(linha.payload);
+  const hashPayloadCompleto = payload
+    ? createHash("sha256").update(JSON.stringify(payload)).digest("hex")
+    : null;
   if (!payload
     || typeof linha.requestId !== "string" || !linha.requestId
     || typeof linha.payloadHash !== "string" || !linha.payloadHash
     || payload.requestId !== linha.requestId
-    || payload.hash !== linha.payloadHash) {
+    || typeof payload.hash !== "string"
+    || hashPayloadCompleto !== linha.payloadHash) {
     // A posição é mantida como null: o sumarizador conta a entrada inválida
     // e bloqueia XP em vez de descartar silenciosamente evidência inconsistente.
     return null;
@@ -324,6 +328,33 @@ function propostaDoEncontro(data: unknown): PropostaXpPersistida | null {
   return proposta as unknown as PropostaXpPersistida;
 }
 
+/**
+ * Usa nas leituras o mesmo fim congelado da proposta. Se a janela foi
+ * removida/adulterada, uma data inválida faz a validação falhar fechada.
+ */
+function fimCongeladoDaProposta(dataValue: unknown): Date | undefined {
+  const proposta = propostaDoEncontro(dataValue);
+  if (!proposta) return undefined;
+  const avaliacao = objeto(proposta.avaliacao);
+  const janela = objeto(avaliacao?.janelaEvidencia);
+  if (typeof janela?.fim !== "string") return new Date(Number.NaN);
+  const fim = new Date(janela.fim);
+  return Number.isFinite(fim.getTime()) && fim.toISOString() === janela.fim
+    ? fim
+    : new Date(Number.NaN);
+}
+
+function identidadesCongeladasDoEncontro(dataValue: unknown): Record<string, string> {
+  const identidades = objeto(objeto(dataValue)?.__xpPersonagens) ?? {};
+  const resultado: Record<string, string> = {};
+  for (const [atorId, characterId] of Object.entries(identidades)) {
+    if (atorId.trim().length > 0 && typeof characterId === "string" && characterId.trim().length > 0) {
+      resultado[atorId] = characterId;
+    }
+  }
+  return resultado;
+}
+
 function participantesDoSnapshot(value: unknown): Array<{
   atorId: string; nome: string; tipo: "jogador" | "npc"; refId: string; characterId?: string;
 }> {
@@ -423,11 +454,14 @@ function tierNpc(data: unknown): TierXp | null {
 function instanteDentroDoEncontro(
   instanteValue: unknown,
   encontro: typeof combatEncounters.$inferSelect,
+  fimCongelado?: Date,
 ): boolean {
   if (typeof instanteValue !== "string") return false;
   const instante = new Date(instanteValue);
   const inicio = encontro.createdAt.getTime();
-  const fim = encontro.updatedAt.getTime();
+  // updatedAt também muda ao salvar proposta/ajuste. Depois que a proposta
+  // congela a janela, nunca permita que essas operações ampliem o encontro.
+  const fim = (fimCongelado ?? encontro.updatedAt).getTime();
   return Number.isFinite(instante.getTime())
     && instante.toISOString() === instanteValue
     && Number.isFinite(inicio)
@@ -440,26 +474,32 @@ function instanteDentroDoEncontro(
 /**
  * Morte anterior ao encontro não prova derrota do desafio naquele combate.
  * Para NPC comum, exige a resolução letal do próprio encontro (alvo +
- * danoHp.morte). Para Vampiro, exige que a destruição do caixão e a epoch
- * canônica de morte ocorram dentro da janela do encontro e no mesmo instante.
+ * danoHp.morte). Para Vampiro, exige destruição explícita do caixão e morte
+ * canônica dentro da janela; os dois fatos podem ocorrer em qualquer ordem,
+ * mas a epoch de morte nunca pode anteceder a destruição do caixão.
  */
 function desafioDefinitivamenteDerrotado(
   dataValue: unknown,
   characterId: string,
   encontro: typeof combatEncounters.$inferSelect,
   resolucoesOverride?: unknown,
+  fimCongelado?: Date,
 ): boolean {
   const data = objeto(dataValue);
   if (!data) return false;
   const morte = morteVigente(data);
-  if (!morte || !instanteDentroDoEncontro(morte.em, encontro)) return false;
+  if (!morte || !instanteDentroDoEncontro(morte.em, encontro, fimCongelado)) return false;
 
   if (Object.prototype.hasOwnProperty.call(data, "__vampiro")) {
     const estado = lerEstadoVampiro(data);
-    return !!estado
-      && !!estado.caixaoDestruidoEm
-      && estado.caixaoDestruidoEm === morte.em
-      && instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro);
+    if (!estado?.caixaoDestruidoEm
+      || !instanteDentroDoEncontro(estado.caixaoDestruidoEm, encontro, fimCongelado)) return false;
+
+    // O ciclo canônico permite as duas ordens:
+    // - HP chega a zero primeiro: a morte é registrada quando o caixão é destruído;
+    // - caixão é destruído primeiro: a morte é registrada quando o HP chega a zero.
+    // Nos dois casos, a epoch definitiva não pode anteceder a destruição do caixão.
+    return new Date(estado.caixaoDestruidoEm).getTime() <= new Date(morte.em).getTime();
   }
 
   const resolucoes = resolucoesOverride === undefined
@@ -473,8 +513,8 @@ function desafioDefinitivamenteDerrotado(
     return alvo?.characterId === characterId
       && danoHp?.morte === true
       && danoHp?.morteEm === morte.em
-      && instanteDentroDoEncontro(danoHp?.morteEm, encontro)
-      && instanteDentroDoEncontro(resolucao?.em, encontro);
+      && instanteDentroDoEncontro(danoHp?.morteEm, encontro, fimCongelado)
+      && instanteDentroDoEncontro(resolucao?.em, encontro, fimCongelado);
   });
 }
 
@@ -484,6 +524,7 @@ function buscarDesafioNaTx(
   encontro: typeof combatEncounters.$inferSelect,
   characterId: string,
   resolucoesOverride?: unknown,
+  fimCongelado?: Date,
 ) {
   const participante = participantesDoSnapshot(encontro.participantes)
     .find((p) => p.tipo === "npc" && p.refId === characterId && p.atorId === "npc:" + characterId);
@@ -511,7 +552,7 @@ function buscarDesafioNaTx(
   const resolucoes = resolucoesOverride === undefined
     ? resolucoesEncontroNaTx(tx, encontro)
     : resolucoesOverride;
-  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro, resolucoes)) {
+  if (!desafioDefinitivamenteDerrotado(personagem.data, characterId, encontro, resolucoes, fimCongelado)) {
     return {
       erro: "A derrota definitiva precisa estar registrada dentro deste encontro; morte anterior, HP zero ou torpor de vampiro não bastam",
       codigo: "desafio_nao_derrotado",
@@ -525,14 +566,10 @@ function participantesComEvidencia(
   metricas: ReturnType<typeof resumirContribuicaoCombate>["participantes"],
 ) {
   return metricas.flatMap((metrica) => {
-    const realizouAcao = metrica.ataquesRegistrados > 0
-      || metrica.defesasTentadas > 0
-      || metrica.esquivasBemSucedidas > 0
-      || metrica.danoAbsorvido > 0
-      || metrica.movimentos > 0
-      || metrica.testesAcao > 0
-      || metrica.acoesLivres > 0;
-    if (!realizouAcao) return [];
+    // Elegibilidade exige oportunidade realmente consumida ou ação gratuita
+    // com impacto tático confirmado. Absorção passiva continua compondo
+    // impactoTatico, mas não cria sozinha um piso de XP.
+    if (!temContribuicaoMinimaXp(metrica)) return [];
     const vinculo = snapshot.find((p) =>
       p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
         && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
@@ -755,6 +792,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
   const itens = encontros.map((encontro) => {
     const snapshot = participantesDoSnapshot(encontro.participantes);
     const resolucoes = resolucoesPorEncontro.get(encontro.id);
+    const fimCongelado = fimCongeladoDaProposta(encontro.data);
     const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
       const npc = npcPorId.get(p.refId);
       if (!npc) return [];
@@ -764,7 +802,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros", requirePapel("m
         nome: npc.name,
         tier,
         derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(
-          npc.data, npc.id, encontro, resolucoes,
+          npc.data, npc.id, encontro, resolucoes, fimCongelado,
         ),
       }] : [];
     });
@@ -797,6 +835,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   )).limit(1).get();
   if (!encontro) return erro(res, 404, "Encontro não encontrado nesta campanha");
   const data = objeto(encontro.data) ?? {};
+  const fimCongelado = fimCongeladoDaProposta(data);
   if (evidenciaXpImportadaNaoVerificada(data)) {
     return erro(
       res,
@@ -823,8 +862,9 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
   const acoes = acoesPersistidas.combinadas;
   const resumo = resumirContribuicaoCombate(snapshot, resolucoes, acoes, {
     inicio: encontro.createdAt,
-    fim: encontro.updatedAt,
+    fim: fimCongelado ?? encontro.updatedAt,
     rodadas: encontro.rodada,
+    identidadesCongeladas: identidadesCongeladasDoEncontro(data),
   });
   const participantes = participantesComEvidencia(snapshot, resumo.participantes).map((item) => ({
     membershipId: item.membershipId,
@@ -845,6 +885,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       testesAcao: item.metrica.testesAcao,
       testesAcaoBemSucedidos: item.metrica.testesAcaoBemSucedidos,
       acoesLivres: item.metrica.acoesLivres,
+      acoesLegitimas: item.metrica.acoesLegitimas,
       acoesPorCategoria: item.metrica.acoesPorCategoria,
       sucessosPorCategoria: sucessosPorCategoriaXp(acoes, {
         characterId: item.metrica.characterId,
@@ -859,14 +900,7 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       sangueGasto: item.metrica.sangueGasto,
       municaoConsumida: item.metrica.municaoConsumida,
       municoesPorTipo: item.metrica.municoesPorTipo,
-      evidenciaContribuicaoMinima: {
-        acaoPrincipal: item.metrica.ataquesRegistrados + item.metrica.testesAcao + item.metrica.acoesLivres,
-        reacao: item.metrica.defesasTentadas,
-        movimento: item.metrica.movimentos,
-        sangueConsumido: item.metrica.sangueGasto,
-        municaoConsumida: item.metrica.municaoConsumida,
-        poderesUsados: item.metrica.poderesUsados,
-      },
+      evidenciaContribuicaoMinima: item.metrica.contribuicaoMinima,
       rodadas: item.metrica.rodadas,
       movimentos: item.metrica.movimentos,
       curaAplicada: item.metrica.curaAplicada,
@@ -877,6 +911,22 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       momentosCriticosConfirmados: item.metrica.momentosCriticosConfirmados,
     },
   }));
+  const participantesSemContribuicaoMinima = resumo.participantes.flatMap((metrica) => {
+    if (!metrica.tipos.includes("jogador") || temContribuicaoMinimaXp(metrica)) return [];
+    const vinculo = snapshot.find((p) =>
+      p.tipo === "jogador" && metrica.atorIds.includes(p.atorId)
+        && (p.characterId === metrica.characterId || (!p.characterId && p.refId === p.atorId)),
+    );
+    if (!vinculo) return [];
+    return [{
+      membershipId: vinculo.refId,
+      characterId: metrica.characterId,
+      nome: metrica.nome,
+      motivo: "sem_oportunidade_consumida_ou_acao_gratuita_com_impacto",
+      indicadoresAutomaticos: calcularIndicadoresAutomaticosXp(metrica),
+      evidenciaContribuicaoMinima: metrica.contribuicaoMinima,
+    }];
+  });
   const desafios = snapshot.filter((p) => p.tipo === "npc").flatMap((p) => {
     const npc = db.select().from(characters).where(and(
       eq(characters.id, p.refId),
@@ -889,7 +939,9 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       characterId: npc.id,
       nome: npc.name,
       tier,
-      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(npc.data, npc.id, encontro, resolucoes),
+      derrotadoDefinitivamente: desafioDefinitivamenteDerrotado(
+        npc.data, npc.id, encontro, resolucoes, fimCongelado,
+      ),
     }] : [];
   });
   return res.json({
@@ -919,13 +971,14 @@ xpRecompensasRouter.get("/:campaignId/xp-recompensas/encontros/:encontroId/evide
       acoesNormalizadasLidas: acoesPersistidas.normalizadas.length,
     },
     participantes,
+    participantesSemContribuicaoMinima,
     desafios,
     rodadasNecessarias: Array.from({ length: encontro.rodada }, (_, i) => i + 1),
     evidenciaPorRodada: Array.from({ length: encontro.rodada }, (_, i) => {
       const rodada = i + 1;
       const metricasRodada = resumo.metricasPorRodada.find((m) => m.rodada === rodada) ?? {
         rodada, ataques: 0, defesas: 0, testesAcao: 0, testesAcaoBemSucedidos: 0,
-        acoesLivres: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
+        acoesLivres: 0, acoesLegitimas: 0, acoesPorCategoria: {}, poderesUsados: 0, poderesPorKey: {},
         movimentos: 0, etapasD10: 0, danoAplicado: 0, danoAbsorvido: 0,
         curaAplicada: 0, alvosControleConfirmados: 0, alvosSuporteConfirmados: 0,
         objetivosAvancados: 0, objetivosConcluidos: 0, momentosCriticosConfirmados: 0, sangueGasto: 0,
@@ -1075,6 +1128,7 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       inicio: encontro.createdAt,
       fim: encontro.updatedAt,
       rodadas: encontro.rodada,
+      identidadesCongeladas: identidadesCongeladasDoEncontro(dataEncontro),
     });
     if (!metricas.completa) {
       return {
@@ -1131,6 +1185,8 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas", requirePapel("
       if (!candidato || !candidato.metrica.primeiraAcaoEm) {
         return { erro: "Personagem sem vínculo/ordem histórica de participação verificável", codigo: "participacao_historica_ausente", status: 409 } as const;
       }
+      // buscarDesafioNaTx já exige morte definitiva dentro da janela deste
+      // encontro (para vampiros, caixão destruído antes ou no instante da morte).
       const indicadores = calcularIndicadoresAutomaticosXp({
         ...candidato.metrica,
         // O desafio foi validado no servidor, nesta transação, como derrota definitiva.
@@ -1464,7 +1520,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
           participantesDoSnapshot(encontro.participantes),
           resolucoes,
           acoes,
-          { inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas },
+          {
+            inicio: inicioJanela!, fim: fimJanela!, rodadas: janelaEvidencia!.rodadas,
+            identidadesCongeladas: identidadesCongeladasDoEncontro(data),
+          },
         )
       : null;
     if (!janelaValida
@@ -1473,7 +1532,10 @@ xpRecompensasRouter.post("/:campaignId/xp-recompensas/propostas/:encontroId/apro
       || proposta.avaliacao.hashEvidenciaCombate !== hashEvidenciaCombateAtual) {
       return { tipo: "falha", status: 409, erro: "A janela, as resoluções, ações ou identidades usadas para calcular a contribuição mudaram ou perderam integridade após a proposta; aprovação bloqueada" } as const;
     }
-    const desafio = buscarDesafioNaTx(tx, campaignId, encontro, proposta.desafio.characterId, resolucoes);
+    const desafio = buscarDesafioNaTx(
+      tx, campaignId, encontro, proposta.desafio.characterId, resolucoes,
+      janelaValida ? fimJanela! : undefined,
+    );
     if ("erro" in desafio || desafio.tier !== proposta.desafio.tier) {
       return { tipo: "falha", status: 409, codigo: "desafio_xp_divergente", erro: "Tier ou derrota definitiva do desafio mudou; aprovação bloqueada" } as const;
     }
