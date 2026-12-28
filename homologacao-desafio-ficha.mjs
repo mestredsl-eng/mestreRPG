@@ -793,7 +793,8 @@ try {
   // primeiros 100; o alvo mais antigo só pode aparecer após o cursor.
   await selTipo.selectOption("npc");
   await pM.waitForFunction(() => {
-    const form = document.querySelector("form.formulario");
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
     return !!form && [...form.querySelectorAll("button")].some((b) => /Carregar mais/.test(b.textContent ?? ""));
   }, null, { timeout: 15000 });
   const opcoesNpcPrimeira = await selPers.locator("option").allTextContents();
@@ -802,7 +803,9 @@ try {
       && !opcoesNpcPrimeira.some((o) => /PJ Ficha/.test(o)), opcoesNpcPrimeira.slice(0, 4).join("|"));
   await form.getByRole("button", { name: "Carregar mais" }).click();
   await pM.waitForFunction(() => {
-    const select = document.querySelectorAll("form.formulario select")[1];
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
+    const select = form?.querySelectorAll("select")[1];
     return !!select && Array.from(select.options).some((option) =>
       (option.textContent ?? "").includes("NPC Página 2 Alvo"));
   }, null, { timeout: 15000 });
@@ -811,7 +814,9 @@ try {
   t("UI. cursor carrega NPC que estava na segunda página", idxNpcAlvo >= 0, opcoesNpcCompleta.slice(-3).join("|"));
   await selPers.selectOption({ index: idxNpcAlvo });
   await pM.waitForFunction(() => {
-    const select = document.querySelectorAll("form.formulario select")[2];
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
+    const select = form?.querySelectorAll("select")[2];
     return !!select && Array.from(select.options).some((option) =>
       /Computador\s*\(4\)/.test(option.textContent ?? ""));
   }, null, { timeout: 15000 });
@@ -821,7 +826,8 @@ try {
   const idxCompNpc = opcoesCampoNpc.findIndex((o) => /Computador\s*\(4\)/.test(o));
   await selCampo.selectOption({ index: idxCompNpc });
   await form.locator('button[type="submit"]').click();
-  await pM.waitForFunction(() => !document.querySelector("form.formulario"), null, { timeout: 10000 });
+  await pM.waitForFunction(() => ![...document.querySelectorAll("form.formulario")]
+    .some((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha")), null, { timeout: 10000 });
   const wNpc = abrirDb(BANCO);
   let testeNpc;
   try {
@@ -834,8 +840,11 @@ try {
   await tituloFicha.locator("button", { hasText: "+ Desafio" }).click();
   await form.waitFor({ state: "visible", timeout: 8000 });
   await selTipo.selectOption("jogador");
-  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
-    ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
+  await pM.waitForFunction(() => {
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
+    return (form?.querySelectorAll("select")[1]?.querySelectorAll("option").length ?? 0) > 1;
+  }, null, { timeout: 15000 });
 
   // Corrida: uma segunda página de NPC fica pendente enquanto o Mestre
   // troca para Jogador. A resposta antiga precisa ser descartada e a nova
@@ -860,7 +869,8 @@ try {
   });
   await selTipo.selectOption("npc");
   await pM.waitForFunction(() => {
-    const form = document.querySelector("form.formulario");
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
     const select = form?.querySelectorAll("select")[1];
     return !!select
       && Array.from(select.options).some((option) => (option.textContent ?? "").includes("NPC Página 1"))
@@ -869,15 +879,19 @@ try {
   await form.getByRole("button", { name: "Carregar mais" }).click();
   await paginaObsoletaInterceptada;
   await selTipo.selectOption("jogador");
-  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
-    ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
+  await pM.waitForFunction(() => {
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
+    return (form?.querySelectorAll("select")[1]?.querySelectorAll("option").length ?? 0) > 1;
+  }, null, { timeout: 15000 });
   const respostaObsoleta = pM.waitForResponse((resposta) => rotaPaginaNpc.test(resposta.url()), { timeout: 15000 });
   liberarPaginaObsoleta?.();
   await respostaObsoleta;
 
   await selTipo.selectOption("npc");
   await pM.waitForFunction(() => {
-    const form = document.querySelector("form.formulario");
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
     const select = form?.querySelectorAll("select")[1];
     return !!select
       && Array.from(select.options).some((option) => (option.textContent ?? "").includes("NPC Página 1"))
@@ -887,14 +901,19 @@ try {
   t("UI. troca de tipo durante paginação não deixa Carregar mais bloqueado",
     await botaoMaisAposCorrida.isEnabled(), await botaoMaisAposCorrida.textContent());
   await botaoMaisAposCorrida.click();
-  await pM.waitForFunction(() => Array.from(
-    [...document.querySelectorAll("form.formulario select")][1]?.querySelectorAll("option") ?? [],
-  ).some((option) => (option.textContent ?? "").includes("NPC Página 2 Alvo")),
-    null, { timeout: 15000 });
+  await pM.waitForFunction(() => {
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
+    return Array.from(form?.querySelectorAll("select")[1]?.querySelectorAll("option") ?? [])
+      .some((option) => (option.textContent ?? "").includes("NPC Página 2 Alvo"));
+  }, null, { timeout: 15000 });
   await pM.unroute(rotaPaginaNpc);
   await selTipo.selectOption("jogador");
-  await pM.waitForFunction(() => [...document.querySelectorAll("form.formulario select")][1]
-    ?.querySelectorAll("option").length > 1, null, { timeout: 15000 });
+  await pM.waitForFunction(() => {
+    const form = [...document.querySelectorAll("form.formulario")]
+      .find((f) => (f.closest("section")?.querySelector("h3")?.textContent ?? "").includes("Solicitar teste pela ficha"));
+    return (form?.querySelectorAll("select")[1]?.querySelectorAll("option").length ?? 0) > 1;
+  }, null, { timeout: 15000 });
 
   const opsPers = await selPers.locator("option").allTextContents();
   const idxPers = opsPers.findIndex((o) => o.includes("PJ Ficha"));
