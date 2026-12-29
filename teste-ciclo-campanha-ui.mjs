@@ -14,6 +14,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req, sessao, comDb, abrirDb,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 import { hashSenha } from "./servidor/dist/lib/password.js";
 
@@ -356,7 +357,7 @@ try {
       await p.getByRole("button", { name: "Administração", exact: true }).count() === 0);
     ok("SHELL mantém saída para Campanhas dentro do cabeçalho",
       await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).count() === 1);
-    await p.getByRole("tab", { name: "Diário", exact: true }).click();
+    await selecionarAbaCampanha(p, "Diário");
     // a aba ativa é publicada via effect da Campanha → aguarda aria-selected
     await p.waitForFunction(() => {
       const sel = document.querySelector("header.topo .topo-nav-primaria [role=tab][aria-selected=true]");
