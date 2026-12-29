@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação E2E — mensagens de validação ao salvar ficha de personagem.
 // Servidor isolado (banco novo + migrations + build do site) + Playwright.
 // Cobre desktop e mobile: painel persistente, erros específicos, destaque
