@@ -412,7 +412,9 @@ function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
   const [duracaoHoras, setDuracaoHoras] = useState("8");
   const [tipoExcecao, setTipoExcecao] = useState<"afastamento"|"indisponivel">("afastamento");
   const [motivoExcecao, setMotivoExcecao] = useState("");
-  const ativos = membros.filter((m) => m.id && m.status === "ativo");
+  // A API de escala/recursos aceita somente NPCs aprovados e vivos;
+  // não ofereça personagens de jogadores como agentes selecionáveis.
+  const ativos = membros.filter((m) => m.id && m.status === "ativo" && m.isNpc);
 
   const carregar = useCallback(async () => {
     setErro(null);
