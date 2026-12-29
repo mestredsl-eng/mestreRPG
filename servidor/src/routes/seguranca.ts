@@ -17,6 +17,7 @@ import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
 import { registrarEventoCivil } from "../lib/civil-organs.js";
 import { mundoAgoraNaTx } from "../lib/relogio-mundo.js";
+import { reconciliarDespachosEncerradosNaTx } from "../lib/pol2-despacho.js";
 import {
   custoIncidenteCentsNaTx, despacharIncidenteNaTx, empresaSegurancaNaTx,
   GRAVIDADES_INCIDENTE, TIPOS_INCIDENTE,
@@ -258,6 +259,8 @@ segurancaRouter.post("/:incidenteId/arquivar", requirePapel("mestre"), async (re
       }).where(eq(incidents.id, inc.id)).run();
       const atual = tx.select().from(incidents).where(eq(incidents.id, inc.id)).get()!;
       eventoIncidente(tx, campaignId, "seguranca.incidente", atual);
+      // Libera equipes policiais na mesma transação do arquivamento.
+      reconciliarDespachosEncerradosNaTx(tx, campaignId, mundoMs);
       auditNaTx(tx, req.usuario!.id, campaignId, "seguranca.incidente_arquivado", {
         incidenteId: inc.id, motivo: d.motivo ?? null,
       });
