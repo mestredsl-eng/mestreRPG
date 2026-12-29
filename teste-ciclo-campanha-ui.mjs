@@ -418,7 +418,10 @@ try {
     const meta = await p.locator(".meta").first().textContent();
     ok("U2. espectador vê 'Você é Espectador'", /Espectador/.test(meta ?? ""), meta ?? "");
     ok("U2. espectador NÃO tem seção Personagens", await contarAbaCampanha(p, "Personagens") === 0);
-    const secoesGestao = await Promise.all(["Participantes", "Convites", "Fichas", "Regras"].map((nome) => contarAbaCampanha(p, nome)));
+    const secoesGestao = [];
+    for (const nome of ["Participantes", "Convites", "Fichas", "Regras"]) {
+      secoesGestao.push(await contarAbaCampanha(p, nome));
+    }
     ok("U2. espectador NÃO tem seções de gestão", secoesGestao.every((quantidade) => quantidade === 0));
     ok("U2. espectador mantém seção de leitura Diário", await contarAbaCampanha(p, "Diário") === 1);
     await cx.close();
