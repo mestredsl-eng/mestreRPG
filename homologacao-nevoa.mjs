@@ -15,6 +15,7 @@ import { hashSenha } from "./servidor/dist/lib/password.js";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req, abrirDb, sessao,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -63,7 +64,7 @@ async function login(page, user, senha) {
 async function irMesa(page) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText("Campanha Teste", { exact: true }).first().click();
-  await page.locator(".abas button", { hasText: "Mesa" }).first().click();
+  await selecionarAbaCampanha(page, "Mesa");
 }
 async function abrirSessao(page, nome, aguardarPresenca = true) {
   const linha = page.locator("tr.clicavel", { hasText: nome });
