@@ -6,6 +6,7 @@ import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, comDb, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("corridas-ui");
@@ -68,7 +69,7 @@ async function abrirUber(page, nomePersonagem) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText(CAMPANHA, { exact: true }).first().click();
   t("Uber não aparece no menu geral da campanha", await page.getByRole("tab", { name: "Uber", exact: true }).count() === 0);
-  await page.getByRole("tab", { name: "Personagens", exact: true }).click();
+  await selecionarAbaCampanha(page, "Personagens");
   const linha = page.locator("tr.clicavel", { hasText: nomePersonagem }).first();
   await linha.waitFor({ timeout: 15000 });
   await linha.click();
