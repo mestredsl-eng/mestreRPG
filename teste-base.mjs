@@ -307,3 +307,46 @@ export async function ativarMundoVivo(base, cookieMestre, campId) {
   if (s.status !== 201) throw new Error("criar sessão falhou: " + JSON.stringify(s.json));
   return s.json?.sessao?.id ?? null;
 }
+
+
+/**
+ * Seleciona uma seção da navegação categorizada da campanha.
+ * Os grupos são apresentação; o conteúdo e a autorização continuam sendo
+ * publicados por Campanha.tsx. O helper evita que os E2E dependam da ordem
+ * visual dos botões ou da categoria estar previamente aberta.
+ */
+const CATEGORIA_POR_SECAO = Object.freeze({
+  "Mesa": "jogo",
+  "Diário": "jogo",
+  "Histórico": "jogo",
+  "Informações": "campanha",
+  "Arquivos": "campanha",
+  "Personagens": "personagens",
+  "Fichas": "personagens",
+  "Recompensas XP": "personagens",
+  "Órgãos": "mundo",
+  "Território": "mundo",
+  "Lugares": "mundo",
+  "Mapa": "mundo",
+  "Trabalho": "atividades",
+  "Regras": "gestao",
+  "Participantes": "gestao",
+  "Convites": "gestao",
+  "Instalações": "gestao",
+});
+
+export async function selecionarAbaCampanha(page, rotulo) {
+  const categoriaId = CATEGORIA_POR_SECAO[rotulo];
+  if (!categoriaId) throw new Error(`Seção de campanha sem categoria: ${rotulo}`);
+
+  const gatilho = page.locator(`#categoria-${categoriaId}`);
+  await gatilho.waitFor({ state: "visible", timeout: 15000 });
+
+  const submenu = page.locator(`#topo-nav-submenu-${categoriaId}`);
+  if (!(await submenu.isVisible())) await gatilho.click();
+
+  const item = submenu.getByRole("button", { name: rotulo, exact: true });
+  await item.waitFor({ state: "visible", timeout: 15000 });
+  await item.click();
+  return item;
+}
