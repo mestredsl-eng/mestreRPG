@@ -44,9 +44,15 @@ async function snap(page, nome, viewport) {
 }
 
 async function clicar(page, seletor, texto, timeout = 4000) {
-  if (seletor === ".abas button" && await contarAbaCampanha(page, texto)) {
-    await selecionarAbaCampanha(page, texto);
-    return true;
+  if (seletor === ".abas button") {
+    try {
+      if (await contarAbaCampanha(page, texto)) {
+        await selecionarAbaCampanha(page, texto);
+        return true;
+      }
+    } catch {
+      // Abas internas (Patrimônio/Admin) continuam no seletor original.
+    }
   }
   const loc = page.locator(seletor, { hasText: texto }).first();
   try {
