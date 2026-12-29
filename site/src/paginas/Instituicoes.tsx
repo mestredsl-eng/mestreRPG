@@ -642,9 +642,13 @@ function FormInstituicao({ inicial, refs, onSalvar, onCancelar }: {
           Nome
           <input value={form.nome} onChange={(e) => mudarCampo("nome", e.target.value)} maxLength={160} required autoFocus />
         </label>
-        <label>
+        <label htmlFor="tipo-instituicao-campanha">
           Tipo
-          <select value={form.tipo} onChange={(e) => mudarCampo("tipo", e.target.value as TipoInstituicao)}>
+          <select
+            id="tipo-instituicao-campanha"
+            value={form.tipo}
+            onChange={(e) => mudarCampo("tipo", e.target.value as TipoInstituicao)}
+          >
             {TIPOS_INSTITUICAO.map((t) => <option key={t} value={t}>{ROTULO_TIPO[t]}</option>)}
           </select>
         </label>
