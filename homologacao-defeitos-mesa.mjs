@@ -8,6 +8,7 @@ import { mkdirSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -42,7 +43,7 @@ async function login(page, user, senha) {
 async function irMesa(page, nomeCampanha = "Campanha Defeitos") {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText(nomeCampanha, { exact: true }).first().click();
-  await page.locator(".abas button", { hasText: "Mesa" }).first().click();
+  await selecionarAbaCampanha(page, "Mesa");
 }
 async function abrirSessao(page) {
   const linha = page.locator("tr.clicavel", { hasText: "Mesa Defeitos" });
