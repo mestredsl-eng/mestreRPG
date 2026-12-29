@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação visual da ficha definitiva — desktop + mobile.
 import Database from "better-sqlite3";
 import { chromium } from "playwright";
@@ -30,7 +31,7 @@ async function abrirFicha(page, w, h, nome) {
   await p.waitForTimeout(700);
   await p.locator(".cartao-campanha", { hasText: "Caçadores" }).first().click();
   await p.waitForTimeout(1000);
-  await p.getByRole("tab", { name: /Personagens/ }).click();
+  await selecionarAbaCampanha(p, "Personagens");
   await p.waitForTimeout(800);
   await p.locator("tr", { hasText: "PJ Ficha Definitiva" }).first().click();
   await p.waitForTimeout(1200);
@@ -69,7 +70,7 @@ async function abrirEditor(w, h, nome) {
   await p.waitForTimeout(700);
   await p.locator(".cartao-campanha", { hasText: "Caçadores" }).first().click();
   await p.waitForTimeout(1000);
-  await p.getByRole("tab", { name: /Fichas/ }).click();
+  await selecionarAbaCampanha(p, "Fichas");
   await p.waitForTimeout(1200);
   // seleciona o modelo definitivo
   const item = p.locator(".cartao-item", { hasText: "Ficha Caçadores" }).first();
