@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação: sistema financeiro do personagem (carteira).
 // Cobre saldo inicial, movimentações entrada/saída, totais calculados,
 // permissões mestre/jogador, valores BRL legados, persistência e UI.
@@ -183,7 +184,7 @@ const movs = [
   await p.waitForTimeout(900);
   await p.locator(".cartao-campanha", { hasText: "teste-mestree" }).first().click();
   await p.waitForTimeout(1200);
-  await p.getByRole("tab", { name: /Personagens/ }).click();
+  await selecionarAbaCampanha(p, "Personagens");
   await p.waitForTimeout(800);
   await p.locator("tr", { hasText: "PJ Finanças" }).first().click();
   await p.waitForTimeout(1500);
@@ -218,7 +219,7 @@ const movs = [
   await p3.waitForTimeout(700);
   await p3.locator(".cartao-campanha", { hasText: "teste-mestree" }).first().click();
   await p3.waitForTimeout(1000);
-  await p3.getByRole("tab", { name: /Personagens/ }).click();
+  await selecionarAbaCampanha(p3, "Personagens");
   await p3.waitForTimeout(800);
   await p3.locator("tr", { hasText: "PJ Finanças" }).first().click();
   await p3.waitForTimeout(1500);
