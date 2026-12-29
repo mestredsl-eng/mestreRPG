@@ -350,3 +350,15 @@ export async function selecionarAbaCampanha(page, rotulo) {
   await item.click();
   return item;
 }
+
+
+/** Conta a seção dentro do grupo autorizado, abrindo a categoria se preciso. */
+export async function contarAbaCampanha(page, rotulo) {
+  const categoriaId = CATEGORIA_POR_SECAO[rotulo];
+  if (!categoriaId) throw new Error(`Seção de campanha sem categoria: ${rotulo}`);
+  const gatilho = page.locator(`#categoria-${categoriaId}`);
+  if (!(await gatilho.count())) return 0;
+  const submenu = page.locator(`#topo-nav-submenu-${categoriaId}`);
+  if (!(await submenu.isVisible())) await gatilho.click();
+  return submenu.getByRole("button", { name: rotulo, exact: true }).count();
+}
