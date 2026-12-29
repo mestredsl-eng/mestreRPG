@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Smoke — decisão do Dono (v1.1.4): filtro de tipo de personagem na página
 // Personagem, visão do Mestre (Todos / Jogadores / NPCs). Somente frontend:
 // a classificação usa `isNpc` da relação real já autorizada — sem consulta
