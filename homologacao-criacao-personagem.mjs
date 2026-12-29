@@ -1,4 +1,4 @@
-import { selecionarAbaCampanha } from "./teste-base.mjs";
+import { selecionarAbaCampanha, selecionarAbaCampanha } from "./teste-base.mjs";
 // Regressão P1 #411 — criação de personagem pelo mestre.
 // Prova: (a) fluxo comum → 201 → ficha abre em edição, body SEM isNpc;
 // (b) NPC desmarcado nunca envia isNpc:true; (c) NPC marcado com campo
@@ -50,7 +50,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: "Campanha Criacao P1" }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /Personag/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(900);
   }
 
