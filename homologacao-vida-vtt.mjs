@@ -15,6 +15,7 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir, abrirDb, sessao,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 import { hashSenha } from "./servidor/dist/lib/password.js";
 
@@ -72,7 +73,7 @@ async function irCampanha(page) {
 }
 async function irMesa(page) {
   await irCampanha(page);
-  await page.locator(".abas button", { hasText: "Mesa" }).first().click();
+  await selecionarAbaCampanha(page, "Mesa");
 }
 async function abrirSessao(page, nomeSessao) {
   const linha = page.locator("tr.clicavel", { hasText: nomeSessao });
@@ -82,7 +83,7 @@ async function abrirSessao(page, nomeSessao) {
 }
 async function irRegrasPontuacao(page) {
   await irCampanha(page);
-  await page.locator(".abas button", { hasText: "Regras" }).first().click();
+  await selecionarAbaCampanha(page, "Regras");
   await page.locator(".abas button", { hasText: "Pontuação" }).first().click();
   await page.getByText("Mesa Virtual (VTT)").waitFor({ timeout: 15000 });
 }
@@ -277,7 +278,7 @@ try {
   await pgM.getByRole("button", { name: "Salvar configuração" }).click();
   await pgM.getByText("Configuração salva").waitFor({ timeout: 10000 }).catch(() => {});
   // regras:atualizadas → Mesa.tsx debounce → mesa:vtt:sincronizar
-  await pgA.locator(".abas button", { hasText: "Mesa" }).first().click().catch(() => {});
+  await selecionarAbaCampanha(pgA, "Mesa").catch(() => {});
   // se saiu da mesa, volta à sessão
   if (await pgA.locator(".vtt-tabuleiro").count() === 0) {
     await abrirSessao(pgA, "Mesa Vida UI");
@@ -318,7 +319,7 @@ try {
   await pgM.getByLabel(/Compartilhar vida \(HP e vitalidade\)/).uncheck();
   await pgM.getByRole("button", { name: "Salvar configuração" }).click();
   await pgM.getByText("Configuração salva").waitFor({ timeout: 10000 }).catch(() => {});
-  await pgA.locator(".abas button", { hasText: "Mesa" }).first().click().catch(() => {});
+  await selecionarAbaCampanha(pgA, "Mesa").catch(() => {});
   if (await pgA.locator(".vtt-tabuleiro").count() === 0) {
     await abrirSessao(pgA, "Mesa Vida UI");
   }
