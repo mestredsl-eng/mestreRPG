@@ -9,6 +9,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   abrirDb, criarCenario, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("sangue-config-ui");
@@ -67,7 +68,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue UI" }).click();
-    await page.getByRole("tab", { name: "Regras", exact: true }).click();
+    await selecionarAbaCampanha(page, "Regras");
     await page.getByRole("button", { name: "Sangue", exact: true }).click();
     await page.waitForSelector(".painel-sangue", { timeout: 15000 });
   };
