@@ -509,7 +509,9 @@ function Shell() {
     else if (evento.key === "End") proximo = ids.length - 1;
     else return;
     evento.preventDefault();
-    navegacaoCampanha.selecionar(ids[proximo]);
+    const alvo = ids[proximo];
+    navegacaoCampanha.selecionar(alvo);
+    window.requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
   };
 
   const moverFocoNoGrupo = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
