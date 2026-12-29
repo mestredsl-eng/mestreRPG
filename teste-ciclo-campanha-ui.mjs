@@ -15,6 +15,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req, sessao, comDb, abrirDb,
   selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 import { hashSenha } from "./servidor/dist/lib/password.js";
 
@@ -284,7 +285,7 @@ try {
       return url.pathname === `/api/campaigns/${campId}/snapshots`
         && url.searchParams.get("limite") === "50" && url.searchParams.get("offset") === "0";
     });
-    await p.getByRole("tab", { name: /Histórico/ }).click();
+    await selecionarAbaCampanha(p, "Histórico");
     const [sessoesResp1, snapshotsResp1] = await Promise.all([respostaSessoes1, respostaSnapshots1]);
     const dadosSessoes1 = await sessoesResp1.json();
     const dadosSnapshots1 = await snapshotsResp1.json();
@@ -344,10 +345,10 @@ try {
     ok("segunda página não duplica snapshot sobreposto após nova inserção", idsSnapshots.length === 55
       && new Set(idsSnapshots).size === idsSnapshots.length);
 
-    const navCampanha = p.locator("header.topo .topo-nav-primaria");
+    const navCampanha = p.locator("header.topo .topo-nav-categorias");
     const nomesCampanha = (await navCampanha.locator("button").allInnerTexts()).join(" | ");
-    ok("SHELL dentro da campanha substitui o menu global pelas seções da campanha",
-      /Informações/.test(nomesCampanha) && /Mesa/.test(nomesCampanha) && /Personagens/.test(nomesCampanha)
+    ok("SHELL dentro da campanha substitui o menu global por categorias",
+      ["Jogo", "Campanha", "Personagens", "Mundo", "Atividades", "Gestão"].every((nome) => nomesCampanha.includes(nome))
         && !/Painel|Acervo|Novidades|Guildas/.test(nomesCampanha),
       nomesCampanha);
     ok("SHELL mantém Conta e Sair no cabeçalho contextual",
@@ -385,7 +386,7 @@ try {
       mobileNav.overflow <= 1 && mobileNav.headers === 1 && mobileNav.wrap === "nowrap" && mobileNav.hasNav,
       JSON.stringify(mobileNav));
     await p.setViewportSize({ width: 1366, height: 900 });
-    await p.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(p, "Participantes");
     await p.waitForSelector("text=ui_jogador1", { timeout: 15000 });
 
     const linhas = await p.locator(".tabela-responsiva tbody tr").count();
@@ -403,7 +404,7 @@ try {
     // reload prova persistência server-side (SPA volta à home — re-navega)
     await p.reload({ waitUntil: "networkidle" });
     await abrirCampanha(p);
-    await p.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(p, "Participantes");
     await p.waitForSelector('select[aria-label="Papel de ui_jogador2"]', { timeout: 15000 });
     ok("U1. papel espectador persiste após reload", (await p.locator('select[aria-label="Papel de ui_jogador2"]').first().inputValue()) === "espectador");
     await cx.close();
@@ -416,9 +417,10 @@ try {
     await abrirCampanha(p);
     const meta = await p.locator(".meta").first().textContent();
     ok("U2. espectador vê 'Você é Espectador'", /Espectador/.test(meta ?? ""), meta ?? "");
-    ok("U2. espectador NÃO tem aba Personagens", await p.getByRole("tab", { name: "Personagens", exact: true }).count() === 0);
-    ok("U2. espectador NÃO tem abas de mestre", await p.getByRole("tab", { name: /Participantes|Convites|Fichas|Regras/ }).count() === 0);
-    ok("U2. espectador mantém abas de leitura", await p.getByRole("tab", { name: "Diário" }).count() === 1);
+    ok("U2. espectador NÃO tem seção Personagens", await contarAbaCampanha(p, "Personagens") === 0);
+    const secoesGestao = await Promise.all(["Participantes", "Convites", "Fichas", "Regras"].map((nome) => contarAbaCampanha(p, nome)));
+    ok("U2. espectador NÃO tem seções de gestão", secoesGestao.every((quantidade) => quantidade === 0));
+    ok("U2. espectador mantém seção de leitura Diário", await contarAbaCampanha(p, "Diário") === 1);
     await cx.close();
   }
 
@@ -428,8 +430,8 @@ try {
     const p = await cx.newPage();
     await abrirCampanha(p);
     ok("U3. jogador vê 'Você é Jogador'", /Jogador/.test(await p.locator(".meta").first().textContent() ?? ""));
-    ok("U3. jogador tem aba Personagens", await p.getByRole("tab", { name: "Personagens", exact: true }).count() === 1);
-    ok("U3. jogador NÃO tem aba Participantes", await p.getByRole("tab", { name: /Participantes/ }).count() === 0);
+    ok("U3. jogador tem seção Personagens", await contarAbaCampanha(p, "Personagens") === 1);
+    ok("U3. jogador NÃO tem seção Participantes", await contarAbaCampanha(p, "Participantes") === 0);
     await cx.close();
   }
 
@@ -438,7 +440,7 @@ try {
     const cxM = await ctx(cookieMestre);
     const pM = await cxM.newPage();
     await abrirCampanha(pM);
-    await pM.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(pM, "Participantes");
     await pM.waitForSelector('select[aria-label="Status de ui_jogador1"]', { timeout: 15000 });
     await pM.locator('select[aria-label="Status de ui_jogador1"]').first().selectOption("bloqueado");
     await pM.waitForTimeout(800);
@@ -460,7 +462,7 @@ try {
     const cxM = await ctx(cookieMestre);
     const pM = await cxM.newPage();
     await abrirCampanha(pM);
-    await pM.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(pM, "Participantes");
     await pM.waitForSelector('select[aria-label="Status de ui_jogador1"]', { timeout: 15000 });
     await pM.locator('select[aria-label="Status de ui_jogador1"]').first().selectOption("ativo");
     await pM.waitForTimeout(800);
@@ -472,7 +474,7 @@ try {
 
     // remoção via modal de confirmação — re-navega (reload volta à home)
     await abrirCampanha(pM);
-    await pM.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(pM, "Participantes");
     await pM.waitForSelector('select[aria-label="Status de ui_jogador1"]', { timeout: 15000 });
     // botão Remover da linha de ui_jogador1 na tabela (cartões são ocultos no desktop)
     const linha = pM.locator(".tabela-responsiva tbody tr", { hasText: "ui_jogador1" }).first();
@@ -508,7 +510,7 @@ try {
       },
     );
     await abrirCampanha(p);
-    await p.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(p, "Participantes");
     await p.waitForSelector(".estado-feedback-erro", { timeout: 15000 });
     const erroTxt = await p.locator(".estado-feedback-erro .estado-feedback-texto").first().textContent();
     ok("U6. falha em /members exibe erro na tela",
@@ -588,7 +590,7 @@ try {
       const cx = await ctx(cookieMestre);
       const p = await cx.newPage();
       await abrirCampanha(p);
-      await p.getByRole("tab", { name: /Participantes/ }).click();
+      await selecionarAbaCampanha(p, "Participantes");
       await p.waitForSelector("text=Aguardando aprovação", { timeout: 15000 });
       const linhaPend = p.locator("tr", { hasText: "ui_pendente" }).first();
       await linhaPend.getByRole("button", { name: "Aprovar" }).click();
@@ -661,9 +663,9 @@ try {
     const p1 = await cx.newPage();
     const p2 = await cx.newPage();
     await abrirCampanha(p1);
-    await p1.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(p1, "Participantes");
     await abrirCampanha(p2);
-    await p2.getByRole("tab", { name: /Participantes/ }).click();
+    await selecionarAbaCampanha(p2, "Participantes");
     await p2.waitForSelector('select[aria-label="Status de ui_jogador2"]', { timeout: 15000 });
 
     // p1 bloqueia j2; p2 deve refletir via socket sem reload
