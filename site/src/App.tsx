@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AuthProvider, useAuth } from "./auth";
 import { api, type ConviteGuildaPreview, type HealthStatus } from "./api";
 import Login from "./paginas/Login";
@@ -498,7 +498,7 @@ function Shell() {
     navegacaoCampanha?.selecionar(id);
   };
 
-  const moverAbaAtiva = (evento: React.KeyboardEvent<HTMLButtonElement>) => {
+  const moverAbaAtiva = (evento: ReactKeyboardEvent<HTMLButtonElement>) => {
     if (!navegacaoCampanha || navegacaoCampanha.abas.length === 0) return;
     const ids = navegacaoCampanha.abas.map((item) => item.id);
     const atual = ids.indexOf(navegacaoCampanha.ativa);
@@ -512,7 +512,7 @@ function Shell() {
     navegacaoCampanha.selecionar(ids[proximo]);
   };
 
-  const moverFocoNoGrupo = (evento: React.KeyboardEvent<HTMLDivElement>) => {
+  const moverFocoNoGrupo = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(evento.key)) return;
     const botoes = [...evento.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
     const atual = botoes.indexOf(evento.target as HTMLButtonElement);
