@@ -1,4 +1,3 @@
-import { selecionarAbaCampanha, selecionarAbaCampanha } from "./teste-base.mjs";
 // Regressão P1 #411 — criação de personagem pelo mestre.
 // Prova: (a) fluxo comum → 201 → ficha abre em edição, body SEM isNpc;
 // (b) NPC desmarcado nunca envia isNpc:true; (c) NPC marcado com campo
@@ -9,7 +8,7 @@ import crypto from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, encerrarServidor, abrirDb, req } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, encerrarServidor, abrirDb, req, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-criacao-"));
 const BANCO = join(DIR, "mestre-rpg.db");
