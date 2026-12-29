@@ -573,6 +573,13 @@ export function reconciliarDespachosEncerradosNaTx(
       statusFinal = "cancelado";
       motivoFinal = "origem_de_despacho_invalida";
     }
+    // Pendente sem órgão é normal: ainda aguarda jurisdição/regra/equipe.
+    // Um despacho que já saiu da fila e perdeu o órgão (FK ON DELETE SET NULL)
+    // não pode permanecer ativo nem bloquear uma nova tentativa para a ocorrência.
+    if (!statusFinal && dispatch.status !== "pendente" && !dispatch.organId) {
+      statusFinal = "cancelado";
+      motivoFinal = "orgao_policia_inexistente";
+    }
     if (!statusFinal && dispatch.organId
       && !recursosDespachoPolicialValidosNaTx(tx, campaignId, dispatch.id, dispatch.organId, mundoMs)) {
       // Aplica também em_cena: o agente não permanece reservado após o
