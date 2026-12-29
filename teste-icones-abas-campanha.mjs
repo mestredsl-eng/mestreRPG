@@ -73,8 +73,8 @@ async function checarAbas(page, esperadas, papel) {
     nomes.join(" | "));
   ok(`${papel}. cada seção possui ícone SVG`, itens.every((item) => item.icone === 1),
     itens.filter((item) => item.icone !== 1).map((item) => item.rotulo).join(", "));
-  const gruposComItens = await Promise.all(categorias.map(async (id) =>
-    (await page.locator(`#topo-nav-submenu-${id} .topo-nav-submenu-itens > button`).count()) > 0));
+  const gruposComItens = categorias.map((id) =>
+    itens.some((item) => item.categoria === id));
   ok(`${papel}. categorias só aparecem quando têm itens autorizados`,
     categorias.length > 0 && gruposComItens.every(Boolean));
   return { nomes, categorias };
@@ -126,12 +126,13 @@ try {
       .getByRole("button", { name: "Diário", exact: true }).click();
     await page.waitForSelector("#aba-diario[aria-selected='true']");
     await page.waitForSelector("#painel-diario[role='tabpanel'][aria-labelledby='aba-diario']");
-    const diarioAtual = await page.locator("#topo-nav-submenu-jogo button[aria-current='page']").innerText();
-    ok("mestre. selecionar Diário pelo grupo troca o painel ativo", diarioAtual.includes("Diário"));
+    const diarioAtual = await page.locator("#aba-diario").innerText();
+    ok("mestre. selecionar Diário fecha o submenu e troca o painel ativo",
+      diarioAtual.includes("Diário") && await page.locator("#topo-nav-submenu-jogo").count() === 0);
 
     // Foco visível, fechamento por Esc e retorno ao gatilho.
     await page.locator("#categoria-jogo").click();
-    await page.locator("#topo-nav-submenu-jogo button").first().focus();
+    await page.locator("#topo-nav-submenu-jogo .topo-nav-submenu-itens button").first().focus();
     await page.keyboard.press("Escape");
     ok("mestre. Escape fecha a categoria e restaura foco ao gatilho",
       await page.locator("#topo-nav-submenu-jogo").count() === 0
