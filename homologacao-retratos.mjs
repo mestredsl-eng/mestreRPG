@@ -8,6 +8,7 @@ import { deflateSync } from "node:zlib";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 import { mkdirSync, writeFileSync } from "node:fs";
 
@@ -63,7 +64,7 @@ async function irCampanha(page) {
   await page.getByText(CAMPANHA, { exact: true }).first().click();
 }
 async function abrirPersonagem(page, nome) {
-  await page.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(page, "Personagens");
   await page.locator("tr.clicavel", { hasText: nome }).first().click();
   await page.waitForTimeout(700);
 }
@@ -100,7 +101,7 @@ try {
   await irCampanha(pg);
 
   sec("1. Ficha sem retrato — fallback de iniciais");
-  await pg.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(pg, "Personagens");
   await pg.locator("tr.clicavel", { hasText: "Heroína Retrato" }).first().waitFor({ timeout: 15000 });
   const listaAvatar = pg.locator("table .avatar-fallback").first();
   t("1a. lista mostra fallback de iniciais", await listaAvatar.count() > 0);
@@ -209,7 +210,7 @@ try {
   // volta à lista (a ficha estava aberta desde a seção 4) e abre o modal
   await pg.locator("section.cartao", { has: pg.getByRole("button", { name: "Alterar retrato" }) })
     .getByRole("button", { name: "Voltar", exact: true }).click();
-  await pg.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(pg, "Personagens");
   await abrirPersonagem(pg, "Heroína Retrato");
   await abrirModalRetrato(pg);
   await pg.getByRole("button", { name: "Biblioteca", exact: true }).click();

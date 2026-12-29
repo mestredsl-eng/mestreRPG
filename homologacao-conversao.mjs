@@ -9,6 +9,7 @@ import { mkdirSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -60,7 +61,7 @@ async function irCampanha(page) {
   await page.getByText(CAMPANHA, { exact: true }).first().click();
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 async function abrirPersonagem(page, nome) {
   await aba(page, "Personagens");

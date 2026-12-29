@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha, selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação E2E — mensagens de validação ao salvar ficha de personagem.
 // Servidor isolado (banco novo + migrations + build do site) + Playwright.
 // Cobre desktop e mobile: painel persistente, erros específicos, destaque
@@ -108,7 +109,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: "Campanha Validação Ficha" }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(800);
     await p.locator("tr", { hasText: nomePersonagem }).first().click();
     await p.waitForTimeout(1200);

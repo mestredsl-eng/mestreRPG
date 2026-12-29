@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AuthProvider, useAuth } from "./auth";
 import { api, type ConviteGuildaPreview, type HealthStatus } from "./api";
 import Login from "./paginas/Login";
@@ -29,6 +29,48 @@ const NAV_PRIMARIA: { id: Aba; rotulo: string; icone: NomeIconeInterface }[] = [
   { id: "novidades", rotulo: "Novidades", icone: "novidades" },
   { id: "guildas", rotulo: "Guildas", icone: "guildas" },
 ];
+
+type ItemCategoriaCampanha = { id: string; rotulo: string; icone: NomeIconeInterface };
+type CategoriaCampanha = {
+  id: string;
+  rotulo: string;
+  icone: NomeIconeInterface;
+  itens: ItemCategoriaCampanha[];
+};
+
+const GRUPOS_CAMPANHA: {
+  id: string;
+  rotulo: string;
+  icone: NomeIconeInterface;
+  ids: string[];
+}[] = [
+  { id: "jogo", rotulo: "Jogo", icone: "mesa", ids: ["mesa", "diario", "historico"] },
+  { id: "campanha", rotulo: "Campanha", icone: "campanhas", ids: ["info", "arquivos"] },
+  { id: "personagens", rotulo: "Personagens", icone: "personagens", ids: ["personagens", "fichas", "xp"] },
+  { id: "mundo", rotulo: "Mundo", icone: "territorio", ids: ["orgaos", "territorio", "lugares", "mapa"] },
+  { id: "atividades", rotulo: "Atividades", icone: "trabalho", ids: ["trabalho"] },
+  { id: "gestao", rotulo: "Gestão", icone: "admin", ids: ["regras", "participantes", "convites", "instalacoes"] },
+];
+
+/**
+ * Agrupa somente as abas que a própria Campanha publicou para o papel atual.
+ * IDs novos não desaparecem: entram automaticamente em "Outros" até serem
+ * classificados em um grupo explícito.
+ */
+function agruparAbasCampanha(abas: ItemCategoriaCampanha[]): CategoriaCampanha[] {
+  const classificadas = new Set<string>();
+  const grupos = GRUPOS_CAMPANHA.map((grupo) => {
+    const itens = abas.filter((aba) => grupo.ids.includes(aba.id));
+    for (const item of itens) classificadas.add(item.id);
+    return { id: grupo.id, rotulo: grupo.rotulo, icone: grupo.icone, itens };
+  }).filter((grupo) => grupo.itens.length > 0);
+
+  const outras = abas.filter((aba) => !classificadas.has(aba.id));
+  if (outras.length > 0) {
+    grupos.push({ id: "outros", rotulo: "Outros", icone: "campanhas", itens: outras });
+  }
+  return grupos;
+}
 
 /**
  * Usa o rótulo como alvo de rolagem quando ele está realmente visível.
@@ -185,6 +227,8 @@ function Shell() {
   const [aba, setAba] = useState<Aba>("painel");
   const [campanhaAberta, setCampanhaAberta] = useState<string | null>(null);
   const [navegacaoCampanha, setNavegacaoCampanha] = useState<NavegacaoCampanha | null>(null);
+  const [categoriaAberta, setCategoriaAberta] = useState<string | null>(null);
+  const topoNavShellRef = useRef<HTMLDivElement>(null);
   const topoNavRef = useRef<HTMLElement>(null);
   const [rolagemNav, setRolagemNav] = useState({ overflow: false, esquerda: false, direita: false });
   const publicarNavegacaoCampanha = useCallback((navegacao: NavegacaoCampanha | null) => {
@@ -263,8 +307,47 @@ function Shell() {
     setAba(id);
     setCampanhaAberta(null);
     setNavegacaoCampanha(null);
+    setCategoriaAberta(null);
     if (id === "novidades") atualizarNaoLidas();
   }, [atualizarNaoLidas]);
+
+  const categoriasCampanha = navegacaoCampanha
+    ? agruparAbasCampanha(navegacaoCampanha.abas)
+    : [];
+  const categoriaAbaAtiva = navegacaoCampanha
+    ? categoriasCampanha.find((categoria) =>
+        categoria.itens.some((item) => item.id === navegacaoCampanha.ativa),
+      ) ?? null
+    : null;
+  const categoriaAbertaAtual = categoriaAberta
+    ? categoriasCampanha.find((categoria) => categoria.id === categoriaAberta) ?? null
+    : null;
+
+  // O painel de categoria fecha ao clicar fora ou pressionar Esc. O foco
+  // retorna ao gatilho que abriu o painel para não se perder no cabeçalho.
+  useEffect(() => {
+    if (!categoriaAbertaAtual) return;
+    const aoClicarFora = (evento: PointerEvent) => {
+      if (!topoNavShellRef.current?.contains(evento.target as Node)) {
+        setCategoriaAberta(null);
+      }
+    };
+    const aoTeclar = (evento: KeyboardEvent) => {
+      if (evento.key !== "Escape") return;
+      evento.preventDefault();
+      const id = categoriaAbertaAtual.id;
+      setCategoriaAberta(null);
+      window.requestAnimationFrame(() => {
+        document.getElementById(`categoria-${id}`)?.focus();
+      });
+    };
+    document.addEventListener("pointerdown", aoClicarFora);
+    document.addEventListener("keydown", aoTeclar);
+    return () => {
+      document.removeEventListener("pointerdown", aoClicarFora);
+      document.removeEventListener("keydown", aoTeclar);
+    };
+  }, [categoriaAbertaAtual?.id]);
 
   // Zera a posição somente ao trocar entre a navegação global e uma
   // campanha. A quantidade de abas pode mudar depois, quando permissões e
@@ -331,12 +414,12 @@ function Shell() {
   // O foco sozinho não é suficiente em todos os navegadores quando a
   // tablist é atualizada pelo estado controlado do componente da campanha.
   useEffect(() => {
-    const ativa = navegacaoCampanha?.ativa;
     const nav = topoNavRef.current;
-    if (!campanhaAberta || !ativa || !nav) return;
-    const abaAtiva = nav.querySelector<HTMLElement>(`#aba-${CSS.escape(ativa)}`);
-    abaAtiva?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
-  }, [campanhaAberta, navegacaoCampanha?.ativa, navegacaoCampanha?.abas.length]);
+    const categoria = categoriaAbaAtiva;
+    if (!campanhaAberta || !categoria || !nav) return;
+    nav.querySelector<HTMLElement>(`#categoria-${categoria.id}`)
+      ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
+  }, [campanhaAberta, navegacaoCampanha?.ativa, categoriaAbaAtiva?.id]);
 
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
@@ -411,11 +494,48 @@ function Shell() {
     </button>
   );
 
+  const selecionarAbaCategoria = (id: string) => {
+    setCategoriaAberta(null);
+    navegacaoCampanha?.selecionar(id);
+    window.requestAnimationFrame(() => document.getElementById(`aba-${id}`)?.focus());
+  };
+
+  const moverAbaAtiva = (evento: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (!navegacaoCampanha || navegacaoCampanha.abas.length === 0) return;
+    const ids = navegacaoCampanha.abas.map((item) => item.id);
+    const atual = ids.indexOf(navegacaoCampanha.ativa);
+    let proximo = -1;
+    if (evento.key === "ArrowRight") proximo = (atual + 1) % ids.length;
+    else if (evento.key === "ArrowLeft") proximo = (atual - 1 + ids.length) % ids.length;
+    else if (evento.key === "Home") proximo = 0;
+    else if (evento.key === "End") proximo = ids.length - 1;
+    else return;
+    evento.preventDefault();
+    const alvo = ids[proximo];
+    setCategoriaAberta(null);
+    navegacaoCampanha.selecionar(alvo);
+    window.requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
+  };
+
+  const moverFocoNoGrupo = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(evento.key)) return;
+    const botoes = [...evento.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
+    const atual = botoes.indexOf(evento.target as HTMLButtonElement);
+    if (atual < 0 || botoes.length === 0) return;
+    const proximo = evento.key === "Home"
+      ? 0
+      : evento.key === "End"
+        ? botoes.length - 1
+        : (atual + (evento.key === "ArrowRight" ? 1 : -1) + botoes.length) % botoes.length;
+    evento.preventDefault();
+    botoes[proximo]?.focus();
+  };
+
   return (
     <>
       <header className="topo">
         <span className="marca"><IconeInterface nome="simbolo" /><span>Mestre RPG</span></span>
-        <div className="topo-nav-shell">
+        <div className="topo-nav-shell" ref={topoNavShellRef}>
           {rolagemNav.overflow && (
             <button
               type="button"
@@ -440,39 +560,50 @@ function Shell() {
                   ><IconeInterface nome="campanhas" /><span>Campanhas</span></button>
                 </div>
                 {navegacaoCampanha ? (
-                <div
-                  className="topo-nav-primaria topo-grupo abas topo-nav-campanha"
-                  role="tablist"
-                  aria-label="Seções da campanha"
-                  onKeyDown={(e) => {
-                    const ids = navegacaoCampanha.abas.map((item) => item.id);
-                    const atual = ids.indexOf(navegacaoCampanha.ativa);
-                    let proximo = -1;
-                    if (e.key === "ArrowRight") proximo = (atual + 1) % ids.length;
-                    else if (e.key === "ArrowLeft") proximo = (atual - 1 + ids.length) % ids.length;
-                    else if (e.key === "Home") proximo = 0;
-                    else if (e.key === "End") proximo = ids.length - 1;
-                    else return;
-                    e.preventDefault();
-                    const alvo = ids[proximo];
-                    navegacaoCampanha.selecionar(alvo);
-                    requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
-                  }}
-                >
-                  {navegacaoCampanha.abas.map((item) => (
-                    <button
-                      key={item.id}
-                      id={`aba-${item.id}`}
-                      type="button"
-                      role="tab"
-                      aria-selected={navegacaoCampanha.ativa === item.id}
-                      aria-controls={`painel-${item.id}`}
-                      tabIndex={navegacaoCampanha.ativa === item.id ? 0 : -1}
-                      className={navegacaoCampanha.ativa === item.id ? "ativo" : "secundario"}
-                      onClick={() => navegacaoCampanha.selecionar(item.id)}
-                    ><IconeInterface nome={item.icone} />{item.rotulo}</button>
-                  ))}
-                </div>
+                  <>
+                    <div className="topo-nav-primaria topo-grupo topo-nav-categorias" role="group" aria-label="Categorias da campanha">
+                      {categoriasCampanha.map((categoria) => {
+                        const aberta = categoriaAberta === categoria.id;
+                        const ativa = categoriaAbaAtiva?.id === categoria.id;
+                        return (
+                          <button
+                            key={categoria.id}
+                            id={`categoria-${categoria.id}`}
+                            type="button"
+                            className={`topo-nav-categoria-trigger${ativa ? " ativo" : ""}${aberta ? " aberto" : ""}`}
+                            aria-label={`Categoria ${categoria.rotulo}${ativa ? `; seção atual: ${navegacaoCampanha.abas.find((item) => item.id === navegacaoCampanha.ativa)?.rotulo ?? ""}` : ""}`}
+                            aria-expanded={aberta}
+                            aria-controls={aberta ? `topo-nav-submenu-${categoria.id}` : undefined}
+                            onClick={() => setCategoriaAberta((atual) => atual === categoria.id ? null : categoria.id)}
+                          >
+                            <IconeInterface nome={categoria.icone} />
+                            <span className="topo-nav-categoria-nome">{categoria.rotulo}</span>
+                            <span className="topo-nav-categoria-seta" aria-hidden="true">{aberta ? "▴" : "▾"}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="topo-nav-primaria topo-grupo abas topo-nav-campanha topo-nav-aba-atual" role="tablist" aria-label="Seções da campanha">
+                      {(() => {
+                        const atual = navegacaoCampanha.abas.find((item) => item.id === navegacaoCampanha.ativa);
+                        return atual ? (
+                          <button
+                            key={atual.id}
+                            id={`aba-${atual.id}`}
+                            type="button"
+                            role="tab"
+                            aria-selected="true"
+                            aria-controls={`painel-${atual.id}`}
+                            tabIndex={0}
+                            className="ativo"
+                            title={`Seção atual: ${atual.rotulo}. Use as setas para navegar pelas seções.`}
+                            onKeyDown={moverAbaAtiva}
+                            onClick={() => navegacaoCampanha.selecionar(atual.id)}
+                          ><IconeInterface nome={atual.icone} /><span>{atual.rotulo}</span></button>
+                        ) : null;
+                      })()}
+                    </div>
+                  </>
                 ) : <span className="meta">Carregando campanha…</span>}
               </>
             ) : (
@@ -491,6 +622,47 @@ function Shell() {
               disabled={!rolagemNav.direita}
               onClick={() => rolarNav(1)}
             ><span aria-hidden="true">→</span></button>
+          )}
+          {categoriaAbertaAtual && (
+            <section
+              id={`topo-nav-submenu-${categoriaAbertaAtual.id}`}
+              className="topo-nav-submenu"
+              aria-label={`Seções da categoria ${categoriaAbertaAtual.rotulo}`}
+            >
+              <div className="topo-nav-submenu-cabecalho">
+                <strong>{categoriaAbertaAtual.rotulo}</strong>
+                <button
+                  type="button"
+                  className="topo-nav-submenu-fechar"
+                  aria-label={`Fechar categoria ${categoriaAbertaAtual.rotulo}`}
+                  onClick={() => {
+                    const id = categoriaAbertaAtual.id;
+                    setCategoriaAberta(null);
+                    window.requestAnimationFrame(() => document.getElementById(`categoria-${id}`)?.focus());
+                  }}
+                >×</button>
+              </div>
+              <div
+                className="topo-nav-submenu-itens"
+                role="group"
+                aria-label={`Seções de ${categoriaAbertaAtual.rotulo}`}
+                onKeyDown={moverFocoNoGrupo}
+              >
+                {categoriaAbertaAtual.itens.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={navegacaoCampanha?.ativa === item.id ? "ativo" : "secundario"}
+                    aria-current={navegacaoCampanha?.ativa === item.id ? "page" : undefined}
+                    onClick={() => selecionarAbaCategoria(item.id)}
+                  >
+                    <IconeInterface nome={item.icone} />
+                    <span>{item.rotulo}</span>
+                    {navegacaoCampanha?.ativa === item.id && <span className="topo-nav-item-atual" aria-hidden="true">Atual</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
           )}
         </div>
         <nav className="topo-nav-util topo-grupo" aria-label="Conta e saída">

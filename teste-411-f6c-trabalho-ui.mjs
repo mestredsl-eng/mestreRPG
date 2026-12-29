@@ -8,6 +8,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, comDb, req,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("411-f6c-trabalho-ui");
@@ -56,7 +57,7 @@ try {
     await page.locator(".cartao-campanha", { hasText: "Campanha Trabalho UI" }).first().click();
     await page.locator(".abas").waitFor({ timeout: 15000 });
     if (antesDeAbrirAba) await antesDeAbrirAba();
-    await page.getByRole("tab", { name: "Trabalho" }).click();
+    await selecionarAbaCampanha(page, "Trabalho");
     await page.waitForTimeout(1000);
   };
 

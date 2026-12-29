@@ -7,6 +7,8 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("estados-vazios");
@@ -23,7 +25,7 @@ const ok = (nome, cond, extra = "") => {
 };
 
 async function abrirAba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
   await page.waitForTimeout(500);
 }
 
@@ -73,7 +75,7 @@ try {
   await pm.getByRole("button", { name: "Campanhas" }).first().click();
   await pm.locator(".cartao-campanha", { hasText: "Campanha Teste" }).first().click();
   await pm.locator(".abas").waitFor({ timeout: 15000 });
-  await pm.locator(".abas button", { hasText: "Diário" }).first().click();
+  await selecionarAbaCampanha(pm, "Diário");
   await pm.waitForTimeout(600);
   ok("diario. anotação criada aparece", await pm.locator("text=Nota de teste").count() >= 1);
   await pm.locator('input[aria-label="Buscar anotação"]').fill("zzzz-filtro");

@@ -15,6 +15,8 @@ import { auditarNomes } from "./nomes-acessiveis-297.mjs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req,
+  selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -60,7 +62,7 @@ async function irCampanha(page, nome = "Campanha Teste") {
   await page.getByText(nome, { exact: true }).first().click();
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 // Controles interativos sem nome acessível — auditor type-aware
 // (nomes-acessiveis-297.mjs, HTML-AAM #7107456243/#7110968271):
@@ -466,7 +468,7 @@ try {
 
     // Fluxos por aba — amostra representativa dos fluxos críticos
     for (const nomeAba of ["Personagens", "Diário", "Arquivos", "Convites"]) {
-      const tem = await page.locator(".abas button", { hasText: nomeAba }).count();
+      const tem = await contarAbaCampanha(page, nomeAba);
       if (!tem) { t(`aba ${nomeAba} presente`, false); continue; }
       await aba(page, nomeAba);
       await page.waitForTimeout(400);

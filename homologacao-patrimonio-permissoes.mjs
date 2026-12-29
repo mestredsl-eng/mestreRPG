@@ -13,6 +13,7 @@ import { mkdirSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, abrirDb, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -74,7 +75,7 @@ async function irCampanha(page) {
   await page.getByText(CAMPANHA, { exact: true }).first().click();
 }
 async function abrirPersonagem(page, nome) {
-  await page.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(page, "Personagens");
   // hasText é substring: "PJ Um" também casa "PJ Um B". A lista ordena por
   // updatedAt DESC com desempate por id — quando os timestamps empatam a
   // ordem é ~aleatória e .first() abria o personagem errado (inventário
@@ -165,7 +166,7 @@ try {
     const errosConsole = [];
     page.on("pageerror", (e) => errosConsole.push(String(e)));
     await irCampanha(page);
-    await page.locator(".abas button", { hasText: "Regras" }).first().click();
+    await selecionarAbaCampanha(page, "Regras");
     await page.locator(".abas button", { hasText: "Pontuação" }).first().click();
     await page.waitForTimeout(800);
 
@@ -199,7 +200,7 @@ try {
     await page.reload();
     await page.getByText("Servidor online").waitFor({ timeout: 15000 });
     await irCampanha(page);
-    await page.locator(".abas button", { hasText: "Regras" }).first().click();
+    await selecionarAbaCampanha(page, "Regras");
     await page.locator(".abas button", { hasText: "Pontuação" }).first().click();
     await page.waitForTimeout(800);
     t("após reload: removeItens continua desmarcado", await chk("Jogador remove itens do inventário").isChecked() === false);
@@ -510,7 +511,7 @@ try {
 
     const m = await sessao("mestre", { width: 1366, height: 900 });
     await irCampanha(m.page);
-    await m.page.locator(".abas button", { hasText: "Regras" }).first().click();
+    await selecionarAbaCampanha(m.page, "Regras");
     await m.page.locator(".abas button", { hasText: "Pontuação" }).first().click();
     await m.page.waitForTimeout(800);
     const chk = (rotulo) => m.page.locator("label.checkbox", { hasText: rotulo }).locator("input[type=checkbox]");
@@ -532,7 +533,7 @@ try {
     await m.page.reload();
     await m.page.getByText("Servidor online").waitFor({ timeout: 15000 });
     await irCampanha(m.page);
-    await m.page.locator(".abas button", { hasText: "Regras" }).first().click();
+    await selecionarAbaCampanha(m.page, "Regras");
     await m.page.locator(".abas button", { hasText: "Pontuação" }).first().click();
     await m.page.waitForTimeout(800);
     const chk2 = (rotulo) => m.page.locator("label.checkbox", { hasText: rotulo }).locator("input[type=checkbox]");

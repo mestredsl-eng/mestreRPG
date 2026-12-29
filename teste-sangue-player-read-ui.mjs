@@ -16,6 +16,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir, req, sessao,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("sangue-read-ui");
@@ -157,7 +158,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue Read UI" }).click();
-    await page.getByRole("tab", { name: "Personagens", exact: true }).click();
+    await selecionarAbaCampanha(page, "Personagens");
   };
   const abrirFicha = async (page, nome, { esperarPainel = true } = {}) => {
     await abrirPersonagens(page);
@@ -293,7 +294,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue Read UI" }).click();
-    await page.getByRole("tab", { name: "Mesa", exact: true }).click();
+    await selecionarAbaCampanha(page, "Mesa");
     await page.waitForTimeout(800);
     const sessaoRow = page.locator("table.tabela tbody tr.clicavel", { hasText: "Sessão Sangue UI" }).first();
     if (await sessaoRow.count()) {
@@ -336,7 +337,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue Read UI" }).click();
-    await page.getByRole("tab", { name: "Mesa", exact: true }).click();
+    await selecionarAbaCampanha(page, "Mesa");
     await page.waitForTimeout(800);
     const sessaoRow = page.locator("table.tabela tbody tr.clicavel", { hasText: "Sessão Corrida" }).first();
     if (await sessaoRow.count()) {

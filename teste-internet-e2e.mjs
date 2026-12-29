@@ -11,6 +11,7 @@ import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -45,7 +46,7 @@ async function login(page, user, senha) {
 async function irPersonagens(page) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText("Campanha Teste", { exact: true }).first().click();
-  await page.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(page, "Personagens");
 }
 async function abrirPersonagem(page, nome) {
   const linha = page.locator("tr.clicavel", { hasText: nome });

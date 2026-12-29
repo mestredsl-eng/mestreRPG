@@ -10,7 +10,8 @@ import { writeFileSync, mkdirSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, encerrarServidor, limparDir, req,
-} from "./teste-base.mjs";
+  selecionarAbaCampanha,
+   } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -53,7 +54,7 @@ async function login(page, user, senha) {
 async function irMesa(page) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText("Campanha Teste", { exact: true }).first().click();
-  await page.locator(".abas button", { hasText: "Mesa" }).first().click();
+  await selecionarAbaCampanha(page, "Mesa");
 }
 async function abrirSessao(page, nomeSessao = null) {
   // a sessão já existe (criada via API): aguarda a linha pelo nome

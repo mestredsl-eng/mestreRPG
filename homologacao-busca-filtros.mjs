@@ -78,7 +78,7 @@ try {
     // ===== Personagens =====
     sec("Desktop — Personagens");
     await abrirCampanha(p, NOME);
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(1000);
     const buscaP = p.getByLabel("Buscar personagem");
     const linhas = () => p.locator("tbody tr");
@@ -123,7 +123,7 @@ try {
 
     // ===== Diário =====
     sec("Desktop — Diário");
-    await p.getByRole("tab", { name: /^Diário$/ }).click();
+    await selecionarAbaCampanha(p, "Diário");
     await p.waitForTimeout(1000);
     const buscaD = p.getByLabel("Buscar anotação");
     t("diário: campo de busca presente", await buscaD.count() > 0);
@@ -186,7 +186,7 @@ try {
 
     // ===== Patrimônio: equipamentos e veículos =====
     sec("Desktop — Patrimônio");
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(900);
     await p.locator("tr", { hasText: "Mestre Herói" }).first().click();
     await p.waitForTimeout(1500);
@@ -228,7 +228,7 @@ try {
 
     sec("Mobile — privacidade do diário + busca");
     await abrirCampanha(p, NOME);
-    await p.getByRole("tab", { name: /^Diário$/ }).click();
+    await selecionarAbaCampanha(p, "Diário");
     await p.waitForTimeout(1000);
     // J2 não deve ver a anotação privada do mestre nem o segredo
     t("mobile: anotação privada do mestre invisível p/ J2", (await p.locator(".lista-anotacoes", { hasText: "E2E Segredo Mestre" }).count()) === 0);
@@ -240,7 +240,7 @@ try {
     await p.getByLabel("Buscar anotação").fill("");
 
     // personagens no mobile
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(900);
     await p.getByLabel("Buscar personagem").fill("Gama");
     await p.waitForTimeout(300);

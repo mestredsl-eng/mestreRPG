@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação: Sistema de Poderes × Defeitos (15 cenários da spec).
 // Cobre validação autoritativa no backend (PATCH/GET/pontos-previa),
 // limites configuráveis via PUT /regras/config e UI (avisos, bolinhas
