@@ -6,6 +6,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, encerrarServidor, limparDir, req,
   selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-mapa-cena-ui");
@@ -914,9 +915,8 @@ try {
   await pageJogador.getByRole("button", { name: "Campanhas" }).first().click();
   await pageJogador.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
   await pageJogador.locator(".abas").waitFor({ timeout: 15000 });
-  const abaMapaJogador = pageJogador.getByRole("tab", { name: "Mapa" });
-  t("jogador recebe a aba Mapa", await abaMapaJogador.count() === 1);
-  await abaMapaJogador.click();
+  t("jogador recebe a seção Mapa no grupo Mundo", await contarAbaCampanha(pageJogador, "Mapa") === 1);
+  await selecionarAbaCampanha(pageJogador, "Mapa");
   await pageJogador.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   t("jogador não recebe painel de população mundial", await pageJogador.getByRole("heading", { name: "Visão mundial — população NPC" }).count() === 0);
   await pageJogador.getByRole("heading", { name: "Visão do Personagem", exact: true }).waitFor({ timeout: 10000 });
