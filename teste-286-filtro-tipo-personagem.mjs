@@ -51,7 +51,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: "Campanha Filtro Tipo" }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(1000);
     return { ctx, p, erros };
   }
