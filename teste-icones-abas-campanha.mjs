@@ -80,6 +80,8 @@ async function checarAbas(page, esperadas, papel) {
   return { nomes, categorias };
 }
 
+let browser;
+
 try {
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Teste" });
@@ -89,9 +91,7 @@ try {
   db.prepare("update memberships set role='espectador' where user_id=?").run(c.jogadores.jogador2.id);
   db.close();
 
-  let browser;
-
-browser = await chromium.launch();
+  browser = await chromium.launch();
 
   // ---------- 1. MESTRE: todas as 17 seções continuam acessíveis ----------
   {
