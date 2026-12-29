@@ -1,0 +1,148 @@
+# Plano NPC-VIVO-4 — autonomia integral da população
+
+**Release-alvo:** v1.1.4+  
+**Tipo:** plano técnico incremental para implementação; não declara os fluxos abaixo como concluídos.  
+**PR:** feat(npc-vivo): autonomia integral da população  
+**Estado inicial:** Draft — sem merge até implementação, CI e revisão dos critérios.
+
+## Objetivo aprovado
+
+Fazer a população NPC sustentar a própria vida dentro das regras e dos sistemas já existentes da campanha, sem depender de comandos rotineiros do Mestre. O Mestre continua podendo observar, configurar, pausar, corrigir e intervir; sua intervenção deixa de ser pré-requisito para cada contratação, compra, jornada, pagamento ou atividade cotidiana.
+
+### Decisões de produto confirmadas
+
+1. **Tempo:** avanço automático enquanto a campanha estiver ativa; o Mestre pode pausar e controlar quando quiser.
+2. **Emprego:** autonomia completa. NPC procura vagas e se candidata; empresas operadas por NPCs avaliam e contratam conforme critérios, caixa, vagas e capacidade.
+3. **Comércio:** NPC compra alimentos, bebidas, roupas, equipamentos, transporte, produtos e serviços; estabelecimentos compram mercadorias de fornecedores e repõem estoques; empresas NPC administram preços, funcionários, despesas e funcionamento.
+4. **Finanças:** folha automática no vencimento se houver caixa disponível. Sem saldo, a obrigação permanece pendente, sem apagar dívida ou criar dinheiro. O NPC prioriza despesas conforme recursos e necessidades.
+5. **Moradia:** NPC procura aluguel compatível com seu orçamento; pode comprar imóvel quando tiver condições; sem opção elegível, procura abrigo existente. Não inventar endereço ou coordenada.
+6. **Vida civil:** relacionamentos, amizades, casamento, famílias, educação, cursos, evolução profissional, lazer, eventos, restaurantes, saúde, doenças, hospitais, tratamentos, bancos, empréstimos, contas, impostos, planejamento financeiro, crimes, investigações, polícia, justiça, acidentes e emergências.
+
+## Auditoria do código-base (branch main em 2026-12-29)
+
+A implementação deve reutilizar os módulos existentes; não criar uma segunda ficha, relógio, ledger, inventário, NAV ou cadastro de estabelecimentos.
+
+| Domínio | Código existente observado | Lacuna que esta entrega precisa fechar |
+|---|---|---|
+| Tempo de mundo | `servidor/src/lib/relogio-mundo.ts`, `relogio-mundo-tx.ts`, `mundo-vivo.ts`; heartbeat global de 60s em `servidor/src/index.ts` | O relógio lógico já mede tempo automaticamente quando o predicado Mundo Vivo está ativo, mas a simulação de NPC continua ligada ao endpoint manual de avanço. Conectar processamento autônomo sem duplicar tempo nem efeitos. |
+| Simulação NPC | `servidor/src/lib/npc-simulacao.ts`; cursor keyset, orçamento por campanha, savepoints e telemetria | Ampliar a máquina de decisão e seu acionamento para execução contínua, persistente, reentrante e limitada por orçamento. |
+| Necessidades | `servidor/src/lib/necessidades.ts` | Expandir o ciclo cotidiano apenas reutilizando os medidores, itens e regras canônicas existentes. |
+| Empregos | `servidor/src/lib/npc-trabalho.ts`, `routes/empresas.ts`, `routes/trabalho.ts`; empresas, vagas, candidaturas e vínculos | Candidatura iniciada pelo NPC, avaliação automática de candidaturas, contratação/demissão de NPC por empresa NPC e busca de emprego quando desempregado. |
+| Jornada e transporte | `servidor/src/lib/npc-transporte.ts`, NAV/caminhos e simulador | Agendar ida, chegada, jornada, saída e retorno; não marcar trabalho antes da chegada nem viajar para estabelecimento fechado. |
+| Folha | `servidor/src/lib/folha.ts` e migration 0072 | Gatilho automático no vencimento, liquidação idempotente com caixa suficiente e obrigação pendente quando não houver saldo. |
+| Comércio e estoque | `servidor/src/routes/comercio.ts`, `servidor/src/lib/estoque-lojas.ts`, `anuncio-estoque.ts` | Compras autônomas por necessidade/orçamento, fornecedores, pedidos de reposição, preço e operação empresarial NPC. |
+| Moradia | `routes/properties.ts`, migration 0094 e vínculos de residência | Busca e seleção autônoma de imóvel, contrato de aluguel, mudança e fallback para abrigo já cadastrado. |
+| Serviços civis | Rotas existentes de educação, saúde, bancos, fiscal, segurança, emergência e justiça | Orquestrar decisões e transações por eventos; não duplicar regras específicas desses domínios. |
+
+### Invariantes já encontrados e que devem ser preservados
+
+- `mundoVivoAtivoNaTx` é a única regra para determinar se a campanha está viva: campanha em andamento e sessão ativa. Falha fechada.
+- O relógio usa tempo lógico de mundo e heartbeat conservador. Tempo de downtime não deve ser inventado nem creditado.
+- O simulador atual é keyset, paginado e limitado por orçamento; mantém cursor e telemetria na campanha.
+- O simulador grava efeitos por NPC em savepoint e contém falha individual sem abortar a campanha.
+- Idempotência atual inclui `__simulacao.mundoMs`; novos efeitos precisam de chaves de idempotência próprias e persistidas.
+- Emprego, residência, local, inventário e finanças devem apontar para IDs canônicos existentes.
+- NPC morto, arquivado, hospitalizado, custodiado ou em outro estado incompatível não pode executar atividades vedadas.
+- Visibilidade do mapa não determina existência ou atividade do NPC; não revelar posições distantes.
+- Nenhum dado geográfico, estabelecimento, estoque, dinheiro, endereço ou coordenada pode ser inventado para completar uma rotina.
+
+## Arquitetura e sequência de implementação
+
+A implementação será dividida em fatias revisáveis dentro desta PR. Cada fatia precisa de testes próprios; não declarar o épico concluído enquanto os critérios abaixo não estiverem cobertos.
+
+### Fase 1 — orquestrador autônomo do mundo
+
+- Reutilizar o sweep de relógio existente como gatilho operacional; não criar um segundo timer concorrente.
+- Criar um orquestrador por campanha que consulta o predicado canônico Mundo Vivo e lê o tempo por `mundoAgoraNaTx`.
+- Desacoplar o processamento NPC do endpoint HTTP manual, mantendo o endpoint como ferramenta administrativa/compatibilidade.
+- Persistir checkpoint de tempo de mundo processado, versão do ciclo e cursor/estado de execução; checkpoint e efeitos devem confirmar atomicamente.
+- Usar lotes determinísticos, limite de tempo/operações e retomada reentrante. Não pular eventos vencidos silenciosamente.
+- Garantir exclusão/concorrência por campanha e idempotência após restart, retry ou duas execuções simultâneas.
+- Pausa, sessão inativa, campanha concluída/arquivada ou processo desligado não executam ações. Não fazer catch-up de wall-clock durante downtime.
+
+**Critério de saída:** campanha ativa evolui sem chamada manual; campanha pausada/inativa não muda; restart/retry não duplica ação; atraso é processado em lotes com checkpoint.
+
+### Fase 2 — ciclo de trabalho completo
+
+- NPC desempregado consulta vagas compatíveis com profissão, habilidades, deslocamento, jornada e remuneração.
+- Candidatura é registrada com chave idempotente e estado auditável.
+- Empresa NPC avalia candidatos por critérios explícitos e determinísticos (vaga aberta, caixa, orçamento de folha, capacidade, compatibilidade e conflitos de jornada).
+- Contratação cria um único vínculo canônico; rejeição, expiração, desligamento e troca de emprego preservam histórico.
+- NPC empregado cumpre deslocamento, expediente, pausa, saída e retorno para residência/atividade elegível.
+- Empresas NPC podem abrir/fechar operação de acordo com horário, caixa, estoque, funcionários e situação operacional.
+
+**Critério de saída:** simular desempregado → candidatura → contratação → deslocamento → jornada → retorno; repetir o ciclo não duplica candidaturas, contratos ou jornadas.
+
+### Fase 3 — folha, orçamento e finanças pessoais
+
+- Integrar o vencimento da folha ao relógio do mundo e ao ledger/obrigações existentes.
+- Pagar automaticamente somente quando a empresa possuir saldo disponível suficiente conforme regra contábil existente.
+- Se não houver saldo, manter obrigação pendente e registrar motivo; não gerar saldo negativo implícito nem dinheiro.
+- NPC prioriza salário recebido entre aluguel, alimentação, contas, transporte, saúde, educação, lazer, impostos, dívidas e poupança conforme urgência e orçamento.
+- Contas, empréstimos, tributos, juros e inadimplência continuam sendo calculados pelos serviços canônicos de cada domínio.
+
+**Critério de saída:** pagamento pontual uma única vez; caixa insuficiente mantém dívida; saldo do NPC e caixa da empresa reconciliam; reprocessamento não duplica lançamento.
+
+### Fase 4 — comércio e cadeia de abastecimento
+
+- NPC encontra estabelecimentos existentes, elegíveis, abertos e alcançáveis; compara preço, necessidade, qualidade/disponibilidade e orçamento.
+- Compra registra baixa de estoque, pagamento e entrada no inventário na mesma transação.
+- Lojista NPC acompanha demanda, margem, caixa e estoque e decide preços dentro das regras permitidas.
+- Reposição cria pedido de compra a fornecedor existente; recebimento só ocorre após transação/entrega válida.
+- Sem produto, fornecedor, saldo ou rota, registrar decisão/falha e escolher alternativa válida; nunca criar estoque ou fornecedor fictício.
+
+**Critério de saída:** compra reduz estoque e saldo, adiciona item ao inventário; reposição reduz caixa do comprador e aumenta estoque só no recebimento; retry não duplica operação.
+
+### Fase 5 — moradia e domicílio
+
+- NPC sem residência consulta unidades/imóveis cadastrados e disponíveis.
+- Avalia aluguel, caução, preço, capacidade, localização, deslocamento, acessibilidade, segurança e orçamento.
+- Aluga ou compra usando os fluxos existentes; mantém no máximo uma residência principal ativa.
+- Sem opção acessível, procura abrigo/alojamento existente. Se não houver, permanece sem endereço confirmado e registra necessidade não atendida.
+- Mudança encerra vínculo anterior e inicia o novo preservando histórico e coabitação válida.
+
+**Critério de saída:** contratação de aluguel/compra atualiza vínculo e finanças uma única vez; falta de oferta não inventa moradia.
+
+### Fase 6 — agenda civil, relações e ocorrências
+
+Integrar por adaptadores finos os serviços existentes para educação, saúde, lazer, restaurantes, família/relacionamentos, bancos, fiscal, segurança, polícia, justiça, acidentes e emergências.
+
+- Decisões consideram personalidade, relações, idade, saúde, profissão, recursos, agenda, disponibilidade e conhecimento do NPC.
+- Ações exigem instalação/serviço real, capacidade, horário, custo, rota e permissão.
+- Saúde e emergência têm prioridade sobre lazer/trabalho quando a regra determinar.
+- Crimes, denúncias, investigações e justiça usam os fluxos canônicos, trilhas e regras de sigilo/visibilidade.
+- Relações e famílias referenciam IDs canônicos e preservam histórico; não criar cópias de NPC.
+
+**Critério de saída:** eventos civis alteram os domínios existentes com rastreabilidade, sem duplicar atendimento, relação, matrícula, empréstimo ou ocorrência.
+
+### Fase 7 — escala, observabilidade e painel do Mestre
+
+- Simulação detalhada para NPCs relevantes/próximos e processamento abstrato/event-driven para população distante, sem pausar a existência do NPC.
+- Orçamento por campanha e domínio, paginação keyset, métricas de atraso, duração, candidatos, ações, falhas e último checkpoint.
+- Painel de leitura para explicar o que o NPC está fazendo, por que escolheu a ação, custo, destino, agenda e bloqueio.
+- Ferramentas do Mestre para pausar, retomar, ajustar orçamento e corrigir dados com auditoria.
+- Não expor NPC/posição/evento que os personagens não poderiam conhecer.
+
+**Critério de saída:** teste de carga com população grande sem consulta O(N) por tick; painel distingue ação, intenção, bloqueio e erro; pausar/retomar é previsível.
+
+## Plano de testes obrigatório
+
+- Testes unitários para decisões e prioridades determinísticas.
+- Testes de integração SQLite temporário para transações, checkpoints, idempotência e concorrência.
+- Testes de contrato para cada domínio integrado (emprego, comércio, folha, moradia, saúde, educação, banco, fiscal, segurança e justiça).
+- Testes de pausa, sessão encerrada, campanha concluída, processo reiniciado, execução concorrente e atraso acumulado.
+- Testes de escala com orçamento pequeno, cursor em wrap, muitos NPCs inativos e falha isolada de um NPC.
+- Testes negativos: sem saldo, sem vaga, sem produto, sem fornecedor, sem moradia, sem rota, estabelecimento fechado, NPC morto/inativo e dados geográficos desconhecidos.
+- Build TypeScript, validação de migrations, testes relevantes do servidor e CI completa.
+- Homologação somente em banco descartável; nunca executar smoke test contra o banco real do usuário.
+
+## Fora do escopo desta PR
+
+- Criar uma segunda engine de tempo, ficha, economia, inventário, NAV, saúde, polícia ou justiça.
+- Gerar dinheiro, estoque, fornecedor, endereço, coordenada, imóvel ou estabelecimento sem fonte/registro válido.
+- Fazer merge automático, habilitar auto-merge ou marcar como pronta para merge sem aprovação do usuário.
+- Declarar toda a vida civil implementada com base apenas em documentação ou CI verde.
+
+## Definição de concluído
+
+Esta PR só pode sair de Draft quando as fases implementadas estiverem testadas e revisadas. Só pode ser recomendada para merge quando todos os critérios de aceite correspondentes às fases entregues estiverem verdes, a revisão independente não encontrar bloqueadores e o Mestre aprovar explicitamente. O épico completo exige todas as fases 1–7; uma fase parcial deve ser descrita honestamente na PR e não pode ser apresentada como NPC plenamente autônomo.
