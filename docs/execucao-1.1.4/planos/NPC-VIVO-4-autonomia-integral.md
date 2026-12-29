@@ -15,7 +15,7 @@ Fazer a população NPC sustentar a própria vida dentro das regras e dos sistem
 2. **Emprego:** autonomia completa. NPC procura vagas e se candidata; empresas operadas por NPCs avaliam e contratam conforme critérios, caixa, vagas e capacidade.
 3. **Comércio:** NPC compra alimentos, bebidas, roupas, equipamentos, transporte, produtos e serviços; estabelecimentos compram mercadorias de fornecedores e repõem estoques; empresas NPC administram preços, funcionários, despesas e funcionamento.
 4. **Finanças:** folha automática no vencimento se houver caixa disponível. Sem saldo, a obrigação permanece pendente, sem apagar dívida ou criar dinheiro. O NPC prioriza despesas conforme recursos e necessidades.
-5. **Moradia:** NPC procura aluguel compatível com seu orçamento; pode comprar imóvel quando tiver condições; sem opção elegível, procura abrigo existente. Não inventar endereço ou coordenada.
+5. **Moradia, patrimônio e negócios:** nenhum NPC ativo pode permanecer sem solução habitacional: deve procurar, comprar, vender ou alugar casa/apartamento conforme patrimônio, orçamento e regras do mercado; se não puder adquirir ou alugar uma unidade privada, deve receber encaminhamento automático para abrigo/alojamento válido já existente, com acompanhamento até conseguir moradia estável. NPC também pode comprar, vender ou alugar imóveis e negócios quando tiver recursos e houver oferta/contraparte válida. Toda operação usa contratos, estoque de imóveis, registros de propriedade e ledger existentes; não criar dinheiro, imóvel, endereço ou contraparte fictícia. Nenhum NPC ativo apto pode permanecer sem ocupação/renda: deve procurar emprego, candidatar-se e ser contratado; se não houver vaga convencional, recebe uma atividade remunerada alternativa/serviço comunitário ou programa de trabalho garantido configurado no mundo, com remuneração e orçamento reais. Incapacidade temporária (doença, prisão, idade, incapacidade ou emergência) deve gerar estado de afastamento/benefício/apoio válido, sem classificar o NPC como desempregado por falha da simulação.
 6. **Vida civil:** relacionamentos, amizades, casamento, famílias, educação, cursos, evolução profissional, lazer, eventos, restaurantes, saúde, doenças, hospitais, tratamentos, bancos, empréstimos, contas, impostos, planejamento financeiro, crimes, investigações, polícia, justiça, acidentes e emergências.
 
 ## Auditoria do código-base (branch main em 2026-12-29)
@@ -64,14 +64,15 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 ### Fase 2 — ciclo de trabalho completo
 
-- NPC desempregado consulta vagas compatíveis com profissão, habilidades, deslocamento, jornada e remuneração.
+- Todo NPC ativo e apto consulta vagas compatíveis com profissão, habilidades, deslocamento, jornada e remuneração; a busca é contínua e não termina em estado sem ocupação. Se não houver vaga convencional após os critérios e tentativas configurados, o orquestrador encaminha para atividade remunerada alternativa/serviço comunitário ou programa de trabalho garantido existente e financiado. Não criar empregador, orçamento ou dinheiro fictício.
+- NPC temporariamente inapto (por doença, hospitalização, custódia, idade ou emergência) recebe estado explícito de afastamento e, quando houver regra/serviço configurado, benefício ou apoio; não deve ser forçado a trabalhar nem contabilizado como desempregado por falha técnica.
 - Candidatura é registrada com chave idempotente e estado auditável.
 - Empresa NPC avalia candidatos por critérios explícitos e determinísticos (vaga aberta, caixa, orçamento de folha, capacidade, compatibilidade e conflitos de jornada).
 - Contratação cria um único vínculo canônico; rejeição, expiração, desligamento e troca de emprego preservam histórico.
 - NPC empregado cumpre deslocamento, expediente, pausa, saída e retorno para residência/atividade elegível.
 - Empresas NPC podem abrir/fechar operação de acordo com horário, caixa, estoque, funcionários e situação operacional.
 
-**Critério de saída:** simular desempregado → candidatura → contratação → deslocamento → jornada → retorno; repetir o ciclo não duplica candidaturas, contratos ou jornadas.
+**Critério de saída:** simular busca → candidatura → contratação → deslocamento → jornada → retorno; repetir o ciclo não duplica candidaturas, contratos ou jornadas. Demonstrar também que ausência de vagas convencionais encaminha NPC apto para ocupação remunerada alternativa configurada e que nenhum NPC ativo apto fica sem ocupação.
 
 ### Fase 3 — folha, orçamento e finanças pessoais
 
@@ -95,13 +96,13 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 ### Fase 5 — moradia e domicílio
 
-- NPC sem residência consulta unidades/imóveis cadastrados e disponíveis.
+- Nenhum NPC ativo pode permanecer sem solução habitacional. NPC sem residência consulta unidades/imóveis cadastrados e disponíveis; a busca considera compra, venda, aluguel e mudança de casa/apartamento, respeitando patrimônio, orçamento, contratos e disponibilidade.
 - Avalia aluguel, caução, preço, capacidade, localização, deslocamento, acessibilidade, segurança e orçamento.
 - Aluga ou compra usando os fluxos existentes; mantém no máximo uma residência principal ativa.
-- Sem opção acessível, procura abrigo/alojamento existente. Se não houver, permanece sem endereço confirmado e registra necessidade não atendida.
+- Sem opção privada acessível, o sistema encaminha o NPC para abrigo/alojamento válido já existente ou mecanismo de habitação social configurado. Se o mundo não tiver nenhuma opção válida cadastrada, registrar bloqueio crítico de configuração e alertar o Mestre; não inventar imóvel, endereço ou coordenada. A meta funcional continua sendo zero NPC ativo desabrigado.
 - Mudança encerra vínculo anterior e inicia o novo preservando histórico e coabitação válida.
 
-**Critério de saída:** contratação de aluguel/compra atualiza vínculo e finanças uma única vez; falta de oferta não inventa moradia.
+**Critério de saída:** compra/venda/aluguel de casa, apartamento ou negócio atualiza propriedade, contratos e finanças uma única vez; ausência de oferta privada encaminha para abrigo/alojamento existente; teste de população comprova zero NPC ativo desabrigado, ou alerta crítico explícito quando a campanha não configurou qualquer solução habitacional.
 
 ### Fase 6 — agenda civil, relações e ocorrências
 
@@ -132,7 +133,7 @@ Integrar por adaptadores finos os serviços existentes para educação, saúde, 
 - Testes de contrato para cada domínio integrado (emprego, comércio, folha, moradia, saúde, educação, banco, fiscal, segurança e justiça).
 - Testes de pausa, sessão encerrada, campanha concluída, processo reiniciado, execução concorrente e atraso acumulado.
 - Testes de escala com orçamento pequeno, cursor em wrap, muitos NPCs inativos e falha isolada de um NPC.
-- Testes negativos: sem saldo, sem vaga, sem produto, sem fornecedor, sem moradia, sem rota, estabelecimento fechado, NPC morto/inativo e dados geográficos desconhecidos.
+- Testes negativos: sem saldo, sem vaga convencional, sem produto, sem fornecedor, sem imóvel privado acessível, sem abrigo cadastrado, sem rota, estabelecimento fechado, NPC morto/inativo e dados geográficos desconhecidos. Verificar encaminhamento para trabalho garantido/atividade alternativa e apoio habitacional; ausência de configuração deve gerar alerta explícito, nunca abandono silencioso.
 - Build TypeScript, validação de migrations, testes relevantes do servidor e CI completa.
 - Homologação somente em banco descartável; nunca executar smoke test contra o banco real do usuário.
 
