@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Regressão P1 #411 — criação de personagem pelo mestre.
 // Prova: (a) fluxo comum → 201 → ficha abre em edição, body SEM isNpc;
 // (b) NPC desmarcado nunca envia isNpc:true; (c) NPC marcado com campo
