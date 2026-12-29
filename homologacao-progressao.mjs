@@ -10,6 +10,7 @@ import { acoesRodadaXpVazias, criarSnapshotAvaliacaoXpRodada } from "./servidor/
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -135,7 +136,7 @@ try {
 
   async function abrirFicha(pg, nomePersonagem, { expandir = true } = {}) {
     await abrirCampanha(pg);
-    await pg.getByRole("tab", { name: "Personagens" }).click();
+    await selecionarAbaCampanha(pg, "Personagens");
     await pg.waitForTimeout(1200);
     await pg.locator("tr.clicavel", { hasText: nomePersonagem }).first().click();
     const painel = pg.locator(".progressao-xp");
