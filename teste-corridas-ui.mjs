@@ -68,7 +68,7 @@ async function selecionarOpcaoDisponivel(page, rotulo, valor, termoBusca) {
 async function abrirUber(page, nomePersonagem) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText(CAMPANHA, { exact: true }).first().click();
-  t("Uber não aparece no menu geral da campanha", await page.getByRole("tab", { name: "Uber", exact: true }).count() === 0);
+  t("Uber não aparece no menu geral da campanha", await page.locator(".topo-nav-categorias button", { hasText: "Uber" }).count() === 0);
   await selecionarAbaCampanha(page, "Personagens");
   const linha = page.locator("tr.clicavel", { hasText: nomePersonagem }).first();
   await linha.waitFor({ timeout: 15000 });
