@@ -128,9 +128,12 @@ try {
       .getByRole("button", { name: "Diário", exact: true }).click();
     await page.waitForSelector("#aba-diario[aria-selected='true']");
     await page.waitForSelector("#painel-diario[role='tabpanel'][aria-labelledby='aba-diario']");
+    await page.waitForFunction(() => document.activeElement?.id === "aba-diario", null, { timeout: 5000 });
     const diarioAtual = await page.locator("#aba-diario").innerText();
-    ok("mestre. selecionar Diário fecha o submenu e troca o painel ativo",
-      diarioAtual.includes("Diário") && await page.locator("#topo-nav-submenu-jogo").count() === 0);
+    ok("mestre. selecionar Diário fecha o submenu, troca o painel e devolve foco",
+      diarioAtual.includes("Diário")
+      && await page.locator("#topo-nav-submenu-jogo").count() === 0
+      && await page.evaluate(() => document.activeElement?.id === "aba-diario"));
 
     // Foco visível, fechamento por Esc e retorno ao gatilho.
     await page.locator("#categoria-jogo").click();
