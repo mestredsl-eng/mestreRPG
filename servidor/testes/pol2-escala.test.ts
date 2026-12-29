@@ -135,8 +135,6 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       status: "ativo", createdAt: now, updatedAt: now,
     }).run();
 
-    const { membrosPoliciaisDePlantaoNaTx, jurisdicaoPolicialAbrangeNaTx } =
-      await import("../src/lib/pol2-escala.js");
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
       tx, "camp-pol2", "policia-a", mundoDomingo23,
     )).map((m) => m.characterId), ["npc-membro", "npc-plantao", "npc-plantao-2"],
