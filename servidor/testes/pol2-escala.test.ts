@@ -7,15 +7,28 @@ import { fileURLToPath } from "node:url";
 import { eq } from "drizzle-orm";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import * as schema from "../src/db/schema.js";
-import {
-  escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
-  membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
-} from "../src/lib/pol2-escala.js";
 
 const HORA = 60 * 60 * 1000;
 const DIA = 24 * HORA;
 
 test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir serviço", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "mestre-pol2a-"));
+  const env = {
+    banco: process.env.MESTRE_BANCO,
+    arquivos: process.env.MESTRE_ARQUIVOS,
+    backups: process.env.MESTRE_BACKUPS,
+    state: process.env.MESTRE_STATE_DIR,
+  };
+  process.env.MESTRE_BANCO = join(dir, "teste.db");
+  process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
+  process.env.MESTRE_BACKUPS = join(dir, "backups");
+  process.env.MESTRE_STATE_DIR = join(dir, "state");
+  // relogio-mundo.ts inicializa getDb() no import; carregar só após MESTRE_BANCO
+  // apontar para a base descartável evita tocar no banco real durante a suíte.
+  const {
+    escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
+    membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
+  } = await import("../src/lib/pol2-escala.js");
   // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
   assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
     "domingo 23h está no plantão que atravessa a meia-noite");
@@ -62,17 +75,6 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 0 }), null);
   assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: ["patrulheiro", "patrulheiro"] }), null);
 
-  const dir = mkdtempSync(join(tmpdir(), "mestre-pol2a-"));
-  const env = {
-    banco: process.env.MESTRE_BANCO,
-    arquivos: process.env.MESTRE_ARQUIVOS,
-    backups: process.env.MESTRE_BACKUPS,
-    state: process.env.MESTRE_STATE_DIR,
-  };
-  process.env.MESTRE_BANCO = join(dir, "teste.db");
-  process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
-  process.env.MESTRE_BACKUPS = join(dir, "backups");
-  process.env.MESTRE_STATE_DIR = join(dir, "state");
   const { getDb, fecharBanco } = await import("../src/db/index.js");
   try {
     const db = getDb();
