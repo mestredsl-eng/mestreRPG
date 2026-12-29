@@ -23,6 +23,8 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   process.env.MESTRE_ARQUIVOS = join(dir, "arquivos");
   process.env.MESTRE_BACKUPS = join(dir, "backups");
   process.env.MESTRE_STATE_DIR = join(dir, "state");
+  const { getDb, fecharBanco } = await import("../src/db/index.js");
+  try {
   // relogio-mundo.ts inicializa getDb() no import; carregar só após MESTRE_BANCO
   // apontar para a base descartável evita tocar no banco real durante a suíte.
   const {
@@ -75,8 +77,6 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 0 }), null);
   assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: ["patrulheiro", "patrulheiro"] }), null);
 
-  const { getDb, fecharBanco } = await import("../src/db/index.js");
-  try {
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
     const now = new Date("2026-12-19T12:00:00.000Z");
