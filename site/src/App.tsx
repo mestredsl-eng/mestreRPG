@@ -495,7 +495,9 @@ function Shell() {
   );
 
   const selecionarAbaCategoria = (id: string) => {
+    setCategoriaAberta(null);
     navegacaoCampanha?.selecionar(id);
+    window.requestAnimationFrame(() => document.getElementById(`aba-${id}`)?.focus());
   };
 
   const moverAbaAtiva = (evento: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -570,7 +572,7 @@ function Shell() {
                             className={`topo-nav-categoria-trigger${ativa ? " ativo" : ""}${aberta ? " aberto" : ""}`}
                             aria-label={`Categoria ${categoria.rotulo}${ativa ? `; seção atual: ${navegacaoCampanha.abas.find((item) => item.id === navegacaoCampanha.ativa)?.rotulo ?? ""}` : ""}`}
                             aria-expanded={aberta}
-                            aria-controls={`topo-nav-submenu-${categoria.id}`}
+                            aria-controls={aberta ? `topo-nav-submenu-${categoria.id}` : undefined}
                             onClick={() => setCategoriaAberta((atual) => atual === categoria.id ? null : categoria.id)}
                           >
                             <IconeInterface nome={categoria.icone} />
@@ -651,12 +653,11 @@ function Shell() {
                     type="button"
                     className={navegacaoCampanha?.ativa === item.id ? "ativo" : "secundario"}
                     aria-current={navegacaoCampanha?.ativa === item.id ? "page" : undefined}
-                    aria-controls={`painel-${item.id}`}
                     onClick={() => selecionarAbaCategoria(item.id)}
                   >
                     <IconeInterface nome={item.icone} />
                     <span>{item.rotulo}</span>
-                    {navegacaoCampanha?.ativa === item.id && <span className="topo-nav-item-atual">Atual</span>}
+                    {navegacaoCampanha?.ativa === item.id && <span className="topo-nav-item-atual" aria-hidden="true">Atual</span>}
                   </button>
                 ))}
               </div>
