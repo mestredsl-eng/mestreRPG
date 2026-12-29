@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, ativarMundoVivo, abrirDb, encerrarServidor, limparDir, req,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-mapa-cena-ui");
@@ -1099,7 +1100,7 @@ try {
   await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
   await pageMestre.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
-  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await selecionarAbaCampanha(pageMestre, "Mapa");
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageMestre.getByRole("heading", { name: "Visão mundial — população NPC" }).waitFor({ timeout: 15000 });
   const painelPopulacao = pageMestre.locator(".mapa-populacao");
@@ -1509,7 +1510,7 @@ try {
   await cartaoCampanhaRestore.waitFor({ state: "visible", timeout: 15000 });
   await cartaoCampanhaRestore.click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
-  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await selecionarAbaCampanha(pageMestre, "Mapa");
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true })
     .waitFor({ timeout: 15000 });
 
@@ -1713,7 +1714,7 @@ try {
   await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
   await pageMestre.locator(".cartao-campanha", { hasText: "Campanha Cena Sem Mapa" }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
-  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await selecionarAbaCampanha(pageMestre, "Mapa");
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   await pageMestre.getByText(/Nenhuma imagem vinculada a esta cena/).waitFor({ timeout: 10000 });
   t("geometria sem mapa associado não é renderizada sem imagem selecionada",
@@ -1729,7 +1730,7 @@ try {
   await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
   await pageMestre.locator(".cartao-campanha", { hasText: NOME_CAMPANHA }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
-  await pageMestre.getByRole("tab", { name: "Mapa" }).click();
+  await selecionarAbaCampanha(pageMestre, "Mapa");
   await pageMestre.getByRole("heading", { name: "Mapa da cena", exact: true }).waitFor({ timeout: 15000 });
   const seletorImagemFalha = pageMestre.getByLabel("Personagem de referência");
   for (let pagina = 0; pagina < 100
