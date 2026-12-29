@@ -78,7 +78,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: NOME }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(800);
     await p.locator("tr", { hasText: "Bruto do Patrimônio" }).first().click();
     await p.waitForTimeout(1500);
