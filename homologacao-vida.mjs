@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação: Pontos de Vida (HP) e Vitalidade.
 // Cobre cálculo de HP máximo por atributo, dano/recuperação/ajuste,
 // limites, histórico, permissões, escala de vitalidade, penalidade de
