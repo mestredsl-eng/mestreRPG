@@ -213,10 +213,10 @@ try {
       r.occurrenceType === "assalto" && r.mission === "patrulha_local")?.id;
     t("POL-2A: regra operacional retorna identificador persistente", !!regraPolicialId);
     await painel.getByRole("button", { name: "Desativar regra" }).click();
-    await painel.getByText(/assalto \/ patrulha_local.*desativado/).waitFor({ timeout: 5000 });
+    await painel.getByText(/assalto \/ patrulha_local.*· desativado$/).waitFor({ timeout: 5000 });
     t("POL-2A: Mestre desativa regra sem apagar histórico", true);
     await painel.getByRole("button", { name: "Reativar regra" }).click();
-    await painel.getByText(/assalto \/ patrulha_local.*ativo/).waitFor({ timeout: 5000 });
+    await painel.getByText(/assalto \/ patrulha_local.*· ativo$/).waitFor({ timeout: 5000 });
     t("POL-2A: Mestre reativa regra desativada", true);
 
     const recursoForm = painel.locator("form.formulario").nth(3);
