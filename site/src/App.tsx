@@ -512,6 +512,7 @@ function Shell() {
     else return;
     evento.preventDefault();
     const alvo = ids[proximo];
+    setCategoriaAberta(null);
     navegacaoCampanha.selecionar(alvo);
     window.requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
   };
@@ -560,7 +561,7 @@ function Shell() {
                 </div>
                 {navegacaoCampanha ? (
                   <>
-                    <div className="topo-nav-primaria topo-grupo topo-nav-categorias" aria-label="Categorias da campanha">
+                    <div className="topo-nav-primaria topo-grupo topo-nav-categorias" role="group" aria-label="Categorias da campanha">
                       {categoriasCampanha.map((categoria) => {
                         const aberta = categoriaAberta === categoria.id;
                         const ativa = categoriaAbaAtiva?.id === categoria.id;
