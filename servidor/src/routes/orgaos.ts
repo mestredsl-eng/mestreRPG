@@ -8,7 +8,8 @@ import { z } from "zod";
 import { and, asc, count, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  characters, civilRecords, memberships, orgMemberAvaliacoes, orgMembers, publicOrgans, territories,
+  auditLogs, characters, civilRecords, companies, memberships, orgMemberAvaliacoes, orgMembers,
+  publicOrganCompanies, publicOrgans, territories,
 } from "../db/schema.js";
 import { requireAuth } from "../middleware/auth.js";
 import { requirePapel } from "../lib/permissoes.js";
@@ -836,4 +837,133 @@ orgaosRouter.post("/membros/:memberId/progressao", requirePapel("mestre"), (req,
     throw e;
   }
   res.json({ ok: true });
+});
+
+
+// ---------- Representação financeira do órgão ----------
+
+const empresaFinanceiraInput = z.object({
+  companyId: z.string().min(1).max(128).optional(),
+}).strict();
+
+/** GET /orgaos/:id/empresa-financeira — vínculo administrativo, Mestre-only. */
+orgaosRouter.get("/:id/empresa-financeira", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const organ = orgaoDaCampanha(cid, req.params.id);
+  if (!organ) return erro(res, 404, "orgao_inexistente");
+  const [vinculo] = db.select({
+    id: publicOrganCompanies.id,
+    companyId: companies.id,
+    companyName: companies.name,
+    companyCategory: companies.category,
+    createdAt: publicOrganCompanies.createdAt,
+  }).from(publicOrganCompanies)
+    .innerJoin(companies, eq(publicOrganCompanies.companyId, companies.id))
+    .where(and(
+      eq(publicOrganCompanies.campaignId, cid),
+      eq(publicOrganCompanies.organId, organ.id),
+      eq(companies.campaignId, cid),
+    )).limit(1).all();
+  res.json({ vinculo: vinculo ?? null });
+});
+
+/** POST /orgaos/:id/empresa-financeira — cria ou associa empresa existente.
+ *  Repetir a chamada é seguro: um órgão e uma empresa só podem participar
+ *  de um vínculo; não cria empresa nem auditoria duplicada. */
+orgaosRouter.post("/:id/empresa-financeira", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const b = empresaFinanceiraInput.safeParse(req.body ?? {});
+  if (!b.success) return erro(res, 400, "dados_invalidos");
+  const agora = new Date();
+  try {
+    const resultado = db.transaction((tx) => {
+      const organ = tx.select().from(publicOrgans).where(and(
+        eq(publicOrgans.id, req.params.id),
+        eq(publicOrgans.campaignId, cid),
+      )).limit(1).get();
+      if (!organ) throw Object.assign(new Error("orgao_inexistente"), { status: 404 });
+
+      const existente = tx.select().from(publicOrganCompanies).where(and(
+        eq(publicOrganCompanies.campaignId, cid),
+        eq(publicOrganCompanies.organId, organ.id),
+      )).limit(1).get();
+      if (existente) {
+        if (b.data.companyId && b.data.companyId !== existente.companyId) {
+          throw Object.assign(new Error("orgao_ja_vinculado"), { status: 409 });
+        }
+        const company = tx.select().from(companies).where(and(
+          eq(companies.id, existente.companyId), eq(companies.campaignId, cid),
+        )).limit(1).get();
+        if (!company) throw new Error("vinculo_financeiro_inconsistente");
+        return { vinculoId: existente.id, companyId: company.id, companyName: company.name, criado: false };
+      }
+
+      let company = b.data.companyId
+        ? tx.select().from(companies).where(and(
+            eq(companies.id, b.data.companyId), eq(companies.campaignId, cid),
+          )).limit(1).get()
+        : undefined;
+      if (b.data.companyId && !company) {
+        throw Object.assign(new Error("empresa_inexistente"), { status: 404 });
+      }
+      if (company) {
+        const dados = (company.data ?? {}) as Record<string, unknown>;
+        const organAnterior = dados.app_orgao_id;
+        if (typeof organAnterior === "string" && organAnterior !== organ.id) {
+          throw Object.assign(new Error("empresa_ja_vinculada"), { status: 409 });
+        }
+        tx.update(companies).set({
+          data: {
+            ...dados,
+            app_orgao_publico: true,
+            app_orgao_id: organ.id,
+            app_banco: organ.tipo === "banco" || dados.app_banco === true,
+          },
+          updatedAt: agora,
+        }).where(and(eq(companies.id, company.id), eq(companies.campaignId, cid))).run();
+      } else {
+        const companyId = crypto.randomUUID();
+        const nomeEmpresa = organ.tipo === "banco"
+          ? `${organ.nome} — Operações Bancárias`
+          : `${organ.nome} — Administração Financeira`;
+        tx.insert(companies).values({
+          id: companyId, campaignId: cid, name: nomeEmpresa,
+          category: "setor_publico",
+          description: `Representação financeira do órgão público ${organ.nome}.`,
+          status: "ativo",
+          data: {
+            app_orgao_publico: true,
+            app_orgao_id: organ.id,
+            app_banco: organ.tipo === "banco",
+          },
+          createdAt: agora, updatedAt: agora,
+        }).run();
+        company = tx.select().from(companies).where(eq(companies.id, companyId)).get();
+      }
+      if (!company) throw new Error("empresa_financeira_nao_criada");
+
+      const vinculoId = crypto.randomUUID();
+      tx.insert(publicOrganCompanies).values({
+        id: vinculoId, campaignId: cid, organId: organ.id,
+        companyId: company.id, createdBy: req.usuario!.id, createdAt: agora,
+      }).run();
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: req.usuario!.id, campaignId: cid,
+        guildId: null, action: "orgao.empresa_financeira.vincular",
+        detail: {
+          organId: organ.id, companyId: company.id,
+          companyName: company.name, criada: !b.data.companyId,
+        },
+        createdAt: agora,
+      }).run();
+      return { vinculoId, companyId: company.id, companyName: company.name, criado: true };
+    });
+    res.status(resultado.criado ? 201 : 200).json({ vinculo: resultado });
+  } catch (e) {
+    const msg = String((e as Error).message);
+    const status = (e as { status?: number }).status;
+    if (status === 404) return erro(res, 404, msg);
+    if (status === 409 || msg.includes("UNIQUE")) return erro(res, 409, msg.includes("UNIQUE") ? "vinculo_ja_existente" : msg);
+    throw e;
+  }
 });
