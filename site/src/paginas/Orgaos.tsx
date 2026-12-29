@@ -538,19 +538,29 @@ function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
       <div className="lista-eventos">
         <strong>Regras configuradas</strong>
         {config.regras.length === 0 && <p className="meta">Nenhuma regra por ocorrência/missão.</p>}
-        {config.regras.map((r) => <p key={r.id}>
-          {r.occurrenceType} / {r.mission} · prioridade {r.priorityBase} · cargos: {r.requiredCargos.join(", ")}
-          {" "}· veículos: {r.requiredVehicleKinds.join(", ") || "não exigidos"}
-          {" "}· equipamentos: {r.requiredEquipmentKinds.join(", ") || "não exigidos"}
-          {" "}· transportes: {r.allowedTransportModes.join(", ")} · {r.status}
-        </p>)}
+        {config.regras.map((r) => <div key={r.id} className="linha-entre">
+          <p>
+            {r.occurrenceType} / {r.mission} · prioridade {r.priorityBase} · cargos: {r.requiredCargos.join(", ")}
+            {" "}· veículos: {r.requiredVehicleKinds.join(", ") || "não exigidos"}
+            {" "}· equipamentos: {r.requiredEquipmentKinds.join(", ") || "não exigidos"}
+            {" "}· transportes: {r.allowedTransportModes.join(", ")} · {r.status}
+          </p>
+          <button type="button" className="mini secundario" disabled={busy}
+            onClick={() => void executar(() => api.orgaoPoliciaRegraStatus(
+              campaignId, orgaoId, r.id, r.status === "ativo" ? "desativado" : "ativo",
+            ))}>
+            {r.status === "ativo" ? "Desativar regra" : "Reativar regra"}
+          </button>
+        </div>)}
       </div>
       <form className="formulario" onSubmit={(e) => {
         e.preventDefault();
-        void executar(() => api.orgaoPoliciaRecursoAssociar(campaignId,orgaoId,{
-          resourceType:tipoRecurso,resourceId:idRecurso.trim(),assignedOrgMemberId:responsavel || null,
-        }));
-        setIdRecurso("");
+        void executar(async () => {
+          await api.orgaoPoliciaRecursoAssociar(campaignId,orgaoId,{
+            resourceType:tipoRecurso,resourceId:idRecurso.trim(),assignedOrgMemberId:responsavel || null,
+          });
+          setIdRecurso("");
+        });
       }}>
         <strong>Associar ativo existente</strong>
         <div className="grade-form">
@@ -558,11 +568,21 @@ function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
             <option value="veiculo">Veículo</option><option value="equipamento">Equipamento</option><option value="inventario">Inventário</option>
           </select></label>
           <label>ID do ativo<input value={idRecurso} onChange={(e) => setIdRecurso(e.target.value)} required maxLength={200}/></label>
-          <label>Agente responsável<select value={responsavel} onChange={(e) => setResponsavel(e.target.value)}>
-            <option value="">Sem responsável</option>{ativos.map((m) => <option key={m.id} value={m.id}>{m.nome} — {m.cargo}</option>)}
-          </select></label>
+          <label>{tipoRecurso === "veiculo" ? "Agente responsável (opcional)" : "Agente titular (obrigatório)"}
+            <select value={responsavel} required={tipoRecurso !== "veiculo"} onChange={(e) => setResponsavel(e.target.value)}>
+              <option value="">{tipoRecurso === "veiculo" ? "Sem responsável" : "Selecione o agente titular"}</option>
+              {ativos.map((m) => <option key={m.id} value={m.id}>{m.nome} — {m.cargo}</option>)}
+            </select>
+          </label>
         </div>
-        <button type="submit" disabled={busy || !idRecurso.trim()}>Associar recurso</button>
+        <p className="meta">
+          {tipoRecurso === "veiculo"
+            ? "Viatura sem agente designado permanece cadastrada, mas não entra na seleção do despacho automático."
+            : "Equipamentos e itens de inventário pertencem a um personagem e precisam ser associados ao agente titular."}
+        </p>
+        <button type="submit" disabled={busy || !idRecurso.trim() || (tipoRecurso !== "veiculo" && !responsavel)}>
+          Associar recurso
+        </button>
       </form>
       <div className="lista-eventos">
         <strong>Recursos associados</strong>
