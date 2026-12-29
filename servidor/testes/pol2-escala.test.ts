@@ -29,6 +29,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     // apontar para o SQLite temporário; imports estáticos abriam o banco padrão.
     const {
       materializarDespachosPoliciaisNaTx,
+      reconciliarDespachosEncerradosNaTx,
       recursosDespachoPolicialValidosNaTx,
       veiculoPolicialElegivelNaTx,
     } = await import("../src/lib/pol2-despacho.js");
@@ -627,6 +628,21 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
       tx, "camp-pol2", "dispatch-a", "policia-a", mundoDomingo23,
     )), false, "remover o vínculo do órgão e apagar a reserva por CASCADE não pode validar recurso obrigatório ausente");
+
+    // ON DELETE SET NULL em public_police_dispatches.organ_id não pode
+    // deixar um despacho ativo órfão bloqueando a chave de origem/missão.
+    db.update(schema.publicPoliceDispatches).set({ organId: null, updatedAt: agora })
+      .where(eq(schema.publicPoliceDispatches.id, despachoAssalto!.id)).run();
+    db.transaction((tx) => reconciliarDespachosEncerradosNaTx(
+      tx, "camp-pol2", mundoDomingo23,
+    ));
+    const despachoOrfao = db.select().from(schema.publicPoliceDispatches)
+      .where(eq(schema.publicPoliceDispatches.id, despachoAssalto!.id)).get();
+    assert.equal(despachoOrfao?.status, "cancelado",
+      "perder o órgão policial cancela um despacho anteriormente ativo");
+    assert.equal((despachoOrfao?.data as Record<string, unknown>).motivoEncerramento,
+      "orgao_policia_inexistente",
+      "despacho órfão recebe motivo explícito no fechamento auditável");
   } finally {
     try { fecharBanco(); } finally {
       for (const [key, value] of Object.entries({
