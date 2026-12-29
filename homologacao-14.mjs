@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import { hashToken } from "./servidor/dist/lib/password.js";
 import { mkdirSync, writeFileSync } from "fs";
 import { garantirBackend } from "./homologacao-base.mjs";
+import { selecionarAbaCampanha, contarAbaCampanha } from "./teste-base.mjs";
 
 const { base: BASE, encerrar: encerrarBackend } = await garantirBackend();
 const OUT = "C:/Users/mestr/AppData/Local/Temp/capturas-mestrerpg";
@@ -43,6 +44,10 @@ async function snap(page, nome, viewport) {
 }
 
 async function clicar(page, seletor, texto, timeout = 4000) {
+  if (seletor === ".abas button" && await contarAbaCampanha(page, texto)) {
+    await selecionarAbaCampanha(page, texto);
+    return true;
+  }
   const loc = page.locator(seletor, { hasText: texto }).first();
   try {
     await loc.click({ timeout });
@@ -76,7 +81,7 @@ for (const [vp, w, h] of VIEWPORTS) {
       for (let i = 0; i < Math.min(n, 6) && !entrou; i++) {
         await cards.nth(i).click();
         await page.waitForTimeout(700);
-        const temPart = await page.locator(".abas button", { hasText: "Participantes" }).count();
+        const temPart = await contarAbaCampanha(page, "Participantes");
         if (temPart > 0) { entrou = true; break; }
         // voltar e tentar próxima
         await clicar(page, ".cartao button", "Voltar").catch(() => {});
