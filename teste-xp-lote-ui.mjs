@@ -9,6 +9,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   abrirDb, sessao, criarCenario, req, encerrarServidor, limparDir,
   selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("xp-lote-ui");
@@ -147,7 +148,7 @@ try {
     await p.goto(BASE, { waitUntil: "networkidle" });
     await p.getByRole("button", { name: "Campanhas" }).first().click();
     await p.locator(".cartao-campanha", { hasText: "Campanha XP Lote UI" }).click();
-    ok("UI. espectador não tem aba Personagens", await p.getByRole("tab", { name: "Personagens", exact: true }).count() === 0);
+    ok("UI. espectador não recebe categoria Personagens", await contarAbaCampanha(p, "Personagens") === 0);
     await cE.close();
   }
 
