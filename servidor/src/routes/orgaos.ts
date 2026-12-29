@@ -468,6 +468,10 @@ const statusJurisdicaoPolicialSchema = z.object({
   status: z.enum(["ativo", "revogado"]),
 }).strict();
 
+const statusRegraPolicialSchema = z.object({
+  status: z.enum(["ativo", "desativado"]),
+}).strict();
+
 function exigirMestrePolicialNaTx(tx: Parameters<Parameters<typeof db.transaction>[0]>[0], req: Request) {
   const membership = req.membership;
   if (!membership || !req.usuario || !mestreAtivoNaTx(tx, {
@@ -828,6 +832,40 @@ orgaosRouter.post("/:id/policia/regras", requirePapel("mestre"), (req, res) => {
       return novoId;
     });
     res.status(201).json({ id });
+  } catch (e) {
+    return respostaPolicialErro(res, e);
+  }
+});
+
+/** PATCH /orgaos/:id/policia/regras/:regraId — ativa/desativa sem apagar histórico. */
+orgaosRouter.patch("/:id/policia/regras/:regraId", requirePapel("mestre"), (req, res) => {
+  const cid = campanhaId(req);
+  const body = statusRegraPolicialSchema.safeParse(req.body ?? {});
+  if (!body.success) return erro(res, 400, "dados_invalidos");
+  try {
+    db.transaction((tx) => {
+      exigirMestrePolicialNaTx(tx, req);
+      exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const [linha] = tx.select().from(publicOrganDispatchRules).where(and(
+        eq(publicOrganDispatchRules.id, req.params.regraId),
+        eq(publicOrganDispatchRules.campaignId, cid),
+        eq(publicOrganDispatchRules.organId, req.params.id),
+      )).limit(1).all();
+      if (!linha) throw Object.assign(new Error("regra_policial_inexistente"), { status: 404 });
+      if (linha.status === body.data.status) return;
+      tx.update(publicOrganDispatchRules).set({
+        status: body.data.status,
+        updatedAt: new Date(),
+      }).where(eq(publicOrganDispatchRules.id, linha.id)).run();
+      auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.regra_status", {
+        ruleId: linha.id,
+        occurrenceType: linha.occurrenceType,
+        mission: linha.mission,
+        de: linha.status,
+        para: body.data.status,
+      });
+    });
+    res.json({ ok: true });
   } catch (e) {
     return respostaPolicialErro(res, e);
   }
