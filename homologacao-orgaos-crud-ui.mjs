@@ -208,7 +208,16 @@ try {
     await regraForm.locator('label').filter({ hasText: "Missão" }).locator("input").fill("patrulha_local");
     await regraForm.getByRole("button", { name: "Salvar regra" }).click();
     await painel.getByText(/assalto \/ patrulha_local/).waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre salva regra operacional por ocorrência e missão", true);
+    const regraConfig = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+    const regraPolicialId = regraConfig.json?.regras?.find((r) =>
+      r.occurrenceType === "assalto" && r.mission === "patrulha_local")?.id;
+    t("POL-2A: regra operacional retorna identificador persistente", !!regraPolicialId);
+    await painel.getByRole("button", { name: "Desativar regra" }).click();
+    await painel.getByText(/assalto \/ patrulha_local.*desativado/).waitFor({ timeout: 5000 });
+    t("POL-2A: Mestre desativa regra sem apagar histórico", true);
+    await painel.getByRole("button", { name: "Reativar regra" }).click();
+    await painel.getByText(/assalto \/ patrulha_local.*ativo/).waitFor({ timeout: 5000 });
+    t("POL-2A: Mestre reativa regra desativada", true);
 
     const recursoForm = painel.locator("form.formulario").nth(3);
     await recursoForm.locator("select").first().selectOption("veiculo");
@@ -233,6 +242,10 @@ try {
 
     const leituraNegada = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: J1 });
     t("POL-2A: jogador não acessa configuração interna policial", leituraNegada.status === 403, String(leituraNegada.status));
+    const regraNegada = await req(BASE, "PATCH",
+      `/campaigns/${CID}/orgaos/${organId}/policia/regras/${regraPolicialId}`,
+      { cookie: J1, body: { status: "desativado" } });
+    t("POL-2A: jogador não altera status de regra policial", regraNegada.status === 403, String(regraNegada.status));
   }
 
   // JOGADOR — leitura, sem affordances de escrita; backend também nega POST.
