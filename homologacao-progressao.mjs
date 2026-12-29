@@ -11,6 +11,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
   selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -148,9 +149,8 @@ try {
   {
     const { ctx, pg } = await novaPagina(ids.cm);
     await abrirCampanha(pg);
-    const abaXp = pg.getByRole("tab", { name: "Recompensas XP" });
-    t("aba Recompensas XP disponível para o Mestre", await abaXp.isVisible());
-    await abaXp.click();
+    t("aba Recompensas XP disponível para o Mestre", await contarAbaCampanha(pg, "Recompensas XP") === 1);
+    await selecionarAbaCampanha(pg, "Recompensas XP");
     const titulo = pg.getByRole("heading", { name: "Gerar proposta de encontro encerrado" });
     await titulo.waitFor({ state: "visible", timeout: 15000 });
     t("painel XP abre dentro da campanha", await titulo.isVisible());
@@ -163,7 +163,7 @@ try {
   {
     const { ctx, pg } = await novaPagina(ids.j1.cookie);
     await abrirCampanha(pg);
-    t("jogador não recebe aba Recompensas XP", await pg.getByRole("tab", { name: "Recompensas XP" }).count() === 0);
+    t("jogador não recebe seção Recompensas XP", await contarAbaCampanha(pg, "Recompensas XP") === 0);
     await ctx.close();
   }
 
@@ -465,8 +465,7 @@ try {
     const saldoInicial = saldoXpAtual();
     const { ctx, pg } = await novaPagina(ids.cm);
     await abrirCampanha(pg);
-    const abaXp = pg.getByRole("tab", { name: "Recompensas XP" });
-    await abaXp.click();
+    await selecionarAbaCampanha(pg, "Recompensas XP");
     await pg.getByRole("heading", { name: "Recompensas de XP — configuração da campanha" }).waitFor({ state: "visible" });
 
     const salvarConfiguracao = pg.getByRole("button", { name: "Salvar configuração", exact: true });
