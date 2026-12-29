@@ -25,57 +25,57 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   process.env.MESTRE_STATE_DIR = join(dir, "state");
   const { getDb, fecharBanco } = await import("../src/db/index.js");
   try {
-  // relogio-mundo.ts inicializa getDb() no import; carregar só após MESTRE_BANCO
-  // apontar para a base descartável evita tocar no banco real durante a suíte.
-  const {
-    escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
-    membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
-  } = await import("../src/lib/pol2-escala.js");
-  // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
-  assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
-    "domingo 23h está no plantão que atravessa a meia-noite");
-  assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, DIA + 5 * HORA + 59 * 60_000), true,
-    "segunda 05:59 continua no plantão iniciado domingo");
-  assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, DIA + 6 * HORA), false,
-    "fim do intervalo é exclusivo");
-  assert.equal(escalaCobreInstante([1], 22 * 60, 6 * 60, 2 * DIA + HORA), true,
-    "terça 01h pertence ao turno iniciado segunda");
-  assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 10 * HORA), false,
-    "cargo e dia sem janela não equivalem a plantão");
-  assert.equal(escalaCobreInstante([], 0, 60, 0), false);
-  assert.equal(escalaCobreInstante([0, 0], 0, 60, 0), false);
-  assert.equal(escalaCobreInstante([7], 0, 60, 0), false);
-  assert.equal(escalaCobreInstante([0], 0, 0, 0), false);
-  assert.equal(escalaCobreInstante([0], 0, 60, -1), false);
+    // relogio-mundo.ts inicializa getDb() no import; carregar só após MESTRE_BANCO
+    // apontar para a base descartável evita tocar no banco real durante a suíte.
+    const {
+      escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
+      membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
+    } = await import("../src/lib/pol2-escala.js");
+    // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
+    assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
+      "domingo 23h está no plantão que atravessa a meia-noite");
+    assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, DIA + 5 * HORA + 59 * 60_000), true,
+      "segunda 05:59 continua no plantão iniciado domingo");
+    assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, DIA + 6 * HORA), false,
+      "fim do intervalo é exclusivo");
+    assert.equal(escalaCobreInstante([1], 22 * 60, 6 * 60, 2 * DIA + HORA), true,
+      "terça 01h pertence ao turno iniciado segunda");
+    assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 10 * HORA), false,
+      "cargo e dia sem janela não equivalem a plantão");
+    assert.equal(escalaCobreInstante([], 0, 60, 0), false);
+    assert.equal(escalaCobreInstante([0, 0], 0, 60, 0), false);
+    assert.equal(escalaCobreInstante([7], 0, 60, 0), false);
+    assert.equal(escalaCobreInstante([0], 0, 0, 0), false);
+    assert.equal(escalaCobreInstante([0], 0, 60, -1), false);
 
-  const regra = {
-    occurrenceType: "assalto",
-    mission: "resposta_inicial",
-    requiredCargos: ["patrulheiro"],
-    requiredVehicleKinds: ["viatura"],
-    requiredEquipmentKinds: ["radio"],
-    allowedTransportModes: ["caminhada", "veiculo_proprio"],
-    priorityBase: 70,
-  };
-  assert.deepEqual(validarRegraDespachoPolicial(regra), {
-    tipoOcorrencia: "assalto",
-    missao: "resposta_inicial",
-    cargosObrigatorios: ["patrulheiro"],
-    veiculosObrigatorios: ["viatura"],
-    equipamentosObrigatorios: ["radio"],
-    transportesPermitidos: ["caminhada", "veiculo_proprio"],
-    prioridadeBase: 70,
-  });
-  assert.equal(validarRegraDespachoPolicial({ ...regra, occurrenceType: "crime_inventado" }), null);
-  assert.equal(validarRegraDespachoPolicial({ ...regra, mission: "" }), null);
-  assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: [] }), null,
-    "sem cargos requeridos não se presume qualquer agente");
-  assert.equal(validarRegraDespachoPolicial({ ...regra, allowedTransportModes: [] }), null,
-    "sem modalidade configurada não se inventa deslocamento");
-  assert.equal(validarRegraDespachoPolicial({ ...regra, allowedTransportModes: ["teleporte"] }), null);
-  assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 101 }), null);
-  assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 0 }), null);
-  assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: ["patrulheiro", "patrulheiro"] }), null);
+    const regra = {
+      occurrenceType: "assalto",
+      mission: "resposta_inicial",
+      requiredCargos: ["patrulheiro"],
+      requiredVehicleKinds: ["viatura"],
+      requiredEquipmentKinds: ["radio"],
+      allowedTransportModes: ["caminhada", "veiculo_proprio"],
+      priorityBase: 70,
+    };
+    assert.deepEqual(validarRegraDespachoPolicial(regra), {
+      tipoOcorrencia: "assalto",
+      missao: "resposta_inicial",
+      cargosObrigatorios: ["patrulheiro"],
+      veiculosObrigatorios: ["viatura"],
+      equipamentosObrigatorios: ["radio"],
+      transportesPermitidos: ["caminhada", "veiculo_proprio"],
+      prioridadeBase: 70,
+    });
+    assert.equal(validarRegraDespachoPolicial({ ...regra, occurrenceType: "crime_inventado" }), null);
+    assert.equal(validarRegraDespachoPolicial({ ...regra, mission: "" }), null);
+    assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: [] }), null,
+      "sem cargos requeridos não se presume qualquer agente");
+    assert.equal(validarRegraDespachoPolicial({ ...regra, allowedTransportModes: [] }), null,
+      "sem modalidade configurada não se inventa deslocamento");
+    assert.equal(validarRegraDespachoPolicial({ ...regra, allowedTransportModes: ["teleporte"] }), null);
+    assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 101 }), null);
+    assert.equal(validarRegraDespachoPolicial({ ...regra, priorityBase: 0 }), null);
+    assert.equal(validarRegraDespachoPolicial({ ...regra, requiredCargos: ["patrulheiro", "patrulheiro"] }), null);
 
     const db = getDb();
     migrate(db, { migrationsFolder: fileURLToPath(new URL("../migrations", import.meta.url)) });
