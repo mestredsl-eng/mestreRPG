@@ -401,7 +401,7 @@ try {
     await checarTela(page, "campanha (visão geral)", vp.nome);
 
     for (const nomeAba of ["Personagens", "Diário", "Arquivos", "Convites"]) {
-      const tem = await page.locator(".abas button", { hasText: nomeAba }).count();
+      const tem = await contarAbaCampanha(page, nomeAba);
       if (!tem) continue;
       await aba(page, nomeAba);
       await page.waitForTimeout(400);
