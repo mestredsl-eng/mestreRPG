@@ -228,6 +228,7 @@ function Shell() {
   const [campanhaAberta, setCampanhaAberta] = useState<string | null>(null);
   const [navegacaoCampanha, setNavegacaoCampanha] = useState<NavegacaoCampanha | null>(null);
   const [categoriaAberta, setCategoriaAberta] = useState<string | null>(null);
+  const focoAbaPendenteRef = useRef<string | null>(null);
   const topoNavShellRef = useRef<HTMLDivElement>(null);
   const topoNavRef = useRef<HTMLElement>(null);
   const [rolagemNav, setRolagemNav] = useState({ overflow: false, esquerda: false, direita: false });
@@ -322,6 +323,18 @@ function Shell() {
   const categoriaAbertaAtual = categoriaAberta
     ? categoriasCampanha.find((categoria) => categoria.id === categoriaAberta) ?? null
     : null;
+
+  // A aba atual só é publicada pelo efeito de Campanha depois da seleção.
+  // Aguarda essa publicação antes de devolver o foco: um único rAF no clique
+  // pode executar enquanto o Shell ainda renderiza a aba anterior.
+  useEffect(() => {
+    const id = focoAbaPendenteRef.current;
+    if (!id || navegacaoCampanha?.ativa !== id) return;
+    const alvo = document.getElementById(`aba-${id}`);
+    if (!alvo) return;
+    focoAbaPendenteRef.current = null;
+    alvo.focus();
+  }, [navegacaoCampanha?.ativa]);
 
   // O painel de categoria fecha ao clicar fora ou pressionar Esc. O foco
   // retorna ao gatilho que abriu o painel para não se perder no cabeçalho.
@@ -494,10 +507,19 @@ function Shell() {
     </button>
   );
 
+  const selecionarAbaComFoco = (id: string) => {
+    if (navegacaoCampanha?.ativa === id) {
+      // A aba já está montada; só precisamos esperar o submenu fechar.
+      window.requestAnimationFrame(() => document.getElementById(`aba-${id}`)?.focus());
+      return;
+    }
+    focoAbaPendenteRef.current = id;
+    navegacaoCampanha?.selecionar(id);
+  };
+
   const selecionarAbaCategoria = (id: string) => {
     setCategoriaAberta(null);
-    navegacaoCampanha?.selecionar(id);
-    window.requestAnimationFrame(() => document.getElementById(`aba-${id}`)?.focus());
+    selecionarAbaComFoco(id);
   };
 
   const moverAbaAtiva = (evento: ReactKeyboardEvent<HTMLButtonElement>) => {
@@ -513,8 +535,7 @@ function Shell() {
     evento.preventDefault();
     const alvo = ids[proximo];
     setCategoriaAberta(null);
-    navegacaoCampanha.selecionar(alvo);
-    window.requestAnimationFrame(() => document.getElementById(`aba-${alvo}`)?.focus());
+    selecionarAbaComFoco(alvo);
   };
 
   const moverFocoNoGrupo = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
