@@ -220,7 +220,16 @@ try {
     t("POL-2A: Mestre reativa regra desativada", true);
 
     const recursoForm = painel.locator("form.formulario").nth(3);
-    await recursoForm.locator("select").first().selectOption("veiculo");
+    const tipoRecursoSelect = recursoForm.locator("select").first();
+    await tipoRecursoSelect.selectOption("equipamento");
+    t("POL-2A: equipamento exige agente titular na UI",
+      await recursoForm.locator("select").nth(1).getAttribute("required") !== null);
+    await tipoRecursoSelect.selectOption("inventario");
+    t("POL-2A: inventário exige agente titular na UI",
+      await recursoForm.locator("select").nth(1).getAttribute("required") !== null);
+    await tipoRecursoSelect.selectOption("veiculo");
+    t("POL-2A: viatura pode ficar cadastrada sem agente designado",
+      await recursoForm.locator("select").nth(1).getAttribute("required") === null);
     await recursoForm.locator('label').filter({ hasText: "ID do ativo" }).locator("input").fill(vehicleId);
     await recursoForm.locator("select").nth(1).selectOption(memberId);
     await recursoForm.getByRole("button", { name: "Associar recurso" }).click();
