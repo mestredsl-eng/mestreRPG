@@ -89,7 +89,9 @@ try {
   db.prepare("update memberships set role='espectador' where user_id=?").run(c.jogadores.jogador2.id);
   db.close();
 
-  const browser = await chromium.launch();
+  let browser;
+
+browser = await chromium.launch();
 
   // ---------- 1. MESTRE: todas as 17 seções continuam acessíveis ----------
   {
@@ -195,8 +197,8 @@ try {
     await ctx.close();
   }
 
-  await browser.close();
 } finally {
+  if (browser) await browser.close().catch(() => {});
   await encerrarServidor(proc);
   limparDir(DIR);
 }
