@@ -241,8 +241,7 @@ try {
         }
         await page.screenshot({ path: join(OUT, `${prefixo}-fim-navegacao.png`), fullPage: false });
       } else {
-        const abas = page.getByRole("tab");
-        const ultima = abas.last();
+        const ultimaCategoria = page.locator("#categoria-gestao");
         if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
           const nav = page.locator("nav.topo-nav");
           const seguir = page.getByRole("button", { name: "Rolar navegação para a direita" });
@@ -252,7 +251,7 @@ try {
           await seguir.press("Enter");
           await page.waitForFunction((left) =>
             (document.querySelector("nav.topo-nav")?.scrollLeft ?? 0) > left, inicio);
-          check(`${prefixo}: teclado avanca a navegacao`, true);
+          check(`${prefixo}: teclado avança categorias`, true);
 
           const direita = await nav.evaluate((el) => el.scrollLeft);
           await page.waitForFunction(() => {
@@ -263,56 +262,44 @@ try {
           await voltar.press("Space");
           await page.waitForFunction((left) =>
             (document.querySelector("nav.topo-nav")?.scrollLeft ?? 0) < left, direita);
-          check(`${prefixo}: teclado retorna a navegacao`, true);
-        }
-        await rolarAteItem(page, ultima);
-        const diagnosticoUltimaAba = await page.evaluate((el) => {
-          const nav = document.querySelector("nav.topo-nav");
-          const grupo = el?.parentElement;
-          const nr = nav?.getBoundingClientRect();
-          const ir = el?.getBoundingClientRect();
-          return {
-            scrollLeft: nav?.scrollLeft,
-            scrollWidth: nav?.scrollWidth,
-            clientWidth: nav?.clientWidth,
-            maxScroll: nav ? nav.scrollWidth - nav.clientWidth : null,
-            nav: nr && { left: nr.left, right: nr.right },
-            grupo: grupo && {
-              width: grupo.getBoundingClientRect().width,
-              scrollWidth: grupo.scrollWidth,
-              clientWidth: grupo.clientWidth,
-              flex: getComputedStyle(grupo).flex,
-              flexWrap: getComputedStyle(grupo).flexWrap,
-            },
-            ultimaAba: ir && { left: ir.left, right: ir.right, width: ir.width },
-          };
-        }, await ultima.elementHandle());
-        check(`${prefixo}: ultima aba alcançável e enquadrada`,
-          await itemEnquadrado(page, ultima),
-          JSON.stringify({ count: await abas.count(), controls: medicao.controls, ...diagnosticoUltimaAba }));
-        const ultimaId = await ultima.getAttribute("id");
-        await abas.first().focus();
-        await abas.first().press("End");
-        await page.waitForFunction((id) =>
-          document.querySelector('[role="tab"][aria-selected="true"]')?.id === id,
-        ultimaId);
-        check(`${prefixo}: teclado End seleciona ultima aba`,
-          await ultima.getAttribute("aria-selected") === "true");
-        if (medicao.larguraConteudo > medicao.navClientWidth + 1) {
+          check(`${prefixo}: teclado retorna categorias`, true);
+
+          await rolarAteItem(page, ultimaCategoria);
+          check(`${prefixo}: última categoria Gestão alcançável e enquadrada`,
+            await itemEnquadrado(page, ultimaCategoria));
+          await rolarAteFim(page);
           await page.waitForFunction(() => {
-            const esquerda = [...document.querySelectorAll('button')].find((b) =>
-              b.getAttribute("aria-label") === "Rolar navegação para a esquerda");
-            const direita = [...document.querySelectorAll('button')].find((b) =>
-              b.getAttribute("aria-label") === "Rolar navegação para a direita");
-            return esquerda instanceof HTMLButtonElement
-              && direita instanceof HTMLButtonElement
-              && !esquerda.disabled
-              && direita.disabled;
-          });
-          check(`${prefixo}: controles refletem o fim da navegacao`,
+            const nav = document.querySelector("nav.topo-nav");
+            const esquerda = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a esquerda']");
+            const direita = document.querySelector(".topo-nav-shell button[aria-label='Rolar navegação para a direita']");
+            if (!nav || !(esquerda instanceof HTMLButtonElement) || !(direita instanceof HTMLButtonElement)) return false;
+            const maximo = nav.scrollWidth - nav.clientWidth;
+            return nav.scrollLeft >= maximo - 1 && !esquerda.disabled && direita.disabled;
+          }, null, { timeout: 5000 });
+          check(`${prefixo}: controles refletem o limite final das categorias`,
             await page.getByRole("button", { name: "Rolar navegação para a esquerda" }).isEnabled() &&
               await page.getByRole("button", { name: "Rolar navegação para a direita" }).isDisabled());
+        } else {
+          check(`${prefixo}: categorias cabem sem controles de rolagem`, true);
         }
+
+        // A seleção segue navegável no teclado por toda a lista autorizada,
+        // apesar de as opções agora estarem agrupadas em submenus.
+        const abaAtual = page.getByRole("tab");
+        await abaAtual.focus();
+        await abaAtual.press("End");
+        await page.waitForSelector("#aba-xp[aria-selected='true']", { timeout: 5000 });
+        await rolarAteItem(page, page.locator("#aba-xp"));
+        check(`${prefixo}: End seleciona a última seção autorizada (XP)`,
+          await page.evaluate(() => document.activeElement?.id === "aba-xp")
+            && await itemEnquadrado(page, page.locator("#aba-xp")));
+
+        await page.locator("#categoria-jogo").click();
+        await page.locator("#topo-nav-submenu-jogo")
+          .getByRole("button", { name: "Mesa", exact: true }).click();
+        await page.waitForSelector("#aba-mesa[aria-selected='true']");
+        check(`${prefixo}: categoria Jogo permite selecionar Mesa`,
+          await page.getByRole("tab").getAttribute("id") === "aba-mesa");
         await page.screenshot({ path: join(OUT, `${prefixo}-fim-navegacao.png`), fullPage: false });
       }
       await ctx.close();
