@@ -9,6 +9,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, sessao, req,
   encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -32,7 +33,7 @@ async function abrirFicha(nomePersonagem, { mobile = false } = {}) {
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText("Campanha Teste", { exact: false }).first().click();
-  await page.getByRole("tab", { name: "Personagens" }).click();
+  await selecionarAbaCampanha(page, "Personagens");
   await page.getByText(nomePersonagem, { exact: false }).first().click();
   await page.waitForSelector(".hp-historico", { timeout: 15000 });
   return { ctx, page };
