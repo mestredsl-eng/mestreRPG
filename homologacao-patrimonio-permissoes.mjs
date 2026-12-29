@@ -511,7 +511,7 @@ try {
 
     const m = await sessao("mestre", { width: 1366, height: 900 });
     await irCampanha(m.page);
-    await m.page.locator(".abas button", { hasText: "Regras" }).first().click();
+    await selecionarAbaCampanha(m.page, "Regras");
     await m.page.locator(".abas button", { hasText: "Pontuação" }).first().click();
     await m.page.waitForTimeout(800);
     const chk = (rotulo) => m.page.locator("label.checkbox", { hasText: rotulo }).locator("input[type=checkbox]");
@@ -533,7 +533,7 @@ try {
     await m.page.reload();
     await m.page.getByText("Servidor online").waitFor({ timeout: 15000 });
     await irCampanha(m.page);
-    await m.page.locator(".abas button", { hasText: "Regras" }).first().click();
+    await selecionarAbaCampanha(m.page, "Regras");
     await m.page.locator(".abas button", { hasText: "Pontuação" }).first().click();
     await m.page.waitForTimeout(800);
     const chk2 = (rotulo) => m.page.locator("label.checkbox", { hasText: rotulo }).locator("input[type=checkbox]");
