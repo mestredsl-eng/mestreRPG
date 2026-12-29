@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação E2E — exclusão e arquivamento de personagens.
 // Servidor isolado (banco novo + migrations + build do site) + Playwright.
 // Desktop (mestre): arquivar → lista de arquivados → restaurar → excluir
