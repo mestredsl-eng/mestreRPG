@@ -1,4 +1,3 @@
-import { selecionarAbaCampanha, selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação E2E — mensagens de validação ao salvar ficha de personagem.
 // Servidor isolado (banco novo + migrations + build do site) + Playwright.
 // Cobre desktop e mobile: painel persistente, erros específicos, destaque
@@ -7,7 +6,7 @@ import { chromium } from "playwright";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, limparDir } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, limparDir, selecionarAbaCampanha } from "./teste-base.mjs";
 
 let DIR;
 let proc;
