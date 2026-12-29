@@ -55,7 +55,7 @@ async function coletarAbasPorCategoria(page) {
     const quantidade = await botoes.count();
     for (let i = 0; i < quantidade; i++) {
       const botao = botoes.nth(i);
-      const rotulo = (await botao.innerText()).replace(/\\s+/g, " ").replace(/Atual$/, "").trim();
+      const rotulo = (await botao.innerText()).replace(/\s+/g, " ").replace(/Atual$/, "").trim();
       const icone = await botao.locator("svg.icone-interface").count();
       itens.push({ rotulo, icone, categoria: id });
     }
@@ -202,7 +202,7 @@ try {
 }
 
 const falhas = resultados.filter((resultado) => !resultado.ok);
-console.log(`\\n${resultados.length - falhas.length}/${resultados.length} verificações OK`);
+console.log(`\n${resultados.length - falhas.length}/${resultados.length} verificações OK`);
 if (falhas.length) {
   console.log("FALHAS:", falhas.map((falha) => falha.nome).join(" | "));
   process.exit(1);
