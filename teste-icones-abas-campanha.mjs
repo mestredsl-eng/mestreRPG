@@ -73,9 +73,10 @@ async function checarAbas(page, esperadas, papel) {
     nomes.join(" | "));
   ok(`${papel}. cada seção possui ícone SVG`, itens.every((item) => item.icone === 1),
     itens.filter((item) => item.icone !== 1).map((item) => item.rotulo).join(", "));
+  const gruposComItens = await Promise.all(categorias.map(async (id) =>
+    (await page.locator(`#topo-nav-submenu-${id} .topo-nav-submenu-itens > button`).count()) > 0));
   ok(`${papel}. categorias só aparecem quando têm itens autorizados`,
-    categorias.length > 0 && categorias.every((id) =>
-      page.locator(`#topo-nav-submenu-${id} .topo-nav-submenu-itens > button`).count().then((n) => n > 0)));
+    categorias.length > 0 && gruposComItens.every(Boolean));
   return { nomes, categorias };
 }
 
@@ -169,12 +170,11 @@ try {
     const ctx = await browser.newContext();
     const page = await ctx.newPage();
     await abrirCampanha(page, c.jogadores.jogador1.cookie);
-    const { categorias } = await checarAbas(page, ABAS_JOGADOR, "jogador");
+    const { nomes, categorias } = await checarAbas(page, ABAS_JOGADOR, "jogador");
     ok("jogador. grupo Gestão não é publicado", !categorias.includes("gestao"));
     ok("jogador. grupo Personagens é publicado", categorias.includes("personagens"));
     ok("jogador. Fichas/Regras/Participantes/Convites/Instalações/XP não são expostos",
-      !ABAS_MESTRE.some((nome) => ["Fichas", "Regras", "Participantes", "Convites", "Instalações", "Recompensas XP"].includes(nome)
-        && page.locator(".topo-nav-submenu-itens button", { hasText: nome }).count()));
+      !["Fichas", "Regras", "Participantes", "Convites", "Instalações", "Recompensas XP"].some((nome) => nomes.includes(nome)));
     await ctx.close();
   }
 
@@ -186,9 +186,11 @@ try {
     const { categorias } = await checarAbas(page, ABAS_ESPECTADOR, "espectador");
     ok("espectador. categorias Personagens, Atividades e Gestão ausentes",
       !categorias.includes("personagens") && !categorias.includes("atividades") && !categorias.includes("gestao"));
+    const gatilhoMundo = page.locator("#categoria-mundo");
+    const submenuMundo = page.locator("#topo-nav-submenu-mundo");
+    if (!(await submenuMundo.isVisible())) await gatilhoMundo.click();
     ok("espectador. Mapa não é incluído no grupo Mundo",
-      await page.locator("#categoria-mundo").click().then(() =>
-        page.locator("#topo-nav-submenu-mundo button", { hasText: "Mapa" }).count()).then((n) => n === 0));
+      await submenuMundo.getByRole("button", { name: "Mapa", exact: true }).count() === 0);
     await ctx.close();
   }
 
