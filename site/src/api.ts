@@ -1320,6 +1320,10 @@ export const api = {
     requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/regras`, {
       method: "POST", body: JSON.stringify(dados),
     }),
+  orgaoPoliciaRegraStatus: (cid: string, orgaoId: string, regraId: string, status: "ativo" | "desativado") =>
+    requisicao<{ ok: boolean }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/regras/${encodeURIComponent(regraId)}`, {
+      method: "PATCH", body: JSON.stringify({ status }),
+    }),
   orgaoPoliciaRecursoAssociar: (cid: string, orgaoId: string, dados: {
     resourceType: "veiculo" | "equipamento" | "inventario"; resourceId: string; assignedOrgMemberId?: string | null;
   }) =>
