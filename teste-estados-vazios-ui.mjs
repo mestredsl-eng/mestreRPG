@@ -8,6 +8,7 @@ import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
   selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("estados-vazios");
@@ -24,7 +25,7 @@ const ok = (nome, cond, extra = "") => {
 };
 
 async function abrirAba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
   await page.waitForTimeout(500);
 }
 
