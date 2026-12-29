@@ -10,6 +10,8 @@ import { hashSenha } from "./servidor/dist/lib/password.js";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir, req, sessao,
+  selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -35,7 +37,7 @@ async function irCampanha(page) {
   await page.getByText("Campanha Papeis", { exact: true }).first().click();
 }
 const temBotao = (page, nome) => page.getByRole("button", { name: nome, exact: false }).count().then((c) => c > 0);
-const temAba = (page, nome) => page.getByRole("tab", { name: nome, exact: false }).count().then((c) => c > 0);
+const temAba = (page, nome) => contarAbaCampanha(page, nome).then((c) => c > 0);
 const temTexto = (page, txt) => page.getByText(txt, { exact: false }).count().then((c) => c > 0);
 
 try {
@@ -110,7 +112,7 @@ try {
       t(`jogador vê aba ${abaOk}`, await temAba(page, abaOk));
     }
     t("jogador não vê Editar campanha", !(await temBotao(page, "Editar campanha")));
-    await page.locator(".abas button", { hasText: "Diário" }).first().click();
+    await selecionarAbaCampanha(page, "Diário");
     await page.waitForTimeout(600);
     t("jogador vê Nova anotação no Diário", await temBotao(page, "Nova anotação"));
     await page.locator(".abas button", { hasText: "Anotações do mestre" }).first().click();
@@ -131,7 +133,7 @@ try {
       t(`espectador não vê aba ${abaProibida}`, !(await temAba(page, abaProibida)));
     }
     t("espectador vê abas de leitura", await temAba(page, "Mesa") && await temAba(page, "Diário"));
-    await page.locator(".abas button", { hasText: "Diário" }).first().click();
+    await selecionarAbaCampanha(page, "Diário");
     await page.waitForTimeout(600);
     t("espectador não vê Nova anotação", !(await temBotao(page, "Nova anotação")));
     await page.context().close();
@@ -225,7 +227,7 @@ try {
       const page = await novoContexto();
       await login(page, "jogador_ui", "senha-jogador-123");
       await irCampanha(page);
-      await page.locator(".abas button", { hasText: "Diário" }).first().click();
+      await selecionarAbaCampanha(page, "Diário");
       await page.waitForTimeout(800);
       await page.getByRole("button", { name: "Nova anotação", exact: true }).click();
       await page.waitForTimeout(400);
@@ -252,7 +254,7 @@ try {
       const page = await novoContexto();
       await login(page, "mestre_teste", "senha-forte-123");
       await irCampanha(page);
-      await page.locator(".abas button", { hasText: "Diário" }).first().click();
+      await selecionarAbaCampanha(page, "Diário");
       await page.waitForTimeout(800);
       await page.getByRole("button", { name: "Nova anotação", exact: true }).click();
       await page.waitForTimeout(400);
