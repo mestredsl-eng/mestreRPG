@@ -551,7 +551,14 @@ export function reconciliarDespachosEncerradosNaTx(
   for (const dispatch of abertos) {
     let statusFinal: "concluido" | "cancelado" | null = null;
     let motivoFinal: string | null = null;
-    if (dispatch.sourceType === "incidente") {
+    // A perda do órgão de um despacho já despachado é causa terminal
+    // prioritária. Mesmo que o chamado de origem tenha sido resolvido no
+    // mesmo avanço, não existe órgão responsável para concluir esse despacho.
+    // Despachos pendentes sem órgão continuam válidos enquanto aguardam configuração.
+    if (dispatch.status !== "pendente" && !dispatch.organId) {
+      statusFinal = "cancelado";
+      motivoFinal = "orgao_policia_inexistente";
+    } else if (dispatch.sourceType === "incidente") {
       const [fonte] = tx.select({ status: incidents.status })
         .from(incidents).where(and(
           eq(incidents.id, dispatch.sourceId),
@@ -572,13 +579,6 @@ export function reconciliarDespachosEncerradosNaTx(
     } else {
       statusFinal = "cancelado";
       motivoFinal = "origem_de_despacho_invalida";
-    }
-    // Pendente sem órgão é normal: ainda aguarda jurisdição/regra/equipe.
-    // Um despacho que já saiu da fila e perdeu o órgão (FK ON DELETE SET NULL)
-    // não pode permanecer ativo nem bloquear uma nova tentativa para a ocorrência.
-    if (!statusFinal && dispatch.status !== "pendente" && !dispatch.organId) {
-      statusFinal = "cancelado";
-      motivoFinal = "orgao_policia_inexistente";
     }
     if (!statusFinal && dispatch.organId
       && !recursosDespachoPolicialValidosNaTx(tx, campaignId, dispatch.id, dispatch.organId, mundoMs)) {
