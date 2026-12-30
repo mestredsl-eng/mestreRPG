@@ -24,6 +24,20 @@ interface FonteOcorrenciaPolicial {
   occurrenceType: string;
   placeId: string;
   openedWorldMs: number;
+  /** Gravidade declarada do incidente; NULL quando a fonte não possui o campo. */
+  gravidadeRelatada: "leve" | "moderada" | "grave" | null;
+}
+
+/**
+ * Ordenação ordinal explícita da gravidade que já existe no domínio C-S1.
+ * Não infere risco, vítimas, evidências ou confiabilidade a partir da descrição;
+ * fontes sem classificação registrada permanecem neutras.
+ */
+export function prioridadeGravidadeRelatada(valor: unknown): number {
+  if (valor === "grave") return 3;
+  if (valor === "moderada") return 2;
+  if (valor === "leve") return 1;
+  return 0;
 }
 
 interface CandidatoEquipe extends MembroPolicialDePlantao {
@@ -46,13 +60,15 @@ function motivoPendenteNaTx(tx: Tx, dispatchId: string, motivo: string, organId:
 function fontesAtivasNaTx(tx: Tx, campaignId: string): FonteOcorrenciaPolicial[] {
   const crimes = tx.select({
     id: incidents.id, occurrenceType: incidents.tipo, placeId: incidents.placeId,
-    openedWorldMs: incidents.abertoMundoMs,
+    openedWorldMs: incidents.abertoMundoMs, gravidade: incidents.gravidade,
   }).from(incidents).where(and(
     eq(incidents.campaignId, campaignId),
     inArray(incidents.status, ["reportado", "em_atuacao"]),
   )).all().map((row) => ({
     sourceType: "incidente" as const, sourceId: row.id,
     occurrenceType: row.occurrenceType, placeId: row.placeId, openedWorldMs: row.openedWorldMs,
+    gravidadeRelatada: row.gravidade === "leve" || row.gravidade === "moderada" || row.gravidade === "grave"
+      ? row.gravidade : null,
   }));
   const chamados = tx.select({
     id: emergencyCalls.id, occurrenceType: emergencyCalls.tipo, placeId: emergencyCalls.placeId,
@@ -64,6 +80,7 @@ function fontesAtivasNaTx(tx: Tx, campaignId: string): FonteOcorrenciaPolicial[]
   )).all().map((row) => ({
     sourceType: "emergencia" as const, sourceId: row.id,
     occurrenceType: row.occurrenceType, placeId: row.placeId, openedWorldMs: row.openedWorldMs,
+    gravidadeRelatada: null,
   }));
   return [...crimes, ...chamados].sort((a, b) =>
     a.openedWorldMs - b.openedWorldMs || a.sourceType.localeCompare(b.sourceType)
@@ -477,6 +494,7 @@ function tentativaDespachoNaTx(
     despachadoMundoMs: mundoMs, chegadaMundoMs: dispatchStatus === "em_cena" ? mundoMs : null,
     data: {
       regraId,
+      gravidadeRelatada: fonte.gravidadeRelatada,
       transportesPermitidos: regra.transportesPermitidos,
       membrosObrigatorios: equipe.map((membro) => membro.orgMemberId).sort(),
       veiculosObrigatorios: regra.veiculosObrigatorios,
@@ -686,7 +704,9 @@ export function materializarDespachosPoliciaisNaTx(
   // Ocorrências e missões de maior prioridade recebem recursos primeiro;
   // empate preserva antiguidade e chaves determinísticas.
   tarefas.sort((a, b) =>
-    (b.prioridade ?? 0) - (a.prioridade ?? 0)
+    prioridadeGravidadeRelatada(b.fonte.gravidadeRelatada)
+      - prioridadeGravidadeRelatada(a.fonte.gravidadeRelatada)
+    || (b.prioridade ?? 0) - (a.prioridade ?? 0)
     || a.fonte.openedWorldMs - b.fonte.openedWorldMs
     || a.fonte.sourceType.localeCompare(b.fonte.sourceType)
     || a.fonte.sourceId.localeCompare(b.fonte.sourceId)
@@ -712,7 +732,9 @@ export function materializarDespachosPoliciaisNaTx(
         occurrenceType: fonte.occurrenceType, mission: missao,
         placeId: fonte.placeId, priority: null, status: "pendente",
         motivoPendente: "avaliacao_inicial",
-        abertoMundoMs: fonte.openedWorldMs, data: {}, createdAt: new Date(), updatedAt: new Date(),
+        abertoMundoMs: fonte.openedWorldMs,
+        data: { gravidadeRelatada: fonte.gravidadeRelatada },
+        createdAt: new Date(), updatedAt: new Date(),
       }).run();
     }
     if (!lugar || lugar.arquivado) {
