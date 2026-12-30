@@ -112,6 +112,8 @@ try {
     const w = abrirDb(BANCO);
     try {
       const agoraEmp = Date.now();
+      w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+        .run(empresaNpc, CID, "Transportes NPC", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(jogadorEmpregado, CID, c.jogadores.j1.membershipId, null, "Jogador Empregado",
           "{}", "{}", "aprovada", 0, npcAutoPlace, agoraEmp, agoraEmp);
@@ -121,8 +123,6 @@ try {
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(npcEmprego, CID, c.jogadores.j1.membershipId, null, "NPC Motorista Autônomo",
           JSON.stringify({ "profissao-npc": "motorista" }), "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
-      w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
-        .run(empresaNpc, CID, "Transportes NPC", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
       w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
