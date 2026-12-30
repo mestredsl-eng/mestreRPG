@@ -213,13 +213,13 @@ export function contratarNpcEmVagaCompativelNaTx(
     )).all();
     const custoMensalAtivo = ativos.reduce((total, emprego) => {
       if (emprego.salaryCents == null) return total;
-      const fator = emprego.periodicidade === "semanal" ? 4
-        : emprego.periodicidade === "quinzenal" ? 2
+      const fator = emprego.periodicidade === "semanal" ? 5
+        : emprego.periodicidade === "quinzenal" ? 3
         : emprego.periodicidade === "mensal" ? 1 : 0;
       return total + emprego.salaryCents * fator;
     }, 0);
-    const fatorNovo = vaga.periodicidade === "semanal" ? 4
-      : vaga.periodicidade === "quinzenal" ? 2 : 1;
+    const fatorNovo = vaga.periodicidade === "semanal" ? 5
+      : vaga.periodicidade === "quinzenal" ? 3 : 1;
     const custoMensalNovo = vaga.salaryCents * fatorNovo;
     if (!Number.isSafeInteger(custoMensalAtivo + custoMensalNovo)
         || conta[0].saldo < custoMensalAtivo + custoMensalNovo) continue;
