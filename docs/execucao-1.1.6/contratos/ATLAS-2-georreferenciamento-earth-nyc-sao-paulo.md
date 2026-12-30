@@ -31,6 +31,19 @@ As campanhas são nomeadas apenas pela cidade:
 - NAV/`world_routes` continua sendo a autoridade para rotas, conectividade e deslocamentos. GPS não cria rotas artificiais.
 - `posX/posY` continuam exclusivos do Editor Cartográfico.
 
+
+## Proveniência e qualidade das coordenadas
+
+Cada projeção geográfica do Atlas expõe, além de latitude/longitude, os metadados `provider`, `precision`, `retrievedAt` e `accuracyMeters`. Campos ausentes permanecem nulos; o sistema não inventa precisão.
+
+- `provider=nominatim` identifica uma coordenada resolvida por geocodificação.
+- `precision=feature_geocoded` indica que a coordenada representa o elemento/lugar encontrado, não uma leitura atual do dispositivo.
+- `retrievedAt` registra quando a consulta foi obtida, quando disponível.
+- `accuracyMeters=null` significa que a fonte não forneceu um raio de precisão utilizável; não deve ser estimado pelo cliente.
+- A interface apresenta explicitamente “Local geocodificado (não é GPS ao vivo)” para evitar confundir POI com posição GNSS.
+
+**Fora do escopo já implementado:** captura contínua da localização do jogador/dispositivo. Isso requer fluxo próprio de consentimento e permissões, adaptação por plataforma, ciclo de vida do watcher, timestamp, precisão, política de retenção e testes em dispositivos reais. Não se deve simular essa capacidade com Nominatim ou IP geolocation.
+
 ## Importante: GitHub não é o banco de campanhas
 
 Esta entrega prepara e versiona no GitHub os perfis, catálogos, código e testes. O repositório sozinho não cria registros em `campaigns` nem em `world_places`: isso exige uma instância do MestreRPG conectada ao banco e uma sessão autorizada de Mestre.
