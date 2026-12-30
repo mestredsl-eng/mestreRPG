@@ -3,7 +3,7 @@
 **Release-alvo:** v1.1.4+  
 **Tipo:** plano técnico incremental para implementação; não declara os fluxos abaixo como concluídos.  
 **PR:** feat(npc-vivo): autonomia integral da população  
-**Estado da branch:** Draft — fase 1 integrada ao heartbeat canônico; validação CI pendente; fases 2–7 ainda não implementadas.
+**Estado da branch:** Draft — fases 1 e fatias das fases 2–3 integradas ao heartbeat canônico; validação CI pendente; demais critérios ainda não concluídos.
 
 ## Objetivo aprovado
 
@@ -27,9 +27,9 @@ A implementação deve reutilizar os módulos existentes; não criar uma segunda
 | Tempo de mundo | `servidor/src/lib/relogio-mundo.ts`, `relogio-mundo-tx.ts`, `mundo-vivo.ts`; heartbeat global de 60s em `servidor/src/index.ts` | **Fase 1 implementada na branch:** o heartbeat agora executa o simulador na mesma tx, usando o predicado e o tempo lógico canônicos. CI e cenários de restart/concorrência ainda precisam validar o caminho. |
 | Simulação NPC | `servidor/src/lib/npc-simulacao.ts`; cursor keyset, orçamento por campanha, savepoints e telemetria | Ampliar a máquina de decisão e seu acionamento para execução contínua, persistente, reentrante e limitada por orçamento. |
 | Necessidades | `servidor/src/lib/necessidades.ts` | Expandir o ciclo cotidiano apenas reutilizando os medidores, itens e regras canônicas existentes. |
-| Empregos | `servidor/src/lib/npc-trabalho.ts`, `routes/empresas.ts`, `routes/trabalho.ts`; empresas, vagas, candidaturas e vínculos | Candidatura iniciada pelo NPC, avaliação automática de candidaturas, contratação/demissão de NPC por empresa NPC e busca de emprego quando desempregado. |
+| Empregos | `servidor/src/lib/npc-trabalho.ts`, `routes/empresas.ts`, `routes/trabalho.ts`; empresas, vagas, candidaturas e vínculos | **Implementação parcial:** contratação automática opt-in por profissão/cargo, candidatura aceita e vínculo atômicos, reserva conservadora de caixa. Busca persistente, avaliação mais rica, desligamento e ocupação alternativa continuam pendentes. |
 | Jornada e transporte | `servidor/src/lib/npc-transporte.ts`, NAV/caminhos e simulador | Agendar ida, chegada, jornada, saída e retorno; não marcar trabalho antes da chegada nem viajar para estabelecimento fechado. |
-| Folha | `servidor/src/lib/folha.ts` e migration 0072 | Gatilho automático no vencimento, liquidação idempotente com caixa suficiente e obrigação pendente quando não houver saldo. |
+| Folha | `servidor/src/lib/folha.ts` e migration 0072 | **Implementação parcial:** heartbeat gera obrigações vencidas e liquida folha de NPCs somente em empresas com opt-in, com ledger/settlement e limite por campanha; sem caixa, conta ambígua ou moeda incompatível, a obrigação fica pendente. |
 | Comércio e estoque | `servidor/src/routes/comercio.ts`, `servidor/src/lib/estoque-lojas.ts`, `anuncio-estoque.ts` | Compras autônomas por necessidade/orçamento, fornecedores, pedidos de reposição, preço e operação empresarial NPC. |
 | Moradia | `routes/properties.ts`, migration 0094 e vínculos de residência | Busca e seleção autônoma de imóvel, contrato de aluguel, mudança e fallback para abrigo já cadastrado. |
 | Serviços civis | Rotas existentes de educação, saúde, bancos, fiscal, segurança, emergência e justiça | Orquestrar decisões e transações por eventos; não duplicar regras específicas desses domínios. |
@@ -82,7 +82,7 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 ### Fase 3 — folha, orçamento e finanças pessoais
 
-**Implementação parcial atual:** o heartbeat chama a liquidação autônoma após gerar obrigações vencidas no tempo lógico. A liquidação é limitada por campanha, usa savepoint por empresa, settlement/requestId determinístico e as pernas de ledger existentes. Só empresas com companies.data.autonomiaNpc=true entram na liquidação automática; empresa sem caixa, sem conta ou com conta ambígua mantém as obrigações pendentes. Empresas sem opt-in continuam no fluxo manual. A cobertura de integração dedicada para pagamento e insuficiência de caixa ainda precisa ser adicionada.
+**Implementação parcial atual:** o heartbeat chama a liquidação autônoma após gerar obrigações vencidas no tempo lógico. A liquidação é limitada por campanha, usa savepoint por empresa, settlement/requestId determinístico e as pernas de ledger existentes. Só empregados NPC em empresas com companies.data.autonomiaNpc=true são pagos automaticamente; folha de empregados jogadores não é movimentada. Empresa sem caixa, sem conta ou com conta ambígua mantém as obrigações pendentes. Empresas sem opt-in continuam no fluxo manual. O teste de integração cobre pagamento, reconciliação do ledger, preservação da folha de jogador e insuficiência de caixa.
 
 - Integrar o vencimento da folha ao relógio do mundo e ao ledger/obrigações existentes.
 - Pagar automaticamente somente quando a empresa possuir saldo disponível suficiente conforme regra contábil existente.
