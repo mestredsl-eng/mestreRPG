@@ -29,7 +29,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     // apontar para o SQLite temporário; imports estáticos abriam o banco padrão.
     const {
       materializarDespachosPoliciaisNaTx,
-      personagensOcupadosEmDespachosLegadosNaTx,
+      personagensOcupadosEmDespachosNaTx,
       prioridadeGravidadeRelatada,
       reconciliarDespachosEncerradosNaTx,
       recursosDespachoPolicialValidosNaTx,
@@ -286,6 +286,10 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       .where(eq(schema.publicPoliceDispatchMembers.dispatchId, despachoAssalto!.id)).all();
     assert.deepEqual(equipeDespachada.map((m) => m.orgMemberId), ["orgm-plantao"]);
     assert.deepEqual(equipeDespachada.map((m) => m.status), ["em_cena"]);
+    const personagensOcupados = db.transaction((tx) =>
+      personagensOcupadosEmDespachosNaTx(tx, "camp-pol2"));
+    assert.equal(personagensOcupados.has("npc-plantao"), true,
+      "NPC em despacho POL-2B ativo deve ficar reservado globalmente, não só pelo orgMemberId do órgão atual");
     db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", mundoDomingo23));
     assert.equal(db.select().from(schema.publicPoliceDispatchMembers)
       .where(eq(schema.publicPoliceDispatchMembers.dispatchId, despachoAssalto!.id)).all().length, 1,
@@ -716,7 +720,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       updatedAt: agora,
     }).run();
     const ocupadosLegados = db.transaction((tx) =>
-      personagensOcupadosEmDespachosLegadosNaTx(tx, "camp-pol2"));
+      personagensOcupadosEmDespachosNaTx(tx, "camp-pol2"));
     assert.equal(ocupadosLegados.has("npc-membro"), true,
       "NPC em_atuacao de C-S1 não pode ser escolhido novamente por POL-2B");
     assert.equal(ocupadosLegados.has("npc-plantao-2"), true,
