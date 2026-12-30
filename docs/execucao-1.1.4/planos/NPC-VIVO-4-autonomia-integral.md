@@ -66,6 +66,10 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 ### Fase 2 — ciclo de trabalho completo
 
+**Implementação parcial atual:** NPCs com a profissão explícita em `profissao-npc` (ou `profissao`) podem ser contratados automaticamente em vaga cujo cargo/categoria corresponda exatamente. A empresa precisa habilitar explicitamente `companies.data.autonomiaNpc=true`; a vaga deve ser remunerada, ter periodicidade válida e a conta única da empresa deve cobrir ao menos um ciclo salarial. Candidatura aceita, vínculo, âncora do relógio e auditoria são gravados na mesma transação. Não há débito na contratação. Sem opt-in, caixa suficiente ou vaga compatível, nenhum vínculo é criado. O teste de integração cobre o caminho de heartbeat.
+
+**Ainda pendente nesta fase:** busca/candidatura persistente para NPCs sem vaga imediata, avaliação por habilidades e demais critérios, rejeição/expiração, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
+
 - Todo NPC ativo e apto consulta vagas compatíveis com profissão, habilidades, deslocamento, jornada e remuneração; a busca é contínua e não termina em estado sem ocupação. Se não houver vaga convencional após os critérios e tentativas configurados, o orquestrador encaminha para atividade remunerada alternativa/serviço comunitário ou programa de trabalho garantido existente e financiado. Não criar empregador, orçamento ou dinheiro fictício.
 - NPC temporariamente inapto (por doença, hospitalização, custódia, idade ou emergência) recebe estado explícito de afastamento e, quando houver regra/serviço configurado, benefício ou apoio; não deve ser forçado a trabalhar nem contabilizado como desempregado por falha técnica.
 - Candidatura é registrada com chave idempotente e estado auditável.
