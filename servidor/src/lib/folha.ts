@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, employments, financialAccounts, moneyTransactions, payrollObligations, payrollSettlements,
+  auditLogs, characters, employments, financialAccounts, moneyTransactions, payrollObligations, payrollSettlements,
 } from "../db/schema.js";
 import { DIA_MUNDO_MS, mundoAgoraNaTx } from "./relogio-mundo.js";
 
@@ -202,14 +202,22 @@ export function liquidarFolhasAutonomasNaTx(
     }).map((empresa) => empresa.id);
   if (empresasAutonomas.length === 0) return resultado;
 
-  const pendentes = tx.select().from(payrollObligations).where(and(
-    eq(payrollObligations.campaignId, cid),
-    eq(payrollObligations.status, "pendente"),
-    inArray(payrollObligations.companyId, empresasAutonomas),
-  )).orderBy(payrollObligations.periodEndMundoMs, payrollObligations.id)
+  const pendentes = tx.select({ obrigacao: payrollObligations })
+    .from(payrollObligations)
+    .innerJoin(characters, and(
+      eq(characters.id, payrollObligations.characterId),
+      eq(characters.campaignId, cid),
+      eq(characters.isNpc, true),
+    ))
+    .where(and(
+      eq(payrollObligations.campaignId, cid),
+      eq(payrollObligations.status, "pendente"),
+      inArray(payrollObligations.companyId, empresasAutonomas),
+    )).orderBy(payrollObligations.periodEndMundoMs, payrollObligations.id)
     .limit(Math.max(1, Math.min(200, Math.floor(limite)))).all();
-  const porEmpresa = new Map<string, typeof pendentes>();
-  for (const obrigacao of pendentes) {
+  const porEmpresa = new Map<string, (typeof pendentes)[number]["obrigacao"][]>();
+  for (const linha of pendentes) {
+    const obrigacao = linha.obrigacao;
     const lista = porEmpresa.get(obrigacao.companyId) ?? [];
     lista.push(obrigacao); porEmpresa.set(obrigacao.companyId, lista);
   }
