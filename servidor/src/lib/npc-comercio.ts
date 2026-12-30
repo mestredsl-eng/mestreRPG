@@ -7,6 +7,7 @@ import {
 import { lojaAbertaEmMundo, ofertaVencidaEmMundo } from "./estoque-lojas.js";
 import type { Tx } from "./titularidade.js";
 import { carregarRegrasSincrono } from "./regras.js";
+import { avaliarOrcamentoCompraNpc } from "./npc-orcamento.js";
 
 export type NecessidadeCompraNpc = "comer" | "beber";
 
@@ -54,6 +55,7 @@ export function comprarNecessidadeNpcNaTx(
   characterId: string,
   mundoMs: number,
   necessidade: NecessidadeCompraNpc,
+  urgencia = 0,
 ): boolean {
   const [npc] = tx.select({
     id: characters.id, data: characters.data, currentPlaceId: characters.currentPlaceId,
@@ -119,14 +121,18 @@ export function comprarNecessidadeNpcNaTx(
         && (!oferta.currency || oferta.currency === contaNpc.currency));
 
     for (const oferta of ofertas) {
-      if (contaNpc.balanceCents < oferta.priceCents) continue;
       if (caixa.currency !== oferta.currency && oferta.currency) continue;
+      const dadosContaNpc = objeto(contaNpc.data);
+      const reservaMinimaCents = Number.isSafeInteger(dadosContaNpc.reservaMinimaCents) ? Number(dadosContaNpc.reservaMinimaCents) : 0;
+      const limiteCompraCents = Number.isSafeInteger(dadosContaNpc.limiteCompraCents) ? Number(dadosContaNpc.limiteCompraCents) : null;
+      const orcamento = avaliarOrcamentoCompraNpc({ saldoCents: contaNpc.balanceCents, precoCents: oferta.priceCents, reservaMinimaCents, limiteCompraCents, urgencia, permitirUsoReservaEmergencial: dadosContaNpc.permitirUsoReservaEmergencial === true });
+      if (!orcamento.permitida) continue;
       const casasDecimais = carregarRegrasSincrono(tx, campaignId)?.config.financeiro.casasDecimais ?? 2;
       const agora = new Date();
       const orderId = crypto.randomUUID();
       const txOut = crypto.randomUUID();
       const txIn = crypto.randomUUID();
-      const novoSaldoNpc = contaNpc.balanceCents - oferta.priceCents;
+      const novoSaldoNpc = orcamento.saldoAposCents;
       const novoSaldoCaixa = caixa.balanceCents + oferta.priceCents;
       const baixa = oferta.stockQty === null ? null : tx.update(shopOffers)
         .set({ stockQty: oferta.stockQty - 1, updatedAt: agora })
@@ -189,7 +195,7 @@ export function comprarNecessidadeNpcNaTx(
         items: [{ offerId: oferta.id, name: oferta.name, qty: 1, unitCents: oferta.priceCents }],
         totalCents: oferta.priceCents, currency: contaNpc.currency,
         status: "concluido", moneyTransactionIds: [txOut, txIn],
-        data: { fingerprint, origem: "necessidade_autonoma", necessidade, mundoMs },
+        data: { fingerprint, origem: "necessidade_autonoma", necessidade, mundoMs, orcamento: { motivo: orcamento.motivo, saldoAntesCents: contaNpc.balanceCents, saldoDepoisCents: novoSaldoNpc, reservaMinimaCents: orcamento.reservaMinimaCents } },
         createdAt: agora,
       }).run();
       return true;
