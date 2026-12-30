@@ -1132,7 +1132,11 @@ export const shopOrders = sqliteTable("shop_orders", {
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   shopId: text("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
   requestId: text("request_id").notNull(),
-  createdBy: text("created_by").notNull(), // user id do iniciador humano
+  // Autoria humana é opcional: NPC não é usuário. actorKind/actorId
+  // identificam o iniciador real e têm idempotência própria.
+  createdBy: text("created_by"), // usuário humano; NULL para operação autônoma NPC
+  actorKind: text("actor_kind").notNull().default("user"), // user|npc
+  actorId: text("actor_id"), // users.id ou characters.id conforme actorKind
   direction: text("direction").notNull(), // compra | venda_para_loja | compra_para_empresa
   // E1-b (#286): comprador XOR — personagem (balcão/LOJA-B) OU empresa
   // (institucional). Exatamente um NOT NULL (CHECK na migration 0075).
@@ -1153,6 +1157,9 @@ export const shopOrders = sqliteTable("shop_orders", {
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex("shop_order_request_idx").on(t.campaignId, t.createdBy, t.direction, t.requestId),
+  uniqueIndex("shop_order_actor_request_idx").on(t.campaignId, t.actorKind, t.actorId, t.direction, t.requestId)
+    .where(sql`actor_id IS NOT NULL`),
+  check("shop_order_actor_kind_check", sql`${t.actorKind} IN ('user', 'npc')`),
   index("shop_orders_shop_idx").on(t.shopId),
   index("shop_orders_buyer_idx").on(t.buyerCharacterId),
   index("shop_orders_buyer_company_idx").on(t.buyerCompanyId),
