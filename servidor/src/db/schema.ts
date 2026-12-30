@@ -1124,9 +1124,9 @@ export const shopOffers = sqliteTable("shop_offers", {
   index("shop_offers_campaign_shop_active_category_created_idx").on(t.campaignId, t.shopId, t.isActive, t.category, t.createdAt, t.id),
 ]);
 
-// Pedido/recibo de compra na loja. Escopo idempotente aceito na matriz
-// #289: campanha + usuário humano iniciador (createdBy) + direção
-// (compra|venda_para_loja) + requestId — NÃO global por campanha.
+// Pedido/recibo de compra na loja. A unicidade legada por createdBy
+// preserva retries humanos; shop_order_actor_request_idx usa campanha +
+// actorKind + actorId + direção + requestId para todos os novos atores (inclui NPC).
 export const shopOrders = sqliteTable("shop_orders", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
