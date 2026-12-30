@@ -325,7 +325,7 @@ export default function Instituicoes({ campaignId, souMestre }: Props) {
       <p className="meta">
         Cadastro operacional de escolas, bibliotecas, museus, espaços culturais e esportivos da campanha.
         {souMestre
-          ? " Você vê a configuração completa, incluindo dados internos e auditoria."
+          ? " Você vê a configuração completa, incluindo dados internos. As alterações ficam registradas na auditoria da campanha."
           : " Você vê apenas a projeção pública; informações internas do Mestre não são exibidas."}
       </p>
 
