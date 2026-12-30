@@ -156,6 +156,43 @@ describe("comércio 1.1.0 — schema e titularidade", () => {
     assert.equal(itens[0].name, "Pão");
   });
 
+  it("protege reserva pessoal e só permite usá-la em colapso com opt-in", async () => {
+    const agora = new Date();
+    const npcId = "npc-reserva-protegida";
+    await db.insert(schema.characters).values({
+      id: npcId, campaignId: IDS.campaign, membershipId: IDS.membership,
+      name: "NPC com reserva", isNpc: true, status: "aprovada", currentPlaceId: "place-npc",
+      data: {}, createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.shopOffers).values({
+      id: "offer-npc-reserva", shopId: IDS.shop, campaignId: IDS.campaign, name: "Água",
+      priceCents: 300, currency: "BRL", stockQty: 2, isActive: true,
+      data: { necessidadeNpc: "beber" }, createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.financialAccounts).values({
+      id: "account-npc-reserva", characterId: npcId, campaignId: IDS.campaign,
+      type: "banco", name: "Conta com reserva", currency: "BRL", balanceCents: 1000,
+      data: { npcAutonomia: true, reservaMinimaCents: 800 }, createdAt: agora, updatedAt: agora,
+    });
+    const bloqueada = db.transaction((tx) =>
+      comprarNecessidadeNpcNaTx(tx, IDS.campaign, npcId, 180000, "beber", 80));
+    assert.equal(bloqueada, false);
+    const [contaAntes] = await db.select().from(schema.financialAccounts).where(eq(schema.financialAccounts.id, "account-npc-reserva"));
+    assert.equal(contaAntes.balanceCents, 1000);
+
+    await db.update(schema.financialAccounts).set({
+      data: { npcAutonomia: true, reservaMinimaCents: 800, permitirUsoReservaEmergencial: true },
+      updatedAt: agora,
+    }).where(eq(schema.financialAccounts.id, "account-npc-reserva"));
+    const emergencia = db.transaction((tx) =>
+      comprarNecessidadeNpcNaTx(tx, IDS.campaign, npcId, 240000, "beber", 95));
+    assert.equal(emergencia, true);
+    const [contaDepois] = await db.select().from(schema.financialAccounts).where(eq(schema.financialAccounts.id, "account-npc-reserva"));
+    assert.equal(contaDepois.balanceCents, 700);
+    const [pedido] = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.actorId, npcId));
+    assert.equal(pedido.data.orcamento.motivo, "reserva_emergencial");
+  });
+
   it("não compra quando o NPC não tem saldo suficiente", async () => {
     const agora = new Date();
     const npcId = "npc-sem-saldo";
