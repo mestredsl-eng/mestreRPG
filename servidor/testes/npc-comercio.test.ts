@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { ofertaAtendeNecessidadeNpc, requestIdCompraNpc } from "../src/lib/npc-comercio.js";
+import { avaliarOrcamentoCompraNpc } from "../src/lib/npc-orcamento.js";
 
 describe("comércio autônomo NPC — seleção segura", () => {
   it("só aceita oferta com necessidade declarada explicitamente", () => {
@@ -19,8 +20,6 @@ describe("comércio autônomo NPC — seleção segura", () => {
     assert.ok(a.length >= 8 && a.length <= 120);
   });
 });
-
-import { avaliarOrcamentoCompraNpc } from "../src/lib/npc-orcamento.js";
 
 describe("orçamento pessoal NPC — reserva e prioridade", () => {
   it("preserva a reserva mínima mesmo quando há saldo para pagar", () => {
