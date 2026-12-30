@@ -223,6 +223,7 @@ try {
 
   let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
   let folhaPreparada = false, okFolhaAuto = false, okFolhaSemCaixa = false;
+  let saldoAposContratacao = null;
   for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto && okFolhaSemCaixa); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
@@ -234,6 +235,7 @@ try {
     if (vinculoNpc && !folhaPreparada) {
       const w = abrirDb(BANCO);
       try {
+        saldoAposContratacao = w.prepare("select balance_cents saldo from financial_accounts where id=?").get(contaEmpresaNpc)?.saldo ?? null;
         const relogio = w.prepare("select acumulado_ms a, segmento_inicio_ms s, vivo v from campaign_relogio_mundo where campaign_id=?").get(CID);
         const mundo = relogio ? relogio.a + (relogio.v === 1 && relogio.s != null ? Math.max(0, Date.now() - relogio.s) : 0) : 0;
         w.prepare("update employments set inicio_mundo_ms=? where id=? and campaign_id=?")
@@ -289,7 +291,8 @@ try {
         .get(CID, npcEmprego, vagaNpc)?.n ?? 0;
       t("contratação autônoma grava uma candidatura aceita", candidaturas === 1, `candidaturas=${candidaturas}`);
       const saldo = w.prepare("select balance_cents saldo from financial_accounts where id=?").get(contaEmpresaNpc)?.saldo;
-      t("contratação não debita caixa nem cria dinheiro", saldo === 100000, `saldo=${saldo}`);
+      t("contratação não debita caixa; a única saída posterior é a folha", saldoAposContratacao === 100000 && saldo === 95000,
+        JSON.stringify({ saldoAposContratacao, saldoAtual: saldo }));
     } finally { w.close(); }
   }
   t("data_alvo futura: permanece 'aceito', saldo intacto",
