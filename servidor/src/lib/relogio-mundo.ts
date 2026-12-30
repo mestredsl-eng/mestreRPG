@@ -152,6 +152,7 @@ export function heartbeatRelogioNaTx(tx: Tx, cid: string, agoraMs = Date.now()):
 export async function sincronizarRelogioMundo(): Promise<void> {
   const agora = Date.now();
   const { materializarSimulacaoNpcNaTx } = await import("./npc-simulacao.js");
+  const { liquidarFolhasAutonomasNaTx } = await import("./folha.js");
   const todas = await db.select({ id: campaigns.id }).from(campaigns);
   for (const { id: cid } of todas) {
     try {
@@ -160,6 +161,7 @@ export async function sincronizarRelogioMundo(): Promise<void> {
         if (!mundoVivoAtivoNaTx(tx, cid)) return;
         const mundoMs = mundoAgoraNaTx(tx, cid, agora);
         materializarSimulacaoNpcNaTx(tx, cid, mundoMs);
+        liquidarFolhasAutonomasNaTx(tx, cid, mundoMs);
       });
     } catch { /* uma campanha ruim não derruba o sweep das demais */ }
   }
