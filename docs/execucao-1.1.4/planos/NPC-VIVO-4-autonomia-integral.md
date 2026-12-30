@@ -3,7 +3,7 @@
 **Release-alvo:** v1.1.4+  
 **Tipo:** plano técnico incremental para implementação; não declara os fluxos abaixo como concluídos.  
 **PR:** feat(npc-vivo): autonomia integral da população  
-**Estado inicial:** Draft — sem merge até implementação, CI e revisão dos critérios.
+**Estado da branch:** Draft — fase 1 integrada ao heartbeat canônico; validação CI pendente; fases 2–7 ainda não implementadas.
 
 ## Objetivo aprovado
 
@@ -24,7 +24,7 @@ A implementação deve reutilizar os módulos existentes; não criar uma segunda
 
 | Domínio | Código existente observado | Lacuna que esta entrega precisa fechar |
 |---|---|---|
-| Tempo de mundo | `servidor/src/lib/relogio-mundo.ts`, `relogio-mundo-tx.ts`, `mundo-vivo.ts`; heartbeat global de 60s em `servidor/src/index.ts` | O relógio lógico já mede tempo automaticamente quando o predicado Mundo Vivo está ativo, mas a simulação de NPC continua ligada ao endpoint manual de avanço. Conectar processamento autônomo sem duplicar tempo nem efeitos. |
+| Tempo de mundo | `servidor/src/lib/relogio-mundo.ts`, `relogio-mundo-tx.ts`, `mundo-vivo.ts`; heartbeat global de 60s em `servidor/src/index.ts` | **Fase 1 implementada na branch:** o heartbeat agora executa o simulador na mesma tx, usando o predicado e o tempo lógico canônicos. CI e cenários de restart/concorrência ainda precisam validar o caminho. |
 | Simulação NPC | `servidor/src/lib/npc-simulacao.ts`; cursor keyset, orçamento por campanha, savepoints e telemetria | Ampliar a máquina de decisão e seu acionamento para execução contínua, persistente, reentrante e limitada por orçamento. |
 | Necessidades | `servidor/src/lib/necessidades.ts` | Expandir o ciclo cotidiano apenas reutilizando os medidores, itens e regras canônicas existentes. |
 | Empregos | `servidor/src/lib/npc-trabalho.ts`, `routes/empresas.ts`, `routes/trabalho.ts`; empresas, vagas, candidaturas e vínculos | Candidatura iniciada pelo NPC, avaliação automática de candidaturas, contratação/demissão de NPC por empresa NPC e busca de emprego quando desempregado. |
@@ -51,6 +51,8 @@ A implementação deve reutilizar os módulos existentes; não criar uma segunda
 A implementação será dividida em fatias revisáveis dentro desta PR. Cada fatia precisa de testes próprios; não declarar o épico concluído enquanto os critérios abaixo não estiverem cobertos.
 
 ### Fase 1 — orquestrador autônomo do mundo
+
+**Implementação atual:** o heartbeat existente já invoca o simulador dentro da mesma transação por campanha; o caminho não depende do endpoint HTTP manual e não cria timer paralelo. O teste de integração foi ampliado para observar a execução autônoma. CI ainda pendente.
 
 - Reutilizar o sweep de relógio existente como gatilho operacional; não criar um segundo timer concorrente.
 - Criar um orquestrador por campanha que consulta o predicado canônico Mundo Vivo e lê o tempo por `mundoAgoraNaTx`.
