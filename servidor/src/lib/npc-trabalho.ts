@@ -200,15 +200,6 @@ export function contratarNpcEmVagaCompativelNaTx(
     if (vaga.salaryCents === null || vaga.salaryCents <= 0
         || !["semanal", "quinzenal", "mensal"].includes(vaga.periodicidade ?? "")) continue;
 
-    const conta = tx.select({
-      id: financialAccounts.id, saldo: financialAccounts.balanceCents,
-    }).from(financialAccounts).where(and(
-      eq(financialAccounts.campaignId, campaignId),
-      eq(financialAccounts.companyId, vaga.companyId),
-    )).orderBy(asc(financialAccounts.id)).all();
-    // Sem conta única, não escolhe arbitrariamente entre contas.
-    if (conta.length !== 1) continue;
-
     const requestId = `npc-contratacao:${characterId}:${vaga.id}`;
     const existente = tx.select({ id: jobApplications.id, status: jobApplications.status })
       .from(jobApplications).where(and(
@@ -218,6 +209,30 @@ export function contratarNpcEmVagaCompativelNaTx(
       )).limit(1).get();
     if (existente && existente.status !== "pendente") {
       return { contratado: false, motivo: existente.status === "aceita" ? "vinculo_existente" : "candidatura_existente" };
+    }
+
+    const conta = tx.select({
+      id: financialAccounts.id, saldo: financialAccounts.balanceCents,
+    }).from(financialAccounts).where(and(
+      eq(financialAccounts.campaignId, campaignId),
+      eq(financialAccounts.companyId, vaga.companyId),
+    )).orderBy(asc(financialAccounts.id)).all();
+    // Sem conta única, a candidatura continua persistida, mas a admissão
+    // fica bloqueada até o Mestre resolver a configuração financeira.
+    if (conta.length !== 1) {
+      if (!existente) {
+        const agora = new Date();
+        const payloadHash = crypto.createHash("sha256")
+          .update(JSON.stringify({ campaignId, characterId, openingId: vaga.id, salaryCents: vaga.salaryCents }))
+          .digest("hex");
+        tx.insert(jobApplications).values({
+          id: crypto.randomUUID(), campaignId, openingId: vaga.id, companyId: vaga.companyId,
+          characterId, membershipId: null, status: "pendente", requestId, payloadHash,
+          motivo: "aguardando_conta_unica_da_empresa", decididoEm: null, decididoPor: null,
+          createdAt: agora, updatedAt: agora,
+        }).run();
+      }
+      continue;
     }
 
     // Reserva conservadora de uma folha mensal equivalente: evita
