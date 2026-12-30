@@ -719,14 +719,14 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       createdAt: agora,
       updatedAt: agora,
     }).run();
-    const ocupadosLegados = db.transaction((tx) =>
+    const personagensOcupados = db.transaction((tx) =>
       personagensOcupadosEmDespachosNaTx(tx, "camp-pol2"));
-    assert.equal(ocupadosLegados.has("npc-membro"), true,
+    assert.equal(personagensOcupados.has("npc-membro"), true,
       "NPC em_atuacao de C-S1 não pode ser escolhido novamente por POL-2B");
-    assert.equal(ocupadosLegados.has("npc-plantao-2"), true,
+    assert.equal(personagensOcupados.has("npc-plantao-2"), true,
       "NPC despachado por C-V2 não pode ser escolhido novamente por POL-2B");
-    assert.equal(ocupadosLegados.has("npc-plantao"), false,
-      "NPC sem despacho legado ativo continua disponível neste gate");
+    assert.equal(personagensOcupados.has("npc-plantao"), true,
+      "NPC já reservado em outro despacho POL-2B também fica bloqueado globalmente");
 
   } finally {
     try { fecharBanco(); } finally {
