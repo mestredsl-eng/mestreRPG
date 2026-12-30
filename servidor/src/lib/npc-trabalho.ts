@@ -14,6 +14,7 @@ import {
   jobApplications, jobOpenings, shops, worldPlaces,
 } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
+import { gateInternetDoNpcNaTx } from "./gate-internet.js";
 
 export interface LocalTrabalhoNpc {
   placeId: string;
@@ -118,7 +119,7 @@ export function trabalhosAtivosNpcNaTx(
 export interface ResultadoContratacaoNpc {
   contratado: boolean;
   motivo: "contratado" | "sem_profissao" | "sem_vaga_compativel" | "empresa_sem_optin"
-    | "sem_caixa" | "vinculo_existente" | "candidatura_existente";
+    | "sem_caixa" | "vinculo_existente" | "candidatura_existente" | "sem_acesso_para_candidatura";
   employmentId?: string;
   openingId?: string;
 }
@@ -136,10 +137,7 @@ export interface ResultadoContratacaoNpc {
 export function contratarNpcEmVagaCompativelNaTx(
   tx: Tx, campaignId: string, characterId: string, mundoMs: number,
 ): ResultadoContratacaoNpc {
-  const personagem = tx.select({
-    id: characters.id, data: characters.data, status: characters.status,
-    isNpc: characters.isNpc,
-  }).from(characters).where(and(
+  const personagem = tx.select().from(characters).where(and(
     eq(characters.id, characterId),
     eq(characters.campaignId, campaignId),
   )).limit(1).get();
@@ -182,10 +180,36 @@ export function contratarNpcEmVagaCompativelNaTx(
   });
   if (compativeis.length === 0) return { contratado: false, motivo: "sem_vaga_compativel" };
 
+  let acessoCandidaturaDisponivel = false;
+  let empresaComOptin = false;
   for (const vaga of compativeis) {
     const dadosEmpresa = vaga.companyData !== null && typeof vaga.companyData === "object" && !Array.isArray(vaga.companyData)
       ? vaga.companyData as Record<string, unknown> : {};
     if (dadosEmpresa.autonomiaNpc !== true) continue;
+    empresaComOptin = true;
+
+    // Candidatura pode ser remota (Internet diegética validada) ou
+    // presencial (NPC fisicamente no world_place da empresa). Estar em
+    // qualquer outro lugar não equivale a estar na empresa.
+    const presenteNaEmpresa = personagem.currentPlaceId
+      ? !!tx.select({ id: worldPlaces.id }).from(worldPlaces)
+          .innerJoin(shops, and(
+            eq(shops.id, worldPlaces.shopId),
+            eq(shops.campaignId, campaignId),
+            eq(shops.companyId, vaga.companyId),
+            eq(shops.isOpen, true),
+          ))
+          .where(and(
+            eq(worldPlaces.id, personagem.currentPlaceId),
+            eq(worldPlaces.campaignId, campaignId),
+            eq(worldPlaces.arquivado, false),
+          )).limit(1).get()
+      : false;
+    const acessoRemoto = presenteNaEmpresa
+      ? false
+      : gateInternetDoNpcNaTx(tx, personagem).elegivel;
+    if (!presenteNaEmpresa && !acessoRemoto) continue;
+    acessoCandidaturaDisponivel = true;
 
     // Uma vaga representa uma posição. Como o schema não declara
     // capacidade múltipla, candidatura já aceita ocupa a vaga; não
@@ -324,12 +348,10 @@ export function contratarNpcEmVagaCompativelNaTx(
     return { contratado: true, motivo: "contratado", employmentId, openingId: vaga.id };
   }
 
-  const temOptin = vagas.some((vaga) => {
-    const dadosEmpresa = vaga.companyData !== null && typeof vaga.companyData === "object" && !Array.isArray(vaga.companyData)
-      ? vaga.companyData as Record<string, unknown> : {};
-    return dadosEmpresa.autonomiaNpc === true;
-  });
-  return { contratado: false, motivo: temOptin ? "sem_caixa" : "empresa_sem_optin" };
+  if (empresaComOptin && !acessoCandidaturaDisponivel) {
+    return { contratado: false, motivo: "sem_acesso_para_candidatura" };
+  }
+  return { contratado: false, motivo: empresaComOptin ? "sem_caixa" : "empresa_sem_optin" };
 }
 
 function normalizarCargoNpc(valor: string): string {
