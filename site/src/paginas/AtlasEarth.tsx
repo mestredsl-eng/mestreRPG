@@ -302,7 +302,10 @@ export default function AtlasEarth({ campaignId }: Props) {
               <dl>
                 <dt>Latitude</dt><dd>{selecionado.geografia?.lat.toFixed(6)}</dd>
                 <dt>Longitude</dt><dd>{selecionado.geografia?.lon.toFixed(6)}</dd>
-                <dt>Fonte GPS</dt><dd>OpenStreetMap / Nominatim</dd>
+                <dt>Origem</dt><dd>{selecionado.geografia?.provider ?? "Não informada"}</dd>
+                <dt>Tipo de posição</dt><dd>{selecionado.geografia?.precision === "feature_geocoded" ? "Local geocodificado (não é GPS ao vivo)" : selecionado.geografia?.precision ?? "Não informada"}</dd>
+                <dt>Precisão</dt><dd>{selecionado.geografia?.accuracyMeters == null ? "Não fornecida pela fonte" : `±${selecionado.geografia.accuracyMeters} m`}</dd>
+                <dt>Obtida em</dt><dd>{selecionado.geografia?.retrievedAt ?? "Não informada"}</dd>
                 <dt>Objeto OSM</dt><dd>{selecionado.geografia?.osmType ?? "—"} #{selecionado.geografia?.osmId ?? "—"}</dd>
               </dl>
               {selecionado.geografia?.imagemReferencia?.author && (
