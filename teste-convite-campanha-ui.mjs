@@ -9,7 +9,8 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, encerrarServidor, limparDir,, selecionarAbaCampanha } from "./teste-base.mjs";
+  criarCenario, abrirDb, encerrarServidor, limparDir, selecionarAbaCampanha,
+} from "./teste-base.mjs";
 
 let DIR;
 let BANCO;
