@@ -8,6 +8,10 @@ export interface ReferenciaImagemGeograficaProjetada {
 export interface GeografiaLugarMapaProjetada {
   lat: number;
   lon: number;
+  provider: string | null;
+  precision: string | null;
+  retrievedAt: string | null;
+  accuracyMeters: number | null;
   city: string | null;
   country: string | null;
   catalogCity: string | null;
@@ -69,6 +73,11 @@ export function projetarGeografiaMapa(dataBruta: unknown): GeografiaLugarMapaPro
   return {
     lat,
     lon,
+    provider: texto(geo.provider),
+    precision: texto(geo.precision),
+    retrievedAt: texto(geo.retrievedAt),
+    accuracyMeters: typeof geo.accuracyMeters === "number" && Number.isFinite(geo.accuracyMeters) && geo.accuracyMeters >= 0
+      ? geo.accuracyMeters : null,
     city: texto(geo.city),
     country: texto(geo.country),
     catalogCity: texto(geo.catalogCity),
