@@ -1,0 +1,172 @@
+.atlas-earth {
+  display: grid;
+  gap: .8rem;
+  padding: 1rem;
+  border: 1px solid var(--borda, #34445d);
+  border-radius: .9rem;
+  background: var(--superficie, #111d30);
+}
+.atlas-earth-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  justify-content: space-between;
+  align-items: end;
+}
+.atlas-earth-header h3 { margin: 0 0 .3rem; }
+.atlas-earth-header p, .atlas-earth-note, .atlas-earth-details p, .atlas-earth-details small {
+  color: var(--texto-secundario, #9aa9bd);
+  font-size: .86rem;
+  line-height: 1.45;
+}
+.atlas-earth-header p { margin: 0; max-width: 58rem; }
+.atlas-earth-header label { display: grid; gap: .3rem; min-width: 12rem; }
+.atlas-earth-header label span { font-size: .8rem; font-weight: 650; }
+.atlas-earth-header select {
+  min-height: 2.5rem;
+  padding: .4rem .6rem;
+  border: 1px solid var(--borda, #34445d);
+  border-radius: .5rem;
+  background: var(--superficie-elevada, #22334c);
+  color: inherit;
+}
+.atlas-earth-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+  gap: .8rem;
+  align-items: stretch;
+}
+.atlas-earth-map {
+  position: relative;
+  min-width: 0;
+  height: 520px;
+  overflow: hidden;
+  border: 1px solid var(--borda, #34445d);
+  border-radius: .7rem;
+  background: #dce4e8;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.atlas-earth-map:active { cursor: grabbing; }
+.atlas-earth-tile {
+  position: absolute;
+  width: 256px;
+  height: 256px;
+  max-width: none;
+  pointer-events: none;
+  user-select: none;
+}
+.atlas-earth-marker {
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  max-width: 13rem;
+  transform: translate(-50%, -50%);
+  padding: .2rem .4rem;
+  border: 1px solid #173d5c;
+  border-radius: 999px;
+  background: rgba(9, 27, 45, .9);
+  color: #fff;
+  font: inherit;
+  font-size: .7rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 5px rgba(0,0,0,.35);
+}
+.atlas-earth-marker.is-selected { outline: 2px solid #f0c674; outline-offset: 2px; }
+.atlas-earth-marker-dot { flex: 0 0 .48rem; height: .48rem; width: .48rem; border-radius: 50%; background: #f0c674; }
+.atlas-earth-marker-label { overflow: hidden; text-overflow: ellipsis; }
+.atlas-earth-controls {
+  position: absolute;
+  z-index: 4;
+  top: .65rem;
+  right: .65rem;
+  display: grid;
+  gap: .3rem;
+}
+.atlas-earth-controls button {
+  width: 2.4rem;
+  height: 2.4rem;
+  border: 1px solid #64748b;
+  border-radius: .4rem;
+  background: rgba(255,255,255,.95);
+  color: #172338;
+  font-size: 1.2rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.atlas-earth-credit {
+  position: absolute;
+  z-index: 3;
+  right: .35rem;
+  bottom: .3rem;
+  padding: .2rem .35rem;
+  border-radius: .25rem;
+  background: rgba(255,255,255,.9);
+  color: #243447;
+  font-size: .68rem;
+  line-height: 1.2;
+}
+.atlas-earth-credit a { color: #175ea8; }
+.atlas-earth-loading {
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: .55rem .75rem;
+  border-radius: .45rem;
+  background: rgba(255,255,255,.94);
+  color: #243447;
+  font-size: .85rem;
+  pointer-events: none;
+}
+.atlas-earth-details {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: start;
+  gap: .45rem;
+  padding: .75rem;
+  border: 1px solid var(--borda, #34445d);
+  border-radius: .7rem;
+  background: var(--superficie-elevada, #172338);
+  overflow-wrap: anywhere;
+}
+.atlas-earth-details h4 { margin: .2rem 0 0; }
+.atlas-earth-details p { margin: .1rem 0; }
+.atlas-earth-details dl {
+  display: grid;
+  grid-template-columns: 5.2rem minmax(0, 1fr);
+  gap: .25rem .5rem;
+  width: 100%;
+  margin: .35rem 0;
+  font-size: .78rem;
+}
+.atlas-earth-details dt { color: var(--texto-secundario, #9aa9bd); }
+.atlas-earth-details dd { margin: 0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.atlas-earth-photo { width: 100%; max-height: 180px; object-fit: cover; border-radius: .45rem; }
+.atlas-earth-photo-credit { font-size: .75rem !important; }
+.atlas-earth-details a { color: var(--link, #8fc5ff); font-size: .8rem; }
+.atlas-earth-details small { margin-top: auto; }
+.atlas-earth-note { margin: 0; }
+.atlas-earth-error { color: #ffb6b6; }
+@media (max-width: 900px) {
+  .atlas-earth-layout { grid-template-columns: minmax(0, 1fr); }
+  .atlas-earth-details { min-height: 9rem; }
+}
+@media (max-width: 560px) {
+  .atlas-earth { padding: .7rem; }
+  .atlas-earth-header label { width: 100%; }
+  .atlas-earth-map { height: 430px; }
+}
+
+.atlas-earth-marker-count { display: inline-grid; min-width: 1.15rem; height: 1.15rem; place-items: center; padding: 0 .2rem; border-radius: 999px; background: #f0c674; color: #172338; font-size: .68rem; font-weight: 800; }
+.atlas-earth-occupants { width: 100%; margin-top: .35rem; }
+.atlas-earth-occupants ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.atlas-earth-occupants li { margin: .2rem 0; font-size: .8rem; }
+.atlas-earth-occupants li span { margin-left: .35rem; color: var(--texto-secundario, #9aa9bd); font-size: .72rem; }

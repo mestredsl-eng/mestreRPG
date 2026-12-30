@@ -77,11 +77,22 @@ try {
   // Rotas A→M→N→B (3 arestas × 30min = 90min de viagem).
   const rota = (o, d) => {
     const id = crypto.randomUUID();
-    exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+    exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,distancia_metros,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,2500,?,?)`,
       id, cid, o, d, "rua", "bidirecional", "livre", "publica", agora, agora);
     return id;
   };
   const rAM = rota(placeA, placeM), rMN = rota(placeM, placeN), rNB = rota(placeN, placeB);
+  // A homologação precisa cadastrar distância física e velocidade configurada:
+  // NAV define conectividade, mas não inventa ETA nem velocidade de caminhada.
+  exec("update world_routes set distancia_metros=? where id in (?,?,?)", 2500, rAM, rMN, rNB);
+  const settingsRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAtuais = typeof settingsRaw === "string" ? JSON.parse(settingsRaw) : (settingsRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAtuais,
+    npcSimBudget: 256,
+    transporte: { ...(settingsAtuais.transporte ?? {}), velocidade_caminhada_kmh: 5 },
+    npcSimulacao: { ...(settingsAtuais.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
 
   // Empresa + loja (sem horario ⇒ sempre aberta) + lugar com shop_id.
   const empresaId = crypto.randomUUID(), lojaId = crypto.randomUUID();
@@ -137,7 +148,7 @@ try {
   // Todos os NPCs processados neste avanço (budget 32 > 7).
   const d1 = dadosNpc(npcViagem);
   t("A-2 __viagem em_transito gravado", d1.__viagem?.status === "em_transito"
-    && d1.__viagem?.empId !== undefined || d1.__viagem?.status === "em_transito", JSON.stringify(d1.__viagem).slice(0, 200));
+    && d1.__viagem?.empId !== undefined || d1.__viagem?.status === "em_transito", JSON.stringify(d1.__viagem ?? null).slice(0, 200));
   t("A-3 placeIds do caminho A→M→N→B (4 lugares, 3 arestas)",
     Array.isArray(d1.__viagem?.placeIds) && d1.__viagem.placeIds.length === 4
     && d1.__viagem.placeIds[0] === placeA && d1.__viagem.placeIds.at(-1) === placeB
@@ -146,7 +157,7 @@ try {
     d1.__viagem?.passo === 0 && lugarNpc(npcViagem) === placeA, `lugar=${lugarNpc(npcViagem)}`);
   t("A-5 acao viajar/motivo deslocamento_trabalho",
     d1.__simulacao?.acao === "viajar" && d1.__simulacao?.motivo === "deslocamento_trabalho",
-    JSON.stringify(d1.__simulacao).slice(0, 200));
+    JSON.stringify(d1.__simulacao ?? null).slice(0, 200));
   const audViagemIni = audits("npc.viagem").filter((a) => a.npcId === npcViagem && a.resultado === "iniciada");
   t("A-6 audit npc.viagem iniciada", audViagemIni.length === 1, `n=${audViagemIni.length}`);
 
@@ -158,7 +169,7 @@ try {
     d2.__viagem?.status === "em_transito" && d2.__viagem?.passo === 2
     && lugarNpc(npcViagem) === placeN, `passo=${d2.__viagem?.passo} lugar=${lugarNpc(npcViagem)}`);
   t("B-3 acao viajar/em_transito", d2.__simulacao?.acao === "viajar" && d2.__simulacao?.motivo === "em_transito",
-    JSON.stringify(d2.__simulacao).slice(0, 160));
+    JSON.stringify(d2.__simulacao ?? null).slice(0, 160));
 
   sec("C — chegada validada + jornada de trabalho");
   r = await avanca("nv4-av3"); // +1h ⇒ decorridas=4→cap 3 ⇒ chegada
@@ -166,14 +177,14 @@ try {
   const d3 = dadosNpc(npcViagem);
   t("C-2 chegada: currentPlaceId=B, __viagem concluida",
     lugarNpc(npcViagem) === placeB && d3.__viagem?.status === "concluida"
-    && d3.__viagem?.motivo === "chegada_validada", JSON.stringify(d3.__viagem).slice(0, 200));
+    && d3.__viagem?.motivo === "chegada_validada", JSON.stringify(d3.__viagem ?? null).slice(0, 200));
   t("C-3 audit npc.viagem concluida", audits("npc.viagem")
     .some((a) => a.npcId === npcViagem && a.resultado === "concluida"));
   t("C-4 acao trabalhar no local + expediente", d3.__simulacao?.acao === "trabalhar"
-    && d3.__simulacao?.motivo === "expediente", JSON.stringify(d3.__simulacao).slice(0, 160));
+    && d3.__simulacao?.motivo === "expediente", JSON.stringify(d3.__simulacao ?? null).slice(0, 160));
   t("C-5 __jornada gravada (employmentId+diaMundo+placeId)",
     d3.__jornada?.placeId === placeB && typeof d3.__jornada?.diaMundo === "number",
-    JSON.stringify(d3.__jornada).slice(0, 160));
+    JSON.stringify(d3.__jornada ?? null).slice(0, 160));
   t("C-6 audit npc.jornada", audits("npc.jornada")
     .some((a) => a.npcId === npcViagem && a.placeId === placeB));
 
@@ -185,15 +196,15 @@ try {
   const dSemRota = dadosNpc(npcSemRota);
   t("D-3 sem rota ⇒ ocioso/sem_rota_trabalho",
     dSemRota.__simulacao?.acao === "ocioso" && dSemRota.__simulacao?.motivo === "sem_rota_trabalho",
-    JSON.stringify(dSemRota.__simulacao).slice(0, 160));
+    JSON.stringify(dSemRota.__simulacao ?? null).slice(0, 160));
   const dFechado = dadosNpc(npcFechado);
   t("D-4 expediente fechado ⇒ ocioso/expediente_fechado",
     dFechado.__simulacao?.acao === "ocioso" && dFechado.__simulacao?.motivo === "expediente_fechado",
-    JSON.stringify(dFechado.__simulacao).slice(0, 160));
+    JSON.stringify(dFechado.__simulacao ?? null).slice(0, 160));
   const dJaLa = dadosNpc(npcJaLa);
   t("D-5 já no local ⇒ trabalhar direto, sem __viagem",
     dJaLa.__simulacao?.acao === "trabalhar" && dJaLa.__viagem === undefined,
-    JSON.stringify(dJaLa.__simulacao).slice(0, 160));
+    JSON.stringify(dJaLa.__simulacao ?? null).slice(0, 160));
 
   sec("E — cancelamentos auditados");
   // Criados só agora: jornadas de 90min precisam iniciar neste ponto
@@ -230,7 +241,7 @@ try {
   const dDest1 = dadosNpc(npcDestino);
   // A aresta M→N segue arquivada ⇒ este NPC também cancela por
   // caminho_invalidado; para isolar destino_arquivado recriamos a rota.
-  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,distancia_metros,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,2500,?,?)`,
     crypto.randomUUID(), cid, placeM, placeN, "rua", "bidirecional", "livre", "publica", agora, agora);
   r = await avanca("nv4-av8");
   const dDest2 = dadosNpc(npcDestino);
@@ -245,7 +256,7 @@ try {
 
   // NPC Desligado: precisa de rota válida de novo — recriamos aresta e
   // desativamos o vínculo durante o trânsito.
-  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,distancia_metros,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,2500,?,?)`,
     crypto.randomUUID(), cid, placeM, placeN, "rua", "bidirecional", "livre", "publica", agora, agora);
   exec(`update world_places set arquivado=0, updated_at=? where id=?`, agora, placeB);
   r = await avanca("nv4-av10");

@@ -20,6 +20,7 @@ import { emitirCampanha } from "../lib/io.js";
 import { postUtilidadeStatus } from "./territorios.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx, filtroMapaVisivelNaTxSql } from "../lib/caminhos.js";
 import { geocodificadorNominatim, GeocodificadorError } from "../lib/geocodificacao.js";
+import { projetarGeografiaMapa } from "../lib/geografia-mapa.js";
 import { entidadesVisiveisNaTx } from "../lib/percepcao.js";
 import {
   lerEstadoVampiro, lerMarcadorCaixaoVampirico, retirarVampiroDoCaixao,
@@ -479,6 +480,16 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   const tipo = typeof req.query.tipo === "string" ? req.query.tipo.trim() : "";
   const placeTypeId = typeof req.query.placeTypeId === "string" ? parseInt(req.query.placeTypeId, 10) : NaN;
   const fonte = typeof req.query.fonte === "string" ? req.query.fonte.trim() : "";
+  const georreferenciadosRaw = req.query.georreferenciados;
+  if (georreferenciadosRaw !== undefined && georreferenciadosRaw !== "true" && georreferenciadosRaw !== "false") {
+    return erro(res, 400, "georreferenciados_invalido");
+  }
+  const georreferenciados = georreferenciadosRaw === "true";
+  const cidadeGeoRaw = req.query.cidade;
+  if (cidadeGeoRaw !== undefined && (typeof cidadeGeoRaw !== "string" || cidadeGeoRaw.trim().length > 80)) {
+    return erro(res, 400, "cidade_geografica_invalida");
+  }
+  const cidadeGeo = typeof cidadeGeoRaw === "string" ? cidadeGeoRaw.trim() : "";
   const incluirArq = mestre && req.query.incluirArquivados === "true";
   const mapaFileId = typeof req.query.mapaFileId === "string" ? req.query.mapaFileId.trim() : "";
   const semMapa = req.query.semMapa === "true";
@@ -530,6 +541,11 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
   if (tipo) conds.push(eq(worldPlaces.tipo, tipo));
   if (Number.isFinite(placeTypeId)) conds.push(eq(worldPlaces.placeTypeId, placeTypeId));
   if (fonte) conds.push(sql`json_extract(${worldPlaces.data}, '$.fonte.dataset') = ${fonte}`);
+  if (georreferenciados) {
+    conds.push(sql`typeof(json_extract(${worldPlaces.data}, '$.geografia.lat')) IN ('integer', 'real')`);
+    conds.push(sql`typeof(json_extract(${worldPlaces.data}, '$.geografia.lon')) IN ('integer', 'real')`);
+  }
+  if (cidadeGeo) conds.push(sql`lower(json_extract(${worldPlaces.data}, '$.geografia.catalogCity')) = lower(${cidadeGeo})`);
   if (cursor) {
     conds.push(or(
       gt(worldPlaces.createdAt, new Date(cursor.ms)),
@@ -546,6 +562,7 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
       posX: worldPlaces.posX,
       posY: worldPlaces.posY,
       arquivado: worldPlaces.arquivado,
+      data: worldPlaces.data,
       createdAt: worldPlaces.createdAt,
     }).from(worldPlaces)
       .where(and(...conds))
@@ -561,16 +578,20 @@ navRouter.get("/lugares", requirePapel(...LEITURA), async (req, res) => {
       : null;
     const arquivosMapa = await arquivosPorId(cid, paginaMapa.map((l) => l.mapaFileId));
     const resposta: {
-      lugares: Array<Omit<typeof paginaMapa[number], "createdAt"> & { mapaFileId: string | null }>;
+      lugares: Array<Omit<typeof paginaMapa[number], "createdAt" | "data"> & {
+        mapaFileId: string | null;
+        geografia: ReturnType<typeof projetarGeografiaMapa>;
+      }>;
       nextCursor: string | null;
       personagens?: Array<{
         id: string; name: string; status: string; isNpc: boolean; currentPlaceId: string;
       }>;
       nextCursorPersonagens?: string | null;
     } = {
-      lugares: paginaMapa.map(({ createdAt: _createdAt, ...lugar }) => ({
+      lugares: paginaMapa.map(({ createdAt: _createdAt, data, ...lugar }) => ({
         ...lugar,
         mapaFileId: lugar.mapaFileId && arquivosMapa.has(lugar.mapaFileId) ? lugar.mapaFileId : null,
+        geografia: projetarGeografiaMapa(data),
       })),
       nextCursor: nextCursorMapa,
     };

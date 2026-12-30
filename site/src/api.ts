@@ -955,6 +955,7 @@ export const api = {
     mapaFileId?: string; semMapa?: boolean; comPosicao?: boolean; semPosicao?: boolean;
     limite?: number; cursor?: string;
     incluirOcupantes?: boolean; limitePersonagens?: number; cursorPersonagens?: string;
+    georreferenciados?: boolean; cidade?: string;
   } = {}) => {
     const qs = new URLSearchParams({ projecao: "mapa" });
     if (filtro.mapaFileId) qs.set("mapaFileId", filtro.mapaFileId);
@@ -966,6 +967,8 @@ export const api = {
     if (filtro.incluirOcupantes) qs.set("incluirOcupantes", "true");
     if (filtro.limitePersonagens !== undefined) qs.set("limitePersonagens", String(filtro.limitePersonagens));
     if (filtro.cursorPersonagens) qs.set("cursorPersonagens", filtro.cursorPersonagens);
+    if (filtro.georreferenciados) qs.set("georreferenciados", "true");
+    if (filtro.cidade) qs.set("cidade", filtro.cidade);
     return requisicao<{
       lugares: LugarMapaCanvas[];
       nextCursor: string | null;
@@ -2618,6 +2621,29 @@ export interface LugarCampanha {
   data?: Record<string, unknown>;
   arquivado?: boolean;
 }
+export interface ImagemReferenciaGeografica {
+  sourcePageUrl: string | null;
+  author: string | null;
+  license: string | null;
+  licenseUrl: string | null;
+}
+export interface GeografiaLugarMapa {
+  lat: number;
+  lon: number;
+  provider: string | null;
+  precision: string | null;
+  retrievedAt: string | null;
+  accuracyMeters: number | null;
+  city: string | null;
+  country: string | null;
+  catalogCity: string | null;
+  displayName: string | null;
+  osmType: string | null;
+  osmId: string | null;
+  attribution: string;
+  imageFileId: string | null;
+  imagemReferencia: ImagemReferenciaGeografica | null;
+}
 export interface LugarMapaCanvas {
   id: string;
   nome: string;
@@ -2627,6 +2653,7 @@ export interface LugarMapaCanvas {
   posX: number | null;
   posY: number | null;
   arquivado: boolean;
+  geografia?: GeografiaLugarMapa | null;
 }
 
 /** Projeção administrativa allowlist; não inclui data, ficha, vínculo ou estado interno da viagem. */

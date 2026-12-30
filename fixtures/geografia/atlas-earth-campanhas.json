@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "purpose": "Perfis GitHub para duas campanhas independentes do Atlas Earth; os nomes das campanhas são os próprios nomes das cidades.",
+  "campaigns": [
+    {
+      "key": "sao-paulo",
+      "name": "São Paulo",
+      "catalogCity": "São Paulo",
+      "country": "Brasil",
+      "marker": "[[MESTRERPG_ATLAS_EARTH_V1:city=sao-paulo]]",
+      "description": "Campanha geográfica da cidade de São Paulo, Brasil. Contém seis pontos reais georreferenciados e referências fotográficas licenciadas. Não altera rotas NAV nem mapas locais do Editor Cartográfico."
+    },
+    {
+      "key": "new-york",
+      "name": "Nova York",
+      "catalogCity": "New York",
+      "country": "United States",
+      "marker": "[[MESTRERPG_ATLAS_EARTH_V1:city=new-york]]",
+      "description": "Campanha geográfica da cidade de Nova York, Estados Unidos. Contém seis pontos reais georreferenciados e referências fotográficas licenciadas. Não altera rotas NAV nem mapas locais do Editor Cartográfico."
+    }
+  ]
+}

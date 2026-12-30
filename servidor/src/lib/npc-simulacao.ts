@@ -595,6 +595,43 @@ function buscarDestinoSanitarioNpcNaTx(
     lugaresExaminados: examinados,
   };
 }
+/** Inicia no mesmo tick a viagem recém-planejada quando há modalidade
+ *  com ETA físico e recursos válidos. Viagens sem modalidade permanecem
+ *  pendentes e são reavaliadas no próximo avanço, sem inventar velocidade. */
+function iniciarViagemPendenteNaTx(
+  tx: Tx, campaignId: string, characterId: string,
+  viagem: Record<string, unknown>, placeIdAtual: string,
+  mundoMs: number, sequencia: string,
+): Record<string, unknown> {
+  if (viagem.status !== "pendente" || typeof viagem.destinoPlaceId !== "string") return viagem;
+  const placeIds = idsStringArray(viagem.placeIds);
+  const routeIds = idsStringArray(viagem.routeIds);
+  if (!placeIds || !routeIds || placeIds.length < 2 || routeIds.length !== placeIds.length - 1
+      || placeIds[0] !== placeIdAtual) return viagem;
+  const opcao = selecionarTransporteNpcNaTx(
+    tx, campaignId, characterId, placeIdAtual, viagem.destinoPlaceId, placeIds, routeIds, mundoMs,
+  );
+  if (!opcao) return { ...viagem, motivo: "sem_modalidade_com_eta_e_recursos_disponiveis" };
+  const iniciado = iniciarTransporteNpcNaTx(
+    tx, campaignId, characterId, placeIdAtual, viagem.destinoPlaceId, mundoMs, sequencia, opcao,
+  );
+  return {
+    ...viagem,
+    status: "em_transito",
+    inicioMundoMs: iniciado.inicioMundoMs ?? mundoMs,
+    duracaoPorArestaMs: iniciado.duracaoPorArestaMs,
+    modoTransporte: iniciado.modo,
+    vehicleId: iniciado.vehicleId,
+    driverId: iniciado.driverId,
+    rideId: iniciado.rideId,
+    tripId: iniciado.tripId,
+    bookingId: iniciado.bookingId,
+    transitRouteId: iniciado.transitRouteId,
+    kmEstimado: iniciado.km ?? 0,
+    motivo: "modalidade_real_selecionada",
+  };
+}
+
 interface DecisaoTrabalho {
   acao: AcaoNpcSimulada;
   motivo: string;
@@ -908,7 +945,21 @@ export function materializarSimulacaoNpcNaTx(
 
         // Mutações derivadas da decisão de trabalho — mesma tx/savepoint:
         // início de jornada (__viagem) e registro de jornada (__jornada).
-        const viagemIniciada = decisaoTrabalho?.viagem ?? viagemPlanejada;
+        const viagemPlanejadaAtual = decisaoTrabalho?.viagem ?? viagemPlanejada;
+        // A partida imediata é específica da jornada de trabalho (N-VIVO-4).
+        // Necessidades/autonomia mantêm o ciclo pendente → revalidação no
+        // próximo tick, preservando o contrato de reservas e transporte (N-VIVO-1/2).
+        const viagemIniciada = viagemPlanejadaAtual
+          ? (viagemPlanejadaAtual.finalidade === "trabalho"
+            ? iniciarViagemPendenteNaTx(tx, campaignId, p.id, viagemPlanejadaAtual, placeIdAtual!, mundoMs, sequencia)
+            : viagemPlanejadaAtual)
+          : null;
+        if (viagemIniciada?.status === "em_transito") {
+          escolha = {
+            acao: "viajar",
+            motivo: viagemIniciada.finalidade === "trabalho" ? "deslocamento_trabalho" : "deslocamento_" + String(viagemIniciada.finalidade ?? "npc"),
+          };
+        }
         if (viagemIniciada) {
           dadosBase = { ...dadosBase, __viagem: viagemIniciada };
           tx.insert(auditLogs).values({
