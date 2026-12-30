@@ -19,3 +19,51 @@ describe("comércio autônomo NPC — seleção segura", () => {
     assert.ok(a.length >= 8 && a.length <= 120);
   });
 });
+
+import { avaliarOrcamentoCompraNpc } from "../src/lib/npc-orcamento.js";
+
+describe("orçamento pessoal NPC — reserva e prioridade", () => {
+  it("preserva a reserva mínima mesmo quando há saldo para pagar", () => {
+    const r = avaliarOrcamentoCompraNpc({
+      saldoCents: 1200, precoCents: 500, reservaMinimaCents: 800,
+      urgencia: 70, permitirUsoReservaEmergencial: false,
+    });
+    assert.equal(r.permitida, false);
+    assert.equal(r.motivo, "reserva_protegida");
+    assert.equal(r.saldoAposCents, 700);
+  });
+
+  it("autoriza gasto normal que mantém a reserva", () => {
+    const r = avaliarOrcamentoCompraNpc({
+      saldoCents: 1500, precoCents: 500, reservaMinimaCents: 800,
+      urgencia: 70, permitirUsoReservaEmergencial: false,
+    });
+    assert.equal(r.permitida, true);
+    assert.equal(r.motivo, "dentro_orcamento");
+    assert.equal(r.saldoAposCents, 1000);
+  });
+
+  it("só consome reserva em colapso e com opt-in explícito", () => {
+    const bloqueado = avaliarOrcamentoCompraNpc({
+      saldoCents: 900, precoCents: 500, reservaMinimaCents: 800,
+      urgencia: 95, permitirUsoReservaEmergencial: false,
+    });
+    const autorizado = avaliarOrcamentoCompraNpc({
+      saldoCents: 900, precoCents: 500, reservaMinimaCents: 800,
+      urgencia: 95, permitirUsoReservaEmergencial: true,
+    });
+    assert.equal(bloqueado.permitida, false);
+    assert.equal(autorizado.permitida, true);
+    assert.equal(autorizado.motivo, "reserva_emergencial");
+  });
+
+  it("respeita teto por compra e rejeita valores inválidos", () => {
+    assert.equal(avaliarOrcamentoCompraNpc({
+      saldoCents: 5000, precoCents: 501, reservaMinimaCents: 0,
+      limiteCompraCents: 500,
+    }).motivo, "acima_teto_compra");
+    assert.equal(avaliarOrcamentoCompraNpc({
+      saldoCents: 5000, precoCents: -1, reservaMinimaCents: 0,
+    }).permitida, false);
+  });
+});
