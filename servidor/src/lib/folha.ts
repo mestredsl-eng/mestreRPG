@@ -187,7 +187,6 @@ export function liquidarFolhasAutonomasNaTx(
   tx: Tx, cid: string, mundoMs: number, limite = 200,
 ): { obrigacoesPagas: number; lotesPagos: number; pendentesSemCaixa: number } {
   const resultado = { obrigacoesPagas: 0, lotesPagos: 0, pendentesSemCaixa: 0 };
-  try { gerarObrigacoesFolhaNaTx(tx, cid, null, mundoMs); } catch { return resultado; }
 
   // Folha autônoma só pode movimentar caixa de empresa que o Mestre
   // marcou explicitamente como operada por NPC. Empresas humanas mantêm
@@ -201,6 +200,9 @@ export function liquidarFolhasAutonomasNaTx(
       return dados.autonomiaNpc === true;
     }).map((empresa) => empresa.id);
   if (empresasAutonomas.length === 0) return resultado;
+  for (const companyId of empresasAutonomas) {
+    try { gerarObrigacoesFolhaNaTx(tx, cid, companyId, mundoMs); } catch { /* outra empresa não bloqueia a campanha */ }
+  }
 
   const pendentes = tx.select({ obrigacao: payrollObligations })
     .from(payrollObligations)
