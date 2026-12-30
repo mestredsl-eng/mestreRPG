@@ -150,6 +150,9 @@ try {
           .run(rulesId, CID, "Regras candidatura remota", 1, "{}", agoraEmp, agoraEmp);
         rules = { id: rulesId };
       }
+      w.prepare("update rule_sets set config=? where id=?").run(JSON.stringify({ internet: {
+        grupoPericiasA: ["computador"], grupoPericiasB: ["tecnologia"], dispositivoChaves: ["notebook"],
+      } }), rules.id);
       const def = w.prepare("insert or ignore into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,'{}',?,?)");
       def.run(crypto.randomUUID(), rules.id, "pericia", "computador", "Computador", null, null, agoraEmp, agoraEmp);
       def.run(crypto.randomUUID(), rules.id, "conhecimento", "tecnologia", "Tecnologia", null, null, agoraEmp, agoraEmp);
