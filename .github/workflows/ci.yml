@@ -54,6 +54,7 @@ on:
       - test/issue-155-homologacao-w
       # Base da PR #329 (stack 1.1.0 comércio sobre #328) — faz o CI rodar nela.
       - feat/1.1.0-lojas-backend
+      - feat/npc-vivo-autonomia-integral # CI da autonomia NPC e candidaturas remotas
     types:
       - opened
       - synchronize
@@ -65,6 +66,7 @@ on:
       - main
       - integracao/acervo
       - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
+      - feat/npc-vivo-autonomia-integral # CI dos commits diretos da PR #657
   workflow_dispatch:
     inputs:
       pr_number:
