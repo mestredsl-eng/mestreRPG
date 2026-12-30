@@ -546,6 +546,8 @@ function tentativaDespachoNaTx(
     despachadoMundoMs: mundoMs, chegadaMundoMs: dispatchStatus === "em_cena" ? mundoMs : null,
     data: {
       regraId,
+      aceitoMundoMs: mundoMs,
+      aceite: "automatico_por_alocacao",
       gravidadeRelatada: fonte.gravidadeRelatada,
       transportesPermitidos: regra.transportesPermitidos,
       membrosObrigatorios: equipe.map((membro) => membro.orgMemberId).sort(),
