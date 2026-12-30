@@ -55,8 +55,13 @@ try {
   const formInstituicao = mestre.locator("form.formulario").filter({
     has: mestre.getByRole("heading", { name: "Nova instituição", exact: true }),
   });
+  const tipoSelect = formInstituicao.getByLabel("Tipo", { exact: true });
+  const tipoSelectId = await tipoSelect.getAttribute("id");
+  assert.ok(tipoSelectId, "select Tipo deve ter id associado ao label");
+  assert.equal(await mestre.locator(`[id="${tipoSelectId}"]`).count(), 1,
+    "id do select Tipo deve ser único mesmo com formulários de criação/edição montados");
   await formInstituicao.getByLabel("Nome", { exact: true }).fill("Escola Horizonte");
-  await formInstituicao.getByLabel("Tipo", { exact: true }).selectOption("escola");
+  await tipoSelect.selectOption("escola");
   await formInstituicao.getByLabel("Estado operacional", { exact: true }).selectOption("ativa");
   await formInstituicao.getByLabel(/Notas do Mestre/).fill("Segredo do Mestre");
   await formInstituicao.getByRole("button", { name: "Criar instituição", exact: true }).click();
