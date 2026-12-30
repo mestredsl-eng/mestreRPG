@@ -241,7 +241,7 @@ try {
   const dDest1 = dadosNpc(npcDestino);
   // A aresta M→N segue arquivada ⇒ este NPC também cancela por
   // caminho_invalidado; para isolar destino_arquivado recriamos a rota.
-  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,2500,?,?)`,
+  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,distancia_metros,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,2500,?,?)`,
     crypto.randomUUID(), cid, placeM, placeN, "rua", "bidirecional", "livre", "publica", agora, agora);
   r = await avanca("nv4-av8");
   const dDest2 = dadosNpc(npcDestino);
