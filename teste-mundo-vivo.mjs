@@ -153,12 +153,14 @@ try {
       def.run(crypto.randomUUID(), rules.id, "conhecimento", "tecnologia", "Tecnologia", null, null, agoraEmp, agoraEmp);
       def.run(crypto.randomUUID(), rules.id, "item", "notebook", "Notebook", null, null, agoraEmp, agoraEmp);
       const templateId = crypto.randomUUID(), versionId = crypto.randomUUID();
+      const ownerUserId = w.prepare("select user_id from memberships where id=?").get(c.jogadores.j1.membershipId)?.user_id;
+      if (!ownerUserId) throw new Error("owner_user_id_ausente_no_fixture_internet");
       const estrutura = { versao: 1, secoes: [{ id: "s1", titulo: "Competências", ordem: 0, campos: [
         { id: "comp", label: "Computador", tipo: "inteiro", regra: { kind: "pericia", key: "computador" } },
         { id: "tec", label: "Tecnologia", tipo: "inteiro", regra: { kind: "conhecimento", key: "tecnologia" } },
       ] }], pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} } };
       w.prepare("insert into sheet_templates (id,campaign_id,name,description,owner_id,is_active,is_default,created_at,updated_at) values (?,?,?,?,?,1,0,?,?)")
-        .run(templateId, CID, "Ficha NPC Internet", null, c.jogadores.j1.membershipId, agoraEmp, agoraEmp);
+        .run(templateId, CID, "Ficha NPC Internet", null, ownerUserId, agoraEmp, agoraEmp);
       w.prepare("insert into sheet_versions (id,template_id,version,structure,published_at,created_at) values (?,?,1,?,?,?)")
         .run(versionId, templateId, JSON.stringify(estrutura), agoraEmp, agoraEmp);
       w.prepare("update sheet_templates set current_version_id=? where id=?").run(versionId, templateId);
