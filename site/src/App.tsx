@@ -556,7 +556,9 @@ function Shell() {
         ? botoes.length - 1
         : (atual + (evento.key === "ArrowRight" ? 1 : -1) + botoes.length) % botoes.length;
     evento.preventDefault();
-    botoes[proximo]?.focus();
+    const proximoBotao = botoes[proximo];
+    proximoBotao?.focus();
+    proximoBotao?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
 
   return (
