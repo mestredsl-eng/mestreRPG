@@ -997,7 +997,9 @@ try {
   // participantes.
   const vttAntesTouch = await vttStateHttp({ camp: campId, id: sidA, cookie: cookieMestre });
   const nHttpM2 = (vttAntesTouch?.nevoa?.revelados ?? []).length;
-  const boxM2 = await pgM2.locator(".vtt-nevoa-canvas-pincel").boundingBox();
+  const canvasPincelM2 = pgM2.locator(".vtt-nevoa-canvas-pincel");
+  await canvasPincelM2.scrollIntoViewIfNeeded();
+  const boxM2 = await canvasPincelM2.boundingBox();
   if (!boxM2 || boxM2.width < 20 || boxM2.height < 20) {
     throw new Error("canvas mobile indisponível para toque real: " + JSON.stringify(boxM2));
   }
