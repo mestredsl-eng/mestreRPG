@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  employments, financialAccounts, moneyTransactions, payrollObligations,
+  auditLogs, employments, financialAccounts, moneyTransactions, payrollObligations, payrollSettlements,
 } from "../db/schema.js";
 import { DIA_MUNDO_MS, mundoAgoraNaTx } from "./relogio-mundo.js";
 
@@ -180,4 +180,89 @@ export function contaDebitoEmpresaNaTx(tx: Tx, cid: string, companyId: string): 
   if (contas.length === 0) return "sem_conta";
   if (contas.length > 1) return "ambigua";
   return contas[0];
+}
+
+/** Liquidação de folha vencida no tempo lógico, com limite por campanha. */
+export function liquidarFolhasAutonomasNaTx(
+  tx: Tx, cid: string, mundoMs: number, limite = 200,
+): { obrigacoesPagas: number; lotesPagos: number; pendentesSemCaixa: number } {
+  const resultado = { obrigacoesPagas: 0, lotesPagos: 0, pendentesSemCaixa: 0 };
+  try { gerarObrigacoesFolhaNaTx(tx, cid, null, mundoMs); } catch { return resultado; }
+
+  const pendentes = tx.select().from(payrollObligations).where(and(
+    eq(payrollObligations.campaignId, cid), eq(payrollObligations.status, "pendente"),
+  )).orderBy(payrollObligations.periodEndMundoMs, payrollObligations.id)
+    .limit(Math.max(1, Math.min(200, Math.floor(limite)))).all();
+  const porEmpresa = new Map<string, typeof pendentes>();
+  for (const obrigacao of pendentes) {
+    const lista = porEmpresa.get(obrigacao.companyId) ?? [];
+    lista.push(obrigacao); porEmpresa.set(obrigacao.companyId, lista);
+  }
+
+  let indice = 0;
+  for (const [companyId, obrigacoes] of porEmpresa) {
+    const sp = `folha_auto_${indice++}`;
+    tx.run(sql.raw(`SAVEPOINT ${sp}`));
+    try {
+      const debito = contaDebitoEmpresaNaTx(tx, cid, companyId);
+      if (debito === "sem_conta" || debito === "ambigua") {
+        resultado.pendentesSemCaixa += obrigacoes.length;
+        tx.run(sql.raw(`RELEASE SAVEPOINT ${sp}`)); continue;
+      }
+      const total = obrigacoes.reduce((s, o) => s + o.amountCents, 0);
+      if (!Number.isSafeInteger(total) || total < 0 || debito.balanceCents < total) {
+        resultado.pendentesSemCaixa += obrigacoes.length;
+        tx.run(sql.raw(`RELEASE SAVEPOINT ${sp}`)); continue;
+      }
+      const creditos = obrigacoes.map((o) => {
+        const conta = contaCorrentePersonagemNaTx(tx, cid, o.characterId, debito.currency);
+        if (conta === "conta_ambigua" || conta.currency !== debito.currency) throw new Error("conta_ou_moeda_invalida");
+        return { obrigacao: o, conta };
+      });
+      const ids = obrigacoes.map((o) => o.id).sort();
+      const payloadHash = crypto.createHash("sha256").update(JSON.stringify({ companyId, ids })).digest("hex");
+      const requestId = `folha:auto:${payloadHash.slice(0, 32)}`;
+      const existente = tx.select().from(payrollSettlements).where(and(
+        eq(payrollSettlements.campaignId, cid),
+        eq(payrollSettlements.companyId, companyId),
+        eq(payrollSettlements.requestId, requestId),
+      )).limit(1).get();
+      if (existente) { tx.run(sql.raw(`RELEASE SAVEPOINT ${sp}`)); continue; }
+
+      const settlementId = crypto.randomUUID(), agora = new Date();
+      tx.insert(payrollSettlements).values({
+        id: settlementId, campaignId: cid, companyId, requestId, payloadHash,
+        totalCents: total, obrigacaoIds: ids, paidAtMundoMs: mundoMs,
+        createdBy: null, createdAt: agora,
+      }).run();
+      for (const { obrigacao, conta } of creditos) {
+        pernaFolha(tx, debito.id, cid, {
+          kind: "folha", amountCents: -obrigacao.amountCents,
+          requestId: `${obrigacao.id}:folha:debito`, counterparty: `Folha ${companyId}`,
+        });
+        pernaFolha(tx, conta.id, cid, {
+          kind: "folha", amountCents: obrigacao.amountCents,
+          requestId: `${obrigacao.id}:folha:credito`,
+          counterparty: `Folha ${companyId}`,
+          description: `Folha ${obrigacao.periodicidade} ciclo ${obrigacao.periodIndex}`,
+        });
+        tx.update(payrollObligations).set({
+          status: "paga", paidAtMundoMs: mundoMs, settlementId, updatedAt: agora,
+        }).where(and(eq(payrollObligations.id, obrigacao.id), eq(payrollObligations.status, "pendente"))).run();
+      }
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: null, campaignId: cid, guildId: null,
+        action: "folha.pagar",
+        detail: { companyId, settlementId, requestId, totalCents: total, obrigacoes: obrigacoes.length, mundoMs, origem: "npc_autonomia" },
+        createdAt: agora,
+      }).run();
+      resultado.obrigacoesPagas += obrigacoes.length; resultado.lotesPagos++;
+      tx.run(sql.raw(`RELEASE SAVEPOINT ${sp}`));
+    } catch {
+      tx.run(sql.raw(`ROLLBACK TO SAVEPOINT ${sp}`));
+      tx.run(sql.raw(`RELEASE SAVEPOINT ${sp}`));
+      resultado.pendentesSemCaixa += obrigacoes.length;
+    }
+  }
+  return resultado;
 }
