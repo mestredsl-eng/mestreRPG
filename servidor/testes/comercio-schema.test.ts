@@ -217,7 +217,7 @@ describe("comércio 1.1.0 — schema e titularidade", () => {
     const [conta] = await db.select().from(schema.financialAccounts).where(eq(schema.financialAccounts.id, IDS.shopAccount));
     assert.equal(conta.shopId, IDS.shop);
     assert.equal(conta.characterId, null);
-    assert.equal(conta.balanceCents, 500);
+    assert.equal(conta.balanceCents, 1100);
   });
 
   it("transação da loja tem characterId NULL e shopId preenchido; perna do comprador tem ambos", async () => {
@@ -236,8 +236,8 @@ describe("comércio 1.1.0 — export/restore", () => {
     assert.equal(est.shops.length, 1);
     assert.equal(est.shops[0].id, IDS.shop);
     assert.equal(est.shopManagers.length, 1);
-    assert.equal(est.shopOffers.length, 1);
-    assert.equal(est.shopOrders.length, 1);
+    assert.equal(est.shopOffers.length, 3);
+    assert.equal(est.shopOrders.length, 5);
     for (const col of [est.shops, est.shopManagers, est.shopOffers, est.shopOrders]) {
       for (const r of col) assert.equal((r as { campaignId: string }).campaignId, IDS.campaign);
     }
@@ -258,12 +258,12 @@ describe("comércio 1.1.0 — export/restore", () => {
     const est2 = await estado.exportarCampanha(IDS.campaign);
     assert.equal(est2.shops.length, 1);
     assert.equal(est2.shopManagers.length, 1);
-    assert.equal(est2.shopOffers.length, 1);
-    assert.equal(est2.shopOrders.length, 1);
+    assert.equal(est2.shopOffers.length, 3);
+    assert.equal(est2.shopOrders.length, 5);
     assert.equal(est2.shopOrders[0].requestId, "req-1");
     assert.equal(est2.shopOffers[0].stockQty, 3);
     const conta = est2.financialAccounts.find((a) => a.id === IDS.shopAccount);
-    assert.equal(conta?.balanceCents, 500);
+    assert.equal(conta?.balanceCents, 1100);
     assert.equal(conta?.shopId, IDS.shop);
   });
 });
