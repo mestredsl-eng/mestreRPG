@@ -15,6 +15,7 @@ import {
 } from "../db/schema.js";
 import type { Tx } from "./titularidade.js";
 import { gateInternetDoNpcNaTx } from "./gate-internet.js";
+import { npcPodeCandidatar } from "./npc-candidatura.js";
 
 export interface LocalTrabalhoNpc {
   placeId: string;
@@ -208,7 +209,7 @@ export function contratarNpcEmVagaCompativelNaTx(
     const acessoRemoto = presenteNaEmpresa
       ? false
       : gateInternetDoNpcNaTx(tx, personagem).elegivel;
-    if (!presenteNaEmpresa && !acessoRemoto) continue;
+    if (!npcPodeCandidatar({ presenteNoLocal: presenteNaEmpresa, internetElegivel: acessoRemoto })) continue;
     acessoCandidaturaDisponivel = true;
 
     // Uma vaga representa uma posição. Como o schema não declara
