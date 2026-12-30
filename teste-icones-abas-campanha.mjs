@@ -113,7 +113,8 @@ try {
       await page.evaluate(() => document.activeElement?.id) === "categoria-campanha");
     await page.locator("#categoria-campanha").press("ArrowRight");
     ok("mestre. setas percorrem as categorias sem abrir submenus",
-      await page.evaluate(() => document.activeElement?.id) === "categoria-personagens");
+      await page.evaluate(() => document.activeElement?.id) === "categoria-personagens"
+      && await page.locator(".topo-nav-submenu").count() === 0);
     await page.locator("#categoria-personagens").press("End");
     ok("mestre. End foca a última categoria",
       await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
