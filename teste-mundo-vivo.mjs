@@ -106,10 +106,18 @@ try {
   const empresaNpc = crypto.randomUUID();
   const contaEmpresaNpc = crypto.randomUUID();
   const vagaNpc = crypto.randomUUID();
+  const jogadorEmpregado = crypto.randomUUID();
+  const empregoJogador = crypto.randomUUID();
   {
     const w = abrirDb(BANCO);
     try {
       const agoraEmp = Date.now();
+      w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(jogadorEmpregado, CID, c.jogadores.j1.membershipId, null, "Jogador Empregado",
+          "{}", "{}", "aprovada", 0, npcAutoPlace, agoraEmp, agoraEmp);
+      w.prepare("insert into employments (id,campaign_id,company_id,character_id,membership_id,cargo,salary_cents,periodicidade,inicio,fim,inicio_mundo_ms,fim_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(empregoJogador, CID, empresaNpc, jogadorEmpregado, c.jogadores.j1.membershipId, "analista", 3000, "mensal",
+          agoraEmp, null, -31 * 86_400_000, null, "ativo", agoraEmp, agoraEmp);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(npcEmprego, CID, c.jogadores.j1.membershipId, null, "NPC Motorista Autônomo",
           JSON.stringify({ "profissao-npc": "motorista" }), "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
@@ -202,7 +210,7 @@ try {
 
   let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
   let folhaPreparada = false, okFolhaAuto = false;
-  for (let i = 0; i < 22 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto); i++) {
+  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
@@ -243,6 +251,14 @@ try {
     JSON.stringify({ npcEmprego, vinculo: npcTemVinculo() }));
   t("folha vencida é paga automaticamente pelo heartbeat com ledger reconciliado", okFolhaAuto,
     `preparada=${folhaPreparada} vínculo=${JSON.stringify(npcTemVinculo())}`);
+  {
+    const w = abrirDb(BANCO);
+    try {
+      const pendenciaJogador = w.prepare("select status from payroll_obligations where employment_id=? order by period_index limit 1").get(empregoJogador)?.status;
+      t("folha automática não paga empregado jogador; obrigação permanece pendente", pendenciaJogador === "pendente",
+        `status jogador=${pendenciaJogador}`);
+    } finally { w.close(); }
+  }
   {
     const w = abrirDb(BANCO);
     try {
