@@ -855,7 +855,7 @@ export function materializarSimulacaoNpcNaTx(
               }
               const itemId = tipo === "sanitario" ? undefined : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
               if (tipo !== "sanitario" && !itemId) {
-                compraAutonoma = comprarNecessidadeNpcNaTx(tx, campaignId, p.id, mundoMs, tipo);
+                compraAutonoma = comprarNecessidadeNpcNaTx(tx, campaignId, p.id, mundoMs, tipo, tipo === "comer" ? necessidades.medidores.fome : necessidades.medidores.hidratacao);
                 necessidadeSemRecurso = true;
                 if (compraAutonoma) break;
                 continue;
