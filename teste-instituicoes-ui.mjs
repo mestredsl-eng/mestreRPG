@@ -52,9 +52,10 @@ try {
   await mestre.getByText("Nenhuma instituição cadastrada ainda.", { exact: true }).waitFor();
 
   await mestre.getByRole("button", { name: "Nova instituição", exact: true }).click();
-  const formInstituicao = mestre.locator("form.formulario").filter({
-    has: mestre.getByRole("heading", { name: "Nova instituição", exact: true }),
-  });
+  // O locator usado em filter({ has }) deve ser relativo ao formulário;
+  // reutilizar um locator ancorado na página inteira impede o match no Playwright.
+  const formInstituicao = mestre.locator("form.formulario")
+    .filter({ hasText: "Nova instituição" }).first();
   const tipoSelect = formInstituicao.getByLabel("Tipo", { exact: true });
   const tipoSelectId = await tipoSelect.getAttribute("id");
   assert.ok(tipoSelectId, "select Tipo deve ter id associado ao label");
@@ -83,9 +84,7 @@ try {
   const idsTipo = await tiposAbertos.evaluateAll((elementos) => elementos.map((elemento) => elemento.id));
   assert.ok(idsTipo.every(Boolean), "cada select Tipo deve ter id");
   assert.equal(new Set(idsTipo).size, 2, "cada formulário deve ter id único e associação label/select própria");
-  await mestre.locator("form.formulario").filter({
-    has: mestre.getByRole("heading", { name: "Nova instituição", exact: true }),
-  }).getByRole("button", { name: "Cancelar", exact: true }).click();
+  await formInstituicao.getByRole("button", { name: "Cancelar", exact: true }).click();
   await detalheMestre.locator("form.formulario").getByRole("button", { name: "Cancelar", exact: true }).click();
 
   await detalheMestre.getByRole("button", { name: "Nova instalação", exact: true }).click();
