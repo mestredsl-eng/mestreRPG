@@ -99,6 +99,7 @@ try {
   // reutilizar um locator ancorado na página inteira impede o match no Playwright.
   const formInstituicao = mestre.locator("form.formulario")
     .filter({ hasText: "Nova instituição" }).first();
+  await formInstituicao.waitFor({ state: "visible", timeout: 15000 });
   const tipoSelect = formInstituicao.getByLabel("Tipo", { exact: true });
   const tipoSelectId = await tipoSelect.getAttribute("id");
   assert.ok(tipoSelectId, "select Tipo deve ter id associado ao label");
