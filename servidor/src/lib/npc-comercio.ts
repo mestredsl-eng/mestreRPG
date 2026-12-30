@@ -6,6 +6,7 @@ import {
 } from "../db/schema.js";
 import { lojaAbertaEmMundo, ofertaVencidaEmMundo } from "./estoque-lojas.js";
 import type { Tx } from "./titularidade.js";
+import { carregarRegrasSincrono } from "./regras.js";
 
 export type NecessidadeCompraNpc = "comer" | "beber";
 
@@ -120,6 +121,7 @@ export function comprarNecessidadeNpcNaTx(
     for (const oferta of ofertas) {
       if (contaNpc.balanceCents < oferta.priceCents) continue;
       if (caixa.currency !== oferta.currency && oferta.currency) continue;
+      const casasDecimais = carregarRegrasSincrono(tx, campaignId)?.config.financeiro.casasDecimais ?? 2;
       const agora = new Date();
       const orderId = crypto.randomUUID();
       const txOut = crypto.randomUUID();
@@ -140,7 +142,7 @@ export function comprarNecessidadeNpcNaTx(
 
       tx.insert(moneyTransactions).values({
         id: txOut, characterId, shopId: loja.id, campaignId, kind: "compra",
-        amount: -oferta.priceCents / 100, currency: contaNpc.currency,
+        amount: -(oferta.priceCents / 10 ** casasDecimais), currency: contaNpc.currency,
         account: contaNpc.type, accountId: contaNpc.id, amountCents: -oferta.priceCents,
         balanceBeforeCents: contaNpc.balanceCents, balanceAfterCents: novoSaldoNpc,
         counterparty: `Loja: ${loja.name}`, description: `Compra autônoma NPC: ${oferta.name}`,
@@ -148,7 +150,7 @@ export function comprarNecessidadeNpcNaTx(
       }).run();
       tx.insert(moneyTransactions).values({
         id: txIn, shopId: loja.id, campaignId, kind: "venda",
-        amount: oferta.priceCents / 100, currency: caixa.currency,
+        amount: oferta.priceCents / 10 ** casasDecimais, currency: caixa.currency,
         account: caixa.type, accountId: caixa.id, amountCents: oferta.priceCents,
         balanceBeforeCents: caixa.balanceCents, balanceAfterCents: novoSaldoCaixa,
         counterparty: `NPC: ${npc.id}`, description: `Venda para NPC: ${oferta.name}`,
