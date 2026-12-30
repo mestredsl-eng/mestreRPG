@@ -290,6 +290,8 @@ try {
       const candidaturas = w.prepare("select count(*) n from job_applications where campaign_id=? and character_id=? and opening_id=? and status='aceita'")
         .get(CID, npcEmprego, vagaNpc)?.n ?? 0;
       t("contratação autônoma grava uma candidatura aceita", candidaturas === 1, `candidaturas=${candidaturas}`);
+      const statusVaga = w.prepare("select status from job_openings where id=?").get(vagaNpc)?.status;
+      t("vaga é fechada atomicamente após contratação", statusVaga === "fechada", `status=${statusVaga}`);
       const saldo = w.prepare("select balance_cents saldo from financial_accounts where id=?").get(contaEmpresaNpc)?.saldo;
       t("contratação não debita caixa; a única saída posterior é a folha", saldoAposContratacao === 100000 && saldo === 95000,
         JSON.stringify({ saldoAposContratacao, saldoAtual: saldo }));
