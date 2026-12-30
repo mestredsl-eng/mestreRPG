@@ -54,6 +54,10 @@ describe("orçamento pessoal NPC — reserva e prioridade", () => {
     assert.equal(bloqueado.permitida, false);
     assert.equal(autorizado.permitida, true);
     assert.equal(autorizado.motivo, "reserva_emergencial");
+    assert.equal(avaliarOrcamentoCompraNpc({
+      saldoCents: 900, precoCents: 500, reservaMinimaCents: 800,
+      urgencia: 90, permitirUsoReservaEmergencial: true,
+    }).permitida, false, "urgência 90 ainda é crítica, não colapso");
   });
 
   it("respeita teto por compra e rejeita valores inválidos", () => {
