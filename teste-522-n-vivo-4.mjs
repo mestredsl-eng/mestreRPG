@@ -77,11 +77,22 @@ try {
   // Rotas A→M→N→B (3 arestas × 30min = 90min de viagem).
   const rota = (o, d) => {
     const id = crypto.randomUUID();
-    exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+    exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,distancia_metros,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
       id, cid, o, d, "rua", "bidirecional", "livre", "publica", agora, agora);
     return id;
   };
   const rAM = rota(placeA, placeM), rMN = rota(placeM, placeN), rNB = rota(placeN, placeB);
+  // A homologação precisa cadastrar distância física e velocidade configurada:
+  // NAV define conectividade, mas não inventa ETA nem velocidade de caminhada.
+  exec("update world_routes set distancia_metros=? where id in (?,?,?)", 2500, rAM, rMN, rNB);
+  const settingsRaw = q1("select settings from campaigns where id=?", cid)?.settings;
+  const settingsAtuais = typeof settingsRaw === "string" ? JSON.parse(settingsRaw) : (settingsRaw ?? {});
+  exec("update campaigns set settings=? where id=?", JSON.stringify({
+    ...settingsAtuais,
+    npcSimBudget: 256,
+    transporte: { ...(settingsAtuais.transporte ?? {}), velocidade_caminhada_kmh: 5 },
+    npcSimulacao: { ...(settingsAtuais.npcSimulacao ?? {}), cursorCharacterId: null },
+  }), cid);
 
   // Empresa + loja (sem horario ⇒ sempre aberta) + lugar com shop_id.
   const empresaId = crypto.randomUUID(), lojaId = crypto.randomUUID();
@@ -166,11 +177,11 @@ try {
   const d3 = dadosNpc(npcViagem);
   t("C-2 chegada: currentPlaceId=B, __viagem concluida",
     lugarNpc(npcViagem) === placeB && d3.__viagem?.status === "concluida"
-    && d3.__viagem?.motivo === "chegada_validada", JSON.stringify(d3.__viagem).slice(0, 200));
+    && d3.__viagem?.motivo === "chegada_validada", JSON.stringify(d3.__viagem ?? null).slice(0, 200));
   t("C-3 audit npc.viagem concluida", audits("npc.viagem")
     .some((a) => a.npcId === npcViagem && a.resultado === "concluida"));
   t("C-4 acao trabalhar no local + expediente", d3.__simulacao?.acao === "trabalhar"
-    && d3.__simulacao?.motivo === "expediente", JSON.stringify(d3.__simulacao).slice(0, 160));
+    && d3.__simulacao?.motivo === "expediente", JSON.stringify(d3.__simulacao ?? null).slice(0, 160));
   t("C-5 __jornada gravada (employmentId+diaMundo+placeId)",
     d3.__jornada?.placeId === placeB && typeof d3.__jornada?.diaMundo === "number",
     JSON.stringify(d3.__jornada).slice(0, 160));
@@ -230,7 +241,7 @@ try {
   const dDest1 = dadosNpc(npcDestino);
   // A aresta M→N segue arquivada ⇒ este NPC também cancela por
   // caminho_invalidado; para isolar destino_arquivado recriamos a rota.
-  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,?,?)`,
+  exec(`insert into world_routes (id,campaign_id,origem_place_id,destino_place_id,tipo,sentido,acesso,visibilidade,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,0,2500,?,?)`,
     crypto.randomUUID(), cid, placeM, placeN, "rua", "bidirecional", "livre", "publica", agora, agora);
   r = await avanca("nv4-av8");
   const dDest2 = dadosNpc(npcDestino);
