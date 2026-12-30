@@ -998,21 +998,26 @@ try {
   const vttAntesTouch = await vttStateHttp({ camp: campId, id: sidA, cookie: cookieMestre });
   const nHttpM2 = (vttAntesTouch?.nevoa?.revelados ?? []).length;
   const canvasPincelM2 = pgM2.locator(".vtt-nevoa-canvas-pincel");
-  await canvasPincelM2.scrollIntoViewIfNeeded();
+  await canvasPincelM2.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center" }));
   const boxM2 = await canvasPincelM2.boundingBox();
   if (!boxM2 || boxM2.width < 20 || boxM2.height < 20) {
     throw new Error("canvas mobile indisponível para toque real: " + JSON.stringify(boxM2));
   }
+  const viewportM2 = await pgM2.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const cdp = await ctxM2.newCDPSession(pgM2);
   const ponto = (fx, fy) => ({ x: boxM2.x + boxM2.width * fx, y: boxM2.y + boxM2.height * fy, id: 1, force: 1 });
-  const inicioTouch = ponto(0.3, 0.3);
+  const inicioTouch = ponto(0.45, 0.45);
+  const fimTouch = ponto(0.55, 0.55);
+  if ([inicioTouch, fimTouch].some((p) => p.x < 0 || p.y < 0 || p.x > viewportM2.width || p.y > viewportM2.height)) {
+    throw new Error("pontos do toque ficaram fora da viewport: " + JSON.stringify({ inicioTouch, fimTouch, viewportM2, boxM2 }));
+  }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [inicioTouch] });
   // ID explícito e passos intermediários: mantém o pointerId estável no CDP
   // e reproduz a sequência já homologada no gesto touch da régua.
   for (let i = 1; i <= 10; i++) {
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchMove",
-      touchPoints: [ponto(0.3 + (0.1 * i) / 10, 0.3 + (0.1 * i) / 10)],
+      touchPoints: [ponto(0.45 + (0.1 * i) / 10, 0.45 + (0.1 * i) / 10)],
     });
     await pgM2.waitForTimeout(25);
   }
