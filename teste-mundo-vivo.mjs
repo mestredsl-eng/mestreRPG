@@ -99,6 +99,35 @@ try {
     } finally { w.close(); }
   };
 
+  // Empresa com autonomia explicitamente habilitada pelo Mestre:
+  // profissão do NPC deve coincidir com cargo e o caixa deve cobrir
+  // um ciclo salarial antes de qualquer vínculo ser criado.
+  const npcEmprego = crypto.randomUUID();
+  const empresaNpc = crypto.randomUUID();
+  const contaEmpresaNpc = crypto.randomUUID();
+  const vagaNpc = crypto.randomUUID();
+  {
+    const w = abrirDb(BANCO);
+    try {
+      const agoraEmp = Date.now();
+      w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(npcEmprego, CID, c.jogadores.j1.membershipId, null, "NPC Motorista Autônomo",
+          JSON.stringify({ "profissao-npc": "motorista" }), "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
+      w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+        .run(empresaNpc, CID, "Transportes NPC", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
+      w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
+      w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(vagaNpc, CID, empresaNpc, "motorista", "motorista", "Vaga de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+    } finally { w.close(); }
+  }
+  const npcTemVinculo = () => {
+    const w = abrirDb(BANCO);
+    try {
+      return w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'")
+        .get(CID, npcEmprego) ?? null;
+    } finally { w.close(); }
+  };
   const semearAcordo = (campId, prefixo, condicao = { tipo: "imediato" }, emMundoMs = null) => {
     const w = abrirDb(BANCO);
     try {
@@ -171,14 +200,15 @@ try {
     return r?.b;
   };
 
-  let okA = false, okB = false, okDM = false, okNpcAuto = false;
-  for (let i = 0; i < 22 && !(okA && okB && okDM && okNpcAuto); i++) {
+  let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
+  for (let i = 0; i < 22 && !(okA && okB && okDM && okNpcAuto && okNpcContratado); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
     okDM = estadoDe(aDataMadura.acordo, CID) === "liquidado";
     okNpcAuto = npcAutoFoiSimulado();
-    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto}`);
+    okNpcContratado = !!npcTemVinculo();
+    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto} contratado=${okNpcContratado}`);
   }
   t("sweep liquida acordo em mundo VIVO", okA, `estado=${estadoDe(aA.acordo, CID)}`);
   t("sweep NÃO liquida acordo em mundo CONGELADO", !okB, `estado=${estadoDe(aB.acordo, CIDB)}`);
@@ -188,6 +218,18 @@ try {
     JSON.stringify({ pag: saldoDe(aA.pagadorAcc), ben: saldoDe(aA.beneficiarioAcc) }));
   t("data_alvo MADAURO em tempo de mundo → sweep liquida", okDM, `estado=${estadoDe(aDataMadura.acordo, CID)}`);
   t("heartbeat executa simulação NPC autônoma sem avanço HTTP manual", okNpcAuto, `npc=${npcAuto} simulado=${npcAutoFoiSimulado()}`);
+  t("empresa com autonomiaNpc contrata NPC compatível com caixa suficiente", okNpcContratado,
+    JSON.stringify({ npcEmprego, vinculo: npcTemVinculo() }));
+  {
+    const w = abrirDb(BANCO);
+    try {
+      const candidaturas = w.prepare("select count(*) n from job_applications where campaign_id=? and character_id=? and opening_id=? and status='aceita'")
+        .get(CID, npcEmprego, vagaNpc)?.n ?? 0;
+      t("contratação autônoma grava uma candidatura aceita", candidaturas === 1, `candidaturas=${candidaturas}`);
+      const saldo = w.prepare("select balance_cents saldo from financial_accounts where id=?").get(contaEmpresaNpc)?.saldo;
+      t("contratação não debita caixa nem cria dinheiro", saldo === 100000, `saldo=${saldo}`);
+    } finally { w.close(); }
+  }
   t("data_alvo futura: permanece 'aceito', saldo intacto",
     estadoDe(aDataFutura.acordo, CID) === "aceito" && saldoDe(aDataFutura.pagadorAcc) === 50000,
     `estado=${estadoDe(aDataFutura.acordo, CID)}`);
