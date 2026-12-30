@@ -88,9 +88,8 @@ try {
   await detalheMestre.locator("form.formulario").getByRole("button", { name: "Cancelar", exact: true }).click();
 
   await detalheMestre.getByRole("button", { name: "Nova instalação", exact: true }).click();
-  const formInstalacao = mestre.locator("form.formulario").filter({
-    has: mestre.getByRole("heading", { name: "Nova instalação", exact: true }),
-  });
+  const formInstalacao = mestre.locator("form.formulario")
+    .filter({ hasText: "Nova instalação" }).first();
   await formInstalacao.getByLabel("Nome", { exact: true }).fill("Laboratório de Ciências");
   await formInstalacao.getByLabel("Tipo", { exact: true }).fill("laboratório");
   await formInstalacao.getByRole("button", { name: "Criar instalação", exact: true }).click();
