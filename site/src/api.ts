@@ -2630,6 +2630,10 @@ export interface ImagemReferenciaGeografica {
 export interface GeografiaLugarMapa {
   lat: number;
   lon: number;
+  provider: string | null;
+  precision: string | null;
+  retrievedAt: string | null;
+  accuracyMeters: number | null;
   city: string | null;
   country: string | null;
   catalogCity: string | null;
