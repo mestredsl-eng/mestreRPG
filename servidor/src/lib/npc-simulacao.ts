@@ -949,6 +949,12 @@ export function materializarSimulacaoNpcNaTx(
         const viagemIniciada = viagemPlanejadaAtual
           ? iniciarViagemPendenteNaTx(tx, campaignId, p.id, viagemPlanejadaAtual, placeIdAtual!, mundoMs, sequencia)
           : null;
+        if (viagemIniciada?.status === "em_transito") {
+          escolha = {
+            acao: "viajar",
+            motivo: viagemIniciada.finalidade === "trabalho" ? "deslocamento_trabalho" : "deslocamento_" + String(viagemIniciada.finalidade ?? "npc"),
+          };
+        }
         if (viagemIniciada) {
           dadosBase = { ...dadosBase, __viagem: viagemIniciada };
           tx.insert(auditLogs).values({
