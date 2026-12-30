@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
-  auditLogs, characters, employments, financialAccounts, moneyTransactions, payrollObligations, payrollSettlements,
+  auditLogs, characters, companies, employments, financialAccounts, moneyTransactions, payrollObligations, payrollSettlements,
 } from "../db/schema.js";
 import { DIA_MUNDO_MS, mundoAgoraNaTx } from "./relogio-mundo.js";
 
