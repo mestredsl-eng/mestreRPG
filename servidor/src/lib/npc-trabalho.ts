@@ -269,6 +269,12 @@ export function contratarNpcEmVagaCompativelNaTx(
     const vagaFechada = tx.update(jobOpenings).set({ status: "fechada", updatedAt: agora })
       .where(and(eq(jobOpenings.id, vaga.id), eq(jobOpenings.status, "aberta"))).run();
     if (vagaFechada.changes !== 1) throw new Error("vaga_encerrada");
+    const candidaturasEncerradas = tx.update(jobApplications).set({
+      status: "encerrada", decididoEm: agora, decididoPor: null, updatedAt: agora,
+    }).where(and(
+      eq(jobApplications.openingId, vaga.id),
+      eq(jobApplications.status, "pendente"),
+    )).run().changes;
 
     tx.insert(auditLogs).values({
       id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
@@ -277,6 +283,7 @@ export function contratarNpcEmVagaCompativelNaTx(
         npcId: characterId, companyId: vaga.companyId, openingId: vaga.id,
         applicationId, employmentId, cargo: vaga.cargo,
         salaryCents: vaga.salaryCents, periodicidade: vaga.periodicidade, mundoMs,
+        candidaturasEncerradas,
       },
       createdAt: agora,
     }).run();
