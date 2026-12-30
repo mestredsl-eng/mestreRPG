@@ -429,17 +429,17 @@ function Shell() {
     };
   }, [campanhaAberta, navegacaoCampanha?.abas.length, usuario?.isAdmin]);
 
-  // Ao navegar por teclado ou selecionar uma aba que está fora da janela
-  // horizontal (especialmente no mobile), manter a aba ativa enquadrada.
-  // O foco sozinho não é suficiente em todos os navegadores quando a
-  // tablist é atualizada pelo estado controlado do componente da campanha.
+  // Ao navegar por teclado ou selecionar uma seção fora da janela
+  // horizontal, mantém o botão da seção ativa enquadrado. Não rolar de volta
+  // para o gatilho da categoria aqui: isso pode deslocar a seção ativa para
+  // fora da viewport logo depois de o foco ser restaurado (regressão #509).
   useEffect(() => {
     const nav = topoNavRef.current;
-    const categoria = categoriaAbaAtiva;
-    if (!campanhaAberta || !categoria || !nav) return;
-    nav.querySelector<HTMLElement>(`#categoria-${categoria.id}`)
+    const ativa = navegacaoCampanha?.ativa;
+    if (!campanhaAberta || !ativa || !nav) return;
+    nav.querySelector<HTMLElement>(`#aba-${ativa}`)
       ?.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "auto" });
-  }, [campanhaAberta, navegacaoCampanha?.ativa, categoriaAbaAtiva?.id]);
+  }, [campanhaAberta, navegacaoCampanha?.ativa, navegacaoCampanha?.abas]);
 
   const rolarNav = (direcao: -1 | 1) => {
     const nav = topoNavRef.current;
