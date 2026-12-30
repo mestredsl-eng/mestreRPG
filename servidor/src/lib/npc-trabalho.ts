@@ -187,6 +187,15 @@ export function contratarNpcEmVagaCompativelNaTx(
       ? vaga.companyData as Record<string, unknown> : {};
     if (dadosEmpresa.autonomiaNpc !== true) continue;
 
+    // Uma vaga representa uma posição. Como o schema não declara
+    // capacidade múltipla, candidatura já aceita ocupa a vaga; não
+    // supercontratar por repetição de ticks.
+    const ocupada = tx.select({ id: jobApplications.id }).from(jobApplications).where(and(
+      eq(jobApplications.openingId, vaga.id),
+      eq(jobApplications.status, "aceita"),
+    )).limit(1).get();
+    if (ocupada) continue;
+
     // Só contratos remunerados e coerentes podem ser automatizados.
     if (vaga.salaryCents === null || vaga.salaryCents <= 0
         || !["semanal", "quinzenal", "mensal"].includes(vaga.periodicidade ?? "")) continue;
@@ -280,5 +289,5 @@ export function contratarNpcEmVagaCompativelNaTx(
 }
 
 function normalizarCargoNpc(valor: string): string {
-  return valor.normalize("NFKD").replace(/[\\u0300-\\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
+  return valor.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").trim().toLocaleLowerCase("pt-BR");
 }
