@@ -190,6 +190,26 @@ function opcoesVeiculosNpcNaTx(
 
 /** Avalia modos apenas quando os parâmetros e recursos estão cadastrados.
  * ETA primeiro, custo monetário depois e desempate determinístico. */
+/**
+ * Aplica modalidades de transporte e allowlist de viaturas sem confundir os
+ * dois contratos: a allowlist restringe somente opções que usam veículo.
+ * Caminhada e transporte público continuam elegíveis mesmo quando a lista
+ * de viaturas reservadas está vazia ou contém apenas uma viatura da equipe.
+ * O genérico preserva OpcaoInterna e seu ETA/velocidade até a projeção pública.
+ */
+export function filtrarOpcoesTransportePermitidas<T extends OpcaoTransporteNpc>(
+  opcoes: readonly T[],
+  modosPermitidos?: readonly string[],
+  veiculosPermitidos?: readonly string[],
+): T[] {
+  const modos = modosPermitidos ? new Set(modosPermitidos) : null;
+  const veiculos = veiculosPermitidos ? new Set(veiculosPermitidos) : null;
+  return opcoes.filter((opcao) =>
+    (!modos || modos.has(opcao.modo))
+    && (!opcao.vehicleId || !veiculos || veiculos.has(opcao.vehicleId)),
+  );
+}
+
 export function selecionarTransporteNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, origemPlaceId: string,
   destinoPlaceId: string, placeIds: string[], routeIds: string[], mundoMs: number,
@@ -333,25 +353,6 @@ export function selecionarTransporteNpcNaTx(
       });
     }
   }
-
-/**
- * Aplica modalidades de transporte e allowlist de viaturas sem confundir os
- * dois contratos: a allowlist restringe somente opções que usam veículo.
- * Caminhada e transporte público continuam elegíveis mesmo quando a lista
- * de viaturas reservadas está vazia ou contém apenas uma viatura da equipe.
- */
-export function filtrarOpcoesTransportePermitidas(
-  opcoes: readonly OpcaoTransporteNpc[],
-  modosPermitidos?: readonly string[],
-  veiculosPermitidos?: readonly string[],
-): OpcaoTransporteNpc[] {
-  const modos = modosPermitidos ? new Set(modosPermitidos) : null;
-  const veiculos = veiculosPermitidos ? new Set(veiculosPermitidos) : null;
-  return opcoes.filter((opcao) =>
-    (!modos || modos.has(opcao.modo))
-    && (!opcao.vehicleId || !veiculos || veiculos.has(opcao.vehicleId)),
-  );
-}
 
   const elegiveis = filtrarOpcoesTransportePermitidas(
     options, modosPermitidos, veiculosPermitidos,
