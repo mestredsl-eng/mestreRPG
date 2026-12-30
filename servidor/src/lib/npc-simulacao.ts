@@ -31,6 +31,7 @@ import {
   type CursorNoticiasNpc,
 } from "./npc-internet.js";
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
+import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
   trabalhosAtivosNpcNaTx,
@@ -811,6 +812,7 @@ export function materializarSimulacaoNpcNaTx(
         let dadosBase = dadosOriginais;
         let acaoNecessidade: TipoNecessidadeNpc | null = null;
         let necessidadeSemRecurso = false;
+        let compraAutonoma = false;
         let viagemPlanejada: Record<string, unknown> | null = null;
         // Viagem em curso tem prioridade: só executa consumo/serviço após chegada validada.
         let placeIdAtual = p.currentPlaceId;
@@ -852,7 +854,12 @@ export function materializarSimulacaoNpcNaTx(
                 cursorBuscaSanitaria = null;
               }
               const itemId = tipo === "sanitario" ? undefined : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
-              if (tipo !== "sanitario" && !itemId) { necessidadeSemRecurso = true; continue; }
+              if (tipo !== "sanitario" && !itemId) {
+                compraAutonoma = comprarNecessidadeNpcNaTx(tx, campaignId, p.id, mundoMs, tipo);
+                necessidadeSemRecurso = true;
+                if (compraAutonoma) break;
+                continue;
+              }
               if (!placeIdAtual) { necessidadeSemRecurso = true; continue; }
               try {
                 satisfazerNecessidadeNaTx(tx, campaignId,
@@ -881,6 +888,7 @@ export function materializarSimulacaoNpcNaTx(
           : null;
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
+          : compraAutonoma ? { acao: "ocioso" as const, motivo: "necessidade_critica_compra_autonoma" }
           : necessidadeSemRecurso ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
           : viagemEvento ? viagemEvento
           : trabalho ? (decisaoTrabalho = decidirTrabalhoNpcNaTx(tx, campaignId, p.id, placeIdAtual, trabalho, dadosBase, mundoMs))
