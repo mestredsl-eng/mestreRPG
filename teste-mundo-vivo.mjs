@@ -108,6 +108,10 @@ try {
   const vagaNpc = crypto.randomUUID();
   const jogadorEmpregado = crypto.randomUUID();
   const empregoJogador = crypto.randomUUID();
+  const npcSemCaixa = crypto.randomUUID();
+  const empresaSemCaixa = crypto.randomUUID();
+  const contaSemCaixa = crypto.randomUUID();
+  const empregoSemCaixa = crypto.randomUUID();
   {
     const w = abrirDb(BANCO);
     try {
@@ -127,6 +131,15 @@ try {
         .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(vagaNpc, CID, empresaNpc, "medico", "medico", "Vaga de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+      w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+        .run(empresaSemCaixa, CID, "Empresa NPC sem caixa", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
+      w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(npcSemCaixa, CID, c.jogadores.j1.membershipId, null, "NPC sem caixa", "{}", "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
+      w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(contaSemCaixa, null, null, empresaSemCaixa, CID, "banco", "Caixa insuficiente", "BRL", 1000, "{}", agoraEmp, agoraEmp);
+      w.prepare("insert into employments (id,campaign_id,company_id,character_id,membership_id,cargo,salary_cents,periodicidade,inicio,fim,inicio_mundo_ms,fim_mundo_ms,status,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(empregoSemCaixa, CID, empresaSemCaixa, npcSemCaixa, null, "assistente", 8000, "mensal",
+          agoraEmp, null, -31 * 86_400_000, null, "ativo", agoraEmp, agoraEmp);
     } finally { w.close(); }
   }
   const npcTemVinculo = () => {
@@ -209,8 +222,8 @@ try {
   };
 
   let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
-  let folhaPreparada = false, okFolhaAuto = false;
-  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto); i++) {
+  let folhaPreparada = false, okFolhaAuto = false, okFolhaSemCaixa = false;
+  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto && okFolhaSemCaixa); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
@@ -237,7 +250,15 @@ try {
         okFolhaAuto = obrigacao?.status === "paga" && caixa === 95000 && salario === 5000;
       } finally { w.close(); }
     }
-    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto} contratado=${okNpcContratado} folha=${okFolhaAuto}`);
+    {
+      const w = abrirDb(BANCO);
+      try {
+        const obrigacao = w.prepare("select status from payroll_obligations where employment_id=? order by period_index limit 1").get(empregoSemCaixa);
+        const saldo = w.prepare("select balance_cents from financial_accounts where id=?").get(contaSemCaixa)?.balance_cents;
+        okFolhaSemCaixa = obrigacao?.status === "pendente" && saldo === 1000;
+      } finally { w.close(); }
+    }
+    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto} contratado=${okNpcContratado} folha=${okFolhaAuto} semCaixa=${okFolhaSemCaixa}`);
   }
   t("sweep liquida acordo em mundo VIVO", okA, `estado=${estadoDe(aA.acordo, CID)}`);
   t("sweep NÃO liquida acordo em mundo CONGELADO", !okB, `estado=${estadoDe(aB.acordo, CIDB)}`);
@@ -251,6 +272,8 @@ try {
     JSON.stringify({ npcEmprego, vinculo: npcTemVinculo() }));
   t("folha vencida é paga automaticamente pelo heartbeat com ledger reconciliado", okFolhaAuto,
     `preparada=${folhaPreparada} vínculo=${JSON.stringify(npcTemVinculo())}`);
+  t("empresa NPC sem saldo mantém obrigação pendente e saldo intacto", okFolhaSemCaixa,
+    `empresa=${empresaSemCaixa} conta=${contaSemCaixa}`);
   {
     const w = abrirDb(BANCO);
     try {
