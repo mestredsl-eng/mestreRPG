@@ -82,6 +82,8 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 ### Fase 3 — folha, orçamento e finanças pessoais
 
+**Implementação parcial atual:** o heartbeat chama a liquidação autônoma após gerar obrigações vencidas no tempo lógico. A liquidação é limitada por campanha, usa savepoint por empresa, settlement/requestId determinístico e as pernas de ledger existentes. Só empresas com companies.data.autonomiaNpc=true entram na liquidação automática; empresa sem caixa, sem conta ou com conta ambígua mantém as obrigações pendentes. Empresas sem opt-in continuam no fluxo manual. A cobertura de integração dedicada para pagamento e insuficiência de caixa ainda precisa ser adicionada.
+
 - Integrar o vencimento da folha ao relógio do mundo e ao ledger/obrigações existentes.
 - Pagar automaticamente somente quando a empresa possuir saldo disponível suficiente conforme regra contábil existente.
 - Se não houver saldo, manter obrigação pendente e registrar motivo; não gerar saldo negativo implícito nem dinheiro.
