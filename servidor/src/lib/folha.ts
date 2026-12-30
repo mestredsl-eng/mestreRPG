@@ -5,7 +5,7 @@
 // avancarTempoNaTx em campanhas.ts. UNIQUE (employment_id,
 // period_index) é a trava anti-dupla-execução.
 import crypto from "node:crypto";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
 import {
   auditLogs, employments, financialAccounts, moneyTransactions, payrollObligations, payrollSettlements,
@@ -189,8 +189,23 @@ export function liquidarFolhasAutonomasNaTx(
   const resultado = { obrigacoesPagas: 0, lotesPagos: 0, pendentesSemCaixa: 0 };
   try { gerarObrigacoesFolhaNaTx(tx, cid, null, mundoMs); } catch { return resultado; }
 
+  // Folha autônoma só pode movimentar caixa de empresa que o Mestre
+  // marcou explicitamente como operada por NPC. Empresas humanas mantêm
+  // o fluxo manual existente, mesmo que tenham obrigações vencidas.
+  const empresasAutonomas = tx.select({ id: companies.id, data: companies.data })
+    .from(companies).where(and(
+      eq(companies.campaignId, cid), eq(companies.status, "ativo"),
+    )).all().filter((empresa) => {
+      const dados = empresa.data !== null && typeof empresa.data === "object" && !Array.isArray(empresa.data)
+        ? empresa.data as Record<string, unknown> : {};
+      return dados.autonomiaNpc === true;
+    }).map((empresa) => empresa.id);
+  if (empresasAutonomas.length === 0) return resultado;
+
   const pendentes = tx.select().from(payrollObligations).where(and(
-    eq(payrollObligations.campaignId, cid), eq(payrollObligations.status, "pendente"),
+    eq(payrollObligations.campaignId, cid),
+    eq(payrollObligations.status, "pendente"),
+    inArray(payrollObligations.companyId, empresasAutonomas),
   )).orderBy(payrollObligations.periodEndMundoMs, payrollObligations.id)
     .limit(Math.max(1, Math.min(200, Math.floor(limite)))).all();
   const porEmpresa = new Map<string, typeof pendentes>();
