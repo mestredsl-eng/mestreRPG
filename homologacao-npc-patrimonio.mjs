@@ -9,7 +9,7 @@ import { chromium } from "playwright";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, comDb, abrirDb, req, encerrarServidor } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, comDb, abrirDb, req, encerrarServidor, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-npcpat-"));
 const BANCO = join(DIR, "mestre-rpg.db");
