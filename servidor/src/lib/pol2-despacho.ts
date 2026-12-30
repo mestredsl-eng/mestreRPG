@@ -138,6 +138,29 @@ function avaliarRegrasPorJurisdiçãoNaTx(
   return { temJurisdicao, candidatos };
 }
 
+/**
+ * O relógio ainda executa os despachos legados C-V2 e C-S1 antes do POL-2B.
+ * Um NPC já designado a chamado/incidente ativo não pode receber uma segunda
+ * ocorrência policial, mesmo que ainda não tenha viagem NAV gravada.
+ */
+export function personagensOcupadosEmDespachosLegadosNaTx(
+  tx: Tx, campaignId: string,
+): Set<string> {
+  const incidentes = tx.select({ characterId: incidents.despachadoParaId })
+    .from(incidents).where(and(
+      eq(incidents.campaignId, campaignId),
+      eq(incidents.status, "em_atuacao"),
+    )).all().map((row) => row.characterId);
+  const chamadas = tx.select({ characterId: emergencyCalls.despachadoParaId })
+    .from(emergencyCalls).where(and(
+      eq(emergencyCalls.campaignId, campaignId),
+      inArray(emergencyCalls.status, ["despachado", "em_campo"]),
+      eq(emergencyCalls.despachadoParaTipo, "npc"),
+    )).all().map((row) => row.characterId);
+  return new Set([...incidentes, ...chamadas]
+    .filter((id): id is string => typeof id === "string" && id.length > 0));
+}
+
 function candidatosDisponiveisNaTx(
   tx: Tx, campaignId: string, organId: string, mundoMs: number,
 ): MembroPolicialDePlantao[] {
@@ -147,8 +170,11 @@ function candidatosDisponiveisNaTx(
       eq(publicPoliceDispatchMembers.organId, organId),
       inArray(publicPoliceDispatchMembers.status, [...MEMBROS_RESERVADOS]),
     )).all().map((row) => row.orgMemberId));
+  const ocupadosLegados = personagensOcupadosEmDespachosLegadosNaTx(tx, campaignId);
   return membrosPoliciaisDePlantaoNaTx(tx, campaignId, organId, mundoMs).filter((membro) => {
-    if (ocupados.has(membro.orgMemberId) || !membro.currentPlaceId) return false;
+    if (ocupados.has(membro.orgMemberId)
+      || ocupadosLegados.has(membro.characterId)
+      || !membro.currentPlaceId) return false;
     const [character] = tx.select({ data: characters.data }).from(characters).where(and(
       eq(characters.id, membro.characterId), eq(characters.campaignId, campaignId),
     )).limit(1).all();
