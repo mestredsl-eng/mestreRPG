@@ -894,7 +894,7 @@ export function materializarSimulacaoNpcNaTx(
         // Empresas precisam habilitar explicitamente autonomiaNpc em
         // companies.data. A contratação é registrada na mesma tx/savepoint
         // do tick e só vale a partir do próximo ciclo de simulação.
-        const contratacaoNpc = !trabalho && placeIdAtual
+        const contratacaoNpc = !trabalho
           ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs)
           : null;
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
