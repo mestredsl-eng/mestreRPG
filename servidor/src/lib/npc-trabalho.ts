@@ -266,6 +266,10 @@ export function contratarNpcEmVagaCompativelNaTx(
       requestId, payloadHash, createdAt: agora, updatedAt: agora,
     }).run();
 
+    const vagaFechada = tx.update(jobOpenings).set({ status: "fechada", updatedAt: agora })
+      .where(and(eq(jobOpenings.id, vaga.id), eq(jobOpenings.status, "aberta"))).run();
+    if (vagaFechada.changes !== 1) throw new Error("vaga_encerrada");
+
     tx.insert(auditLogs).values({
       id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
       action: "npc.contratacao",
