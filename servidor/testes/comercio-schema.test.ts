@@ -260,8 +260,8 @@ describe("comércio 1.1.0 — export/restore", () => {
     assert.equal(est2.shopManagers.length, 1);
     assert.equal(est2.shopOffers.length, 3);
     assert.equal(est2.shopOrders.length, 5);
-    assert.equal(est2.shopOrders[0].requestId, "req-1");
-    assert.equal(est2.shopOffers[0].stockQty, 3);
+    assert.equal(est2.shopOrders.some((order) => order.id === IDS.order && order.requestId === "req-1"), true);
+    assert.equal(est2.shopOffers.find((offer) => offer.id === IDS.offer)?.stockQty, 3);
     const conta = est2.financialAccounts.find((a) => a.id === IDS.shopAccount);
     assert.equal(conta?.balanceCents, 1100);
     assert.equal(conta?.shopId, IDS.shop);
