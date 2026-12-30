@@ -31,7 +31,11 @@ import {
   type CursorNoticiasNpc,
 } from "./npc-internet.js";
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
-import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
+import {
+  contratarNpcEmVagaCompativelNaTx,
+  trabalhosAtivosNpcNaTx,
+  type TrabalhoAtivoNpc,
+} from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
 import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx, moverMotoristaNpcComPassageiroNaTx, transporteNpcValidoNaTx } from "./npc-transporte.js";
@@ -869,11 +873,18 @@ export function materializarSimulacaoNpcNaTx(
         }
         let decisaoTrabalho: DecisaoTrabalho | null = null;
         const trabalho = placeIdAtual ? trabalhos.get(p.id) ?? null : null;
+        // Empresas precisam habilitar explicitamente autonomiaNpc em
+        // companies.data. A contratação é registrada na mesma tx/savepoint
+        // do tick e só vale a partir do próximo ciclo de simulação.
+        const contratacaoNpc = !trabalho && placeIdAtual
+          ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs)
+          : null;
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
           : necessidadeSemRecurso ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
           : viagemEvento ? viagemEvento
           : trabalho ? (decisaoTrabalho = decidirTrabalhoNpcNaTx(tx, campaignId, p.id, placeIdAtual, trabalho, dadosBase, mundoMs))
+          : contratacaoNpc?.contratado ? { acao: "ocioso" as const, motivo: "contratado_aguardando_proximo_ciclo" }
           : placeIdAtual ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPlacePorPersonagem.get(p.id) === placeIdAtual })
           : { acao: "ocioso" as const, motivo: "sem_localizacao" };
         const residenciaPlaceId = contextosAtividade.residenciaPlacePorPersonagem.get(p.id) ?? null;
