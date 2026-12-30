@@ -165,7 +165,7 @@ try {
         .run(versionId, templateId, JSON.stringify(estrutura), agoraEmp, agoraEmp);
       w.prepare("update sheet_templates set current_version_id=? where id=?").run(versionId, templateId);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(npcEmpregoRemoto, CID, null, versionId, "NPC Candidato Remoto",
+        .run(npcEmpregoRemoto, CID, c.jogadores.j1.membershipId, versionId, "NPC Candidato Remoto",
           JSON.stringify({ "profissao-npc": "médico", comp: 1, tec: 1 }), "{}", "aprovada", 1, null, agoraEmp, agoraEmp);
       w.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(crypto.randomUUID(), npcEmpregoRemoto, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
