@@ -327,14 +327,21 @@ function Shell() {
   // A aba atual só é publicada pelo efeito de Campanha depois da seleção.
   // Aguarda essa publicação antes de devolver o foco: um único rAF no clique
   // pode executar enquanto o Shell ainda renderiza a aba anterior.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const id = focoAbaPendenteRef.current;
     if (!id || navegacaoCampanha?.ativa !== id) return;
+
+    // A lista também faz parte da sincronização: Campanha pode publicar
+    // primeiro a aba ativa e, em seguida, atualizar a lista autorizada.
+    // Só focamos quando o item já pertence à lista publicada e o botão foi
+    // efetivamente montado no DOM.
+    if (!navegacaoCampanha.abas.some((item) => item.id === id)) return;
     const alvo = document.getElementById(`aba-${id}`);
     if (!alvo) return;
+
     focoAbaPendenteRef.current = null;
     alvo.focus();
-  }, [navegacaoCampanha?.ativa]);
+  }, [navegacaoCampanha?.ativa, navegacaoCampanha?.abas]);
 
   // O painel de categoria fecha ao clicar fora ou pressionar Esc. O foco
   // retorna ao gatilho que abriu o painel para não se perder no cabeçalho.
@@ -582,7 +589,7 @@ function Shell() {
                 </div>
                 {navegacaoCampanha ? (
                   <>
-                    <div className="topo-nav-primaria topo-grupo topo-nav-categorias" role="group" aria-label="Categorias da campanha">
+                    <div className="topo-nav-primaria topo-grupo topo-nav-categorias" role="group" aria-label="Categorias da campanha" onKeyDown={moverFocoNoGrupo}>
                       {categoriasCampanha.map((categoria) => {
                         const aberta = categoriaAberta === categoria.id;
                         const ativa = categoriaAbaAtiva?.id === categoria.id;
