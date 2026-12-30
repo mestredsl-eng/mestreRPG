@@ -70,6 +70,18 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 **Ainda pendente nesta fase:** busca/candidatura persistente para NPCs sem vaga imediata, avaliação por habilidades e demais critérios, rejeição/expiração, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
 
+#### Candidatura remota e integração GPS/NAV (critério obrigatório)
+
+- A localização física **não é pré-requisito para descobrir vagas nem enviar candidatura**. Um NPC pode candidatar-se estando em casa, em outro estabelecimento, bairro ou cidade.
+- Candidatura remota exige acesso digital real: o NPC deve passar pelo gate canônico de Internet (`gateInternetDoNpcNaTx`), que valida competência, regras e dispositivo/itens de acesso. Computador e celular são meios válidos quando cadastrados como dispositivos elegíveis; não criar conectividade, aparelho, conta ou competência fictícios.
+- Se o NPC não tiver acesso digital, poderá candidatar-se presencialmente quando estiver fisicamente no local de candidatura/empresa, validado por `characters.currentPlaceId` e `world_places`. A ausência de localização não deve bloquear a candidatura remota; apenas impede a modalidade presencial.
+- O NPC pode manter candidatura pendente enquanto aguarda avaliação, orçamento ou configuração financeira. A candidatura não deve ser apagada por estar longe da empresa.
+- A PR #646 (GPS Earth) integra a visualização geográfica dos lugares reais e a posição do NPC por seu `currentPlaceId`; esta PR deve consumir os mesmos IDs canônicos de lugar. O GPS/Atlas **não** inventa posição nem calcula rotas.
+- NAV (`world_places`, `world_routes`, `buscarCaminhoNaTx`) continua sendo a autoridade para conectividade, caminho e deslocamento. Depois da contratação, a viagem até o trabalho só começa se houver origem física conhecida, destino cadastrado e caminho NAV válido. Um endereço GPS sem rota NAV não autoriza teleporte nem deslocamento.
+- Quando não houver posição física, o NPC ainda pode candidatar-se pela Internet, mas não pode iniciar uma viagem até que uma origem física válida seja conhecida.
+
+**Critério de aceite adicional:** testar candidatura remota com NPC elegível ao gate Internet e sem `currentPlaceId`; candidatura presencial sem dispositivo quando o NPC estiver no local; bloqueio de candidatura remota sem dispositivo/competência; e contratação seguida de deslocamento apenas por caminho NAV válido.
+
 - Todo NPC ativo e apto consulta vagas compatíveis com profissão, habilidades, deslocamento, jornada e remuneração; a busca é contínua e não termina em estado sem ocupação. Se não houver vaga convencional após os critérios e tentativas configurados, o orquestrador encaminha para atividade remunerada alternativa/serviço comunitário ou programa de trabalho garantido existente e financiado. Não criar empregador, orçamento ou dinheiro fictício.
 - NPC temporariamente inapto (por doença, hospitalização, custódia, idade ou emergência) recebe estado explícito de afastamento e, quando houver regra/serviço configurado, benefício ou apoio; não deve ser forçado a trabalhar nem contabilizado como desempregado por falha técnica.
 - Candidatura é registrada com chave idempotente e estado auditável.
