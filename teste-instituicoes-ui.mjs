@@ -74,6 +74,20 @@ try {
   await detalheMestre.getByRole("heading", { name: "Escola Horizonte", exact: true }).waitFor();
   await detalheMestre.getByText("Segredo do Mestre", { exact: true }).waitFor();
 
+  // A tela permite manter o formulário de criação e o de edição abertos
+  // simultaneamente. Os labels Tipo precisam apontar para IDs distintos.
+  await mestre.getByRole("button", { name: "Nova instituição", exact: true }).click();
+  await detalheMestre.getByRole("button", { name: "Editar instituição", exact: true }).click();
+  const tiposAbertos = mestre.getByLabel("Tipo", { exact: true });
+  assert.equal(await tiposAbertos.count(), 2, "criação e edição devem expor seus dois campos Tipo");
+  const idsTipo = await tiposAbertos.evaluateAll((elementos) => elementos.map((elemento) => elemento.id));
+  assert.ok(idsTipo.every(Boolean), "cada select Tipo deve ter id");
+  assert.equal(new Set(idsTipo).size, 2, "cada formulário deve ter id único e associação label/select própria");
+  await mestre.locator("form.formulario").filter({
+    has: mestre.getByRole("heading", { name: "Nova instituição", exact: true }),
+  }).getByRole("button", { name: "Cancelar", exact: true }).click();
+  await detalheMestre.locator("form.formulario").getByRole("button", { name: "Cancelar", exact: true }).click();
+
   await detalheMestre.getByRole("button", { name: "Nova instalação", exact: true }).click();
   const formInstalacao = mestre.locator("form.formulario").filter({
     has: mestre.getByRole("heading", { name: "Nova instalação", exact: true }),
