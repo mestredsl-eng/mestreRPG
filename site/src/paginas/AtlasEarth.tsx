@@ -112,9 +112,9 @@ export default function AtlasEarth({ campaignId }: Props) {
       const idsGeorreferenciados = new Set(lugaresGeorreferenciados.map((lugar) => lugar.id));
       setLugares(lugaresGeorreferenciados);
       setOcupantes(ocupantesAcumulados.filter((ocupante) => idsGeorreferenciados.has(ocupante.currentPlaceId)));
-      setSelecionadoId((atualId) => acumulados.some((lugar) => lugar.id === atualId)
+      setSelecionadoId((atualId) => lugaresGeorreferenciados.some((lugar) => lugar.id === atualId)
         ? atualId
-        : acumulados[0]?.id ?? "");
+        : lugaresGeorreferenciados[0]?.id ?? "");
     } catch (e) {
       if (atual === geracao.current) {
         setErro(e instanceof Error ? e.message : "Não foi possível carregar os pontos geográficos.");
