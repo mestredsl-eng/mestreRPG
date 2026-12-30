@@ -73,6 +73,32 @@ try {
   await statusCamp("andamento");
   await R("POST", "/sessoes", { cookie: M, body: { nome: "Mesa MV 2" } });
 
+  // Um NPC elegível com localização permite provar que o heartbeat
+  // executa a simulação sem depender do endpoint manual de avanço.
+  const npcAutoPlace = crypto.randomUUID();
+  const npcAuto = (() => {
+    const w = abrirDb(BANCO);
+    try {
+      const id = w.prepare("select id from characters where campaign_id=? and is_npc=1 order by id limit 1").get(CID)?.id;
+      if (!id) return null;
+      const agoraNpc = Date.now();
+      w.prepare("insert into world_places (id,campaign_id,nome,tipo,acesso,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
+        .run(npcAutoPlace, CID, "Ponto de teste NPC", "poi", "livre", "{}", 0, agoraNpc, agoraNpc);
+      w.prepare("update characters set current_place_id=?, updated_at=? where id=? and campaign_id=?")
+        .run(npcAutoPlace, agoraNpc, id, CID);
+      return id;
+    } finally { w.close(); }
+  })();
+  const npcAutoFoiSimulado = () => {
+    if (!npcAuto) return false;
+    const w = abrirDb(BANCO);
+    try {
+      const r = w.prepare("select json_extract(data,'$.__simulacao.mundoMs') mundo from characters where id=? and campaign_id=?")
+        .get(npcAuto, CID);
+      return r?.mundo !== null && r?.mundo !== undefined;
+    } finally { w.close(); }
+  };
+
   const semearAcordo = (campId, prefixo, condicao = { tipo: "imediato" }, emMundoMs = null) => {
     const w = abrirDb(BANCO);
     try {
@@ -145,13 +171,14 @@ try {
     return r?.b;
   };
 
-  let okA = false, okB = false, okDM = false;
-  for (let i = 0; i < 22 && !(okA && okB && okDM); i++) {
+  let okA = false, okB = false, okDM = false, okNpcAuto = false;
+  for (let i = 0; i < 22 && !(okA && okB && okDM && okNpcAuto); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
     okDM = estadoDe(aDataMadura.acordo, CID) === "liquidado";
-    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)}`);
+    okNpcAuto = npcAutoFoiSimulado();
+    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto}`);
   }
   t("sweep liquida acordo em mundo VIVO", okA, `estado=${estadoDe(aA.acordo, CID)}`);
   t("sweep NÃO liquida acordo em mundo CONGELADO", !okB, `estado=${estadoDe(aB.acordo, CIDB)}`);
@@ -160,6 +187,7 @@ try {
   t("vivo: pernas liquidadas (50000→49000 / 0→1000)", saldoDe(aA.pagadorAcc) === 49000 && saldoDe(aA.beneficiarioAcc) === 1000,
     JSON.stringify({ pag: saldoDe(aA.pagadorAcc), ben: saldoDe(aA.beneficiarioAcc) }));
   t("data_alvo MADAURO em tempo de mundo → sweep liquida", okDM, `estado=${estadoDe(aDataMadura.acordo, CID)}`);
+  t("heartbeat executa simulação NPC autônoma sem avanço HTTP manual", okNpcAuto, `npc=${npcAuto} simulado=${npcAutoFoiSimulado()}`);
   t("data_alvo futura: permanece 'aceito', saldo intacto",
     estadoDe(aDataFutura.acordo, CID) === "aceito" && saldoDe(aDataFutura.pagadorAcc) === 50000,
     `estado=${estadoDe(aDataFutura.acordo, CID)}`);
