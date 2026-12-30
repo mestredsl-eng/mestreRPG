@@ -32,6 +32,7 @@ import {
 } from "./npc-internet.js";
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
+import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
   trabalhosAtivosNpcNaTx,
@@ -810,6 +811,16 @@ export function materializarSimulacaoNpcNaTx(
         savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
         tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
         let dadosBase = dadosOriginais;
+        const residenciaPropertyIdNpc = assegurarMoradiaNpcNaTx(tx, campaignId, p.id, mundoMs) ?? p.residencePropertyId;
+        if (residenciaPropertyIdNpc) {
+          const [moradiaNpc] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties)
+            .where(and(eq(properties.id, residenciaPropertyIdNpc), eq(properties.campaignId, campaignId)))
+            .limit(1).all();
+          if (moradiaNpc?.worldPlaceId) {
+            contextosAtividade.residenciaPlacePorPersonagem.set(p.id, moradiaNpc.worldPlaceId);
+            contextosAtividade.residenciaPersonagens.add(p.id);
+          }
+        }
         let acaoNecessidade: TipoNecessidadeNpc | null = null;
         let necessidadeSemRecurso = false;
         let compraAutonoma = false;
@@ -817,7 +828,7 @@ export function materializarSimulacaoNpcNaTx(
         // Viagem em curso tem prioridade: só executa consumo/serviço após chegada validada.
         let placeIdAtual = p.currentPlaceId;
         let viagemEvento: { acao: AcaoNpcSimulada; motivo: string } | null = null;
-        const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, p.residencePropertyId);
+        const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, residenciaPropertyIdNpc);
         if (viagem) { dadosBase = viagem.dados; placeIdAtual = viagem.placeId; viagemEvento = viagem.evento; }
         // A corrida pode ter sido criada por um passageiro processado antes
         // do motorista na mesma página. Atualize o conjunto em memória para
@@ -902,7 +913,7 @@ export function materializarSimulacaoNpcNaTx(
             && residenciaPlaceId && placeIdAtual !== residenciaPlaceId) {
           const caminhoCasa = buscarCaminhoNaTx(tx, campaignId, placeIdAtual, residenciaPlaceId, {});
           if (caminhoCasa.ok) {
-            viagemPlanejada = { status: "pendente", finalidade: "residencia", propertyId: p.residencePropertyId,
+            viagemPlanejada = { status: "pendente", finalidade: "residencia", propertyId: residenciaPropertyIdNpc,
               destinoPlaceId: residenciaPlaceId, placeIds: caminhoCasa.placeIds, routeIds: caminhoCasa.routeIds,
               passo: 0, motivo: "sem_eta_canonico_para_modalidade_disponivel" };
             escolha = { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" };
