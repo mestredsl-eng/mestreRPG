@@ -1324,7 +1324,8 @@ export const api = {
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares/${encodeURIComponent(id)}`),
   listarLugaresMapa: (cid: string, filtro: {
     mapaFileId?: string; semMapa?: boolean; comPosicao?: boolean; semPosicao?: boolean;
-    limite?: number; cursor?: string;
+    limite?: number; cursor?: string; georreferenciados?: boolean; cidade?: string;
+    incluirOcupantes?: boolean; limitePersonagens?: number; cursorPersonagens?: string;
   } = {}) => {
     const qs = new URLSearchParams({ projecao: "mapa" });
     if (filtro.mapaFileId) qs.set("mapaFileId", filtro.mapaFileId);
@@ -1333,9 +1334,17 @@ export const api = {
     if (filtro.semPosicao) qs.set("semPosicao", "true");
     if (filtro.limite !== undefined) qs.set("limite", String(filtro.limite));
     if (filtro.cursor) qs.set("cursor", filtro.cursor);
-    return requisicao<{ lugares: LugarMapaCanvas[]; nextCursor: string | null }>(
-      `/campaigns/${cid}/lugares?${qs.toString()}`,
-    );
+    if (filtro.georreferenciados) qs.set("georreferenciados", "true");
+    if (filtro.cidade) qs.set("cidade", filtro.cidade);
+    if (filtro.incluirOcupantes) qs.set("incluirOcupantes", "true");
+    if (filtro.limitePersonagens !== undefined) qs.set("limitePersonagens", String(filtro.limitePersonagens));
+    if (filtro.cursorPersonagens) qs.set("cursorPersonagens", filtro.cursorPersonagens);
+    return requisicao<{
+      lugares: LugarMapaCanvas[];
+      nextCursor: string | null;
+      personagens?: OcupanteLugarMapa[];
+      nextCursorPersonagens?: string | null;
+    }>(`/campaigns/${cid}/lugares?${qs.toString()}`);
   },
   lugarCriar: (cid: string, dados: LugarInput) =>
     requisicao<{ lugar: LugarCampanha }>(`/campaigns/${cid}/lugares`, { method: "POST", body: JSON.stringify(dados) }),
@@ -3013,6 +3022,30 @@ export interface LugarCampanha {
   data?: Record<string, unknown>;
   arquivado?: boolean;
 }
+export interface GeografiaLugarMapa {
+  lat: number;
+  lon: number;
+  provider: string | null;
+  precision: string | null;
+  retrievedAt: string | null;
+  accuracyMeters: number | null;
+  city: string | null;
+  country: string | null;
+  catalogCity: string | null;
+  displayName: string | null;
+  osmType: string | null;
+  osmId: string | null;
+  attribution: string;
+  imageFileId: string | null;
+  imagemReferencia: { sourcePageUrl: string | null; author: string | null; license: string | null; licenseUrl: string | null } | null;
+}
+export interface OcupanteLugarMapa {
+  id: string;
+  name: string;
+  status: string;
+  isNpc: boolean;
+  currentPlaceId: string;
+}
 export interface LugarMapaCanvas {
   id: string;
   nome: string;
@@ -3022,6 +3055,7 @@ export interface LugarMapaCanvas {
   posX: number | null;
   posY: number | null;
   arquivado: boolean;
+  geografia?: GeografiaLugarMapa | null;
 }
 export interface LugarInput {
   nome: string;
