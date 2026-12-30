@@ -30,7 +30,7 @@ A implementação deve reutilizar os módulos existentes; não criar uma segunda
 | Empregos | `servidor/src/lib/npc-trabalho.ts`, `routes/empresas.ts`, `routes/trabalho.ts`; empresas, vagas, candidaturas e vínculos | **Implementação parcial:** contratação automática opt-in por profissão/cargo, candidatura aceita e vínculo atômicos, reserva conservadora de caixa. Busca persistente, avaliação mais rica, desligamento e ocupação alternativa continuam pendentes. |
 | Jornada e transporte | `servidor/src/lib/npc-transporte.ts`, NAV/caminhos e simulador | Agendar ida, chegada, jornada, saída e retorno; não marcar trabalho antes da chegada nem viajar para estabelecimento fechado. |
 | Folha | `servidor/src/lib/folha.ts` e migration 0072 | **Implementação parcial:** heartbeat gera obrigações vencidas e liquida folha de NPCs somente em empresas com opt-in, com ledger/settlement e limite por campanha; sem caixa, conta ambígua ou moeda incompatível, a obrigação fica pendente. |
-| Comércio e estoque | `servidor/src/routes/comercio.ts`, `servidor/src/lib/estoque-lojas.ts`, `anuncio-estoque.ts` | Compras autônomas por necessidade/orçamento, fornecedores, pedidos de reposição, preço e operação empresarial NPC. |
+| Comércio e estoque | `servidor/src/routes/comercio.ts`, `servidor/src/lib/estoque-lojas.ts`, `servidor/src/lib/npc-comercio.ts`, `anuncio-estoque.ts` | **Implementação parcial:** compra atômica de item para necessidade crítica, com ator NPC explícito, saldo próprio, loja/oferta/conta opt-in e localização exata. Fornecedores, reposição, precificação e operação empresarial continuam pendentes. |
 | Moradia | `routes/properties.ts`, migration 0094 e vínculos de residência | Busca e seleção autônoma de imóvel, contrato de aluguel, mudança e fallback para abrigo já cadastrado. |
 | Serviços civis | Rotas existentes de educação, saúde, bancos, fiscal, segurança, emergência e justiça | Orquestrar decisões e transações por eventos; não duplicar regras específicas desses domínios. |
 
@@ -93,6 +93,10 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 **Critério de saída:** pagamento pontual uma única vez; caixa insuficiente mantém dívida; saldo do NPC e caixa da empresa reconciliam; reprocessamento não duplica lançamento.
 
 ### Fase 4 — comércio e cadeia de abastecimento
+
+**Implementação parcial atual:** migration 0114 adiciona `shop_orders.actor_kind` e `actor_id`, torna `created_by` opcional e mantém a chave legada para pedidos humanos. A compra NPC usa `actor_kind=npc`, `actor_id=characters.id`, sem usuário fictício. O serviço `npc-comercio.ts` é chamado no ciclo de necessidades críticas e só compra se a loja declarar `data.npcAutonomia=true` e `data.worldPlaceId` igual ao local atual do NPC, a conta do personagem declarar `data.npcAutonomia=true` e a oferta declarar `data.necessidadeNpc` (`comer`/`beber`). Débito, crédito, estoque, ledger, inventário e recibo são gravados na mesma transação/savepoint. Sem saldo, conta única, caixa, oferta, estoque, moeda ou opt-in, não há compra. Testes SQLite foram adicionados para compra, replay, saldo insuficiente e isolamento de idempotência por ator; ainda aguardam CI.
+
+**Ainda pendente nesta fase:** orçamento pessoal amplo, roupa/equipamentos/transporte/serviços, fornecedores, pedidos de reposição, recebimento, precificação e operação empresarial NPC.
 
 - NPC encontra estabelecimentos existentes, elegíveis, abertos e alcançáveis; compara preço, necessidade, qualidade/disponibilidade e orçamento.
 - Compra registra baixa de estoque, pagamento e entrada no inventário na mesma transação.
