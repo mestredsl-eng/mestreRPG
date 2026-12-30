@@ -176,9 +176,9 @@ try {
   const selectLugar = formReferencias.getByLabel("Lugar físico existente (opcional)");
   const selectOrgao = formReferencias.getByLabel("Mantenedora — órgão público (opcional)");
   const selectPersonagem = formReferencias.getByLabel("Responsável — personagem (opcional)");
-  await selectLugar.locator('option[value="lugar-pagina-2"]').waitFor();
-  await selectOrgao.locator('option[value="orgao-pagina-2"]').waitFor();
-  await selectPersonagem.locator('option[value="personagem-pagina-2"]').waitFor();
+  await selectLugar.locator('option[value="lugar-pagina-2"]').waitFor({ state: "attached" });
+  await selectOrgao.locator('option[value="orgao-pagina-2"]').waitFor({ state: "attached" });
+  await selectPersonagem.locator('option[value="personagem-pagina-2"]').waitFor({ state: "attached" });
   await selectLugar.selectOption("lugar-pagina-2");
   await selectOrgao.selectOption("orgao-pagina-2");
   await selectPersonagem.selectOption("personagem-pagina-2");
