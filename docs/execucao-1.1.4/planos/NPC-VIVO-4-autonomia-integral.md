@@ -179,3 +179,16 @@ Integrar por adaptadores finos os serviços existentes para educação, saúde, 
 ## Definição de concluído
 
 Esta PR só pode sair de Draft quando as fases implementadas estiverem testadas e revisadas. Só pode ser recomendada para merge quando todos os critérios de aceite correspondentes às fases entregues estiverem verdes, a revisão independente não encontrar bloqueadores e o Mestre aprovar explicitamente. O épico completo exige todas as fases 1–7; uma fase parcial deve ser descrita honestamente na PR e não pode ser apresentada como NPC plenamente autônomo.
+
+
+## Integração GPS/GIS — PR 700 (GitHub #660)
+
+- O NAV expõe, na projeção cartográfica exclusiva do Mestre, os metadados geográficos allowlisted de cada `world_place`: WGS84 (lat/lon), provedor, tipo de precisão, data de obtenção, precisão informada quando existir, cidade e referência OSM.
+- A projeção nunca devolve o objeto `data` integral e rejeita coordenadas não finitas ou fora dos limites WGS84.
+- A consulta de lugares pode filtrar por georreferenciados/cidade e incluir os personagens presentes em cada lugar. A lista de ocupantes tem cursor independente e respeita campanha/status.
+- NPC aparece no Atlas no lugar associado a `characters.currentPlaceId`; o servidor continua sendo a autoridade do estado. O GPS Earth não atribui coordenadas GNSS a NPC fictício nem interpola trajetórias.
+- NAV/rotas aprovadas seguem como única autoridade de deslocamento. O Atlas só visualiza a posição persistida depois do avanço do mundo.
+- A API do site agora tipa a geografia projetada e os ocupantes (NPC/jogador), pronta para a camada Atlas.
+- As 9 skills especializadas GPS/GNSS, GIS/CRS, geocodificação, trajetórias, plataformas, NAV, privacidade e QA foram incorporadas em `.agents/skills/`.
+- Testes da projeção cobrem limites WGS84, proveniência, precisão ausente, allowlist e links de atribuição.
+- Limite mantido: captura GNSS ao vivo de dispositivos reais não é usada para mover NPCs; permanece recurso distinto para localização consentida de jogadores/dispositivos.
