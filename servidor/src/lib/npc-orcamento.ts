@@ -58,7 +58,7 @@ export function avaliarOrcamentoCompraNpc(
     return { permitida: true, motivo: "dentro_orcamento", saldoAposCents, reservaMinimaCents: reserva };
   }
 
-  if (urgencia >= 90 && permitirUsoReservaEmergencial) {
+  if (urgencia > 90 && permitirUsoReservaEmergencial) {
     return { permitida: true, motivo: "reserva_emergencial", saldoAposCents, reservaMinimaCents: reserva };
   }
 
