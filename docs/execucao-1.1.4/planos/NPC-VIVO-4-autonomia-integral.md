@@ -87,7 +87,7 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 - Integrar o vencimento da folha ao relógio do mundo e ao ledger/obrigações existentes.
 - Pagar automaticamente somente quando a empresa possuir saldo disponível suficiente conforme regra contábil existente.
 - Se não houver saldo, manter obrigação pendente e registrar motivo; não gerar saldo negativo implícito nem dinheiro.
-- NPC prioriza salário recebido entre aluguel, alimentação, contas, transporte, saúde, educação, lazer, impostos, dívidas e poupança conforme urgência e orçamento.
+- A camada de compras aplica reserva mínima, teto por compra e liberação emergencial configurável; a priorização ampla de aluguel, contas, transporte, saúde, educação, lazer, impostos, dívidas e poupança ainda depende de obrigações/serviços canônicos.
 - Contas, empréstimos, tributos, juros e inadimplência continuam sendo calculados pelos serviços canônicos de cada domínio.
 
 **Critério de saída:** pagamento pontual uma única vez; caixa insuficiente mantém dívida; saldo do NPC e caixa da empresa reconciliam; reprocessamento não duplica lançamento.
@@ -96,7 +96,9 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 **Implementação parcial atual:** migration 0114 adiciona `shop_orders.actor_kind` e `actor_id`, torna `created_by` opcional e mantém a chave legada para pedidos humanos. A compra NPC usa `actor_kind=npc`, `actor_id=characters.id`, sem usuário fictício. O serviço `npc-comercio.ts` é chamado no ciclo de necessidades críticas e só compra se a loja declarar `data.npcAutonomia=true` e `data.worldPlaceId` igual ao local atual do NPC, a conta do personagem declarar `data.npcAutonomia=true` e a oferta declarar `data.necessidadeNpc` (`comer`/`beber`). Débito, crédito, estoque, ledger, inventário e recibo são gravados na mesma transação/savepoint. Sem saldo, conta única, caixa, oferta, estoque, moeda ou opt-in, não há compra. Testes SQLite foram adicionados para compra, replay, saldo insuficiente e isolamento de idempotência por ator; ainda aguardam CI.
 
-**Ainda pendente nesta fase:** orçamento pessoal amplo, roupa/equipamentos/transporte/serviços, fornecedores, pedidos de reposição, recebimento, precificação e operação empresarial NPC.
+**Orçamento pessoal — fatia inicial implementada:** `npc-orcamento.ts` avalia compras com base no saldo real de `financial_accounts`, preserva `data.reservaMinimaCents`, respeita `data.limiteCompraCents` e só permite consumir a reserva se `data.permitirUsoReservaEmergencial=true` e a urgência da necessidade estiver em colapso (>=90). A decisão e os saldos anterior/posterior ficam registrados no recibo do pedido. Não há carteira ou saldo paralelo. Testes cobrem reserva protegida, compra dentro do orçamento, emergência opt-in, teto e valores inválidos. Ainda não há orçamento de despesas fixas, dívida, metas, dependentes ou planejamento por competência.
+
+**Ainda pendente nesta fase:** orçamento recorrente completo, roupa/equipamentos/transporte/serviços, fornecedores, pedidos de reposição, recebimento, precificação e operação empresarial NPC.
 
 - NPC encontra estabelecimentos existentes, elegíveis, abertos e alcançáveis; compara preço, necessidade, qualidade/disponibilidade e orçamento.
 - Compra registra baixa de estoque, pagamento e entrada no inventário na mesma transação.
