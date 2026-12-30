@@ -131,6 +131,8 @@ try {
         .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(vagaNpc, CID, empresaNpc, "medico", "medico", "Vaga de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+      w.prepare("insert into job_applications (id,campaign_id,opening_id,company_id,character_id,membership_id,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), CID, vagaNpc, empresaNpc, jogadorEmpregado, c.jogadores.j1.membershipId, "pendente", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
         .run(empresaSemCaixa, CID, "Empresa NPC sem caixa", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
@@ -292,6 +294,10 @@ try {
       t("contratação autônoma grava uma candidatura aceita", candidaturas === 1, `candidaturas=${candidaturas}`);
       const statusVaga = w.prepare("select status from job_openings where id=?").get(vagaNpc)?.status;
       t("vaga é fechada atomicamente após contratação", statusVaga === "fechada", `status=${statusVaga}`);
+      const candidaturaConcorrente = w.prepare("select status from job_applications where opening_id=? and character_id=?")
+        .get(vagaNpc, jogadorEmpregado)?.status;
+      t("candidaturas concorrentes são encerradas ao preencher a vaga", candidaturaConcorrente === "encerrada",
+        `status=${candidaturaConcorrente}`);
       const saldo = w.prepare("select balance_cents saldo from financial_accounts where id=?").get(contaEmpresaNpc)?.saldo;
       t("contratação não debita caixa; a única saída posterior é a folha", saldoAposContratacao === 100000 && saldo === 95000,
         JSON.stringify({ saldoAposContratacao, saldoAtual: saldo }));
