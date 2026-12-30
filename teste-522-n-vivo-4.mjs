@@ -184,7 +184,7 @@ try {
     && d3.__simulacao?.motivo === "expediente", JSON.stringify(d3.__simulacao ?? null).slice(0, 160));
   t("C-5 __jornada gravada (employmentId+diaMundo+placeId)",
     d3.__jornada?.placeId === placeB && typeof d3.__jornada?.diaMundo === "number",
-    JSON.stringify(d3.__jornada).slice(0, 160));
+    JSON.stringify(d3.__jornada ?? null).slice(0, 160));
   t("C-6 audit npc.jornada", audits("npc.jornada")
     .some((a) => a.npcId === npcViagem && a.placeId === placeB));
 
@@ -196,15 +196,15 @@ try {
   const dSemRota = dadosNpc(npcSemRota);
   t("D-3 sem rota ⇒ ocioso/sem_rota_trabalho",
     dSemRota.__simulacao?.acao === "ocioso" && dSemRota.__simulacao?.motivo === "sem_rota_trabalho",
-    JSON.stringify(dSemRota.__simulacao).slice(0, 160));
+    JSON.stringify(dSemRota.__simulacao ?? null).slice(0, 160));
   const dFechado = dadosNpc(npcFechado);
   t("D-4 expediente fechado ⇒ ocioso/expediente_fechado",
     dFechado.__simulacao?.acao === "ocioso" && dFechado.__simulacao?.motivo === "expediente_fechado",
-    JSON.stringify(dFechado.__simulacao).slice(0, 160));
+    JSON.stringify(dFechado.__simulacao ?? null).slice(0, 160));
   const dJaLa = dadosNpc(npcJaLa);
   t("D-5 já no local ⇒ trabalhar direto, sem __viagem",
     dJaLa.__simulacao?.acao === "trabalhar" && dJaLa.__viagem === undefined,
-    JSON.stringify(dJaLa.__simulacao).slice(0, 160));
+    JSON.stringify(dJaLa.__simulacao ?? null).slice(0, 160));
 
   sec("E — cancelamentos auditados");
   // Criados só agora: jornadas de 90min precisam iniciar neste ponto
