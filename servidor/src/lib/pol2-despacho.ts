@@ -68,7 +68,7 @@ function fontesAtivasNaTx(tx: Tx, campaignId: string): FonteOcorrenciaPolicial[]
     sourceType: "incidente" as const, sourceId: row.id,
     occurrenceType: row.occurrenceType, placeId: row.placeId, openedWorldMs: row.openedWorldMs,
     gravidadeRelatada: row.gravidade === "leve" || row.gravidade === "moderada" || row.gravidade === "grave"
-      ? row.gravidade : null,
+      ? row.gravidade as "leve" | "moderada" | "grave" : null,
   }));
   const chamados = tx.select({
     id: emergencyCalls.id, occurrenceType: emergencyCalls.tipo, placeId: emergencyCalls.placeId,
