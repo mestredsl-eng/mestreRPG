@@ -15336,11 +15336,11 @@
       "checkConstraints": {
         "shop_order_buyer_xor": {
           "name": "shop_order_buyer_xor",
-          "value": "(buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1"
+          "value": "(\"shop_orders\".\"buyer_character_id\" IS NOT NULL) + (\"shop_orders\".\"buyer_company_id\" IS NOT NULL) = 1"
         },
         "shop_order_actor_kind_check": {
           "name": "shop_order_actor_kind_check",
-          "value": "actor_kind IN ('user', 'npc')"
+          "value": "\"shop_orders\".\"actor_kind\" IN ('user', 'npc')"
         }
       }
     },
