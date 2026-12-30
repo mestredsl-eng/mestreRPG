@@ -92,7 +92,19 @@ async function abrirCampanhaPelaUI(page: Page) {
 
 async function abrirLugares(page: Page) {
   await abrirCampanhaPelaUI(page);
-  await page.getByRole("tab", { name: "Lugares", exact: true }).click();
+
+  // No menu categorizado, Lugares fica no grupo Mundo e deixa de ser
+  // um tab visível diretamente no cabeçalho. Abrir o submenu e selecionar
+  // a mesma seção preserva o fluxo funcional do editor cartográfico.
+  const categoriaMundo = page.locator("#categoria-mundo");
+  await expect(categoriaMundo).toBeVisible();
+  await categoriaMundo.click();
+
+  const submenuMundo = page.locator("#topo-nav-submenu-mundo");
+  const secaoLugares = submenuMundo.getByRole("button", { name: "Lugares", exact: true });
+  await expect(secaoLugares).toBeVisible();
+  await secaoLugares.click();
+
   await expect(page.locator("#painel-lugares")).toBeVisible();
 }
 
