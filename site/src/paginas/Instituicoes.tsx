@@ -3,7 +3,7 @@
 // Mestre, com projeção calculada no servidor. A UI nunca inventa capacidade,
 // acessibilidade, horários, prédio ou coordenada — campos sem informação
 // ficam explicitamente desconhecidos.
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import {
   api,
   DIAS_SEMANA_INSTITUICAO,
@@ -576,6 +576,8 @@ function FormInstituicao({ inicial, refs, onSalvar, onCancelar }: {
   onCancelar: () => void;
 }) {
   const editando = inicial !== null;
+  // Cada instância (criação e edição) precisa de um id próprio para o label Tipo.
+  const tipoSelectId = useId();
   const [form, setForm] = useState<InstFormState>(() => formInstituicaoDe(inicial));
   const [motivo, setMotivo] = useState("");
   const [salvando, setSalvando] = useState(false);
@@ -642,11 +644,10 @@ function FormInstituicao({ inicial, refs, onSalvar, onCancelar }: {
           Nome
           <input value={form.nome} onChange={(e) => mudarCampo("nome", e.target.value)} maxLength={160} required autoFocus />
         </label>
-        <label htmlFor="tipo-instituicao-campanha">
+        <label htmlFor={tipoSelectId}>
           Tipo
           <select
-            id="tipo-instituicao-campanha"
-            aria-label="Tipo"
+            id={tipoSelectId}
             value={form.tipo}
             onChange={(e) => mudarCampo("tipo", e.target.value as TipoInstituicao)}
           >
