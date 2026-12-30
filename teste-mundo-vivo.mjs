@@ -104,6 +104,8 @@ try {
   // um ciclo salarial antes de qualquer vínculo ser criado.
   const npcEmprego = crypto.randomUUID();
   const empresaNpc = crypto.randomUUID();
+  const shopEmpresaNpc = crypto.randomUUID();
+  const localEmpresaNpc = crypto.randomUUID();
   const contaEmpresaNpc = crypto.randomUUID();
   const vagaNpc = crypto.randomUUID();
   const jogadorEmpregado = crypto.randomUUID();
@@ -118,6 +120,10 @@ try {
       const agoraEmp = Date.now();
       w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
         .run(empresaNpc, CID, "Transportes NPC", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
+      w.prepare("insert into shops (id,campaign_id,name,category,location,description,is_open,company_id,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+        .run(shopEmpresaNpc, CID, "Unidade Transportes NPC", "servicos", "Local de teste", null, 1, empresaNpc, JSON.stringify({}), agoraEmp, agoraEmp);
+      w.prepare("insert into world_places (id,campaign_id,nome,tipo,acesso,shop_id,data,arquivado,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?)")
+        .run(localEmpresaNpc, CID, "Unidade Transportes NPC", "estabelecimento", "livre", shopEmpresaNpc, "{}", 0, agoraEmp, agoraEmp);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(jogadorEmpregado, CID, c.jogadores.j1.membershipId, null, "Jogador Empregado",
           "{}", "{}", "aprovada", 0, npcAutoPlace, agoraEmp, agoraEmp);
@@ -126,7 +132,7 @@ try {
           agoraEmp, null, -31 * 86_400_000, null, "ativo", agoraEmp, agoraEmp);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(npcEmprego, CID, c.jogadores.j1.membershipId, null, "NPC Médico Autônomo",
-          JSON.stringify({ "profissao-npc": "médico" }), "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
+          JSON.stringify({ "profissao-npc": "médico" }), "{}", "aprovada", 1, localEmpresaNpc, agoraEmp, agoraEmp);
       w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
