@@ -68,7 +68,9 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 **Implementação parcial atual:** NPCs com a profissão explícita em `profissao-npc` (ou `profissao`) podem ser contratados automaticamente em vaga cujo cargo/categoria corresponda exatamente. A empresa precisa habilitar explicitamente `companies.data.autonomiaNpc=true`; a vaga deve ser remunerada, ter periodicidade válida e a conta única da empresa deve cobrir ao menos um ciclo salarial. Candidatura aceita, vínculo, âncora do relógio e auditoria são gravados na mesma transação. Não há débito na contratação. Sem opt-in, caixa suficiente ou vaga compatível, nenhum vínculo é criado. O teste de integração cobre o caminho de heartbeat.
 
-**Ainda pendente nesta fase:** busca/candidatura persistente para NPCs sem vaga imediata, avaliação por habilidades e demais critérios, rejeição/expiração, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
+**Implementado nesta revisão:** o candidato NPC pode enviar candidatura remota sem `currentPlaceId` quando passa pelo gate canônico de Internet (habilidade/regra + dispositivo real, como notebook ou celular); alternativamente, pode candidatar-se presencialmente somente quando `currentPlaceId` corresponde a um `world_place` não arquivado da empresa. Presença em outro local não é aceita como presencial. A candidatura e contratação continuam transacionais e respeitam opt-in, vaga, conta e caixa. O teste `teste-mundo-vivo.mjs` agora cria um NPC remoto sem localização com notebook e vaga/empresa/conta próprios; a CI foi configurada para executar essa homologação. A execução CI ainda precisa ser confirmada.
+
+**Ainda pendente nesta fase:** busca persistente de vagas sem vaga imediata, avaliação por habilidades/agenda mais rica, rejeição/expiração, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
 
 #### Candidatura remota e integração GPS/NAV (critério obrigatório)
 
