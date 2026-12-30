@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-civil-"));
 const BANCO = join(DIR, "mestre-rpg.db");
