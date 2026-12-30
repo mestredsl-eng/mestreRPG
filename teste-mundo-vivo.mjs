@@ -103,6 +103,8 @@ try {
   // profissão do NPC deve coincidir com cargo e o caixa deve cobrir
   // um ciclo salarial antes de qualquer vínculo ser criado.
   const npcEmprego = crypto.randomUUID();
+  const npcEmpregoRemoto = crypto.randomUUID();
+  const vagaNpcRemota = crypto.randomUUID();
   const empresaNpc = crypto.randomUUID();
   const shopEmpresaNpc = crypto.randomUUID();
   const localEmpresaNpc = crypto.randomUUID();
@@ -137,6 +139,37 @@ try {
         .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(vagaNpc, CID, empresaNpc, "medico", "medico", "Vaga de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+      // Segundo NPC sem current_place_id: a candidatura só pode ocorrer
+      // pela Internet diegética (habilidade + dispositivo canônico).
+      let rules = w.prepare("select id from rule_sets where campaign_id=? and is_active=1 limit 1").get(CID);
+      if (!rules) {
+        const rulesId = crypto.randomUUID();
+        w.prepare("insert into rule_sets (id,campaign_id,name,version,is_active,config,created_at,updated_at) values (?,?,?,?,1,?,?,?)")
+          .run(rulesId, CID, "Regras candidatura remota", 1, "{}", agoraEmp, agoraEmp);
+        rules = { id: rulesId };
+      }
+      const def = w.prepare("insert or ignore into rule_definitions (id,rule_set_id,kind,key,name,category,parent_key,definition,created_at,updated_at) values (?,?,?,?,?,?,?,'{}',?,?)");
+      def.run(crypto.randomUUID(), rules.id, "pericia", "computador", "Computador", null, null, agoraEmp, agoraEmp);
+      def.run(crypto.randomUUID(), rules.id, "conhecimento", "tecnologia", "Tecnologia", null, null, agoraEmp, agoraEmp);
+      def.run(crypto.randomUUID(), rules.id, "item", "notebook", "Notebook", null, null, agoraEmp, agoraEmp);
+      const templateId = crypto.randomUUID(), versionId = crypto.randomUUID();
+      const estrutura = { versao: 1, secoes: [{ id: "s1", titulo: "Competências", ordem: 0, campos: [
+        { id: "comp", label: "Computador", tipo: "inteiro", regra: { kind: "pericia", key: "computador" } },
+        { id: "tec", label: "Tecnologia", tipo: "inteiro", regra: { kind: "conhecimento", key: "tecnologia" } },
+      ] }], pontos: { habilitado: false, pontosIniciais: 0, pools: [], custos: {} } };
+      w.prepare("insert into sheet_templates (id,campaign_id,name,description,owner_id,is_active,is_default,created_at,updated_at) values (?,?,?,?,?,1,0,?,?)")
+        .run(templateId, CID, "Ficha NPC Internet", null, c.jogadores.j1.membershipId, agoraEmp, agoraEmp);
+      w.prepare("insert into sheet_versions (id,template_id,version,structure,published_at,created_at) values (?,?,1,?,?,?)")
+        .run(versionId, templateId, JSON.stringify(estrutura), agoraEmp, agoraEmp);
+      w.prepare("update sheet_templates set current_version_id=? where id=?").run(versionId, templateId);
+      w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(npcEmpregoRemoto, CID, null, versionId, "NPC Candidato Remoto",
+          JSON.stringify({ "profissao-npc": "médico", comp: 1, tec: 1 }), "{}", "aprovada", 1, null, agoraEmp, agoraEmp);
+      w.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), npcEmpregoRemoto, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
+          JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agoraEmp, agoraEmp);
+      w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(vagaNpcRemota, CID, empresaNpc, "medico", "medico", "Vaga remota de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into job_applications (id,campaign_id,opening_id,company_id,character_id,membership_id,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
         .run(crypto.randomUUID(), CID, vagaNpc, empresaNpc, jogadorEmpregado, c.jogadores.j1.membershipId, "pendente", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
@@ -280,6 +313,9 @@ try {
   t("heartbeat executa simulação NPC autônoma sem avanço HTTP manual", okNpcAuto, `npc=${npcAuto} simulado=${npcAutoFoiSimulado()}`);
   t("empresa com autonomiaNpc contrata NPC compatível com caixa suficiente", okNpcContratado,
     JSON.stringify({ npcEmprego, vinculo: npcTemVinculo() }));
+  const vinculoRemoto = (() => { const w = abrirDb(BANCO); try { return w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'").get(CID, npcEmpregoRemoto) ?? null; } finally { w.close(); } })();
+  t("NPC sem localização física candidata e é contratado pela Internet com notebook", !!vinculoRemoto,
+    JSON.stringify({ npcEmpregoRemoto, vinculoRemoto }));
   t("folha vencida é paga automaticamente pelo heartbeat com ledger reconciliado", okFolhaAuto,
     `preparada=${folhaPreparada} vínculo=${JSON.stringify(npcTemVinculo())}`);
   t("empresa NPC sem saldo mantém obrigação pendente e saldo intacto", okFolhaSemCaixa,
