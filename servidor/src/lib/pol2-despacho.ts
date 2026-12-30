@@ -51,10 +51,36 @@ function objeto(valor: unknown): Record<string, unknown> {
     ? valor as Record<string, unknown> : {};
 }
 
-function motivoPendenteNaTx(tx: Tx, dispatchId: string, motivo: string, organId: string | null = null, priority: number | null = null) {
+function motivoPendenteNaTx(
+  tx: Tx, dispatchId: string, motivo: string, mundoMs: number,
+  organId: string | null = null, priority: number | null = null,
+) {
+  const [anterior] = tx.select({
+    campaignId: publicPoliceDispatches.campaignId,
+    sourceType: publicPoliceDispatches.sourceType,
+    sourceId: publicPoliceDispatches.sourceId,
+    mission: publicPoliceDispatches.mission,
+    motivoPendente: publicPoliceDispatches.motivoPendente,
+  }).from(publicPoliceDispatches).where(eq(publicPoliceDispatches.id, dispatchId)).limit(1).all();
+
   tx.update(publicPoliceDispatches).set({
     organId, priority, status: "pendente", motivoPendente: motivo, updatedAt: new Date(),
   }).where(eq(publicPoliceDispatches.id, dispatchId)).run();
+
+  // Uma linha de auditoria por mudança real de indisponibilidade; ticks
+  // repetidos com o mesmo bloqueio não poluem o histórico.
+  if (anterior && anterior.motivoPendente !== motivo) {
+    tx.insert(auditLogs).values({
+      id: crypto.randomUUID(), actorId: null, campaignId: anterior.campaignId, guildId: null,
+      action: "policia.despacho_indisponivel",
+      detail: {
+        dispatchId, sourceType: anterior.sourceType, sourceId: anterior.sourceId,
+        mission: anterior.mission, motivoAnterior: anterior.motivoPendente,
+        motivo, mundoMs,
+      },
+      createdAt: new Date(),
+    }).run();
+  }
 }
 
 function fontesAtivasNaTx(tx: Tx, campaignId: string): FonteOcorrenciaPolicial[] {
@@ -568,6 +594,16 @@ function tentativaDespachoNaTx(
   }
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+    action: "policia.despacho_aceito",
+    detail: {
+      dispatchId, organId, sourceType: fonte.sourceType, sourceId: fonte.sourceId,
+      mission: regra.missao, membros: equipe.map((m) => m.orgMemberId),
+      aceite: "automatico_por_alocacao", mundoMs,
+    },
+    createdAt: agora,
+  }).run();
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
     action: "policia.despacho_criado",
     detail: { dispatchId, organId, sourceType: fonte.sourceType, sourceId: fonte.sourceId,
       occurrenceType: fonte.occurrenceType, mission: regra.missao, membros: equipe.map((m) => m.orgMemberId),
@@ -764,7 +800,7 @@ export function materializarDespachosPoliciaisNaTx(
       }).run();
     }
     if (!lugar || lugar.arquivado) {
-      motivoPendenteNaTx(tx, dispatchId, "local_da_ocorrencia_indisponivel");
+      motivoPendenteNaTx(tx, dispatchId, "local_da_ocorrencia_indisponivel", mundoMs);
       pendentes++;
       continue;
     }
@@ -788,7 +824,7 @@ export function materializarDespachosPoliciaisNaTx(
     }
     if (enviado) despachados++;
     else {
-      motivoPendenteNaTx(tx, dispatchId, motivo, null, prioridade);
+      motivoPendenteNaTx(tx, dispatchId, motivo, mundoMs, null, prioridade);
       pendentes++;
     }
   }
