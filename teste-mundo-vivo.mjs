@@ -324,9 +324,14 @@ try {
   t("heartbeat executa simulação NPC autônoma sem avanço HTTP manual", okNpcAuto, `npc=${npcAuto} simulado=${npcAutoFoiSimulado()}`);
   t("empresa com autonomiaNpc contrata NPC compatível com caixa suficiente", okNpcContratado,
     JSON.stringify({ npcEmprego, vinculo: npcTemVinculo() }));
-  const vinculoRemoto = (() => { const w = abrirDb(BANCO); try { return w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'").get(CID, npcEmpregoRemoto) ?? null; } finally { w.close(); } })();
-  t("NPC sem localização física candidata e é contratado pela Internet com notebook", !!vinculoRemoto,
-    JSON.stringify({ npcEmpregoRemoto, vinculoRemoto }));
+  const verificacaoRemota = (() => { const w = abrirDb(BANCO); try { return {
+    vinculo: w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'").get(CID, npcEmpregoRemoto) ?? null,
+    candidatura: w.prepare("select status from job_applications where campaign_id=? and character_id=? and opening_id=?").get(CID, npcEmpregoRemoto, vagaNpcRemota)?.status ?? null,
+    currentPlaceId: w.prepare("select current_place_id from characters where id=? and campaign_id=?").get(npcEmpregoRemoto, CID)?.current_place_id ?? null,
+  }; } finally { w.close(); } })();
+  t("NPC sem localização física candidata e é contratado pela Internet com notebook",
+    !!verificacaoRemota.vinculo && verificacaoRemota.candidatura === "aceita" && verificacaoRemota.currentPlaceId === null,
+    JSON.stringify({ npcEmpregoRemoto, ...verificacaoRemota }));
   t("folha vencida é paga automaticamente pelo heartbeat com ledger reconciliado", okFolhaAuto,
     `preparada=${folhaPreparada} vínculo=${JSON.stringify(npcTemVinculo())}`);
   t("empresa NPC sem saldo mantém obrigação pendente e saldo intacto", okFolhaSemCaixa,
