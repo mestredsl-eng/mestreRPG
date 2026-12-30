@@ -719,7 +719,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       createdAt: agora,
       updatedAt: agora,
     }).run();
-    const personagensOcupados = db.transaction((tx) =>
+    const personagensOcupadosAposLegados = db.transaction((tx) =>
       personagensOcupadosEmDespachosNaTx(tx, "camp-pol2"));
     assert.equal(personagensOcupados.has("npc-membro"), true,
       "NPC em_atuacao de C-S1 não pode ser escolhido novamente por POL-2B");
