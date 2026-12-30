@@ -228,6 +228,8 @@ export default function AtlasEarth({ campaignId }: Props) {
 
   const trocarCidade = (nova: CidadeAtlas) => {
     setCidade(nova);
+    setLugares([]);
+    setOcupantes([]);
     setCentro(CIDADES[nova].centro);
     setZoom(12);
     setSelecionadoId("");
