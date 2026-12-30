@@ -631,8 +631,11 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
 
     // ON DELETE SET NULL em public_police_dispatches.organ_id não pode
     // deixar um despacho ativo órfão bloqueando a chave de origem/missão.
-    db.update(schema.publicPoliceDispatches).set({ organId: null, updatedAt: agora })
-      .where(eq(schema.publicPoliceDispatches.id, despachoAssalto!.id)).run();
+    db.update(schema.publicPoliceDispatches).set({
+      status: "despachado",
+      organId: null,
+      updatedAt: agora,
+    }).where(eq(schema.publicPoliceDispatches.id, despachoAssalto!.id)).run();
     db.transaction((tx) => reconciliarDespachosEncerradosNaTx(
       tx, "camp-pol2", mundoDomingo23,
     ));
