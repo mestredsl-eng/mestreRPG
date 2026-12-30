@@ -209,6 +209,17 @@ export function contratarNpcEmVagaCompativelNaTx(
     // Sem conta única, não escolhe arbitrariamente entre contas.
     if (conta.length !== 1) continue;
 
+    const requestId = `npc-contratacao:${characterId}:${vaga.id}`;
+    const existente = tx.select({ id: jobApplications.id, status: jobApplications.status })
+      .from(jobApplications).where(and(
+        eq(jobApplications.campaignId, campaignId),
+        eq(jobApplications.companyId, vaga.companyId),
+        eq(jobApplications.requestId, requestId),
+      )).limit(1).get();
+    if (existente && existente.status !== "pendente") {
+      return { contratado: false, motivo: existente.status === "aceita" ? "vinculo_existente" : "candidatura_existente" };
+    }
+
     // Reserva conservadora de uma folha mensal equivalente: evita
     // contratar vários NPCs no mesmo tick usando repetidamente o mesmo
     // saldo sem contabilizar a massa salarial já comprometida.
@@ -230,33 +241,40 @@ export function contratarNpcEmVagaCompativelNaTx(
     const fatorNovo = vaga.periodicidade === "semanal" ? 5
       : vaga.periodicidade === "quinzenal" ? 3 : 1;
     const custoMensalNovo = vaga.salaryCents * fatorNovo;
-    if (!Number.isSafeInteger(custoMensalAtivo + custoMensalNovo)
-        || conta[0].saldo < custoMensalAtivo + custoMensalNovo) continue;
-
-    const requestId = `npc-contratacao:${characterId}:${vaga.id}`;
-    const existente = tx.select({ id: jobApplications.id, status: jobApplications.status })
-      .from(jobApplications).where(and(
-        eq(jobApplications.campaignId, campaignId),
-        eq(jobApplications.companyId, vaga.companyId),
-        eq(jobApplications.requestId, requestId),
-      )).limit(1).get();
-    if (existente) {
-      if (existente.status === "aceita") return { contratado: false, motivo: "vinculo_existente" };
-      return { contratado: false, motivo: "candidatura_existente" };
-    }
-
     const agora = new Date();
-    const applicationId = crypto.randomUUID();
+    const applicationId = existente?.id ?? crypto.randomUUID();
     const employmentId = crypto.randomUUID();
     const payloadHash = crypto.createHash("sha256")
       .update(JSON.stringify({ campaignId, characterId, openingId: vaga.id, salaryCents: vaga.salaryCents }))
       .digest("hex");
 
-    tx.insert(jobApplications).values({
-      id: applicationId, campaignId, openingId: vaga.id, companyId: vaga.companyId,
-      characterId, membershipId: null, status: "aceita", requestId, payloadHash,
-      motivo: null, decididoEm: agora, decididoPor: null, createdAt: agora, updatedAt: agora,
-    }).run();
+    if (!Number.isSafeInteger(custoMensalAtivo + custoMensalNovo)
+        || conta[0].saldo < custoMensalAtivo + custoMensalNovo) {
+      // A candidatura fica persistida e pode ser reavaliada em um tick
+      // futuro, quando houver caixa. Não fecha a vaga nem cria vínculo.
+      if (!existente) {
+        tx.insert(jobApplications).values({
+          id: applicationId, campaignId, openingId: vaga.id, companyId: vaga.companyId,
+          characterId, membershipId: null, status: "pendente", requestId, payloadHash,
+          motivo: "aguardando_orcamento_de_folha", decididoEm: null, decididoPor: null,
+          createdAt: agora, updatedAt: agora,
+        }).run();
+      }
+      continue;
+    }
+
+    if (existente) {
+      const promovida = tx.update(jobApplications).set({
+        status: "aceita", motivo: null, decididoEm: agora, decididoPor: null, updatedAt: agora,
+      }).where(and(eq(jobApplications.id, existente.id), eq(jobApplications.status, "pendente"))).run();
+      if (promovida.changes !== 1) continue;
+    } else {
+      tx.insert(jobApplications).values({
+        id: applicationId, campaignId, openingId: vaga.id, companyId: vaga.companyId,
+        characterId, membershipId: null, status: "aceita", requestId, payloadHash,
+        motivo: null, decididoEm: agora, decididoPor: null, createdAt: agora, updatedAt: agora,
+      }).run();
+    }
 
     tx.insert(employments).values({
       id: employmentId, campaignId, companyId: vaga.companyId, characterId,
