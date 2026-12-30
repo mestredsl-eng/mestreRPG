@@ -646,6 +646,7 @@ function FormInstituicao({ inicial, refs, onSalvar, onCancelar }: {
           Tipo
           <select
             id="tipo-instituicao-campanha"
+            aria-label="Tipo"
             value={form.tipo}
             onChange={(e) => mudarCampo("tipo", e.target.value as TipoInstituicao)}
           >
