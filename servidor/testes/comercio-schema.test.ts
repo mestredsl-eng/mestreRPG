@@ -63,7 +63,7 @@ before(async () => {
   await db.insert(schema.shops).values({ id: IDS.shop, campaignId: IDS.campaign, name: "Loja do Zé", category: "mercadoria", isOpen: true, createdAt: agora, updatedAt: agora });
   await db.insert(schema.shopManagers).values({ id: IDS.manager, shopId: IDS.shop, campaignId: IDS.campaign, membershipId: IDS.membership, role: "gestor", createdAt: agora });
   await db.insert(schema.shopOffers).values({ id: IDS.offer, shopId: IDS.shop, campaignId: IDS.campaign, name: "Poção", priceCents: 500, stockQty: 3, isActive: true, createdAt: agora, updatedAt: agora });
-  await db.insert(schema.shopOrders).values({ id: IDS.order, campaignId: IDS.campaign, shopId: IDS.shop, requestId: "req-1", createdBy: IDS.user, direction: "compra", buyerCharacterId: IDS.char, items: [{ offerId: IDS.offer, name: "Poção", qty: 1, unitCents: 500 }], totalCents: 500, moneyTransactionIds: [IDS.shopTx, IDS.buyerTx], createdAt: agora });
+  await db.insert(schema.shopOrders).values({ id: IDS.order, campaignId: IDS.campaign, shopId: IDS.shop, requestId: "req-1", createdBy: IDS.user, actorKind: "user", actorId: IDS.user, direction: "compra", buyerCharacterId: IDS.char, items: [{ offerId: IDS.offer, name: "Poção", qty: 1, unitCents: 500 }], totalCents: 500, moneyTransactionIds: [IDS.shopTx, IDS.buyerTx], createdAt: agora });
   // caixa da loja: conta SEM personagem (titular = estabelecimento)
   await db.insert(schema.financialAccounts).values({ id: IDS.shopAccount, shopId: IDS.shop, campaignId: IDS.campaign, type: "especie", name: "Caixa da loja", balanceCents: 500, currency: "BRL", createdAt: agora, updatedAt: agora });
   await db.insert(schema.financialAccounts).values({ id: IDS.buyerAccount, characterId: IDS.char, campaignId: IDS.campaign, type: "especie", name: "Bolso", balanceCents: 9500, currency: "BRL", createdAt: agora, updatedAt: agora });
@@ -81,6 +81,32 @@ describe("comércio 1.1.0 — schema e titularidade", () => {
     // linhas semeadas provam que as tabelas existem de fato no banco migrado
     const [{ c }] = await db.select({ c: schema.shops.id }).from(schema.shops);
     assert.equal(c, IDS.shop);
+  });
+
+  it("pedidos NPC usam ator próprio e não exigem usuário humano", async () => {
+    const agora = new Date();
+    const npcA = "npc-ator-a";
+    const npcB = "npc-ator-b";
+    for (const id of [npcA, npcB]) {
+      await db.insert(schema.characters).values({
+        id, campaignId: IDS.campaign, membershipId: IDS.membership,
+        name: id, isNpc: true, status: "aprovada", data: {}, createdAt: agora, updatedAt: agora,
+      });
+    }
+    const pedido = (id: string, actorId: string) => ({
+      id, campaignId: IDS.campaign, shopId: IDS.shop, requestId: "npc-same-request",
+      createdBy: null, actorKind: "npc" as const, actorId, direction: "compra",
+      buyerCharacterId: actorId, items: [], totalCents: 100, currency: "BRL",
+      status: "concluido", moneyTransactionIds: [], data: {}, createdAt: agora,
+    });
+    await db.insert(schema.shopOrders).values(pedido("npc-order-a", npcA));
+    await db.insert(schema.shopOrders).values(pedido("npc-order-b", npcB));
+    const [a] = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.id, "npc-order-a"));
+    assert.equal(a.createdBy, null);
+    assert.equal(a.actorKind, "npc");
+    assert.equal(a.actorId, npcA);
+    assert.equal(a.buyerCharacterId, npcA);
+    assert.equal((await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.requestId, "npc-same-request"))).length, 2);
   });
 
   it("conta de loja existe sem character_id e com shop_id", async () => {
