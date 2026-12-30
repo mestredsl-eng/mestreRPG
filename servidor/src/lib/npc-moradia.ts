@@ -1,0 +1,130 @@
+import crypto from "node:crypto";
+import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { auditLogs, characters, properties, propertyRequests, worldPlaces } from "../db/schema.js";
+import { buscarCaminhoNaTx } from "./caminhos.js";
+import { registrarEventoCivil } from "./civil-organs.js";
+import type { Tx } from "./titularidade.js";
+
+interface PropriedadeMoradiaNpc {
+  id: string;
+  tipo: string;
+  status: string;
+  characterId: string | null;
+  occupantCharacterId: string | null;
+  worldPlaceId: string | null;
+}
+
+/** Só aceita moradia residencial já titulada ou locada ao próprio NPC. */
+export function propriedadeElegivelParaMoradiaNpc(
+  propriedade: PropriedadeMoradiaNpc,
+  characterId: string,
+): boolean {
+  if (!propriedade.id || !propriedade.worldPlaceId) return false;
+  if (propriedade.tipo !== "casa" && propriedade.tipo !== "apartamento") return false;
+  if (propriedade.status === "alugado") {
+    return propriedade.occupantCharacterId === characterId;
+  }
+  if (propriedade.status !== "disponivel" && propriedade.status !== "ocupado") return false;
+  return propriedade.characterId === characterId;
+}
+
+/**
+ * Vincula NPC a uma moradia que ele já possui ou já aluga.
+ * Não cria imóvel, contrato, dívida nem pagamento; não toma imóvel de terceiros.
+ * O deslocamento físico continua sob responsabilidade do simulador NAV.
+ */
+export function assegurarMoradiaNpcNaTx(
+  tx: Tx,
+  campaignId: string,
+  characterId: string,
+  mundoMs: number,
+): string | null {
+  const [npc] = tx.select({
+    id: characters.id,
+    isNpc: characters.isNpc,
+    status: characters.status,
+    currentPlaceId: characters.currentPlaceId,
+    residencePropertyId: characters.residencePropertyId,
+  }).from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+  )).limit(1).all();
+  if (!npc || !npc.isNpc || !["aprovada", "reaberta"].includes(npc.status)) return null;
+  if (npc.residencePropertyId) return npc.residencePropertyId;
+  if (!npc.currentPlaceId) return null;
+
+  const candidatos = tx.select().from(properties).where(and(
+    eq(properties.campaignId, campaignId),
+    inArray(properties.tipo, ["casa", "apartamento"]),
+    inArray(properties.status, ["disponivel", "ocupado", "alugado"]),
+    or(eq(properties.characterId, characterId), eq(properties.occupantCharacterId, characterId)),
+  )).orderBy(asc(properties.id)).all()
+    .filter((p) => propriedadeElegivelParaMoradiaNpc(p, characterId));
+
+  const elegiveis = candidatos.flatMap((p) => {
+    if (!p.worldPlaceId) return [];
+    const [destino] = tx.select({ id: worldPlaces.id, arquivado: worldPlaces.arquivado })
+      .from(worldPlaces).where(and(
+        eq(worldPlaces.id, p.worldPlaceId),
+        eq(worldPlaces.campaignId, campaignId),
+      )).limit(1).all();
+    if (!destino || destino.arquivado) return [];
+    const caminho = buscarCaminhoNaTx(tx, campaignId, npc.currentPlaceId!, p.worldPlaceId, {});
+    if (!caminho.ok) return [];
+    return [{ property: p, distancia: caminho.placeIds.length - 1 }];
+  }).sort((a, b) =>
+    a.distancia - b.distancia || a.property.id.localeCompare(b.property.id));
+
+  const escolhido = elegiveis[0]?.property;
+  if (!escolhido) return null;
+
+  const requestId = "npc-moradia:" + crypto.createHash("sha256")
+    .update([campaignId, characterId, String(mundoMs)].join(":")).digest("hex").slice(0, 40);
+  const payloadHash = crypto.createHash("sha256")
+    .update(JSON.stringify({ op: "npc_moradia_existente_v1", campaignId, characterId, propertyId: escolhido.id }))
+    .digest("hex");
+
+  const [pedido] = tx.select().from(propertyRequests).where(and(
+    eq(propertyRequests.campaignId, campaignId),
+    eq(propertyRequests.requestId, requestId),
+  )).limit(1).all();
+  if (pedido) {
+    return pedido.propertyId === npc.residencePropertyId ? pedido.propertyId : null;
+  }
+
+  const atualizado = tx.update(characters).set({
+    residencePropertyId: escolhido.id,
+    updatedAt: new Date(),
+  }).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+    isNull(characters.residencePropertyId),
+  )).run();
+  if (atualizado.changes !== 1) {
+    const [atual] = tx.select({ residencePropertyId: characters.residencePropertyId })
+      .from(characters).where(eq(characters.id, characterId)).limit(1).all();
+    return atual?.residencePropertyId ?? null;
+  }
+
+  if (escolhido.status === "disponivel") {
+    tx.update(properties).set({ status: "ocupado", updatedAt: new Date() })
+      .where(and(eq(properties.id, escolhido.id), eq(properties.status, "disponivel"))).run();
+  }
+  tx.insert(propertyRequests).values({
+    campaignId, requestId, propertyId: escolhido.id, op: "morar", payloadHash, createdAt: new Date(),
+  }).run();
+  registrarEventoCivil(tx, {
+    campaignId, atorId: null, characterId,
+    acao: "imovel.morar", entidade: "property", entidadeId: escolhido.id,
+    antes: { residencePropertyId: null },
+    depois: { residencePropertyId: escolhido.id, origem: "moradia_existente_npc" },
+  });
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+    action: "npc.moradia_definida",
+    detail: { characterId, propertyId: escolhido.id, requestId, mundoMs },
+    createdAt: new Date(),
+  }).run();
+
+  return escolhido.id;
+}
