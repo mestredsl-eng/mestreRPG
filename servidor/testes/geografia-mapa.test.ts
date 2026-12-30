@@ -61,4 +61,29 @@ describe("projeção GPS Earth do Atlas", () => {
     assert.equal(projetarGeografiaMapa({ geografia: null }), null);
     assert.equal(projetarGeografiaMapa(null), null);
   });
+
+  it("preserva proveniência e tipo de precisão sem confundir geocodificação com GPS ao vivo", () => {
+    const resultado = projetarGeografiaMapa({
+      geografia: {
+        lat: -23.5505,
+        lon: -46.6333,
+        provider: "nominatim",
+        precision: "feature_geocoded",
+        retrievedAt: "2026-12-30T12:00:00.000Z",
+      },
+    });
+
+    assert.equal(resultado?.provider, "nominatim");
+    assert.equal(resultado?.precision, "feature_geocoded");
+    assert.equal(resultado?.retrievedAt, "2026-12-30T12:00:00.000Z");
+    assert.equal(resultado?.accuracyMeters, null);
+  });
+
+  it("mantém coordenadas válidas nos limites WGS84 e rejeita valores não finitos", () => {
+    assert.equal(projetarGeografiaMapa({ geografia: { lat: 90, lon: 180 } })?.lat, 90);
+    assert.equal(projetarGeografiaMapa({ geografia: { lat: -90, lon: -180 } })?.lon, -180);
+    assert.equal(projetarGeografiaMapa({ geografia: { lat: Number.NaN, lon: 0 } }), null);
+    assert.equal(projetarGeografiaMapa({ geografia: { lat: 0, lon: Number.POSITIVE_INFINITY } }), null);
+  });
+
 });
