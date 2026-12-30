@@ -110,6 +110,10 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 ### Fase 5 — moradia e domicílio
 
+**Implementação parcial atual:** `npc-moradia.ts` vincula o NPC a uma casa/apartamento existente que ele já possui ou já aluga, desde que o local exista, não esteja arquivado e seja alcançável por rota NAV válida. A seleção é determinística (menor número de arestas, depois ID), atualiza `characters.residencePropertyId` e o status do imóvel quando necessário, grava `property_requests`, evento civil e auditoria na mesma transação. Não cria imóveis, contratos, aluguel, dinheiro ou coordenadas. O simulador atualiza o contexto residencial no próprio tick; a viagem até a casa continua usando o motor NAV existente.
+
+**Ainda pendente nesta fase:** busca de moradia privada para compra/aluguel, negociação, pagamento recorrente, caução, mudança com encerramento de contrato e fallback para abrigo/alojamento configurado. Se não houver imóvel próprio/locado válido e alcançável, o NPC permanece sem residência e precisa de solução explícita do Mestre.
+
 - Nenhum NPC ativo pode permanecer sem solução habitacional. NPC sem residência consulta unidades/imóveis cadastrados e disponíveis; a busca considera compra, venda, aluguel e mudança de casa/apartamento, respeitando patrimônio, orçamento, contratos e disponibilidade.
 - Avalia aluguel, caução, preço, capacidade, localização, deslocamento, acessibilidade, segurança e orçamento.
 - Aluga ou compra usando os fluxos existentes; mantém no máximo uma residência principal ativa.
