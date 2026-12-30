@@ -99,6 +99,31 @@ interface Props {
   souMestre: boolean;
 }
 
+type ResultadoPagina<T> = {
+  itens: T[];
+  nextCursor?: string | null;
+};
+
+/** Consome todas as páginas de uma referência sem truncar listas grandes. */
+async function carregarTodasAsPaginas<T>(
+  carregarPagina: (cursor?: string) => Promise<ResultadoPagina<T>>,
+): Promise<T[]> {
+  const itens: T[] = [];
+  const cursoresVisitados = new Set<string>();
+  let cursor: string | undefined;
+  while (true) {
+    const pagina = await carregarPagina(cursor);
+    itens.push(...pagina.itens);
+    const proximo = pagina.nextCursor ?? null;
+    if (!proximo) return itens;
+    if (proximo === cursor || cursoresVisitados.has(proximo)) {
+      throw new Error("A paginação de referências não avançou o cursor.");
+    }
+    cursoresVisitados.add(proximo);
+    cursor = proximo;
+  }
+}
+
 function erroMensagem(e: unknown, padrao: string): string {
   return e instanceof Error && e.message ? e.message : padrao;
 }
@@ -243,14 +268,22 @@ export default function Instituicoes({ campaignId, souMestre }: Props) {
     let ativo = true;
     const base: Promise<[Territorio[], LugarCampanha[]]> = Promise.all([
       api.territorios(campaignId).then((r) => r.territorios).catch(() => [] as Territorio[]),
-      api.lugares(campaignId, { limite: 200 }).then((r) => r.lugares).catch(() => [] as LugarCampanha[]),
+      carregarTodasAsPaginas(async (cursor) => {
+        const pagina = await api.lugares(campaignId, { limite: 200, cursor });
+        return { itens: pagina.lugares, nextCursor: pagina.nextCursor };
+      }).catch(() => [] as LugarCampanha[]),
     ]);
     const extras: Promise<[EmpresaResumo[], OrgaoResumo[], PersonagemResumo[]]> = souMestre
       ? Promise.all([
           api.empresasListar(campaignId).then((r) => r.empresas).catch(() => [] as EmpresaResumo[]),
-          api.orgaos(campaignId, { limite: 100 }).then((r) => r.orgaos).catch(() => [] as OrgaoResumo[]),
-          api.listarPersonagens(campaignId, false, { limite: 100 })
-            .then((r) => r.personagens).catch(() => [] as PersonagemResumo[]),
+          carregarTodasAsPaginas(async (cursor) => {
+            const pagina = await api.orgaos(campaignId, { limite: 100, cursor });
+            return { itens: pagina.orgaos, nextCursor: pagina.nextCursor };
+          }).catch(() => [] as OrgaoResumo[]),
+          carregarTodasAsPaginas(async (cursor) => {
+            const pagina = await api.listarPersonagens(campaignId, false, { limite: 100, cursor });
+            return { itens: pagina.personagens, nextCursor: pagina.nextCursor };
+          }).catch(() => [] as PersonagemResumo[]),
         ])
       : Promise.resolve([[] as EmpresaResumo[], [] as OrgaoResumo[], [] as PersonagemResumo[]]);
     void Promise.all([base, extras]).then(([[territorios, lugares], [empresas, orgaos, personagens]]) => {
