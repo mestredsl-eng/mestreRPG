@@ -946,8 +946,13 @@ export function materializarSimulacaoNpcNaTx(
         // Mutações derivadas da decisão de trabalho — mesma tx/savepoint:
         // início de jornada (__viagem) e registro de jornada (__jornada).
         const viagemPlanejadaAtual = decisaoTrabalho?.viagem ?? viagemPlanejada;
+        // A partida imediata é específica da jornada de trabalho (N-VIVO-4).
+        // Necessidades/autonomia mantêm o ciclo pendente → revalidação no
+        // próximo tick, preservando o contrato de reservas e transporte (N-VIVO-1/2).
         const viagemIniciada = viagemPlanejadaAtual
-          ? iniciarViagemPendenteNaTx(tx, campaignId, p.id, viagemPlanejadaAtual, placeIdAtual!, mundoMs, sequencia)
+          ? (viagemPlanejadaAtual.finalidade === "trabalho"
+            ? iniciarViagemPendenteNaTx(tx, campaignId, p.id, viagemPlanejadaAtual, placeIdAtual!, mundoMs, sequencia)
+            : viagemPlanejadaAtual)
           : null;
         if (viagemIniciada?.status === "em_transito") {
           escolha = {
