@@ -29,6 +29,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     // apontar para o SQLite temporário; imports estáticos abriam o banco padrão.
     const {
       materializarDespachosPoliciaisNaTx,
+      personagensOcupadosEmDespachosLegadosNaTx,
       prioridadeGravidadeRelatada,
       reconciliarDespachosEncerradosNaTx,
       recursosDespachoPolicialValidosNaTx,
@@ -654,6 +655,58 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     assert.equal((despachoOrfao?.data as Record<string, unknown>).motivoEncerramento,
       "orgao_policia_inexistente",
       "despacho órfão recebe motivo explícito no fechamento auditável");
+    // C-S1 e C-V2 ainda executam antes do POL-2B no hook do relógio.
+    // Os NPCs já designados por esses domínios devem ficar indisponíveis
+    // mesmo sem uma viagem NAV aberta.
+    db.insert(schema.incidents).values({
+      id: "incident-legacy-police-busy",
+      campaignId: "camp-pol2",
+      placeId: "place-pol2-a",
+      characterId: null,
+      tipo: "vandalismo",
+      status: "em_atuacao",
+      gravidade: "leve",
+      descricao: "Incidente já assumido pelo despacho legado",
+      procedureId: null,
+      custos: {},
+      despachadoParaId: "npc-membro",
+      abertoMundoMs: mundoDomingo23,
+      fimMundoMs: null,
+      requestId: null,
+      payloadHash: null,
+      data: {},
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+    db.insert(schema.emergencyCalls).values({
+      id: "call-legacy-police-busy",
+      campaignId: "camp-pol2",
+      placeId: "place-pol2-a",
+      characterId: null,
+      tipo: "seguranca",
+      status: "despachado",
+      despachadoParaId: "npc-plantao-2",
+      despachadoParaTipo: "npc",
+      custoCents: null,
+      cobrarCidadao: false,
+      descricao: "Chamada já assumida por C-V2",
+      abertoMundoMs: mundoDomingo23,
+      fimMundoMs: null,
+      requestId: null,
+      payloadHash: null,
+      data: {},
+      createdAt: agora,
+      updatedAt: agora,
+    }).run();
+    const ocupadosLegados = db.transaction((tx) =>
+      personagensOcupadosEmDespachosLegadosNaTx(tx, "camp-pol2"));
+    assert.equal(ocupadosLegados.has("npc-membro"), true,
+      "NPC em_atuacao de C-S1 não pode ser escolhido novamente por POL-2B");
+    assert.equal(ocupadosLegados.has("npc-plantao-2"), true,
+      "NPC despachado por C-V2 não pode ser escolhido novamente por POL-2B");
+    assert.equal(ocupadosLegados.has("npc-plantao"), false,
+      "NPC sem despacho legado ativo continua disponível neste gate");
+
   } finally {
     try { fecharBanco(); } finally {
       for (const [key, value] of Object.entries({
