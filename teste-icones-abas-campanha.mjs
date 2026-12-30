@@ -106,6 +106,25 @@ try {
       await page.getByRole("button", { name: "Conta" }).count() === 1
       && await page.getByRole("button", { name: "Sair" }).count() === 1);
 
+    // Os gatilhos das categorias formam um grupo navegável por teclado.
+    await page.locator("#categoria-jogo").focus();
+    await page.locator("#categoria-jogo").press("ArrowRight");
+    ok("mestre. ArrowRight avança entre categorias",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-campanha");
+    await page.locator("#categoria-campanha").press("ArrowRight");
+    ok("mestre. setas percorrem as categorias sem abrir submenus",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-personagens");
+    await page.locator("#categoria-personagens").press("End");
+    ok("mestre. End foca a última categoria",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
+    await page.locator("#categoria-gestao").press("Home");
+    ok("mestre. Home retorna à primeira categoria",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-jogo");
+    await page.locator("#categoria-jogo").press("ArrowLeft");
+    ok("mestre. ArrowLeft percorre o grupo no sentido inverso",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
+    await page.locator("#categoria-gestao").press("ArrowRight");
+
     // A aba atual permanece semanticamente ligada ao painel de conteúdo.
     const sem = await page.evaluate(() => {
       const lista = document.querySelector('[role="tablist"][aria-label="Seções da campanha"]');
