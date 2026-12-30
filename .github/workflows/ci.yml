@@ -251,7 +251,7 @@ jobs:
       - name: Testes unitários do parser de cookie de sessão (Issue #296)
         run: npx tsx --test servidor/testes/auth-cookie.test.ts
       - name: Testes unitários do schema de comércio (Issue #286)
-        run: npx tsx --test servidor/testes/comercio-schema.test.ts servidor/testes/npc-comercio.test.ts servidor/testes/npc-moradia.test.ts
+        run: npx tsx --test servidor/testes/comercio-schema.test.ts servidor/testes/npc-comercio.test.ts servidor/testes/npc-moradia.test.ts servidor/testes/npc-candidatura.test.ts
       - name: Regressão da paginação e projeção do histórico de pedidos (#589)
         run: npx tsx --test servidor/testes/comercio-paginacao-legacy.test.ts
       - name: Testes de configuração do ambiente (.env)
