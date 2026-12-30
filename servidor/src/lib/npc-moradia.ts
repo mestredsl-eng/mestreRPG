@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, asc, eq, inArray, isNull, or } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { auditLogs, characters, properties, propertyRequests, worldPlaces } from "../db/schema.js";
 import { buscarCaminhoNaTx } from "./caminhos.js";
 import { registrarEventoCivil } from "./civil-organs.js";
@@ -59,6 +59,7 @@ export function assegurarMoradiaNpcNaTx(
     eq(properties.campaignId, campaignId),
     inArray(properties.tipo, ["casa", "apartamento"]),
     inArray(properties.status, ["disponivel", "ocupado", "alugado"]),
+    isNotNull(properties.worldPlaceId),
     or(eq(properties.characterId, characterId), eq(properties.occupantCharacterId, characterId)),
   )).orderBy(asc(properties.id)).limit(LIMITE_CANDIDATOS_MORADIA_NPC).all()
     .filter((p) => propriedadeElegivelParaMoradiaNpc(p, characterId));
