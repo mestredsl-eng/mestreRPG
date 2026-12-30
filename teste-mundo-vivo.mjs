@@ -121,12 +121,12 @@ try {
         .run(empregoJogador, CID, empresaNpc, jogadorEmpregado, c.jogadores.j1.membershipId, "analista", 3000, "mensal",
           agoraEmp, null, -31 * 86_400_000, null, "ativo", agoraEmp, agoraEmp);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(npcEmprego, CID, c.jogadores.j1.membershipId, null, "NPC Motorista Autônomo",
-          JSON.stringify({ "profissao-npc": "motorista" }), "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
+        .run(npcEmprego, CID, c.jogadores.j1.membershipId, null, "NPC Médico Autônomo",
+          JSON.stringify({ "profissao-npc": "médico" }), "{}", "aprovada", 1, npcAutoPlace, agoraEmp, agoraEmp);
       w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(contaEmpresaNpc, null, null, empresaNpc, CID, "banco", "Caixa Transportes NPC", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(vagaNpc, CID, empresaNpc, "motorista", "motorista", "Vaga de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+        .run(vagaNpc, CID, empresaNpc, "medico", "medico", "Vaga de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
     } finally { w.close(); }
   }
   const npcTemVinculo = () => {
