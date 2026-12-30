@@ -56,6 +56,7 @@ export default function AtlasEarth({ campaignId }: Props) {
   const [zoom, setZoom] = useState(12);
   const [tamanho, setTamanho] = useState({ width: 900, height: 520 });
   const [lugares, setLugares] = useState<LugarMapaCanvas[]>([]);
+  const [ocupantes, setOcupantes] = useState<Array<{ id: string; name: string; isNpc: boolean; currentPlaceId: string }>>([]);
   const [selecionadoId, setSelecionadoId] = useState("");
   const [carregando, setCarregando] = useState(true);
   const [erro, setErro] = useState<string | null>(null);
@@ -71,6 +72,7 @@ export default function AtlasEarth({ campaignId }: Props) {
     setErro(null);
     try {
       const acumulados: LugarMapaCanvas[] = [];
+      const ocupantesAcumulados: Array<{ id: string; name: string; isNpc: boolean; currentPlaceId: string }> = [];
       let cursor: string | undefined;
       let paginas = 0;
       do {
@@ -78,17 +80,23 @@ export default function AtlasEarth({ campaignId }: Props) {
           georreferenciados: true,
           cidade: cidadeAtual,
           limite: 200,
+          incluirOcupantes: true,
+          limitePersonagens: 200,
           cursor,
         });
         if (atual !== geracao.current) return;
         acumulados.push(...resposta.lugares);
+        ocupantesAcumulados.push(...(resposta.personagens ?? []));
         cursor = resposta.nextCursor ?? undefined;
         paginas += 1;
         if (paginas >= 20 && cursor) {
           throw new Error("A lista geográfica excedeu o limite seguro de 4.000 locais.");
         }
       } while (cursor);
-      setLugares(acumulados.filter((lugar) => Boolean(lugar.geografia)));
+      const lugaresGeorreferenciados = acumulados.filter((lugar) => Boolean(lugar.geografia));
+      const idsGeorreferenciados = new Set(lugaresGeorreferenciados.map((lugar) => lugar.id));
+      setLugares(lugaresGeorreferenciados);
+      setOcupantes(ocupantesAcumulados.filter((ocupante) => idsGeorreferenciados.has(ocupante.currentPlaceId)));
       setSelecionadoId((atualId) => acumulados.some((lugar) => lugar.id === atualId)
         ? atualId
         : acumulados[0]?.id ?? "");
@@ -106,6 +114,7 @@ export default function AtlasEarth({ campaignId }: Props) {
     geracao.current += 1;
     setCidade(null);
     setLugares([]);
+    setOcupantes([]);
     setSelecionadoId("");
     setCarregando(true);
     void api.obterCampanha(campaignId).then(({ campanha }) => {
@@ -145,7 +154,12 @@ export default function AtlasEarth({ campaignId }: Props) {
     return () => observador.disconnect();
   }, []);
 
-  useSincronizacaoCampanha(["mapa:atualizado", "arquivos:atualizados"], () => { void carregar(); });
+  // O relógio publica mundo:avancado somente após o commit da simulação NPC.
+  // Recarregar nessa invalidação faz os marcadores refletirem currentPlaceId persistido.
+  useSincronizacaoCampanha(
+    ["mundo:avancado", "mapa:atualizado", "personagens:atualizados", "arquivos:atualizados"],
+    () => { void carregar(); },
+  );
 
   const centroMundo = useMemo(() => mundo(centro, zoom), [centro, zoom]);
   const tiles = useMemo<Tile[]>(() => {
@@ -187,6 +201,15 @@ export default function AtlasEarth({ campaignId }: Props) {
   }, [lugares, centroMundo, tamanho, zoom]);
 
   const selecionado = lugares.find((lugar) => lugar.id === selecionadoId) ?? null;
+  const ocupantesPorLugar = useMemo(() => {
+    const grupos = new Map<string, typeof ocupantes>();
+    for (const ocupante of ocupantes) {
+      const grupo = grupos.get(ocupante.currentPlaceId) ?? [];
+      grupo.push(ocupante);
+      grupos.set(ocupante.currentPlaceId, grupo);
+    }
+    return grupos;
+  }, [ocupantes]);
 
   const trocarCidade = (nova: CidadeAtlas) => {
     setCidade(nova);
@@ -266,12 +289,18 @@ export default function AtlasEarth({ campaignId }: Props) {
               key={lugar.id}
               className={`atlas-earth-marker ${lugar.id === selecionadoId ? "is-selected" : ""}`}
               style={{ left, top }}
-              title={lugar.nome}
+              title={lugar.nome + ((ocupantesPorLugar.get(lugar.id)?.length ?? 0) > 0 ? " — " + ocupantesPorLugar.get(lugar.id)!.length + " personagem(ns)" : "")}
+              aria-label={lugar.nome + ((ocupantesPorLugar.get(lugar.id)?.length ?? 0) > 0 ? ", " + ocupantesPorLugar.get(lugar.id)!.filter((p) => p.isNpc).length + " NPC(s) e " + ocupantesPorLugar.get(lugar.id)!.filter((p) => !p.isNpc).length + " jogador(es)" : ", sem personagens")}
               onPointerDown={(evento) => evento.stopPropagation()}
               onClick={() => setSelecionadoId(lugar.id)}
             >
               <span className="atlas-earth-marker-dot" />
               <span className="atlas-earth-marker-label">{lugar.nome}</span>
+              {(ocupantesPorLugar.get(lugar.id)?.length ?? 0) > 0 && (
+                <span className="atlas-earth-marker-count" aria-hidden="true">
+                  {ocupantesPorLugar.get(lugar.id)!.length}
+                </span>
+              )}
             </button>
           ))}
           <div className="atlas-earth-controls">
@@ -328,12 +357,22 @@ export default function AtlasEarth({ campaignId }: Props) {
           ) : (
             <p>Selecione um marcador no mapa para consultar o ponto turístico, o GPS e os créditos da imagem.</p>
           )}
-          <small>{lugares.length} pontos registrados nesta cidade.</small>
+          <small>{lugares.length} pontos georreferenciados · {ocupantes.length} personagens presentes nos locais.</small>
+          {selecionado && (ocupantesPorLugar.get(selecionado.id)?.length ?? 0) > 0 && (
+            <div className="atlas-earth-occupants" aria-label="Personagens neste local">
+              <strong>Presentes agora</strong>
+              <ul>
+                {ocupantesPorLugar.get(selecionado.id)!.map((pessoa) => (
+                  <li key={pessoa.id}>{pessoa.name} <span>{pessoa.isNpc ? "NPC" : "Jogador"}</span></li>
+                ))}
+              </ul>
+            </div>
+          )}
         </aside>
       </div>
       <p className="atlas-earth-note">
-        As coordenadas GPS localizam os pontos reais. Elas não criam automaticamente conexões, distâncias de viagem ou rotas NAV.
-        Os blocos do mapa são solicitados somente para a área visível; os dados geográficos mantêm a atribuição OSM/ODbL.
+        A presença de NPCs acompanha o lugar atual persistido pelo servidor após cada avanço do mundo. O marcador não interpola GPS físico: o trajeto e o tempo de deslocamento continuam sob autoridade do NAV/transportes.
+        As coordenadas dos pontos são geocodificadas; não representam rastreamento GNSS ao vivo.
       </p>
     </section>
   );
