@@ -201,14 +201,35 @@ try {
   };
 
   let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
-  for (let i = 0; i < 22 && !(okA && okB && okDM && okNpcAuto && okNpcContratado); i++) {
+  let folhaPreparada = false, okFolhaAuto = false;
+  for (let i = 0; i < 22 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
     okDM = estadoDe(aDataMadura.acordo, CID) === "liquidado";
     okNpcAuto = npcAutoFoiSimulado();
-    okNpcContratado = !!npcTemVinculo();
-    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto} contratado=${okNpcContratado}`);
+    const vinculoNpc = npcTemVinculo();
+    okNpcContratado = !!vinculoNpc;
+    if (vinculoNpc && !folhaPreparada) {
+      const w = abrirDb(BANCO);
+      try {
+        const relogio = w.prepare("select acumulado_ms a, segmento_inicio_ms s, vivo v from campaign_relogio_mundo where campaign_id=?").get(CID);
+        const mundo = relogio ? relogio.a + (relogio.v === 1 && relogio.s != null ? Math.max(0, Date.now() - relogio.s) : 0) : 0;
+        w.prepare("update employments set inicio_mundo_ms=? where id=? and campaign_id=?")
+          .run(mundo - 31 * 86_400_000, vinculoNpc.id, CID);
+        folhaPreparada = true;
+      } finally { w.close(); }
+    }
+    if (folhaPreparada && vinculoNpc) {
+      const w = abrirDb(BANCO);
+      try {
+        const obrigacao = w.prepare("select status from payroll_obligations where employment_id=? order by period_index limit 1").get(vinculoNpc.id);
+        const caixa = w.prepare("select balance_cents saldo from financial_accounts where id=?").get(contaEmpresaNpc)?.saldo;
+        const salario = w.prepare("select balance_cents saldo from financial_accounts where campaign_id=? and character_id=?").get(CID, npcEmprego)?.saldo;
+        okFolhaAuto = obrigacao?.status === "paga" && caixa === 95000 && salario === 5000;
+      } finally { w.close(); }
+    }
+    if (i % 4 === 3) console.log(`  …aguardando sweep (${(i + 1) * 5}s) A=${estadoDe(aA.acordo, CID)} DM=${estadoDe(aDataMadura.acordo, CID)} BF=${estadoDe(aDataFutura.acordo, CID)} B=${estadoDe(aB.acordo, CIDB)} NPC=${okNpcAuto} contratado=${okNpcContratado} folha=${okFolhaAuto}`);
   }
   t("sweep liquida acordo em mundo VIVO", okA, `estado=${estadoDe(aA.acordo, CID)}`);
   t("sweep NÃO liquida acordo em mundo CONGELADO", !okB, `estado=${estadoDe(aB.acordo, CIDB)}`);
@@ -220,6 +241,8 @@ try {
   t("heartbeat executa simulação NPC autônoma sem avanço HTTP manual", okNpcAuto, `npc=${npcAuto} simulado=${npcAutoFoiSimulado()}`);
   t("empresa com autonomiaNpc contrata NPC compatível com caixa suficiente", okNpcContratado,
     JSON.stringify({ npcEmprego, vinculo: npcTemVinculo() }));
+  t("folha vencida é paga automaticamente pelo heartbeat com ledger reconciliado", okFolhaAuto,
+    `preparada=${folhaPreparada} vínculo=${JSON.stringify(npcTemVinculo())}`);
   {
     const w = abrirDb(BANCO);
     try {
