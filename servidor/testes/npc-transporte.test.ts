@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   calcularDuracaoNpcPorAresta,
   distanciasFisicasEmKm,
+  filtrarOpcoesTransportePermitidas,
   ordenarOpcoesTransporteNpc,
   proximaPartidaTransportePublico,
   type OpcaoTransporteNpc,
@@ -54,6 +55,33 @@ describe("N-VIVO-5 — estimativa e escolha de transporte", () => {
     assert.equal(proximaPartidaTransportePublico("100,200", 100, 30), null);
     assert.equal(proximaPartidaTransportePublico([100], 100, 0), null);
     assert.equal(proximaPartidaTransportePublico([Number.MAX_SAFE_INTEGER], 100, 100), null);
+  });
+
+  it("allowlist de viaturas não bloqueia caminhada nem transporte público", () => {
+    const opcoes: OpcaoTransporteNpc[] = [
+      { modo: "caminhada", km: 1, etaMs: 600_000, custoCents: 0, duracaoPorArestaMs: [600_000], vehicleId: null, driverId: null, rideId: null, tripId: null, bookingId: null, transitRouteId: null, inicioMundoMs: null },
+      { modo: "transporte_publico", km: null, etaMs: 500_000, custoCents: 200, duracaoPorArestaMs: [500_000], vehicleId: null, driverId: null, rideId: null, tripId: null, bookingId: null, transitRouteId: "bus-1", inicioMundoMs: 300_000 },
+      { modo: "veiculo_proprio", km: 1, etaMs: 300_000, custoCents: 0, duracaoPorArestaMs: [300_000], vehicleId: "viatura-autorizada", driverId: null, rideId: null, tripId: null, bookingId: null, transitRouteId: null, inicioMundoMs: null },
+      { modo: "veiculo_proprio", km: 1, etaMs: 200_000, custoCents: 0, duracaoPorArestaMs: [200_000], vehicleId: "veiculo-de-terceiro", driverId: null, rideId: null, tripId: null, bookingId: null, transitRouteId: null, inicioMundoMs: null },
+    ];
+
+    const filtradas = filtrarOpcoesTransportePermitidas(
+      opcoes,
+      ["caminhada", "transporte_publico", "veiculo_proprio"],
+      ["viatura-autorizada"],
+    );
+    assert.deepEqual(filtradas.map((opcao) => opcao.vehicleId ?? opcao.transitRouteId ?? opcao.modo), [
+      "caminhada", "bus-1", "viatura-autorizada",
+    ]);
+  });
+
+  it("allowlist vazia remove veículos, mas mantém modalidades sem veículo", () => {
+    const opcoes: OpcaoTransporteNpc[] = [
+      { modo: "caminhada", km: 1, etaMs: 600_000, custoCents: 0, duracaoPorArestaMs: [600_000], vehicleId: null, driverId: null, rideId: null, tripId: null, bookingId: null, transitRouteId: null, inicioMundoMs: null },
+      { modo: "veiculo_proprio", km: 1, etaMs: 300_000, custoCents: 0, duracaoPorArestaMs: [300_000], vehicleId: "viatura-qualquer", driverId: null, rideId: null, tripId: null, bookingId: null, transitRouteId: null, inicioMundoMs: null },
+    ];
+    const filtradas = filtrarOpcoesTransportePermitidas(opcoes, ["caminhada", "veiculo_proprio"], []);
+    assert.deepEqual(filtradas.map((opcao) => opcao.modo), ["caminhada"]);
   });
 
   it("prioriza menor ETA, depois menor custo e desempate determinístico", () => {
