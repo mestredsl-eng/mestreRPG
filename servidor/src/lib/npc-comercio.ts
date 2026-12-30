@@ -31,8 +31,9 @@ export function requestIdCompraNpc(
 }
 
 function contaCaixaDaLoja(contas: (typeof financialAccounts.$inferSelect)[]) {
-  const caixa = contas.find((c) => objeto(c.data).papel === "caixa");
-  if (caixa) return caixa;
+  const caixas = contas.filter((c) => objeto(c.data).papel === "caixa");
+  if (caixas.length === 1) return caixas[0];
+  if (caixas.length > 1) return null;
   return contas.length === 1 && objeto(contas[0].data).papel !== "reserva" ? contas[0] : null;
 }
 
@@ -134,6 +135,7 @@ export function comprarNecessidadeNpcNaTx(
       const txIn = crypto.randomUUID();
       const novoSaldoNpc = orcamento.saldoAposCents;
       const novoSaldoCaixa = caixa.balanceCents + oferta.priceCents;
+      if (!Number.isSafeInteger(novoSaldoCaixa)) continue;
       const baixa = oferta.stockQty === null ? null : tx.update(shopOffers)
         .set({ stockQty: oferta.stockQty - 1, updatedAt: agora })
         .where(and(eq(shopOffers.id, oferta.id), eq(shopOffers.stockQty, oferta.stockQty))).run();
