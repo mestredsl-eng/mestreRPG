@@ -10,6 +10,8 @@ import { join, dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
+import { comprarNecessidadeNpcNaTx } from "../src/lib/npc-comercio.js";
+
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const RAIZ_REPO = resolve(__dirname, "..", "..");
 
@@ -107,6 +109,69 @@ describe("comércio 1.1.0 — schema e titularidade", () => {
     assert.equal(a.actorId, npcA);
     assert.equal(a.buyerCharacterId, npcA);
     assert.equal((await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.requestId, "npc-same-request"))).length, 2);
+  });
+
+  it("compra NPC debita a conta, credita a loja, baixa estoque e entrega item atomicamente", async () => {
+    const agora = new Date();
+    const npcId = "npc-comprador";
+    const offerId = "offer-comida-npc";
+    const npcAccountId = "account-npc-comprador";
+    await db.insert(schema.characters).values({
+      id: npcId, campaignId: IDS.campaign, membershipId: IDS.membership,
+      name: "NPC Comprador", isNpc: true, status: "aprovada", currentPlaceId: "place-npc",
+      data: {}, createdAt: agora, updatedAt: agora,
+    });
+    await db.update(schema.shops).set({
+      data: { npcAutonomia: true, worldPlaceId: "place-npc" }, isOpen: true, updatedAt: agora,
+    }).where(eq(schema.shops.id, IDS.shop));
+    await db.insert(schema.shopOffers).values({
+      id: offerId, shopId: IDS.shop, campaignId: IDS.campaign, name: "Pão",
+      category: "alimento", priceCents: 300, currency: "BRL", stockQty: 2,
+      isActive: true, data: { necessidadeNpc: "comer" }, createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.financialAccounts).values({
+      id: npcAccountId, characterId: npcId, campaignId: IDS.campaign,
+      type: "banco", name: "Conta NPC", currency: "BRL", balanceCents: 1000,
+      data: { npcAutonomia: true }, createdAt: agora, updatedAt: agora,
+    });
+
+    const comprar = () => db.transaction((tx) =>
+      comprarNecessidadeNpcNaTx(tx, IDS.campaign, npcId, 60000, "comer"));
+    assert.equal(comprar(), true);
+    assert.equal(comprar(), true, "retry deve ser replay idempotente");
+    const [contaNpc] = await db.select().from(schema.financialAccounts).where(eq(schema.financialAccounts.id, npcAccountId));
+    const [caixa] = await db.select().from(schema.financialAccounts).where(eq(schema.financialAccounts.id, IDS.shopAccount));
+    const [oferta] = await db.select().from(schema.shopOffers).where(eq(schema.shopOffers.id, offerId));
+    const pedidos = await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.actorId, npcId));
+    const itens = await db.select().from(schema.inventoryEntries).where(eq(schema.inventoryEntries.characterId, npcId));
+    assert.equal(contaNpc.balanceCents, 700);
+    assert.equal(caixa.balanceCents, 800);
+    assert.equal(oferta.stockQty, 1);
+    assert.equal(pedidos.length, 1);
+    assert.equal(pedidos[0].createdBy, null);
+    assert.equal(pedidos[0].actorKind, "npc");
+    assert.equal(itens.length, 1);
+    assert.equal(itens[0].name, "Pão");
+  });
+
+  it("não compra quando o NPC não tem saldo suficiente", async () => {
+    const agora = new Date();
+    const npcId = "npc-sem-saldo";
+    await db.insert(schema.characters).values({
+      id: npcId, campaignId: IDS.campaign, membershipId: IDS.membership,
+      name: "NPC sem saldo", isNpc: true, status: "aprovada", currentPlaceId: "place-npc",
+      data: {}, createdAt: agora, updatedAt: agora,
+    });
+    await db.insert(schema.financialAccounts).values({
+      id: "account-npc-sem-saldo", characterId: npcId, campaignId: IDS.campaign,
+      type: "banco", name: "Conta vazia", currency: "BRL", balanceCents: 50,
+      data: { npcAutonomia: true }, createdAt: agora, updatedAt: agora,
+    });
+    const result = db.transaction((tx) =>
+      comprarNecessidadeNpcNaTx(tx, IDS.campaign, npcId, 120000, "comer"));
+    assert.equal(result, false);
+    assert.equal((await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.actorId, npcId))).length, 0);
+    assert.equal((await db.select().from(schema.inventoryEntries).where(eq(schema.inventoryEntries.characterId, npcId))).length, 0);
   });
 
   it("conta de loja existe sem character_id e com shop_id", async () => {
