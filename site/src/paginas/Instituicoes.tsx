@@ -677,7 +677,7 @@ function FormInstituicao({ inicial, refs, onSalvar, onCancelar }: {
           Nome
           <input value={form.nome} onChange={(e) => mudarCampo("nome", e.target.value)} maxLength={160} required autoFocus />
         </label>
-        <label htmlFor={tipoSelectId}>
+        <label>
           Tipo
           <select
             id={tipoSelectId}
