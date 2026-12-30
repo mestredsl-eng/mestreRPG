@@ -23,6 +23,10 @@ describe("projeção GPS Earth do Atlas", () => {
     assert.deepEqual(resultado, {
       lat: 40.7484,
       lon: -73.9857,
+      provider: null,
+      precision: null,
+      retrievedAt: null,
+      accuracyMeters: null,
       city: "New York",
       country: "United States",
       catalogCity: "New York",
