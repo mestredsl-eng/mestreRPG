@@ -841,7 +841,7 @@ comercioPersonagemRouter.post("/comprar", async (req, res) => {
 
       tx.insert(shopOrders).values({
         id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
-        createdBy: userId, direction: "compra",
+        createdBy: userId, actorKind: "user", actorId: userId, direction: "compra",
         buyerCharacterId: personagem.id, attendantKind, attendantEmploymentId,
         items: itensEntregues, totalCents, currency: contaComprador.currency,
         status: "concluido", moneyTransactionIds: txIds,
@@ -1132,7 +1132,7 @@ comercioLojasRouter.post("/lojas/:shopId/comprar-empresa", requirePapel("mestre"
       }
       tx.insert(shopOrders).values({
         id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
-        createdBy: userId, direction: "compra_para_empresa",
+        createdBy: userId, actorKind: "user", actorId: userId, direction: "compra_para_empresa",
         buyerCharacterId: null, buyerCompanyId: empresa.id,
         items: itensEntregues, totalCents, currency: contaEmpresa.currency,
         status: "concluido", moneyTransactionIds: txIds,
@@ -1320,7 +1320,7 @@ comercioPersonagemRouter.post("/vender", async (req, res) => {
 
       tx.insert(shopOrders).values({
         id: orderId, campaignId, shopId: loja.id, requestId: b.data.requestId,
-        createdBy: userId, direction: "venda_para_loja",
+        createdBy: userId, actorKind: "user", actorId: userId, direction: "venda_para_loja",
         buyerCharacterId: personagem.id, items: [{ inventoryEntryId: item.id, name: nomeItem, qty: b.data.qty, unitCents: valorUnit }],
         totalCents, currency: contaVendedor.currency, status: "concluido", moneyTransactionIds: txIds,
         data: { fingerprint: fp, direction: "venda_para_loja" }, createdAt: agora,
