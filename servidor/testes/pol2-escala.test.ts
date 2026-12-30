@@ -227,10 +227,19 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       "regra_despacho_ausente_ou_invalida", "jurisdição existe mas não há regra configurada");
     assert.equal(pendentes.find((x) => x.sourceId === "incident-pol2-b")?.motivoPendente,
       "sem_jurisdicao_policial_ativa", "sede não concede jurisdição ao distrito vizinho");
+    const auditoriasIndisponibilidade = db.select().from(schema.auditLogs)
+      .where(eq(schema.auditLogs.action, "policia.despacho_indisponivel")).all();
+    assert.equal(auditoriasIndisponibilidade.length, 2,
+      "cada despacho pendente registra a razão de indisponibilidade");
+    assert.equal((auditoriasIndisponibilidade[0].detail as Record<string, unknown>).mundoMs, mundoDomingo23,
+      "auditoria da indisponibilidade preserva o instante do relógio do mundo");
     db.transaction((tx) => materializarDespachosPoliciaisNaTx(tx, "camp-pol2", mundoDomingo23));
     assert.equal(db.select().from(schema.publicPoliceDispatches)
       .where(eq(schema.publicPoliceDispatches.campaignId, "camp-pol2")).all().length, 2,
     "retry não duplica despachos pendentes");
+    assert.equal(db.select().from(schema.auditLogs)
+      .where(eq(schema.auditLogs.action, "policia.despacho_indisponivel")).all().length, 2,
+    "retry com o mesmo motivo não duplica eventos de indisponibilidade");
 
     // Caminho positivo: com regra explícita, policial em plantão e ocorrência
     // dentro da jurisdição, o despacho é materializado sem inventar recursos.
@@ -252,6 +261,14 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     assert.equal(despachoAssalto?.status, "em_cena",
       "equipe já no local é despachada sem iniciar viagem fictícia");
     assert.equal(despachoAssalto?.motivoPendente, null);
+    assert.equal((despachoAssalto?.data as Record<string, unknown>).aceitoMundoMs, mundoDomingo23,
+      "o aceite automático fica registrado no instante de mundo da reserva");
+    assert.equal((despachoAssalto?.data as Record<string, unknown>).aceite, "automatico_por_alocacao");
+    const auditoriaAceite = db.select().from(schema.auditLogs)
+      .where(eq(schema.auditLogs.action, "policia.despacho_aceito")).all();
+    assert.equal(auditoriaAceite.length, 1,
+      "despacho confirmado registra evento de aceite na mesma transação da reserva");
+    assert.equal((auditoriaAceite[0].detail as Record<string, unknown>).dispatchId, despachoAssalto?.id);
     db.update(schema.publicOrganJurisdictions).set({ status: "revogado", updatedAt: now })
       .where(eq(schema.publicOrganJurisdictions.id, "jur-a")).run();
     assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
