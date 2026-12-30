@@ -29,6 +29,7 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     // apontar para o SQLite temporário; imports estáticos abriam o banco padrão.
     const {
       materializarDespachosPoliciaisNaTx,
+      prioridadeGravidadeRelatada,
       reconciliarDespachosEncerradosNaTx,
       recursosDespachoPolicialValidosNaTx,
       veiculoPolicialElegivelNaTx,
@@ -38,6 +39,13 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
       membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
     } = await import("../src/lib/pol2-escala.js");
+  assert.equal(prioridadeGravidadeRelatada("grave"), 3);
+  assert.equal(prioridadeGravidadeRelatada("moderada"), 2);
+  assert.equal(prioridadeGravidadeRelatada("leve"), 1);
+  assert.equal(prioridadeGravidadeRelatada(null), 0);
+  assert.equal(prioridadeGravidadeRelatada("extrema"), 0,
+    "gravidade desconhecida não pode receber prioridade inventada");
+
   // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
   assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
     "domingo 23h está no plantão que atravessa a meia-noite");
