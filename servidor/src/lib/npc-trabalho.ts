@@ -197,9 +197,32 @@ export function contratarNpcEmVagaCompativelNaTx(
       eq(financialAccounts.campaignId, campaignId),
       eq(financialAccounts.companyId, vaga.companyId),
     )).orderBy(asc(financialAccounts.id)).all();
-    // Sem conta única e caixa para ao menos um ciclo, não assume dívida
-    // nem escolhe arbitrariamente entre múltiplas contas.
-    if (conta.length !== 1 || conta[0].saldo < vaga.salaryCents) continue;
+    // Sem conta única, não escolhe arbitrariamente entre contas.
+    if (conta.length !== 1) continue;
+
+    // Reserva conservadora de uma folha mensal equivalente: evita
+    // contratar vários NPCs no mesmo tick usando repetidamente o mesmo
+    // saldo sem contabilizar a massa salarial já comprometida.
+    const ativos = tx.select({
+      salaryCents: employments.salaryCents,
+      periodicidade: employments.periodicidade,
+    }).from(employments).where(and(
+      eq(employments.campaignId, campaignId),
+      eq(employments.companyId, vaga.companyId),
+      eq(employments.status, "ativo"),
+    )).all();
+    const custoMensalAtivo = ativos.reduce((total, emprego) => {
+      if (emprego.salaryCents == null) return total;
+      const fator = emprego.periodicidade === "semanal" ? 4
+        : emprego.periodicidade === "quinzenal" ? 2
+        : emprego.periodicidade === "mensal" ? 1 : 0;
+      return total + emprego.salaryCents * fator;
+    }, 0);
+    const fatorNovo = vaga.periodicidade === "semanal" ? 4
+      : vaga.periodicidade === "quinzenal" ? 2 : 1;
+    const custoMensalNovo = vaga.salaryCents * fatorNovo;
+    if (!Number.isSafeInteger(custoMensalAtivo + custoMensalNovo)
+        || conta[0].saldo < custoMensalAtivo + custoMensalNovo) continue;
 
     const requestId = `npc-contratacao:${characterId}:${vaga.id}`;
     const existente = tx.select({ id: jobApplications.id, status: jobApplications.status })
