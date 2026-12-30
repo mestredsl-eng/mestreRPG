@@ -334,11 +334,27 @@ export function selecionarTransporteNpcNaTx(
     }
   }
 
+/**
+ * Aplica modalidades de transporte e allowlist de viaturas sem confundir os
+ * dois contratos: a allowlist restringe somente opções que usam veículo.
+ * Caminhada e transporte público continuam elegíveis mesmo quando a lista
+ * de viaturas reservadas está vazia ou contém apenas uma viatura da equipe.
+ */
+export function filtrarOpcoesTransportePermitidas(
+  opcoes: readonly OpcaoTransporteNpc[],
+  modosPermitidos?: readonly string[],
+  veiculosPermitidos?: readonly string[],
+): OpcaoTransporteNpc[] {
   const modos = modosPermitidos ? new Set(modosPermitidos) : null;
   const veiculos = veiculosPermitidos ? new Set(veiculosPermitidos) : null;
-  const elegiveis = options.filter((opcao) =>
+  return opcoes.filter((opcao) =>
     (!modos || modos.has(opcao.modo))
-    && (!veiculos || (!!opcao.vehicleId && veiculos.has(opcao.vehicleId))),
+    && (!opcao.vehicleId || !veiculos || veiculos.has(opcao.vehicleId)),
+  );
+}
+
+  const elegiveis = filtrarOpcoesTransportePermitidas(
+    options, modosPermitidos, veiculosPermitidos,
   );
   const escolhida = ordenarOpcoesTransporteNpc(elegiveis)[0];
   if (!escolhida) return null;
