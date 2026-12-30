@@ -721,11 +721,11 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     }).run();
     const personagensOcupadosAposLegados = db.transaction((tx) =>
       personagensOcupadosEmDespachosNaTx(tx, "camp-pol2"));
-    assert.equal(personagensOcupados.has("npc-membro"), true,
+    assert.equal(personagensOcupadosAposLegados.has("npc-membro"), true,
       "NPC em_atuacao de C-S1 não pode ser escolhido novamente por POL-2B");
-    assert.equal(personagensOcupados.has("npc-plantao-2"), true,
+    assert.equal(personagensOcupadosAposLegados.has("npc-plantao-2"), true,
       "NPC despachado por C-V2 não pode ser escolhido novamente por POL-2B");
-    assert.equal(personagensOcupados.has("npc-plantao"), true,
+    assert.equal(personagensOcupadosAposLegados.has("npc-plantao"), true,
       "NPC já reservado em outro despacho POL-2B também fica bloqueado globalmente");
 
   } finally {
