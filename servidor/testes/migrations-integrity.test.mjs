@@ -989,3 +989,83 @@ test("comando de integridade de migrations está disponível na raiz", () => {
   assert.equal(raiz.scripts["test:db-migrations"], "npm run test:db-migrations -w servidor");
   assert.equal(typeof servidor.scripts["test:db-migrations"], "string");
 });
+
+
+test("migration 0114 migra pedidos humanos e habilita idempotência por ator NPC", (t) => {
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  db.pragma("foreign_keys = OFF");
+  db.exec(`
+    CREATE TABLE campaigns (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE shops (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE characters (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE companies (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE employments (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE shop_orders (
+      id TEXT PRIMARY KEY NOT NULL,
+      campaign_id TEXT NOT NULL,
+      shop_id TEXT NOT NULL,
+      request_id TEXT NOT NULL,
+      created_by TEXT NOT NULL,
+      direction TEXT NOT NULL,
+      buyer_character_id TEXT,
+      buyer_company_id TEXT,
+      attendant_kind TEXT,
+      attendant_employment_id TEXT,
+      items TEXT NOT NULL,
+      total_cents INTEGER NOT NULL,
+      currency TEXT DEFAULT 'BRL' NOT NULL,
+      status TEXT DEFAULT 'concluido' NOT NULL,
+      money_transaction_ids TEXT DEFAULT '[]' NOT NULL,
+      data TEXT DEFAULT '{}' NOT NULL,
+      created_at INTEGER NOT NULL,
+      CONSTRAINT shop_order_buyer_xor
+        CHECK ((buyer_character_id IS NOT NULL) + (buyer_company_id IS NOT NULL) = 1)
+    );
+    CREATE UNIQUE INDEX shop_order_request_idx
+      ON shop_orders(campaign_id, created_by, direction, request_id);
+    CREATE INDEX shop_orders_shop_idx ON shop_orders(shop_id);
+    INSERT INTO campaigns VALUES ('camp');
+    INSERT INTO shops VALUES ('shop');
+    INSERT INTO characters VALUES ('human-char');
+    INSERT INTO characters VALUES ('npc-a');
+    INSERT INTO characters VALUES ('npc-b');
+    INSERT INTO shop_orders (
+      id,campaign_id,shop_id,request_id,created_by,direction,buyer_character_id,
+      items,total_cents,currency,status,money_transaction_ids,data,created_at
+    ) VALUES ('legacy','camp','shop','req-human','user-1','compra','human-char',
+      '[]',100,'BRL','concluido','[]','{}',1);
+  `);
+  const sql = fs.readFileSync(
+    new URL("../migrations/0114_shop_order_actor_npc.sql", import.meta.url), "utf8",
+  );
+  db.exec(sql);
+
+  const colunas = db.prepare("PRAGMA table_info(shop_orders)").all();
+  assert.equal(colunas.find((c) => c.name === "created_by")?.notnull, 0);
+  assert.equal(colunas.find((c) => c.name === "actor_kind")?.notnull, 1);
+  assert.equal(colunas.find((c) => c.name === "actor_id")?.notnull, 0);
+  const legado = db.prepare("SELECT created_by, actor_kind, actor_id FROM shop_orders WHERE id='legacy'").get();
+  assert.deepEqual(legado, { created_by: "user-1", actor_kind: "user", actor_id: "user-1" });
+
+  const inserirNpc = db.prepare(`
+    INSERT INTO shop_orders (
+      id,campaign_id,shop_id,request_id,created_by,actor_kind,actor_id,direction,
+      buyer_character_id,items,total_cents,currency,status,money_transaction_ids,data,created_at
+    ) VALUES (?,?,?,'same-request',NULL,'npc',?,'compra',?,'[]',100,'BRL','concluido','[]','{}',2)
+  `);
+  inserirNpc.run("npc-order-a", "camp", "shop", "npc-a", "npc-a");
+  inserirNpc.run("npc-order-b", "camp", "shop", "npc-b", "npc-b");
+  assert.throws(() => inserirNpc.run("npc-order-a-dup", "camp", "shop", "npc-a", "npc-a"),
+    /UNIQUE constraint failed/);
+  assert.throws(() => db.prepare(`
+    INSERT INTO shop_orders (
+      id,campaign_id,shop_id,request_id,created_by,actor_kind,actor_id,direction,
+      buyer_character_id,items,total_cents,currency,status,money_transaction_ids,data,created_at
+    ) VALUES ('bad','camp','shop','bad',NULL,'robot','robot','compra','npc-a','[]',1,'BRL','concluido','[]','{}',3)
+  ` ).run(), /CHECK constraint failed/);
+  const indice = db.prepare("PRAGMA index_list(shop_orders)").all()
+    .find((item) => item.name === "shop_order_actor_request_idx");
+  assert.equal(indice?.unique, 1);
+  assert.equal(indice?.partial, 1);
+});
