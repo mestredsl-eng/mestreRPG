@@ -5,6 +5,8 @@ import { buscarCaminhoNaTx } from "./caminhos.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import type { Tx } from "./titularidade.js";
 
+const LIMITE_CANDIDATOS_MORADIA_NPC = 16;
+
 interface PropriedadeMoradiaNpc {
   id: string;
   tipo: string;
@@ -58,7 +60,7 @@ export function assegurarMoradiaNpcNaTx(
     inArray(properties.tipo, ["casa", "apartamento"]),
     inArray(properties.status, ["disponivel", "ocupado", "alugado"]),
     or(eq(properties.characterId, characterId), eq(properties.occupantCharacterId, characterId)),
-  )).orderBy(asc(properties.id)).all()
+  )).orderBy(asc(properties.id)).limit(LIMITE_CANDIDATOS_MORADIA_NPC).all()
     .filter((p) => propriedadeElegivelParaMoradiaNpc(p, characterId));
 
   const elegiveis = candidatos.flatMap((p) => {
