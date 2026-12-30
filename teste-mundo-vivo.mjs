@@ -171,7 +171,7 @@ try {
       w.prepare("update sheet_templates set current_version_id=? where id=?").run(versionId, templateId);
       w.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,current_place_id,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(npcEmpregoRemoto, CID, c.jogadores.j1.membershipId, versionId, "NPC Candidato Remoto",
-          JSON.stringify({ "profissao-npc": "médico", comp: 1, tec: 1 }), "{}", "aprovada", 1, null, agoraEmp, agoraEmp);
+          JSON.stringify({ "profissao-npc": "arquiteto", comp: 1, tec: 1 }), "{}", "aprovada", 1, null, agoraEmp, agoraEmp);
       w.prepare("insert into inventory_entries (id,character_id,name,quantity,description,category,location,condition,weight,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(crypto.randomUUID(), npcEmpregoRemoto, "Notebook", 1, null, "equipamento", "mochila", "novo", 1.5,
           JSON.stringify({ regra: { kind: "item", key: "notebook" } }), agoraEmp, agoraEmp);
@@ -180,7 +180,7 @@ try {
       w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(contaEmpresaNpcRemota, null, null, empresaNpcRemota, CID, "banco", "Caixa Empresa Remota", "BRL", 100000, "{}", agoraEmp, agoraEmp);
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(vagaNpcRemota, CID, empresaNpcRemota, "medico", "medico", "Vaga remota de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+        .run(vagaNpcRemota, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into job_applications (id,campaign_id,opening_id,company_id,character_id,membership_id,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
         .run(crypto.randomUUID(), CID, vagaNpc, empresaNpc, jogadorEmpregado, c.jogadores.j1.membershipId, "pendente", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
