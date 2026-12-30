@@ -109,6 +109,8 @@ describe("comércio 1.1.0 — schema e titularidade", () => {
     assert.equal(a.actorId, npcA);
     assert.equal(a.buyerCharacterId, npcA);
     assert.equal((await db.select().from(schema.shopOrders).where(eq(schema.shopOrders.requestId, "npc-same-request"))).length, 2);
+    assert.throws(() => db.insert(schema.shopOrders).values(pedido("npc-order-a-duplicate", npcA)).run(),
+      /UNIQUE constraint failed: shop_orders\.campaign_id, shop_orders\.actor_kind, shop_orders\.actor_id, shop_orders\.direction, shop_orders\.request_id/);
   });
 
   it("compra NPC debita a conta, credita a loja, baixa estoque e entrega item atomicamente", async () => {
