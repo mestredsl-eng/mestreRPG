@@ -289,10 +289,11 @@ try {
         await abaAtual.focus();
         await abaAtual.press("End");
         await page.waitForSelector("#aba-xp[aria-selected='true']", { timeout: 5000 });
-        await rolarAteItem(page, page.locator("#aba-xp"));
+        // A verificação é imediata: rolar manualmente com as setas entre
+        // selecionar a seção e medir o foco esconderia uma regressão.
         check(`${prefixo}: End devolve o foco à última seção autorizada (XP)`,
           await page.evaluate(() => document.activeElement?.id === "aba-xp"));
-        check(`${prefixo}: End mantém a última seção autorizada (XP) enquadrada`,
+        check(`${prefixo}: End mantém a última seção autorizada (XP) enquadrada sem rolagem manual`,
           await itemEnquadrado(page, page.locator("#aba-xp")));
 
         await page.locator("#categoria-jogo").click();
