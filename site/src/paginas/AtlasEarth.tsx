@@ -87,6 +87,21 @@ export default function AtlasEarth({ campaignId }: Props) {
         if (atual !== geracao.current) return;
         acumulados.push(...resposta.lugares);
         ocupantesAcumulados.push(...(resposta.personagens ?? []));
+        let cursorPersonagens = resposta.nextCursorPersonagens ?? null;
+        while (cursorPersonagens) {
+          const paginaPersonagens = await api.listarLugaresMapa(campaignId, {
+            georreferenciados: true,
+            cidade: cidadeAtual,
+            limite: 200,
+            incluirOcupantes: true,
+            limitePersonagens: 200,
+            cursor,
+            cursorPersonagens,
+          });
+          if (atual !== geracao.current) return;
+          ocupantesAcumulados.push(...(paginaPersonagens.personagens ?? []));
+          cursorPersonagens = paginaPersonagens.nextCursorPersonagens ?? null;
+        }
         cursor = resposta.nextCursor ?? undefined;
         paginas += 1;
         if (paginas >= 20 && cursor) {
