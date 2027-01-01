@@ -61,6 +61,18 @@ describe("busca persistente de vagas NPC", () => {
     });
   });
 
+  it("ignora vencimento persistido anterior à última busca", () => {
+    const corrompido = {
+      __trabalhoBusca: {
+        ultimaBuscaMundoMs: 100,
+        proximaBuscaMundoMs: 50,
+        ultimoResultado: "sem_caixa",
+      },
+    };
+    assert.equal(deveBuscarVagaNpc(corrompido, 100 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS - 1), false);
+    assert.equal(deveBuscarVagaNpc(corrompido, 100 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS), true);
+  });
+
   it("reabre a busca após regressão/restauração do relógio e falha fechado para tempo inválido", () => {
     const estado = registrarBuscaVagaNpc({}, 100, "sem_vaga_compativel");
     assert.equal(deveBuscarVagaNpc(estado, 50), true);
