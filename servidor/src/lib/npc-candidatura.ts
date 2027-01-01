@@ -16,11 +16,14 @@ export function candidaturaNpcTerminal(status: string | null | undefined): boole
 
 /** Intervalo de mundo entre buscas sem vínculo para evitar varrer vagas a cada heartbeat. */
 export const NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS = 6 * 60 * 60 * 1000;
+/** Páginas seguintes avançam mais frequentemente sem repetir a mesma janela de vagas. */
+export const NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS = 60 * 60 * 1000;
 
 export interface EstadoBuscaVagaNpc {
   ultimaBuscaMundoMs: number | null;
   proximaBuscaMundoMs: number | null;
   ultimoResultado: string | null;
+  cursorVagaId: string | null;
 }
 
 function objetoBuscaVagaNpc(valor: unknown): Record<string, unknown> {
@@ -44,6 +47,8 @@ export function lerEstadoBuscaVagaNpc(data: unknown): EstadoBuscaVagaNpc {
     ultimaBuscaMundoMs,
     proximaBuscaMundoMs,
     ultimoResultado: typeof estado.ultimoResultado === "string" ? estado.ultimoResultado.slice(0, 80) : null,
+    cursorVagaId: typeof estado.cursorVagaId === "string" && estado.cursorVagaId.length <= 256
+      ? estado.cursorVagaId : null,
   };
 }
 
@@ -79,6 +84,7 @@ export function registrarBuscaVagaNpc(
   mundoMs: number,
   resultado: string,
   intervaloMs = NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+  cursorVagaId: string | null = null,
 ): Record<string, unknown> {
   if (!Number.isSafeInteger(mundoMs) || mundoMs < 0
       || !Number.isSafeInteger(intervaloMs) || intervaloMs < 1) {
@@ -93,6 +99,8 @@ export function registrarBuscaVagaNpc(
       ultimaBuscaMundoMs: mundoMs,
       proximaBuscaMundoMs,
       ultimoResultado: resultado.slice(0, 80),
+      cursorVagaId: typeof cursorVagaId === "string" && cursorVagaId.length <= 256
+        ? cursorVagaId : null,
     },
   };
 }
