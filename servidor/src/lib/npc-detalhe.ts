@@ -93,6 +93,7 @@ export function projetarDataNpcPorNivel(
   delete d.__trabalhoBusca;
   delete d.__moradiaStatus;
   delete d.__moradiaPagamento;
+  delete d.__moradiaPendenciasAluguel;
   // N-VIVO-4: viagem/jornada são estado operacional privado do motor —
   // mesma fronteira de `__simulacao` (só Mestre lê via projeção admin).
   delete d.__viagem;
