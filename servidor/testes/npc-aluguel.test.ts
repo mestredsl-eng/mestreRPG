@@ -9,9 +9,11 @@ const MEMBRESIA = "mem-npc-aluguel";
 const LOCADOR = "char-locador-aluguel";
 const NPC = "char-locatario-aluguel";
 const NPC_SEM_SALDO = "char-locatario-sem-saldo";
+const NPC_ATRASO = "char-locatario-atraso";
 const LUGAR = "place-npc-aluguel";
 const IMOVEL = "prop-npc-aluguel";
 const IMOVEL_SEM_SALDO = "prop-npc-aluguel-sem-saldo";
+const IMOVEL_ATRASO = "prop-npc-aluguel-atraso";
 
 let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema: typeof import("../src/db/schema.js");
@@ -57,6 +59,12 @@ before(async () => {
       isNpc: true, currentPlaceId: LUGAR, residencePropertyId: IMOVEL_SEM_SALDO,
       createdAt: agora, updatedAt: agora,
     },
+    {
+      id: NPC_ATRASO, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "Locatário com atraso", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: LUGAR, residencePropertyId: IMOVEL_ATRASO,
+      createdAt: agora, updatedAt: agora,
+    },
   ]).run();
   db.insert(schema.worldPlaces).values({
     id: LUGAR, campaignId: CAMPANHA, nome: "Edifício residencial",
@@ -78,6 +86,13 @@ before(async () => {
       aluguelPeriodicidade: "mensal", status: "alugado",
       createdAt: agora, updatedAt: agora,
     },
+    {
+      id: IMOVEL_ATRASO, campaignId: CAMPANHA, worldPlaceId: LUGAR,
+      tipo: "apartamento", characterId: LOCADOR,
+      occupantCharacterId: NPC_ATRASO, aluguelCents: 10000,
+      aluguelPeriodicidade: "mensal", status: "alugado",
+      createdAt: agora, updatedAt: agora,
+    },
   ]).run();
   db.insert(schema.financialAccounts).values([
     {
@@ -96,6 +111,12 @@ before(async () => {
       id: "acc-locatario-sem-saldo", campaignId: CAMPANHA, characterId: NPC_SEM_SALDO,
       shopId: null, companyId: null, territoryId: null, type: "banco",
       name: "Conta sem saldo", currency: "BRL", balanceCents: 10000,
+      data: { npcAutonomia: true }, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: "acc-locatario-atraso", campaignId: CAMPANHA, characterId: NPC_ATRASO,
+      shopId: null, companyId: null, territoryId: null, type: "banco",
+      name: "Conta para atraso", currency: "BRL", balanceCents: 100000,
       data: { npcAutonomia: true }, createdAt: agora, updatedAt: agora,
     },
   ]).run();
@@ -194,5 +215,33 @@ describe("pagamento autônomo de aluguel NPC", () => {
       eq(schema.auditLogs.campaignId, CAMPANHA),
       eq(schema.auditLogs.action, "npc.aluguel_regularizado"),
     )).get());
+  });
+
+  it("limita parcelas atrasadas por tick e continua a recuperação sem perder o cursor", () => {
+    const inicio = 9000;
+    let dadosNpc: Record<string, unknown> = {};
+    const ancora = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_ATRASO, inicio, dadosNpc),
+    );
+    dadosNpc = ancora.dados;
+
+    const quatroMeses = inicio + 4 * 30 * DIA_MUNDO_MS;
+    const primeiraRecuperacao = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_ATRASO, quatroMeses, dadosNpc),
+    );
+    dadosNpc = primeiraRecuperacao.dados;
+    assert.equal(primeiraRecuperacao.parcelasPagas, 3);
+    assert.equal(primeiraRecuperacao.status, "regularizando_atraso");
+    assert.equal(db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-locatario-atraso")).get()?.balanceCents, 70000);
+
+    const ultimaParcela = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_ATRASO, quatroMeses, dadosNpc),
+    );
+    dadosNpc = ultimaParcela.dados;
+    assert.equal(ultimaParcela.parcelasPagas, 1);
+    assert.equal(ultimaParcela.status, "em_dia");
+    assert.equal(db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-locatario-atraso")).get()?.balanceCents, 60000);
   });
 });
