@@ -99,6 +99,7 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 **Critério de saída:** simular busca → candidatura → contratação → deslocamento → jornada → retorno; repetir o ciclo não duplica candidaturas, contratos ou jornadas. Demonstrar também que ausência de vagas convencionais encaminha NPC apto para ocupação remunerada alternativa configurada e que nenhum NPC ativo apto fica sem ocupação.
 
 ### Fase 3 — folha, orçamento e finanças pessoais
+- Conta corrente criada/selecionada pela folha para funcionário NPC recebe `data.npcAutonomia=true` quando a chave ainda não existe; conta de jogador não é alterada e bloqueio explícito (`false`) do Mestre é preservado. Testes SQLite descartáveis cobrem os três comportamentos.
 
 **Implementação parcial atual:** o heartbeat chama a liquidação autônoma após gerar obrigações vencidas no tempo lógico. A liquidação é limitada por campanha, usa savepoint por empresa, settlement/requestId determinístico e as pernas de ledger existentes. Só empregados NPC em empresas com companies.data.autonomiaNpc=true são pagos automaticamente; folha de empregados jogadores não é movimentada. Empresa sem caixa, sem conta ou com conta ambígua mantém as obrigações pendentes. Empresas sem opt-in continuam no fluxo manual. O teste de integração cobre pagamento, reconciliação do ledger, preservação da folha de jogador e insuficiência de caixa.
 
