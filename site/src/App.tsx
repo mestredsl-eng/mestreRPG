@@ -605,6 +605,19 @@ function Shell() {
                             aria-expanded={aberta}
                             aria-controls={aberta ? `topo-nav-submenu-${categoria.id}` : undefined}
                             onClick={() => setCategoriaAberta((atual) => atual === categoria.id ? null : categoria.id)}
+                            onKeyDown={(evento) => {
+                              if (evento.key !== "ArrowDown" && evento.key !== "ArrowUp") return;
+                              evento.preventDefault();
+                              const tecla = evento.key;
+                              setCategoriaAberta(categoria.id);
+                              window.requestAnimationFrame(() => {
+                                const itens = document.querySelectorAll<HTMLButtonElement>(
+                                  `#topo-nav-submenu-${categoria.id} .topo-nav-submenu-itens > button`,
+                                );
+                                const destino = tecla === "ArrowUp" ? itens.item(itens.length - 1) : itens.item(0);
+                                destino?.focus();
+                              });
+                            }}
                           >
                             <IconeInterface nome={categoria.icone} />
                             <span className="topo-nav-categoria-nome">{categoria.rotulo}</span>
