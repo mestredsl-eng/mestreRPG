@@ -34,9 +34,15 @@ export function lerEstadoBuscaVagaNpc(data: unknown): EstadoBuscaVagaNpc {
   const estado = objetoBuscaVagaNpc(raiz.__trabalhoBusca);
   const ultima = estado.ultimaBuscaMundoMs;
   const proxima = estado.proximaBuscaMundoMs;
+  const ultimaBuscaMundoMs = typeof ultima === "number" && Number.isSafeInteger(ultima) && ultima >= 0
+    ? ultima : null;
+  const proximaBuscaMundoMs = ultimaBuscaMundoMs !== null
+      && typeof proxima === "number" && Number.isSafeInteger(proxima)
+      && proxima >= ultimaBuscaMundoMs
+    ? proxima : null;
   return {
-    ultimaBuscaMundoMs: typeof ultima === "number" && Number.isSafeInteger(ultima) && ultima >= 0 ? ultima : null,
-    proximaBuscaMundoMs: typeof proxima === "number" && Number.isSafeInteger(proxima) && proxima >= 0 ? proxima : null,
+    ultimaBuscaMundoMs,
+    proximaBuscaMundoMs,
     ultimoResultado: typeof estado.ultimoResultado === "string" ? estado.ultimoResultado.slice(0, 80) : null,
   };
 }
