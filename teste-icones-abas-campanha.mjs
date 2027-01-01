@@ -60,6 +60,14 @@ async function coletarAbasPorCategoria(page) {
       itens.push({ rotulo, icone, categoria: id });
     }
   }
+
+  // Cada execução começa e termina sem submenu aberto; evita que o próximo
+  // bloco confunda o estado residual da coleta com uma falha de teclado.
+  const submenuAberto = page.locator(".topo-nav-submenu");
+  if (await submenuAberto.count()) {
+    await page.keyboard.press("Escape");
+    await submenuAberto.waitFor({ state: "hidden", timeout: 5000 });
+  }
   return { itens, categorias };
 }
 
