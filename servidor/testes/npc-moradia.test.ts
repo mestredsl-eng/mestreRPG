@@ -118,6 +118,12 @@ describe("moradia autônoma NPC — elegibilidade fail-closed", () => {
     const personagem = db.select().from(schema.characters)
       .where(eq(schema.characters.id, NPC)).get();
     assert.equal(personagem?.residencePropertyId, null);
+    const estadoMoradia = (personagem?.data as Record<string, unknown> | undefined)?.__moradiaStatus as Record<string, unknown> | undefined;
+    assert.deepEqual(estadoMoradia, {
+      status: "bloqueada",
+      motivo: "origem_fisica_ausente",
+      desdeMundoMs: 123456,
+    });
 
     const evento = db.select().from(schema.civilRegistryEvents)
       .where(and(
@@ -134,5 +140,45 @@ describe("moradia autônoma NPC — elegibilidade fail-closed", () => {
         eq(schema.auditLogs.action, "npc.moradia_vinculo_invalidado"),
       )).get();
     assert.ok(auditoria, "invalidação também deve ser auditada");
+
+    const alerta = db.select().from(schema.auditLogs)
+      .where(and(
+        eq(schema.auditLogs.campaignId, CAMPANHA),
+        eq(schema.auditLogs.action, "npc.moradia_sem_solucao"),
+      )).get();
+    assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.severidade, "critica");
+    assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.motivo, "origem_fisica_ausente");
+  });
+
+  it("limpa o alerta quando o NPC volta a ter moradia cadastrada e válida", () => {
+    const agora = new Date();
+    const lugarValido = "place-npc-moradia-valido";
+    const imovelValido = "prop-npc-moradia-valido";
+    db.insert(schema.worldPlaces).values({
+      id: lugarValido, campaignId: CAMPANHA, nome: "Residência válida",
+      tipo: "residencia", acesso: "livre", data: {}, arquivado: false,
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.properties).values({
+      id: imovelValido, campaignId: CAMPANHA, worldPlaceId: lugarValido,
+      tipo: "casa", characterId: NPC, status: "disponivel",
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.update(schema.characters).set({ residencePropertyId: imovelValido, updatedAt: agora })
+      .where(eq(schema.characters.id, NPC)).run();
+
+    const resultado = db.transaction((tx) =>
+      assegurarMoradiaNpcNaTx(tx, CAMPANHA, NPC, 234567),
+    );
+    assert.equal(resultado, imovelValido);
+    const personagem = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, NPC)).get();
+    assert.equal((personagem?.data as Record<string, unknown> | undefined)?.__moradiaStatus, undefined);
+    const resolucao = db.select().from(schema.auditLogs)
+      .where(and(
+        eq(schema.auditLogs.campaignId, CAMPANHA),
+        eq(schema.auditLogs.action, "npc.moradia_solucao_encontrada"),
+      )).get();
+    assert.ok(resolucao, "a recuperação deve limpar e auditar o alerta");
   });
 });
