@@ -42,6 +42,22 @@ function lerEstadoPagamento(valor: unknown): EstadoPagamentoAluguelNpc | null {
   return estado as unknown as EstadoPagamentoAluguelNpc;
 }
 
+function lerPendenciasAluguel(valor: unknown): EstadoPagamentoAluguelNpc[] {
+  if (!Array.isArray(valor)) return [];
+  return valor
+    .map(lerEstadoPagamento)
+    .filter((estado): estado is EstadoPagamentoAluguelNpc => estado !== null);
+}
+
+function estadoExigeRevisaoAoEncerrar(estado: EstadoPagamentoAluguelNpc): boolean {
+  return estado.status === "inadimplente"
+    || estado.status === "regularizando_atraso"
+    || estado.status === "inconsistencia_ledger"
+    || estado.status === "contrato_alterado"
+    || (Number.isSafeInteger(estado.atrasoCents) && Number(estado.atrasoCents) > 0)
+    || (Number.isSafeInteger(estado.atrasoPeriodos) && Number(estado.atrasoPeriodos) > 0);
+}
+
 function assinaturaContratoAluguel(prop: typeof properties.$inferSelect): string {
   return [
     prop.id, prop.characterId ?? "", prop.companyId ?? "",
@@ -153,11 +169,42 @@ export function liquidarAluguelNpcNaTx(
   mundoMs: number,
   dataNpc: unknown,
 ): { dados: Record<string, unknown>; parcelasPagas: number; status: string } {
-  const dados = objetoAluguelNpc(dataNpc);
-  const limparEstado = () => {
+  let dados = objetoAluguelNpc(dataNpc);
+
+  const arquivarPendenciaAluguel = (
+    estado: EstadoPagamentoAluguelNpc | null,
+    motivo: string,
+  ): boolean => {
+    if (!estado || !estadoExigeRevisaoAoEncerrar(estado)) return false;
+    const encerrado: EstadoPagamentoAluguelNpc = {
+      ...estado,
+      status: "locacao_encerrada_com_pendencia",
+      motivo,
+    };
+    const pendencias = lerPendenciasAluguel(dados.__moradiaPendenciasAluguel);
+    const chave = (item: EstadoPagamentoAluguelNpc) =>
+      `${item.propertyId}|${item.assinaturaContrato}|${item.proximoPeriodoIndex}`;
+    const chaveAtual = chave(encerrado);
+    const indice = pendencias.findIndex((item) => chave(item) === chaveAtual);
+    if (indice >= 0) pendencias[indice] = encerrado;
+    else pendencias.push(encerrado);
+    dados = { ...dados, __moradiaPendenciasAluguel: pendencias };
+    registrarTransicaoAluguel(tx, campaignId, characterId, estado.propertyId,
+      estado.status, encerrado.status, motivo, mundoMs,
+      Number.isSafeInteger(estado.atrasoCents) ? Number(estado.atrasoCents) : 0);
+    return true;
+  };
+
+  const limparEstado = (motivo = "vinculo_locatício_encerrado") => {
+    const estado = lerEstadoPagamento(dados.__moradiaPagamento);
+    const pendenciaPreservada = arquivarPendenciaAluguel(estado, motivo);
     const novosDados = { ...dados };
     delete novosDados.__moradiaPagamento;
-    return { dados: novosDados, parcelasPagas: 0, status: "sem_locacao" };
+    return {
+      dados: novosDados,
+      parcelasPagas: 0,
+      status: pendenciaPreservada ? "pendencia_locacao_encerrada" : "sem_locacao",
+    };
   };
 
   const [npc] = tx.select({
@@ -170,7 +217,7 @@ export function liquidarAluguelNpcNaTx(
     eq(characters.campaignId, campaignId),
   )).limit(1).all();
   if (!npc || !npc.isNpc || !["aprovada", "reaberta"].includes(npc.status) || !npc.residencePropertyId) {
-    return limparEstado();
+    return limparEstado("npc_sem_vinculo_residencial_ativo");
   }
 
   const [linha] = tx.select({ propriedade: properties }).from(properties)
@@ -184,7 +231,7 @@ export function liquidarAluguelNpcNaTx(
     )).limit(1).all();
   const prop = linha?.propriedade;
   if (!prop || prop.status !== "alugado" || prop.occupantCharacterId !== characterId) {
-    return limparEstado();
+    return limparEstado("contrato_de_locacao_nao_esta_mais_ativo");
   }
 
   const periodicidade = prop.aluguelPeriodicidade ?? "";
@@ -208,7 +255,13 @@ export function liquidarAluguelNpcNaTx(
 
   const assinatura = assinaturaContratoAluguel(prop);
   let estado = lerEstadoPagamento(dados.__moradiaPagamento);
-  if (!estado || estado.propertyId !== prop.id) {
+  if (estado && estado.propertyId !== prop.id) {
+    // Mudança de residência não apaga inadimplência ou inconsistência do
+    // contrato anterior. Mantém o histórico interno para revisão do Mestre.
+    arquivarPendenciaAluguel(estado, "npc_mudou_para_outra_residencia");
+    estado = null;
+  }
+  if (!estado) {
     estado = {
       propertyId: prop.id,
       assinaturaContrato: assinatura,
