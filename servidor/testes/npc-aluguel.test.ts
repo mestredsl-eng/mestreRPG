@@ -1,0 +1,198 @@
+import assert from "node:assert/strict";
+import { after, before, describe, it } from "node:test";
+import { and, eq } from "drizzle-orm";
+import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
+
+const CAMPANHA = "cmp-npc-aluguel";
+const USUARIO = "usr-npc-aluguel";
+const MEMBRESIA = "mem-npc-aluguel";
+const LOCADOR = "char-locador-aluguel";
+const NPC = "char-locatario-aluguel";
+const NPC_SEM_SALDO = "char-locatario-sem-saldo";
+const LUGAR = "place-npc-aluguel";
+const IMOVEL = "prop-npc-aluguel";
+const IMOVEL_SEM_SALDO = "prop-npc-aluguel-sem-saldo";
+
+let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
+let schema: typeof import("../src/db/schema.js");
+let liquidarAluguelNpcNaTx: typeof import("../src/lib/npc-aluguel.js")["liquidarAluguelNpcNaTx"];
+let DIA_MUNDO_MS: number;
+
+before(async () => {
+  const temporario = await criarBancoTemporario();
+  db = temporario.db;
+  schema = await import("../src/db/schema.js");
+  ({ liquidarAluguelNpcNaTx } = await import("../src/lib/npc-aluguel.js"));
+  ({ DIA_MUNDO_MS } = await import("../src/lib/fase-temporal-mundo.js"));
+
+  const agora = new Date();
+  db.insert(schema.users).values({
+    id: USUARIO, username: "npc-aluguel-test", passwordHash: "x",
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.campaigns).values({
+    id: CAMPANHA, name: "Teste aluguel NPC", ownerId: USUARIO,
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.memberships).values({
+    id: MEMBRESIA, campaignId: CAMPANHA, userId: USUARIO,
+    role: "mestre", status: "ativo", permissions: {},
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.characters).values([
+    {
+      id: LOCADOR, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "Locador NPC", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: LUGAR, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: NPC, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "Locatário NPC", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: LUGAR, residencePropertyId: IMOVEL,
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: NPC_SEM_SALDO, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "Locatário sem saldo", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: LUGAR, residencePropertyId: IMOVEL_SEM_SALDO,
+      createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+  db.insert(schema.worldPlaces).values({
+    id: LUGAR, campaignId: CAMPANHA, nome: "Edifício residencial",
+    tipo: "residencia", acesso: "livre", data: {}, arquivado: false,
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.properties).values([
+    {
+      id: IMOVEL, campaignId: CAMPANHA, worldPlaceId: LUGAR,
+      tipo: "apartamento", characterId: LOCADOR,
+      occupantCharacterId: NPC, aluguelCents: 12500,
+      aluguelPeriodicidade: "mensal", status: "alugado",
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: IMOVEL_SEM_SALDO, campaignId: CAMPANHA, worldPlaceId: LUGAR,
+      tipo: "casa", characterId: LOCADOR,
+      occupantCharacterId: NPC_SEM_SALDO, aluguelCents: 50000,
+      aluguelPeriodicidade: "mensal", status: "alugado",
+      createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+  db.insert(schema.financialAccounts).values([
+    {
+      id: "acc-locador", campaignId: CAMPANHA, characterId: LOCADOR,
+      shopId: null, companyId: null, territoryId: null, type: "banco",
+      name: "Conta do locador", currency: "BRL", balanceCents: 10000,
+      data: {}, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: "acc-locatario", campaignId: CAMPANHA, characterId: NPC,
+      shopId: null, companyId: null, territoryId: null, type: "banco",
+      name: "Conta do locatário", currency: "BRL", balanceCents: 100000,
+      data: { npcAutonomia: true }, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: "acc-locatario-sem-saldo", campaignId: CAMPANHA, characterId: NPC_SEM_SALDO,
+      shopId: null, companyId: null, territoryId: null, type: "banco",
+      name: "Conta sem saldo", currency: "BRL", balanceCents: 10000,
+      data: { npcAutonomia: true }, createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
+});
+
+after(async () => {
+  await fecharBanco();
+});
+
+describe("pagamento autônomo de aluguel NPC", () => {
+  it("ancora o contrato, paga por período e não duplica no retry", () => {
+    const inicio = 1000;
+    let dadosNpc: Record<string, unknown> = {};
+
+    const primeiraLeitura = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC, inicio, dadosNpc),
+    );
+    dadosNpc = primeiraLeitura.dados;
+    assert.equal(primeiraLeitura.parcelasPagas, 0);
+    assert.equal(primeiraLeitura.status, "em_dia");
+    assert.equal(db.select().from(schema.moneyTransactions).all().length, 0,
+      "não deve cobrar retroativamente no primeiro tick");
+
+    const vencimento = inicio + 30 * DIA_MUNDO_MS;
+    const pagamento = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC, vencimento, dadosNpc),
+    );
+    dadosNpc = pagamento.dados;
+    assert.equal(pagamento.parcelasPagas, 1);
+    assert.equal(pagamento.status, "em_dia");
+
+    const contaNpc = db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-locatario")).get();
+    const contaLocador = db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-locador")).get();
+    assert.equal(contaNpc?.balanceCents, 87500);
+    assert.equal(contaLocador?.balanceCents, 22500);
+
+    const pernas = db.select().from(schema.moneyTransactions).where(and(
+      eq(schema.moneyTransactions.campaignId, CAMPANHA),
+      eq(schema.moneyTransactions.kind, "aluguel"),
+    )).all();
+    assert.equal(pernas.length, 2);
+    assert.deepEqual(pernas.map((perna) => perna.amountCents).sort((a, b) => a! - b!), [-12500, 12500]);
+
+    const retry = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC, vencimento, dadosNpc),
+    );
+    dadosNpc = retry.dados;
+    assert.equal(retry.parcelasPagas, 0);
+    assert.equal(db.select().from(schema.moneyTransactions).where(eq(schema.moneyTransactions.kind, "aluguel")).all().length, 2,
+      "repetir o mesmo instante não pode gerar outro débito/crédito");
+  });
+
+  it("mantém parcela inadimplente e liquida ao recuperar saldo", () => {
+    const inicio = 5000;
+    let dadosNpc: Record<string, unknown> = {};
+    const primeiraLeitura = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, inicio, dadosNpc),
+    );
+    dadosNpc = primeiraLeitura.dados;
+
+    const vencimento = inicio + 30 * DIA_MUNDO_MS;
+    const semSaldo = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, vencimento, dadosNpc),
+    );
+    dadosNpc = semSaldo.dados;
+    assert.equal(semSaldo.parcelasPagas, 0);
+    assert.equal(semSaldo.status, "inadimplente");
+    assert.equal(db.select().from(schema.moneyTransactions)
+      .where(eq(schema.moneyTransactions.kind, "aluguel")).all().length, 2,
+    "falha por saldo não pode gerar perna parcial");
+
+    db.update(schema.financialAccounts).set({ balanceCents: 150000, updatedAt: new Date() })
+      .where(eq(schema.financialAccounts.id, "acc-locatario-sem-saldo")).run();
+    const regularizado = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, vencimento, dadosNpc),
+    );
+    dadosNpc = regularizado.dados;
+    assert.equal(regularizado.parcelasPagas, 1);
+    assert.equal(regularizado.status, "em_dia");
+
+    const contaNpc = db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-locatario-sem-saldo")).get();
+    const contaLocador = db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-locador")).get();
+    assert.equal(contaNpc?.balanceCents, 100000);
+    assert.equal(contaLocador?.balanceCents, 72500);
+    const auditoria = db.select().from(schema.auditLogs).where(and(
+      eq(schema.auditLogs.campaignId, CAMPANHA),
+      eq(schema.auditLogs.action, "npc.aluguel_estado"),
+    )).all();
+    assert.ok(auditoria.some((item) =>
+      (item.detail as Record<string, unknown> | undefined)?.estadoNovo === "inadimplente"));
+    assert.ok(db.select().from(schema.auditLogs).where(and(
+      eq(schema.auditLogs.campaignId, CAMPANHA),
+      eq(schema.auditLogs.action, "npc.aluguel_regularizado"),
+    )).get());
+  });
+});
