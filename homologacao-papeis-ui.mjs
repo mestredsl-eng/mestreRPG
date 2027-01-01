@@ -62,15 +62,20 @@ try {
       .run(id, username, display, hashEspec, agora, agora);
     return id;
   };
-  const mkMembro = (uid, role, status) =>
+  const mkMembro = (uid, role, status) => {
+    const membershipId = crypto.randomUUID();
     dbEspec.prepare("insert into memberships (id,campaign_id,user_id,role,status,joined_at,created_at,updated_at) values (?,?,?,?,?,?,?,?)")
-      .run(crypto.randomUUID(), campId, uid, role, status, agora, agora, agora);
+      .run(membershipId, campId, uid, role, status, agora, agora, agora);
+    return membershipId;
+  };
   const idMestrePendente = mkUsuario("mestre_pendente", "Mestre Pendente");
   mkMembro(idMestrePendente, "mestre", "pendente");
   const idMestreBloqueado = mkUsuario("mestre_bloqueado", "Mestre Bloqueado");
   mkMembro(idMestreBloqueado, "mestre", "bloqueado");
   const idMestreRemovido = mkUsuario("mestre_removido", "Mestre Removido");
   mkMembro(idMestreRemovido, "mestre", "removido");
+  const idMestreRebaixado = mkUsuario("mestre_rebaixado", "Mestre Rebaixado");
+  const membershipMestreRebaixado = mkMembro(idMestreRebaixado, "mestre", "ativo");
   const idSemVinculo = mkUsuario("sem_vinculo", "Sem Vinculo");
   dbEspec.close();
   const cookies = {
@@ -177,6 +182,37 @@ try {
       t(`mestre vê aba ${abaOk}`, await temAba(page, abaOk));
     }
     t("mestre vê Editar campanha", await temBotao(page, "Editar campanha"));
+    await page.context().close();
+  }
+
+  sec("Rebaixamento de Mestre — permissões atualizadas em tempo real");
+  {
+    const page = await novoContexto();
+    await login(page, "mestre_rebaixado", "senha-jogador-123");
+    await irCampanha(page);
+    await selecionarAbaCampanha(page, "Fichas");
+    await page.waitForSelector("#aba-fichas[aria-selected='true']", { timeout: 10000 });
+    t("mestre ativo tem categoria Gestão antes da mudança", await page.locator("#categoria-gestao").count() === 1);
+
+    const rebaixamento = await req(BASE, "PATCH", `/campaigns/${campId}/members/${membershipMestreRebaixado}`, {
+      cookie: c.cookieMestre,
+      body: { role: "jogador" },
+    });
+    t("mestre titular consegue rebaixar o segundo mestre → 200", rebaixamento.status === 200, `status=${rebaixamento.status}`);
+
+    await page.waitForFunction(() =>
+      !document.querySelector("#categoria-gestao") &&
+      document.querySelector("#categoria-personagens") !== null &&
+      document.querySelector("#aba-info[aria-selected='true']") !== null,
+    null, { timeout: 15000 });
+    const exclusivasMestre = ["Fichas", "Regras", "Participantes", "Convites", "Instalações", "Recompensas XP"];
+    const aindaPrivilegiadas = [];
+    for (const nome of exclusivasMestre) {
+      if (await temAba(page, nome)) aindaPrivilegiadas.push(nome);
+    }
+    t("rebaixamento remove Gestão e todas as seções exclusivas do mestre", aindaPrivilegiadas.length === 0, aindaPrivilegiadas.join(", "));
+    t("seção ativa cai para Informações, que continua autorizada",
+      await page.locator("#aba-info").getAttribute("aria-selected") === "true");
     await page.context().close();
   }
 
