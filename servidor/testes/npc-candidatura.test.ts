@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { npcPodeCandidatar } from "../src/lib/npc-candidatura.js";
 import {
   candidaturaNpcTerminal,
   deveBuscarVagaNpc,
   lerEstadoBuscaVagaNpc,
   NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+  npcPodeCandidatar,
   registrarBuscaVagaNpc,
-} from "../src/lib/npc-trabalho.js";
+} from "../src/lib/npc-candidatura.js";
 
 describe("candidatura autônoma NPC — acesso presencial e remoto", () => {
   it("permite candidatura remota sem currentPlaceId quando o gate Internet passa", () => {
