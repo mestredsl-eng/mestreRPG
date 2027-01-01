@@ -329,13 +329,17 @@ function Shell() {
   // pode executar enquanto o Shell ainda renderiza a aba anterior.
   useLayoutEffect(() => {
     const id = focoAbaPendenteRef.current;
-    if (!id || navegacaoCampanha?.ativa !== id) return;
+    if (!id) return;
 
-    // A lista também faz parte da sincronização: Campanha pode publicar
-    // primeiro a aba ativa e, em seguida, atualizar a lista autorizada.
-    // Só focamos quando o item já pertence à lista publicada e o botão foi
-    // efetivamente montado no DOM.
-    if (!navegacaoCampanha.abas.some((item) => item.id === id)) return;
+    // Se a campanha mudou ou o papel removeu a seção pendente, descarte o foco
+    // antigo. Não deixe uma seleção privilegiada sobreviver à perda de acesso.
+    if (!navegacaoCampanha || !navegacaoCampanha.abas.some((item) => item.id === id)) {
+      focoAbaPendenteRef.current = null;
+      return;
+    }
+    if (navegacaoCampanha.ativa !== id) return;
+
+    // Só focamos quando a seção permitida já está ativa e o botão existe.
     const alvo = document.getElementById(`aba-${id}`);
     if (!alvo) return;
 
