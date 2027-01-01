@@ -16,7 +16,7 @@
 //  - idempotência por `__simulacao.mundoMs === mundoMs` do avanço;
 //  - morto (epoch `__morte` vigente) e status não-ativo nunca entram
 //    na fila;
-//  - `__simulacao`, `__trabalhoBusca`, `__moradiaStatus` e `__moradiaPagamento` são chaves internas server-managed — não projetadas.
+//  - `__simulacao`, `__trabalhoBusca`, `__moradiaStatus`, `__moradiaPagamento` e `__moradiaPendenciasAluguel` são chaves internas server-managed — não projetadas.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, rideRequests, shops, worldPlaces } from "../db/schema.js";
