@@ -257,6 +257,9 @@ describe("pagamento autônomo de aluguel NPC", () => {
 
   it("preserva dívida de aluguel no histórico interno quando o vínculo residencial termina", () => {
     const inicio = 12000;
+    db.update(schema.properties).set({
+      status: "disponivel", occupantCharacterId: null, updatedAt: new Date(),
+    }).where(eq(schema.properties.id, IMOVEL_SEM_SALDO)).run();
     db.update(schema.characters).set({
       residencePropertyId: IMOVEL_ENCERRAMENTO, updatedAt: new Date(),
     }).where(eq(schema.characters.id, NPC_SEM_SALDO)).run();
