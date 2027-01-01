@@ -6,6 +6,7 @@ import {
   lerEstadoBuscaVagaNpc,
   NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
   npcPodeCandidatar,
+  podeBuscarVagaNpc,
   registrarBuscaVagaNpc,
 } from "../src/lib/npc-candidatura.js";
 
@@ -49,6 +50,15 @@ describe("busca persistente de vagas NPC", () => {
     const aposBusca = registrarBuscaVagaNpc(inicial, 10, "sem_vaga_compativel");
     assert.equal(deveBuscarVagaNpc(aposBusca, 10 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS - 1), false);
     assert.equal(deveBuscarVagaNpc(aposBusca, 10 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS), true);
+  });
+
+  it("não inicia outra busca quando o NPC já tem vínculo ativo, mesmo sem localização", () => {
+    assert.equal(podeBuscarVagaNpc({
+      possuiVinculoAtivo: true, data: {}, mundoMs: 10,
+    }), false);
+    assert.equal(podeBuscarVagaNpc({
+      possuiVinculoAtivo: false, data: {}, mundoMs: 10,
+    }), true);
   });
 
   it("persiste o resultado da última tentativa sem descartar outros dados da ficha", () => {
