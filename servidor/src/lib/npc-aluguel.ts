@@ -316,6 +316,8 @@ export function liquidarAluguelNpcNaTx(
 
   const statusAntesDaLiquidacao = estado.status;
   let parcelasPagas = 0;
+  let saldoInsuficiente = false;
+  let inconsistenciaLedger = false;
   for (let periodo = estado.proximoPeriodoIndex;
        periodo <= ultimoPeriodoDevido && parcelasPagas < MAX_PARCELAS_POR_TICK;
        periodo++) {
@@ -337,6 +339,7 @@ export function liquidarAluguelNpcNaTx(
       if (!parCompleto) {
         const anterior = estado.status;
         estado = { ...estado, status: "inconsistencia_ledger", motivo: "pernas_de_aluguel_incompletas_ou_divergentes" };
+        inconsistenciaLedger = true;
         registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
           anterior, estado.status, estado.motivo, mundoMs);
         break;
@@ -355,6 +358,7 @@ export function liquidarAluguelNpcNaTx(
         ...estado, status: "inadimplente", motivo: "saldo_insuficiente",
         atrasoPeriodos, atrasoCents,
       };
+      saldoInsuficiente = true;
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
         anterior, estado.status, estado.motivo, mundoMs, atrasoCents);
       break;
@@ -381,7 +385,7 @@ export function liquidarAluguelNpcNaTx(
   // vencidas. Se ainda há saldo em atraso após o teto por tick, mantém
   // estado explícito de recuperação; se o caixa falhou, preserva
   // inadimplente em vez de mascarar a falta de saldo.
-  if (estado.status !== "inadimplente" && estado.status !== "inconsistencia_ledger"
+  if (!saldoInsuficiente && !inconsistenciaLedger
       && estado.status !== "contrato_alterado" && estado.status !== "contrato_invalido") {
     if (periodosRestantes > 0 && parcelasPagas > 0) {
       const atrasoCentsBrutos = periodosRestantes * valorCents;
