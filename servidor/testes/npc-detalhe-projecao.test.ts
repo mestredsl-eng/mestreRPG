@@ -21,6 +21,7 @@ describe("projeção pública de dados internos de autonomia NPC", () => {
       nivel_detalhe: "atuante",
       nomePublico: "Morador",
       __moradiaPagamento: { status: "inadimplente", atrasoCents: 50000 },
+      __moradiaPendenciasAluguel: [{ status: "locacao_encerrada_com_pendencia", atrasoCents: 50000 }],
       __moradiaStatus: { status: "bloqueada", motivo: "sem_moradia" },
       __trabalhoBusca: { cursorVagaId: "vaga-interna", proximaBuscaMundoMs: 123 },
       __simulacao: { motivo: "privado" },
@@ -31,6 +32,7 @@ describe("projeção pública de dados internos de autonomia NPC", () => {
     assert.equal(projetado.nomePublico, "Morador");
     assert.equal(projetado.__npcVisivel, true);
     assert.equal("__moradiaPagamento" in projetado, false);
+    assert.equal("__moradiaPendenciasAluguel" in projetado, false);
     assert.equal("__moradiaStatus" in projetado, false);
     assert.equal("__trabalhoBusca" in projetado, false);
     assert.equal("__simulacao" in projetado, false);
@@ -40,6 +42,7 @@ describe("projeção pública de dados internos de autonomia NPC", () => {
     const dados = {
       nivel_detalhe: "relevante",
       __moradiaPagamento: { status: "inadimplente" },
+      __moradiaPendenciasAluguel: [{ status: "locacao_encerrada_com_pendencia" }],
       __moradiaStatus: { status: "bloqueada" },
       __trabalhoBusca: { cursorVagaId: "interno" },
     };
@@ -47,6 +50,7 @@ describe("projeção pública de dados internos de autonomia NPC", () => {
     for (const nivel of ["comum", "relevante"] as const) {
       const projetado = projetarDataNpcPorNivel(dados, nivel, null);
       assert.equal("__moradiaPagamento" in projetado, false);
+      assert.equal("__moradiaPendenciasAluguel" in projetado, false);
       assert.equal("__moradiaStatus" in projetado, false);
       assert.equal("__trabalhoBusca" in projetado, false);
     }
