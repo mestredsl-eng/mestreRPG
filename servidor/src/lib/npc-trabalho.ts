@@ -8,7 +8,7 @@
 // auditar vínculos) e o horário de funcionamento é o `shops.data.
 // horario` canônico interpretado por `lojaAbertaEmMundo`.
 import crypto from "node:crypto";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import {
   auditLogs, characters, companies, employments, financialAccounts,
   jobApplications, jobOpenings, shops, worldPlaces,
@@ -117,12 +117,15 @@ export function trabalhosAtivosNpcNaTx(
 }
 
 
+const LIMITE_VAGAS_NPC_POR_BUSCA = 256;
+
 export interface ResultadoContratacaoNpc {
   contratado: boolean;
   motivo: "contratado" | "sem_profissao" | "sem_vaga_compativel" | "empresa_sem_optin"
     | "sem_caixa" | "vinculo_existente" | "candidatura_existente" | "sem_acesso_para_candidatura";
   employmentId?: string;
   openingId?: string;
+  proximoCursorVagaId?: string | null;
 }
 
 /** Contratação NPC opt-in, determinística e inteiramente transacional.
@@ -137,6 +140,7 @@ export interface ResultadoContratacaoNpc {
  */
 export function contratarNpcEmVagaCompativelNaTx(
   tx: Tx, campaignId: string, characterId: string, mundoMs: number,
+  cursorVagaId: string | null = null,
 ): ResultadoContratacaoNpc {
   const personagem = tx.select().from(characters).where(and(
     eq(characters.id, characterId),
@@ -172,14 +176,23 @@ export function contratarNpcEmVagaCompativelNaTx(
     eq(jobOpenings.campaignId, campaignId),
     eq(jobOpenings.status, "aberta"),
     eq(companies.status, "ativo"),
-  )).orderBy(asc(jobOpenings.id)).limit(256).all();
+    ...(cursorVagaId ? [gt(jobOpenings.id, cursorVagaId)] : []),
+  )).orderBy(asc(jobOpenings.id)).limit(LIMITE_VAGAS_NPC_POR_BUSCA).all();
+
+  // Keyset persistente: cada tentativa examina uma janela limitada e
+  // entrega o próximo ID ao tick. Ao chegar ao fim, o cursor volta ao início.
+  const proximoCursorVagaId = vagas.length === LIMITE_VAGAS_NPC_POR_BUSCA
+    ? vagas[vagas.length - 1]?.id ?? null
+    : null;
 
   const compativeis = vagas.filter((vaga) => {
     const cargo = normalizarCargoNpc(vaga.cargo);
     const categoria = normalizarCargoNpc(vaga.category ?? "");
     return profissao === cargo || (categoria.length > 0 && profissao === categoria);
   });
-  if (compativeis.length === 0) return { contratado: false, motivo: "sem_vaga_compativel" };
+  if (compativeis.length === 0) {
+    return { contratado: false, motivo: "sem_vaga_compativel", proximoCursorVagaId };
+  }
 
   let acessoCandidaturaDisponivel = false;
   let empresaComOptin = false;
@@ -363,12 +376,16 @@ export function contratarNpcEmVagaCompativelNaTx(
   }
 
   if (empresaComOptin && !acessoCandidaturaDisponivel) {
-    return { contratado: false, motivo: "sem_acesso_para_candidatura" };
+    return { contratado: false, motivo: "sem_acesso_para_candidatura", proximoCursorVagaId };
   }
   if (candidaturaTerminalEncontrada) {
-    return { contratado: false, motivo: "candidatura_existente" };
+    return { contratado: false, motivo: "candidatura_existente", proximoCursorVagaId };
   }
-  return { contratado: false, motivo: empresaComOptin ? "sem_caixa" : "empresa_sem_optin" };
+  return {
+    contratado: false,
+    motivo: empresaComOptin ? "sem_caixa" : "empresa_sem_optin",
+    proximoCursorVagaId,
+  };
 }
 
 function normalizarCargoNpc(valor: string): string {
