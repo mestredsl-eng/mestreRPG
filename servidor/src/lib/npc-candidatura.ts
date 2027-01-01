@@ -62,6 +62,17 @@ export function deveBuscarVagaNpc(
   return mundoMs - estado.ultimaBuscaMundoMs >= intervaloMs;
 }
 
+/** Um vínculo ativo impede buscar outra vaga, mesmo sem localização física. */
+export function podeBuscarVagaNpc(input: {
+  possuiVinculoAtivo: boolean;
+  data: unknown;
+  mundoMs: number;
+  intervaloMs?: number;
+}): boolean {
+  if (input.possuiVinculoAtivo) return false;
+  return deveBuscarVagaNpc(input.data, input.mundoMs, input.intervaloMs);
+}
+
 /** Persiste a tentativa e seu próximo vencimento na própria ficha NPC. */
 export function registrarBuscaVagaNpc(
   data: unknown,
