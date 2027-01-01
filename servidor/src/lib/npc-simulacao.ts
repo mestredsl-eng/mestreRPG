@@ -811,7 +811,11 @@ export function materializarSimulacaoNpcNaTx(
         savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
         tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
         let dadosBase = dadosOriginais;
-        const residenciaPropertyIdNpc = assegurarMoradiaNpcNaTx(tx, campaignId, p.id, mundoMs) ?? p.residencePropertyId;
+        // Recalcula a residência no mesmo tick: um vínculo antigo pode ter
+        // sido removido por venda, fim da locação ou arquivamento do local.
+        contextosAtividade.residenciaPersonagens.delete(p.id);
+        contextosAtividade.residenciaPlacePorPersonagem.delete(p.id);
+        const residenciaPropertyIdNpc = assegurarMoradiaNpcNaTx(tx, campaignId, p.id, mundoMs);
         if (residenciaPropertyIdNpc) {
           const [moradiaNpc] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties)
             .where(and(eq(properties.id, residenciaPropertyIdNpc), eq(properties.campaignId, campaignId)))
