@@ -247,6 +247,40 @@ describe("pagamento autônomo de aluguel NPC", () => {
     "locação gratuita não deve criar pernas financeiras");
   });
 
+  it("preserva dívida de aluguel no histórico interno quando o vínculo residencial termina", () => {
+    const inicio = 12000;
+    let dadosNpc: Record<string, unknown> = {};
+    const ancora = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, inicio, dadosNpc),
+    );
+    dadosNpc = ancora.dados;
+    const vencimento = inicio + 30 * DIA_MUNDO_MS;
+    const inadimplente = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, vencimento, dadosNpc),
+    );
+    dadosNpc = inadimplente.dados;
+    assert.equal(inadimplente.status, "inadimplente");
+
+    db.update(schema.characters).set({ residencePropertyId: null, updatedAt: new Date() })
+      .where(eq(schema.characters.id, NPC_SEM_SALDO)).run();
+    const encerrado = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, vencimento + 1, dadosNpc),
+    );
+    dadosNpc = encerrado.dados;
+    assert.equal(encerrado.status, "pendencia_locacao_encerrada");
+    assert.equal("__moradiaPagamento" in dadosNpc, false);
+    const pendencias = dadosNpc.__moradiaPendenciasAluguel as Array<Record<string, unknown>>;
+    assert.equal(pendencias.length, 1);
+    assert.equal(pendencias[0]?.status, "locacao_encerrada_com_pendencia");
+    assert.equal(pendencias[0]?.atrasoCents, 50000);
+    assert.equal(pendencias[0]?.propertyId, IMOVEL_SEM_SALDO);
+    assert.ok(db.select().from(schema.auditLogs).where(and(
+      eq(schema.auditLogs.campaignId, CAMPANHA),
+      eq(schema.auditLogs.action, "npc.aluguel_estado"),
+    )).all().some((item) =>
+      (item.detail as Record<string, unknown> | undefined)?.estadoNovo === "locacao_encerrada_com_pendencia"));
+  });
+
   it("limita parcelas atrasadas por tick e continua a recuperação sem perder o cursor", () => {
     const inicio = 9000;
     let dadosNpc: Record<string, unknown> = {};
