@@ -74,6 +74,8 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 **Busca persistente — fatia inicial implementada nesta revisão:** o estado interno `__trabalhoBusca` registra última tentativa, próximo vencimento no relógio lógico e resultado. A primeira busca é imediata; as seguintes ocorrem a cada 6 horas de mundo. Candidatura terminal bloqueia apenas a repetição naquela vaga e a busca continua para as outras vagas compatíveis. O gate de Internet, que depende da ficha/inventário do NPC, é avaliado no máximo uma vez por busca. Vínculo ativo continua sendo reconhecido mesmo quando o NPC está sem `currentPlaceId`; sem origem física ele não viaja, mas não perde o emprego nem inicia uma segunda contratação.
 
+**Revalidação de viagem — fatia inicial implementada nesta revisão:** a cada avanço de uma viagem de trabalho, o simulador revalida o vínculo ativo, confirma que o `world_place` ainda aponta para uma loja da mesma empresa, verifica `shops.isOpen` e aplica `lojaAbertaEmMundo` no relógio lógico. Se a loja encerrou operação, mudou de empresa ou o expediente acabou, o transporte é cancelado com trilha; a posição do NPC não avança para o destino fechado. Testes unitários cobrem empresa incompatível, loja fechada e expediente encerrado.
+
 **Ainda pendente nesta fase:** avaliação por habilidades/agenda mais rica, rejeição/expiração automatizada, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
 
 #### Candidatura remota e integração GPS/NAV (critério obrigatório)
