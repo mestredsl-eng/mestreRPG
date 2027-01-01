@@ -122,6 +122,69 @@ export function candidaturaNpcTerminal(status: string | null | undefined): boole
   return status != null && status !== "pendente";
 }
 
+/** Intervalo de mundo entre buscas sem vínculo para evitar varrer vagas a cada heartbeat. */
+export const NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS = 6 * 60 * 60 * 1000;
+
+export interface EstadoBuscaVagaNpc {
+  ultimaBuscaMundoMs: number | null;
+  proximaBuscaMundoMs: number | null;
+  ultimoResultado: string | null;
+}
+
+function objetoBuscaVagaNpc(valor: unknown): Record<string, unknown> {
+  return valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Record<string, unknown> : {};
+}
+
+/** Estado interno durável de busca; valores inválidos falham abertos para não bloquear a contratação. */
+export function lerEstadoBuscaVagaNpc(data: unknown): EstadoBuscaVagaNpc {
+  const raiz = objetoBuscaVagaNpc(data);
+  const estado = objetoBuscaVagaNpc(raiz.__trabalhoBusca);
+  const ultima = estado.ultimaBuscaMundoMs;
+  const proxima = estado.proximaBuscaMundoMs;
+  return {
+    ultimaBuscaMundoMs: typeof ultima === "number" && Number.isSafeInteger(ultima) && ultima >= 0 ? ultima : null,
+    proximaBuscaMundoMs: typeof proxima === "number" && Number.isSafeInteger(proxima) && proxima >= 0 ? proxima : null,
+    ultimoResultado: typeof estado.ultimoResultado === "string" ? estado.ultimoResultado.slice(0, 80) : null,
+  };
+}
+
+/** Permite a primeira busca e reavalia após o prazo do relógio lógico. */
+export function deveBuscarVagaNpc(
+  data: unknown,
+  mundoMs: number,
+  intervaloMs = NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+): boolean {
+  if (!Number.isSafeInteger(mundoMs) || mundoMs < 0
+      || !Number.isSafeInteger(intervaloMs) || intervaloMs < 1) return false;
+  const estado = lerEstadoBuscaVagaNpc(data);
+  if (estado.ultimaBuscaMundoMs === null) return true;
+  return mundoMs < estado.ultimaBuscaMundoMs
+    || mundoMs - estado.ultimaBuscaMundoMs >= intervaloMs;
+}
+
+/** Persiste a tentativa e seu próximo vencimento na própria ficha NPC. */
+export function registrarBuscaVagaNpc(
+  data: unknown,
+  mundoMs: number,
+  resultado: string,
+  intervaloMs = NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+): Record<string, unknown> {
+  if (!Number.isSafeInteger(mundoMs) || mundoMs < 0
+      || !Number.isSafeInteger(intervaloMs) || intervaloMs < 1) {
+    throw new Error("busca_vaga_tempo_invalido");
+  }
+  const raiz = objetoBuscaVagaNpc(data);
+  return {
+    ...raiz,
+    __trabalhoBusca: {
+      ultimaBuscaMundoMs: mundoMs,
+      proximaBuscaMundoMs: mundoMs + intervaloMs,
+      ultimoResultado: resultado.slice(0, 80),
+    },
+  };
+}
+
 export interface ResultadoContratacaoNpc {
   contratado: boolean;
   motivo: "contratado" | "sem_profissao" | "sem_vaga_compativel" | "empresa_sem_optin"
