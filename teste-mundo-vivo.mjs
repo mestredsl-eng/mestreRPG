@@ -247,22 +247,23 @@ try {
   const acelerarProximaPaginaNpcRemoto = () => {
     const w = abrirDb(BANCO);
     try {
-      const linha = w.prepare("select data from characters where id=? and campaign_id=?")
-        .get(npcEmpregoRemoto, CID);
-      if (!linha?.data) return false;
-      let dados;
-      try { dados = typeof linha.data === "string" ? JSON.parse(linha.data) : linha.data; }
-      catch { return false; }
-      const busca = dados?.__trabalhoBusca;
-      if (typeof busca?.cursorVagaId !== "string"
-          || busca.cursorVagaId >= vagaNpcRemota
-          || !Number.isSafeInteger(busca.ultimaBuscaMundoMs)
-          || !Number.isSafeInteger(busca.proximaBuscaMundoMs)
-          || busca.proximaBuscaMundoMs <= busca.ultimaBuscaMundoMs) return false;
-      busca.proximaBuscaMundoMs = busca.ultimaBuscaMundoMs;
-      w.prepare("update characters set data=?,updated_at=? where id=? and campaign_id=?")
-        .run(JSON.stringify(dados), Date.now(), npcEmpregoRemoto, CID);
-      return true;
+      // Atualização JSON atômica: não sobrescreve outros metadados caso o
+      // heartbeat esteja persistindo o mesmo personagem neste instante.
+      const resultado = w.prepare(`
+        update characters
+        set data=json_set(data,
+          '$.__trabalhoBusca.proximaBuscaMundoMs',
+          json_extract(data,'$.__trabalhoBusca.ultimaBuscaMundoMs')),
+          updated_at=?
+        where id=? and campaign_id=?
+          and json_type(data,'$.__trabalhoBusca.cursorVagaId')='text'
+          and json_extract(data,'$.__trabalhoBusca.cursorVagaId') < ?
+          and json_type(data,'$.__trabalhoBusca.ultimaBuscaMundoMs')='integer'
+          and json_type(data,'$.__trabalhoBusca.proximaBuscaMundoMs')='integer'
+          and json_extract(data,'$.__trabalhoBusca.proximaBuscaMundoMs')
+            > json_extract(data,'$.__trabalhoBusca.ultimaBuscaMundoMs')
+      `).run(Date.now(), npcEmpregoRemoto, CID, vagaNpcRemota);
+      return resultado.changes === 1;
     } finally { w.close(); }
   };
   const npcRemotoAvancouCursorAntesDaVaga = () => {
