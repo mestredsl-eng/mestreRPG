@@ -10,10 +10,12 @@ const LOCADOR = "char-locador-aluguel";
 const NPC = "char-locatario-aluguel";
 const NPC_SEM_SALDO = "char-locatario-sem-saldo";
 const NPC_ATRASO = "char-locatario-atraso";
+const NPC_GRATUITO = "char-locatario-gratuito";
 const LUGAR = "place-npc-aluguel";
 const IMOVEL = "prop-npc-aluguel";
 const IMOVEL_SEM_SALDO = "prop-npc-aluguel-sem-saldo";
 const IMOVEL_ATRASO = "prop-npc-aluguel-atraso";
+const IMOVEL_GRATUITO = "prop-npc-aluguel-gratuito";
 
 let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema: typeof import("../src/db/schema.js");
@@ -65,6 +67,12 @@ before(async () => {
       isNpc: true, currentPlaceId: LUGAR, residencePropertyId: IMOVEL_ATRASO,
       createdAt: agora, updatedAt: agora,
     },
+    {
+      id: NPC_GRATUITO, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "Locatário gratuito", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: LUGAR, residencePropertyId: IMOVEL_GRATUITO,
+      createdAt: agora, updatedAt: agora,
+    },
   ]).run();
   db.insert(schema.worldPlaces).values({
     id: LUGAR, campaignId: CAMPANHA, nome: "Edifício residencial",
@@ -90,6 +98,13 @@ before(async () => {
       id: IMOVEL_ATRASO, campaignId: CAMPANHA, worldPlaceId: LUGAR,
       tipo: "apartamento", characterId: LOCADOR,
       occupantCharacterId: NPC_ATRASO, aluguelCents: 10000,
+      aluguelPeriodicidade: "mensal", status: "alugado",
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: IMOVEL_GRATUITO, campaignId: CAMPANHA, worldPlaceId: LUGAR,
+      tipo: "apartamento", characterId: LOCADOR,
+      occupantCharacterId: NPC_GRATUITO, aluguelCents: 0,
       aluguelPeriodicidade: "mensal", status: "alugado",
       createdAt: agora, updatedAt: agora,
     },
@@ -215,6 +230,18 @@ describe("pagamento autônomo de aluguel NPC", () => {
       eq(schema.auditLogs.campaignId, CAMPANHA),
       eq(schema.auditLogs.action, "npc.aluguel_regularizado"),
     )).get());
+  });
+
+  it("trata locação gratuita como contrato válido sem exigir conta ou criar ledger", () => {
+    const resultado = db.transaction((tx) =>
+      liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_GRATUITO, 7777, {}),
+    );
+    assert.equal(resultado.status, "sem_custo");
+    assert.equal(resultado.parcelasPagas, 0);
+    const estado = (resultado.dados.__moradiaPagamento ?? {}) as Record<string, unknown>;
+    assert.equal(estado.status, "sem_custo");
+    assert.equal(db.select().from(schema.moneyTransactions)
+      .where(eq(schema.moneyTransactions.kind, "imovel_aluguel")).all().length, 0);
   });
 
   it("limita parcelas atrasadas por tick e continua a recuperação sem perder o cursor", () => {
