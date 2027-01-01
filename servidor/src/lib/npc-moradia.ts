@@ -161,40 +161,43 @@ export function assegurarMoradiaNpcNaTx(
       return null;
     }
   }
-  if (!npc.currentPlaceId) {
-    registrarBloqueioMoradiaNaTx(
-      tx, campaignId, characterId, npc.data, "origem_fisica_ausente", mundoMs,
-    );
-    return null;
-  }
-
-  const candidatos = tx.select().from(properties).where(and(
+  // Limita candidatos e filtra lugar arquivado no SQL antes do LIMIT:
+  // uma campanha grande não pode esconder uma moradia válida atrás de
+  // 16 imóveis antigos/inválidos.
+  const candidatos = tx.select({
+    property: properties,
+    placeId: worldPlaces.id,
+  }).from(properties).innerJoin(worldPlaces, and(
+    eq(worldPlaces.id, properties.worldPlaceId),
+    eq(worldPlaces.campaignId, campaignId),
+    eq(worldPlaces.arquivado, false),
+  )).where(and(
     eq(properties.campaignId, campaignId),
     inArray(properties.tipo, ["casa", "apartamento"]),
     inArray(properties.status, ["disponivel", "ocupado", "alugado"]),
     isNotNull(properties.worldPlaceId),
     or(eq(properties.characterId, characterId), eq(properties.occupantCharacterId, characterId)),
   )).orderBy(asc(properties.id)).limit(LIMITE_CANDIDATOS_MORADIA_NPC).all()
-    .filter((p) => propriedadeElegivelParaMoradiaNpc(p, characterId));
+    .filter((linha) => propriedadeElegivelParaMoradiaNpc(linha.property, characterId));
 
-  const elegiveis = candidatos.flatMap((p) => {
-    if (!p.worldPlaceId) return [];
-    const [destino] = tx.select({ id: worldPlaces.id, arquivado: worldPlaces.arquivado })
-      .from(worldPlaces).where(and(
-        eq(worldPlaces.id, p.worldPlaceId),
-        eq(worldPlaces.campaignId, campaignId),
-      )).limit(1).all();
-    if (!destino || destino.arquivado) return [];
-    const caminho = buscarCaminhoNaTx(tx, campaignId, npc.currentPlaceId!, p.worldPlaceId, {});
-    if (!caminho.ok) return [];
-    return [{ property: p, distancia: caminho.placeIds.length - 1 }];
-  }).sort((a, b) =>
-    a.distancia - b.distancia || a.property.id.localeCompare(b.property.id));
+  // Sem origem física ainda é possível registrar como residência um imóvel
+  // que o NPC já possui/aluga. Isso NÃO move o personagem: apenas associa
+  // o vínculo civil; o deslocamento NAV continua bloqueado sem currentPlaceId.
+  const escolha = !npc.currentPlaceId
+    ? (candidatos[0] ? { property: candidatos[0].property, distancia: 0 } : null)
+    : candidatos.flatMap((linha) => {
+        const caminho = buscarCaminhoNaTx(tx, campaignId, npc.currentPlaceId!, linha.placeId, {});
+        if (!caminho.ok) return [];
+        return [{ property: linha.property, distancia: caminho.placeIds.length - 1 }];
+      }).sort((a, b) =>
+        a.distancia - b.distancia || a.property.id.localeCompare(b.property.id))[0] ?? null;
 
-  const escolhido = elegiveis[0]?.property;
+  const escolhido = escolha?.property;
   if (!escolhido) {
     registrarBloqueioMoradiaNaTx(
-      tx, campaignId, characterId, npc.data, "sem_moradia_propria_ou_locada_alcancavel", mundoMs,
+      tx, campaignId, characterId, npc.data,
+      !npc.currentPlaceId ? "origem_fisica_ausente" : "sem_moradia_propria_ou_locada_alcancavel",
+      mundoMs,
     );
     return null;
   }
@@ -239,12 +242,21 @@ export function assegurarMoradiaNpcNaTx(
     campaignId, atorId: null, characterId,
     acao: "imovel.morar", entidade: "property", entidadeId: escolhido.id,
     antes: { residencePropertyId: null },
-    depois: { residencePropertyId: escolhido.id, origem: "moradia_existente_npc" },
+    depois: {
+      residencePropertyId: escolhido.id,
+      origem: "moradia_existente_npc",
+      origemFisicaAusente: !npc.currentPlaceId,
+      deslocamentoRealizado: false,
+    },
   });
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
     action: "npc.moradia_definida",
-    detail: { characterId, propertyId: escolhido.id, requestId, mundoMs },
+    detail: {
+      characterId, propertyId: escolhido.id, requestId, mundoMs,
+      origemFisicaAusente: !npc.currentPlaceId,
+      deslocamentoRealizado: false,
+    },
     createdAt: new Date(),
   }).run();
 
