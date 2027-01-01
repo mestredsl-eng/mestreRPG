@@ -314,6 +314,7 @@ export function liquidarAluguelNpcNaTx(
       && Number(casasDecimaisBrutas) >= 0 && Number(casasDecimaisBrutas) <= 6
     ? Number(casasDecimaisBrutas) : 2;
 
+  const statusAntesDaLiquidacao = estado.status;
   let parcelasPagas = 0;
   for (let periodo = estado.proximoPeriodoIndex;
        periodo <= ultimoPeriodoDevido && parcelasPagas < MAX_PARCELAS_POR_TICK;
@@ -371,21 +372,43 @@ export function liquidarAluguelNpcNaTx(
     contaCredora.balanceCents += valorCents;
     estado = {
       ...estado, proximoPeriodoIndex: periodo + 1, ultimoPagamentoMundoMs: mundoMs,
-      status: "em_dia", motivo: undefined, atrasoPeriodos: 0, atrasoCents: 0,
     };
     parcelasPagas++;
   }
 
   const periodosRestantes = Math.max(0, ultimoPeriodoDevido - estado.proximoPeriodoIndex + 1);
-  if (estado.status === "em_dia" && periodosRestantes > 0) {
-    const atrasoCentsBrutos = periodosRestantes * valorCents;
-    const atrasoCents = Number.isSafeInteger(atrasoCentsBrutos) ? atrasoCentsBrutos : Number.MAX_SAFE_INTEGER;
-    estado = {
-      ...estado, status: "regularizando_atraso", motivo: "limite_de_parcelas_por_tick",
-      atrasoPeriodos: periodosRestantes, atrasoCents,
-    };
-    registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-      "em_dia", estado.status, estado.motivo, mundoMs, atrasoCents);
+  // A regularização só é declarada depois de quitar todas as parcelas
+  // vencidas. Se ainda há saldo em atraso após o teto por tick, mantém
+  // estado explícito de recuperação; se o caixa falhou, preserva
+  // inadimplente em vez de mascarar a falta de saldo.
+  if (estado.status !== "inadimplente" && estado.status !== "inconsistencia_ledger"
+      && estado.status !== "contrato_alterado" && estado.status !== "contrato_invalido") {
+    if (periodosRestantes > 0 && parcelasPagas > 0) {
+      const atrasoCentsBrutos = periodosRestantes * valorCents;
+      const atrasoCents = Number.isSafeInteger(atrasoCentsBrutos) ? atrasoCentsBrutos : Number.MAX_SAFE_INTEGER;
+      estado = {
+        ...estado, status: "regularizando_atraso", motivo: "limite_de_parcelas_por_tick",
+        atrasoPeriodos: periodosRestantes, atrasoCents,
+      };
+      registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
+        statusAntesDaLiquidacao, estado.status, estado.motivo, mundoMs, atrasoCents);
+    } else if (periodosRestantes === 0 && parcelasPagas > 0 && estado.status !== "em_dia") {
+      estado = {
+        ...estado, status: "em_dia", motivo: undefined,
+        atrasoPeriodos: 0, atrasoCents: 0,
+      };
+      registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
+        statusAntesDaLiquidacao, estado.status, null, mundoMs);
+    } else if (estado.status === "em_dia" && periodosRestantes > 0) {
+      const atrasoCentsBrutos = periodosRestantes * valorCents;
+      const atrasoCents = Number.isSafeInteger(atrasoCentsBrutos) ? atrasoCentsBrutos : Number.MAX_SAFE_INTEGER;
+      estado = {
+        ...estado, status: "regularizando_atraso", motivo: "limite_de_parcelas_por_tick",
+        atrasoPeriodos: periodosRestantes, atrasoCents,
+      };
+      registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
+        statusAntesDaLiquidacao, estado.status, estado.motivo, mundoMs, atrasoCents);
+    }
   }
 
   return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas, status: estado.status };
