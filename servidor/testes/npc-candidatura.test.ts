@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { npcPodeCandidatar } from "../src/lib/npc-candidatura.js";
-import { candidaturaNpcTerminal } from "../src/lib/npc-trabalho.js";
+import {
+  candidaturaNpcTerminal,
+  deveBuscarVagaNpc,
+  lerEstadoBuscaVagaNpc,
+  NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+  registrarBuscaVagaNpc,
+} from "../src/lib/npc-trabalho.js";
 
 describe("candidatura autônoma NPC — acesso presencial e remoto", () => {
   it("permite candidatura remota sem currentPlaceId quando o gate Internet passa", () => {
@@ -35,3 +41,31 @@ describe("busca de vagas NPC — candidatura terminal", () => {
     assert.equal(candidaturaNpcTerminal(undefined), false);
   });
 });
+
+describe("busca persistente de vagas NPC", () => {
+  it("faz a primeira busca imediatamente e respeita o intervalo do relógio de mundo", () => {
+    const inicial = {};
+    assert.equal(deveBuscarVagaNpc(inicial, 10), true);
+    const aposBusca = registrarBuscaVagaNpc(inicial, 10, "sem_vaga_compativel");
+    assert.equal(deveBuscarVagaNpc(aposBusca, 10 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS - 1), false);
+    assert.equal(deveBuscarVagaNpc(aposBusca, 10 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS), true);
+  });
+
+  it("persiste o resultado da última tentativa sem descartar outros dados da ficha", () => {
+    const estado = registrarBuscaVagaNpc({ nome: "NPC", __outro: { preservado: true } }, 42, "sem_caixa");
+    assert.deepEqual(estado.__outro, { preservado: true });
+    assert.deepEqual(lerEstadoBuscaVagaNpc(estado), {
+      ultimaBuscaMundoMs: 42,
+      proximaBuscaMundoMs: 42 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+      ultimoResultado: "sem_caixa",
+    });
+  });
+
+  it("reabre a busca após regressão/restauração do relógio e falha fechado para tempo inválido", () => {
+    const estado = registrarBuscaVagaNpc({}, 100, "sem_vaga_compativel");
+    assert.equal(deveBuscarVagaNpc(estado, 50), true);
+    assert.equal(deveBuscarVagaNpc(estado, Number.NaN), false);
+    assert.equal(deveBuscarVagaNpc(estado, -1), false);
+  });
+});
+
