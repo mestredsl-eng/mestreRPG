@@ -126,6 +126,27 @@ try {
       await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
     await page.locator("#categoria-gestao").press("ArrowRight");
 
+    // As setas verticais abrem a categoria e colocam o foco no primeiro/último item.
+    await page.locator("#categoria-jogo").press("ArrowDown");
+    await page.waitForFunction(() => {
+      const primeiro = document.querySelector("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
+      return !!primeiro && document.activeElement === primeiro;
+    });
+    ok("mestre. ArrowDown abre categoria e foca o primeiro item",
+      await page.evaluate(() => document.activeElement?.textContent?.includes("Mesa") ?? false));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
+
+    await page.locator("#categoria-jogo").press("ArrowUp");
+    await page.waitForFunction(() => {
+      const itens = document.querySelectorAll("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
+      return itens.length > 0 && document.activeElement === itens.item(itens.length - 1);
+    });
+    ok("mestre. ArrowUp abre categoria e foca o último item",
+      await page.evaluate(() => document.activeElement?.textContent?.includes("Histórico") ?? false));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
+
     // A aba atual permanece semanticamente ligada ao painel de conteúdo.
     const sem = await page.evaluate(() => {
       const lista = document.querySelector('[role="tablist"][aria-label="Seções da campanha"]');
