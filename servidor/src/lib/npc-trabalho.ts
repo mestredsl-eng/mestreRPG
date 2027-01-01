@@ -159,8 +159,9 @@ export function deveBuscarVagaNpc(
       || !Number.isSafeInteger(intervaloMs) || intervaloMs < 1) return false;
   const estado = lerEstadoBuscaVagaNpc(data);
   if (estado.ultimaBuscaMundoMs === null) return true;
-  return mundoMs < estado.ultimaBuscaMundoMs
-    || mundoMs - estado.ultimaBuscaMundoMs >= intervaloMs;
+  if (mundoMs < estado.ultimaBuscaMundoMs) return true;
+  if (estado.proximaBuscaMundoMs !== null) return mundoMs >= estado.proximaBuscaMundoMs;
+  return mundoMs - estado.ultimaBuscaMundoMs >= intervaloMs;
 }
 
 /** Persiste a tentativa e seu próximo vencimento na própria ficha NPC. */
@@ -174,12 +175,14 @@ export function registrarBuscaVagaNpc(
       || !Number.isSafeInteger(intervaloMs) || intervaloMs < 1) {
     throw new Error("busca_vaga_tempo_invalido");
   }
+  const proximaBuscaMundoMs = mundoMs + intervaloMs;
+  if (!Number.isSafeInteger(proximaBuscaMundoMs)) throw new Error("busca_vaga_tempo_invalido");
   const raiz = objetoBuscaVagaNpc(data);
   return {
     ...raiz,
     __trabalhoBusca: {
       ultimaBuscaMundoMs: mundoMs,
-      proximaBuscaMundoMs: mundoMs + intervaloMs,
+      proximaBuscaMundoMs,
       ultimoResultado: resultado.slice(0, 80),
     },
   };
