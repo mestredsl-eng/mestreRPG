@@ -302,6 +302,60 @@ try {
         await page.waitForSelector("#aba-mesa[aria-selected='true']");
         check(`${prefixo}: categoria Jogo permite selecionar Mesa`,
           await page.getByRole("tab").getAttribute("id") === "aba-mesa");
+
+        // Cobre os contratos próprios do novo menu categorizado sem repetir
+        // o mesmo fluxo em todos os breakpoints: ordem, teclado, fechamento e foco.
+        if (width === VIEWPORTS[0]) {
+          const rotulosCategorias = await page.locator(".topo-nav-categorias button").evaluateAll((botoes) =>
+            botoes.map((botao) => botao.textContent.replace(/[▾▴]/g, "").trim()),
+          );
+          check(`${prefixo}: categorias completas e na ordem definida`,
+            JSON.stringify(rotulosCategorias) === JSON.stringify([
+              "Jogo", "Campanha", "Personagens", "Mundo", "Atividades", "Gestão",
+            ]),
+            JSON.stringify(rotulosCategorias));
+
+          await page.locator("#categoria-jogo").focus();
+          await page.keyboard.press("ArrowRight");
+          await page.waitForFunction(() => document.activeElement?.id === "categoria-campanha");
+          await page.keyboard.press("End");
+          await page.waitForFunction(() => document.activeElement?.id === "categoria-gestao");
+          await page.keyboard.press("Home");
+          await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
+          check(`${prefixo}: setas, Home e End percorrem categorias sem abrir submenu`,
+            await page.locator(".topo-nav-submenu").count() === 0);
+
+          await page.locator("#categoria-jogo").click();
+          await page.locator("#topo-nav-submenu-jogo").waitFor({ state: "visible" });
+          await page.waitForTimeout(50);
+          await page.keyboard.press("Escape");
+          await page.waitForFunction(() =>
+            !document.querySelector("#topo-nav-submenu-jogo") &&
+            document.activeElement?.id === "categoria-jogo",
+          );
+          check(`${prefixo}: Escape fecha submenu e devolve foco ao gatilho`,
+            await page.locator("#categoria-jogo").getAttribute("aria-expanded") === "false");
+
+          await page.locator("#categoria-jogo").click();
+          await page.locator("#topo-nav-submenu-jogo").waitFor({ state: "visible" });
+          await page.waitForTimeout(50);
+          await page.locator(".marca").click();
+          await page.waitForFunction(() => !document.querySelector("#topo-nav-submenu-jogo"));
+          check(`${prefixo}: clique externo fecha submenu`,
+            await page.locator("#categoria-jogo").getAttribute("aria-expanded") === "false");
+
+          await page.locator("#categoria-jogo").click();
+          const submenuJogo = page.locator("#topo-nav-submenu-jogo");
+          await submenuJogo.waitFor({ state: "visible" });
+          await submenuJogo.getByRole("button", { name: "Diário", exact: true }).click();
+          await page.waitForSelector("#aba-diario[aria-selected='true']");
+          await page.waitForFunction(() =>
+            !document.querySelector("#topo-nav-submenu-jogo") &&
+            document.activeElement?.id === "aba-diario",
+          );
+          check(`${prefixo}: selecionar seção fecha submenu e foca a seção ativa`,
+            await page.getByRole("tab").getAttribute("id") === "aba-diario");
+        }
         await page.screenshot({ path: join(OUT, `${prefixo}-fim-navegacao.png`), fullPage: false });
       }
       await ctx.close();
