@@ -21,6 +21,13 @@ describe("moradia autônoma NPC — elegibilidade fail-closed", () => {
     }, "npc-1"), true);
   });
 
+  it("rejeita vínculo residencial cujo lugar foi arquivado", () => {
+    assert.equal(propriedadeElegivelParaMoradiaNpc({
+      id: "p5", tipo: "casa", status: "disponivel", characterId: "npc-1",
+      occupantCharacterId: null, worldPlaceId: "place-arquivado",
+    }, "npc-1", true), false);
+  });
+
   it("rejeita imóvel de terceiro, comercial, sem localização ou locado a outra pessoa", () => {
     const base = {
       id: "p4", tipo: "casa", status: "disponivel", characterId: "npc-2",
