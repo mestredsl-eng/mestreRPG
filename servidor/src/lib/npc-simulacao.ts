@@ -33,7 +33,7 @@ import {
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
-import { deveBuscarVagaNpc, registrarBuscaVagaNpc } from "./npc-candidatura.js";
+import { podeBuscarVagaNpc, registrarBuscaVagaNpc } from "./npc-candidatura.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
   trabalhosAtivosNpcNaTx,
@@ -895,11 +895,18 @@ export function materializarSimulacaoNpcNaTx(
           }
         }
         let decisaoTrabalho: DecisaoTrabalho | null = null;
-        const trabalho = placeIdAtual ? trabalhos.get(p.id) ?? null : null;
+        // O vínculo ativo não desaparece quando o NPC está sem localização.
+        // Sem origem física ele não pode viajar, mas continua empregado e
+        // não deve iniciar uma segunda busca/contratação.
+        const trabalho = trabalhos.get(p.id) ?? null;
         // Empresas precisam habilitar explicitamente autonomiaNpc em
         // companies.data. A contratação é registrada na mesma tx/savepoint
         // do tick e só vale a partir do próximo ciclo de simulação.
-        const buscaVagaDevida = !trabalho && deveBuscarVagaNpc(dadosBase, mundoMs);
+        const buscaVagaDevida = podeBuscarVagaNpc({
+          possuiVinculoAtivo: trabalho !== null,
+          data: dadosBase,
+          mundoMs,
+        });
         const contratacaoNpc = buscaVagaDevida
           ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs)
           : null;
