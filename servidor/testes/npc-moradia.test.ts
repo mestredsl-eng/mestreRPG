@@ -7,9 +7,11 @@ const CAMPANHA = "cmp-npc-moradia";
 const USUARIO = "usr-npc-moradia";
 const MEMBRESIA = "mem-npc-moradia";
 const NPC = "char-npc-moradia";
+const NPC_SEM_CASA = "char-npc-sem-casa";
 const LOCADOR = "char-locador-moradia";
 const IMOVEL = "prop-npc-moradia";
 const LUGAR = "place-npc-moradia";
+const ORIGEM_SEM_CASA = "place-npc-sem-casa";
 
 let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema: typeof import("../src/db/schema.js");
@@ -51,10 +53,21 @@ before(async () => {
       isNpc: true, currentPlaceId: null,
       createdAt: agora, updatedAt: agora,
     },
+    {
+      id: NPC_SEM_CASA, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "NPC sem imóvel", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: ORIGEM_SEM_CASA,
+      createdAt: agora, updatedAt: agora,
+    },
   ]).run();
   db.insert(schema.worldPlaces).values({
     id: LUGAR, campaignId: CAMPANHA, nome: "Residência arquivada",
     tipo: "residencia", acesso: "livre", data: {}, arquivado: true,
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.worldPlaces).values({
+    id: ORIGEM_SEM_CASA, campaignId: CAMPANHA, nome: "Local atual do NPC",
+    tipo: "poi", acesso: "livre", data: {}, arquivado: false,
     createdAt: agora, updatedAt: agora,
   }).run();
   db.insert(schema.properties).values({
@@ -148,6 +161,28 @@ describe("moradia autônoma NPC — elegibilidade fail-closed", () => {
       )).get();
     assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.severidade, "critica");
     assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.motivo, "origem_fisica_ausente");
+  });
+
+  it("registra bloqueio crítico quando há origem física, mas nenhum imóvel residencial próprio/locado", () => {
+    const resultado = db.transaction((tx) =>
+      assegurarMoradiaNpcNaTx(tx, CAMPANHA, NPC_SEM_CASA, 345678),
+    );
+    assert.equal(resultado, null);
+    const personagem = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, NPC_SEM_CASA)).get();
+    const estado = (personagem?.data as Record<string, unknown> | undefined)?.__moradiaStatus as Record<string, unknown> | undefined;
+    assert.deepEqual(estado, {
+      status: "bloqueada",
+      motivo: "sem_moradia_propria_ou_locada_alcancavel",
+      desdeMundoMs: 345678,
+    });
+    const alerta = db.select().from(schema.auditLogs)
+      .where(and(
+        eq(schema.auditLogs.campaignId, CAMPANHA),
+        eq(schema.auditLogs.action, "npc.moradia_sem_solucao"),
+      )).all().find((linha) =>
+        (linha.detail as Record<string, unknown> | null)?.characterId === NPC_SEM_CASA);
+    assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.severidade, "critica");
   });
 
   it("limpa o alerta quando o NPC volta a ter moradia cadastrada e válida", () => {
