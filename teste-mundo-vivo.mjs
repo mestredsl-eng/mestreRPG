@@ -104,7 +104,9 @@ try {
   // um ciclo salarial antes de qualquer vínculo ser criado.
   const npcEmprego = crypto.randomUUID();
   const npcEmpregoRemoto = crypto.randomUUID();
-  const vagaNpcRemota = crypto.randomUUID();
+  // IDs ordenam a vaga terminal antes da alternativa na busca determinística.
+  const vagaNpcRemotaRejeitada = "00000000-0000-4000-8000-000000000001";
+  const vagaNpcRemota = "ffffffff-ffff-4fff-8fff-ffffffffffff";
   const empresaNpc = crypto.randomUUID();
   const empresaNpcRemota = crypto.randomUUID();
   const contaEmpresaNpcRemota = crypto.randomUUID();
@@ -179,8 +181,15 @@ try {
         .run(empresaNpcRemota, CID, "Empresa NPC Remota", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
       w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(contaEmpresaNpcRemota, null, null, empresaNpcRemota, CID, "banco", "Caixa Empresa Remota", "BRL", 100000, "{}", agoraEmp, agoraEmp);
+      // A primeira vaga tem candidatura recusada terminal. A segunda,
+      // ordenada depois pelo ID, deve continuar elegível para o mesmo NPC.
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(vagaNpcRemota, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota de teste", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+        .run(vagaNpcRemotaRejeitada, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota já recusada", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+      w.prepare("insert into job_applications (id,campaign_id,opening_id,company_id,character_id,membership_id,status,request_id,payload_hash,decidido_em,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(crypto.randomUUID(), CID, vagaNpcRemotaRejeitada, empresaNpcRemota, npcEmpregoRemoto, null, "recusada",
+          `npc-contratacao:${npcEmpregoRemoto}:${vagaNpcRemotaRejeitada}`, "fixture-recusa-terminal", agoraEmp, agoraEmp, agoraEmp);
+      w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        .run(vagaNpcRemota, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota alternativa", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into job_applications (id,campaign_id,opening_id,company_id,character_id,membership_id,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
         .run(crypto.randomUUID(), CID, vagaNpc, empresaNpc, jogadorEmpregado, c.jogadores.j1.membershipId, "pendente", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into companies (id,campaign_id,name,category,description,status,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?)")
@@ -199,6 +208,18 @@ try {
     try {
       return w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'")
         .get(CID, npcEmprego) ?? null;
+    } finally { w.close(); }
+  };
+  const npcRemotoFoiContratadoAposRecusa = () => {
+    const w = abrirDb(BANCO);
+    try {
+      const vinculo = w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'")
+        .get(CID, npcEmpregoRemoto);
+      const recusada = w.prepare("select status from job_applications where campaign_id=? and character_id=? and opening_id=?")
+        .get(CID, npcEmpregoRemoto, vagaNpcRemotaRejeitada)?.status;
+      const aceita = w.prepare("select status from job_applications where campaign_id=? and character_id=? and opening_id=?")
+        .get(CID, npcEmpregoRemoto, vagaNpcRemota)?.status;
+      return !!vinculo && recusada === "recusada" && aceita === "aceita";
     } finally { w.close(); }
   };
   const semearAcordo = (campId, prefixo, condicao = { tipo: "imediato" }, emMundoMs = null) => {
@@ -274,9 +295,10 @@ try {
   };
 
   let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
+  let okNpcVagaAlternativa = false;
   let folhaPreparada = false, okFolhaAuto = false, okFolhaSemCaixa = false;
   let saldoAposContratacao = null;
-  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okFolhaAuto && okFolhaSemCaixa); i++) {
+  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okNpcVagaAlternativa && okFolhaAuto && okFolhaSemCaixa); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
@@ -284,6 +306,7 @@ try {
     okNpcAuto = npcAutoFoiSimulado();
     const vinculoNpc = npcTemVinculo();
     okNpcContratado = !!vinculoNpc;
+    okNpcVagaAlternativa = npcRemotoFoiContratadoAposRecusa();
     if (vinculoNpc && !folhaPreparada) {
       const w = abrirDb(BANCO);
       try {
@@ -327,10 +350,20 @@ try {
   const verificacaoRemota = (() => { const w = abrirDb(BANCO); try { return {
     vinculo: w.prepare("select id from employments where campaign_id=? and character_id=? and status='ativo'").get(CID, npcEmpregoRemoto) ?? null,
     candidatura: w.prepare("select status from job_applications where campaign_id=? and character_id=? and opening_id=?").get(CID, npcEmpregoRemoto, vagaNpcRemota)?.status ?? null,
+    candidaturaTerminal: w.prepare("select status from job_applications where campaign_id=? and character_id=? and opening_id=?").get(CID, npcEmpregoRemoto, vagaNpcRemotaRejeitada)?.status ?? null,
+    statusVagaTerminal: w.prepare("select status from job_openings where id=?").get(vagaNpcRemotaRejeitada)?.status ?? null,
+    statusVagaAlternativa: w.prepare("select status from job_openings where id=?").get(vagaNpcRemota)?.status ?? null,
     currentPlaceId: w.prepare("select current_place_id from characters where id=? and campaign_id=?").get(npcEmpregoRemoto, CID)?.current_place_id ?? null,
   }; } finally { w.close(); } })();
   t("NPC sem localização física candidata e é contratado pela Internet com notebook",
     !!verificacaoRemota.vinculo && verificacaoRemota.candidatura === "aceita" && verificacaoRemota.currentPlaceId === null,
+    JSON.stringify({ npcEmpregoRemoto, ...verificacaoRemota }));
+  t("candidatura terminal na primeira vaga não impede contratação na vaga seguinte",
+    okNpcVagaAlternativa
+      && verificacaoRemota.candidaturaTerminal === "recusada"
+      && verificacaoRemota.candidatura === "aceita"
+      && verificacaoRemota.statusVagaTerminal === "aberta"
+      && verificacaoRemota.statusVagaAlternativa === "fechada",
     JSON.stringify({ npcEmpregoRemoto, ...verificacaoRemota }));
   t("folha vencida é paga automaticamente pelo heartbeat com ledger reconciliado", okFolhaAuto,
     `preparada=${folhaPreparada} vínculo=${JSON.stringify(npcTemVinculo())}`);
