@@ -106,11 +106,9 @@ export function assegurarMoradiaNpcNaTx(
         createdAt: new Date(),
       }).run();
     } else {
-      const [atualizado] = tx.select({ residencePropertyId: characters.residencePropertyId })
-        .from(characters).where(and(
-          eq(characters.id, characterId), eq(characters.campaignId, campaignId),
-        )).limit(1).all();
-      if (atualizado?.residencePropertyId) return atualizado.residencePropertyId;
+      // Outra transação alterou o vínculo; não reutilizar o ID sem
+      // validar novamente a propriedade e o lugar. O próximo tick reavalia.
+      return null;
     }
   }
   if (!npc.currentPlaceId) return null;
