@@ -117,6 +117,11 @@ export function trabalhosAtivosNpcNaTx(
 }
 
 
+/** Candidatura não pendente é terminal para aquela vaga, mas não para a busca inteira do NPC. */
+export function candidaturaNpcTerminal(status: string | null | undefined): boolean {
+  return status != null && status !== "pendente";
+}
+
 export interface ResultadoContratacaoNpc {
   contratado: boolean;
   motivo: "contratado" | "sem_profissao" | "sem_vaga_compativel" | "empresa_sem_optin"
@@ -183,6 +188,7 @@ export function contratarNpcEmVagaCompativelNaTx(
 
   let acessoCandidaturaDisponivel = false;
   let empresaComOptin = false;
+  let candidaturaTerminalEncontrada = false;
   for (const vaga of compativeis) {
     const dadosEmpresa = vaga.companyData !== null && typeof vaga.companyData === "object" && !Array.isArray(vaga.companyData)
       ? vaga.companyData as Record<string, unknown> : {};
@@ -232,8 +238,11 @@ export function contratarNpcEmVagaCompativelNaTx(
         eq(jobApplications.companyId, vaga.companyId),
         eq(jobApplications.requestId, requestId),
       )).limit(1).get();
-    if (existente && existente.status !== "pendente") {
-      return { contratado: false, motivo: existente.status === "aceita" ? "vinculo_existente" : "candidatura_existente" };
+    if (existente && candidaturaNpcTerminal(existente.status)) {
+      // O histórico terminal bloqueia repetição nesta vaga, não a busca
+      // por outras empresas/vagas compatíveis no mesmo ciclo.
+      candidaturaTerminalEncontrada = true;
+      continue;
     }
 
     const conta = tx.select({
@@ -351,6 +360,9 @@ export function contratarNpcEmVagaCompativelNaTx(
 
   if (empresaComOptin && !acessoCandidaturaDisponivel) {
     return { contratado: false, motivo: "sem_acesso_para_candidatura" };
+  }
+  if (candidaturaTerminalEncontrada) {
+    return { contratado: false, motivo: "candidatura_existente" };
   }
   return { contratado: false, motivo: empresaComOptin ? "sem_caixa" : "empresa_sem_optin" };
 }
