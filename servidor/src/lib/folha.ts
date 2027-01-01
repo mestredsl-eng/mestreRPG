@@ -166,7 +166,7 @@ export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: st
     if (!ehNpc) return conta;
     const dados = conta.data !== null && typeof conta.data === "object" && !Array.isArray(conta.data)
       ? conta.data as Record<string, unknown> : {};
-    if (dados.npcAutonomia === true || dados.npcAutonomia === false) return conta;
+    if (Object.prototype.hasOwnProperty.call(dados, "npcAutonomia")) return conta;
     const novosDados = { ...dados, npcAutonomia: true };
     tx.update(financialAccounts).set({ data: novosDados, updatedAt: new Date() })
       .where(eq(financialAccounts.id, conta.id)).run();
