@@ -70,7 +70,9 @@ A implementação será dividida em fatias revisáveis dentro desta PR. Cada fat
 
 **Implementado nesta revisão:** o candidato NPC pode enviar candidatura remota sem `currentPlaceId` quando passa pelo gate canônico de Internet (habilidade/regra + dispositivo real, como notebook ou celular); alternativamente, pode candidatar-se presencialmente somente quando `currentPlaceId` corresponde a um `world_place` não arquivado da empresa. Presença em outro local não é aceita como presencial. A candidatura e contratação continuam transacionais e respeitam opt-in, vaga, conta e caixa. O teste `teste-mundo-vivo.mjs` agora cria um NPC remoto sem localização com notebook e vaga/empresa/conta próprios; a CI foi configurada para executar essa homologação. A execução CI ainda precisa ser confirmada.
 
-**Ainda pendente nesta fase:** busca persistente de vagas sem vaga imediata, avaliação por habilidades/agenda mais rica, rejeição/expiração, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
+**Busca persistente — fatia inicial implementada nesta revisão:** o estado interno `__trabalhoBusca` registra a última busca, o próximo vencimento no relógio lógico e o resultado observado. O NPC faz a primeira busca imediatamente e reavalia vagas a cada 6 horas de mundo, sem repetir a varredura de até 256 vagas a cada heartbeat. O estado é salvo na mesma transação do tick e preserva os demais dados da ficha. Candidaturas pendentes por falta de caixa/conta continuam elegíveis para reavaliação; candidatura terminal em uma vaga não impede tentativa em outra vaga compatível. O intervalo é uma política inicial, não um sistema de eventos: abertura de vaga entre janelas será detectada na próxima reavaliação.
+
+**Ainda pendente nesta fase:** avaliação por habilidades/agenda mais rica, rejeição/expiração automatizada, troca de emprego, ocupação alternativa financiada e testes de conflitos de jornada/concorrência.
 
 #### Candidatura remota e integração GPS/NAV (critério obrigatório)
 
