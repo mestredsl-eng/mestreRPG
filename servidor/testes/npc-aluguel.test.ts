@@ -16,6 +16,7 @@ const IMOVEL = "prop-npc-aluguel";
 const IMOVEL_SEM_SALDO = "prop-npc-aluguel-sem-saldo";
 const IMOVEL_ATRASO = "prop-npc-aluguel-atraso";
 const IMOVEL_GRATUITO = "prop-npc-aluguel-gratuito";
+const IMOVEL_ENCERRAMENTO = "prop-npc-aluguel-encerramento";
 
 let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema: typeof import("../src/db/schema.js");
@@ -105,6 +106,13 @@ before(async () => {
       id: IMOVEL_GRATUITO, campaignId: CAMPANHA, worldPlaceId: LUGAR,
       tipo: "apartamento", characterId: LOCADOR,
       occupantCharacterId: NPC_GRATUITO, aluguelCents: 0,
+      aluguelPeriodicidade: "mensal", status: "alugado",
+      createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: IMOVEL_ENCERRAMENTO, campaignId: CAMPANHA, worldPlaceId: LUGAR,
+      tipo: "apartamento", characterId: LOCADOR,
+      occupantCharacterId: NPC_SEM_SALDO, aluguelCents: 50000,
       aluguelPeriodicidade: "mensal", status: "alugado",
       createdAt: agora, updatedAt: agora,
     },
@@ -249,6 +257,11 @@ describe("pagamento autônomo de aluguel NPC", () => {
 
   it("preserva dívida de aluguel no histórico interno quando o vínculo residencial termina", () => {
     const inicio = 12000;
+    db.update(schema.characters).set({
+      residencePropertyId: IMOVEL_ENCERRAMENTO, updatedAt: new Date(),
+    }).where(eq(schema.characters.id, NPC_SEM_SALDO)).run();
+    db.update(schema.financialAccounts).set({ balanceCents: 10000, updatedAt: new Date() })
+      .where(eq(schema.financialAccounts.id, "acc-locatario-sem-saldo")).run();
     let dadosNpc: Record<string, unknown> = {};
     const ancora = db.transaction((tx) =>
       liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_SEM_SALDO, inicio, dadosNpc),
@@ -273,7 +286,7 @@ describe("pagamento autônomo de aluguel NPC", () => {
     assert.equal(pendencias.length, 1);
     assert.equal(pendencias[0]?.status, "locacao_encerrada_com_pendencia");
     assert.equal(pendencias[0]?.atrasoCents, 50000);
-    assert.equal(pendencias[0]?.propertyId, IMOVEL_SEM_SALDO);
+    assert.equal(pendencias[0]?.propertyId, IMOVEL_ENCERRAMENTO);
     assert.ok(db.select().from(schema.auditLogs).where(and(
       eq(schema.auditLogs.campaignId, CAMPANHA),
       eq(schema.auditLogs.action, "npc.aluguel_estado"),
