@@ -233,6 +233,8 @@ describe("pagamento autônomo de aluguel NPC", () => {
   });
 
   it("trata locação gratuita como contrato válido sem exigir conta ou criar ledger", () => {
+    const transacoesAntes = db.select().from(schema.moneyTransactions)
+      .where(eq(schema.moneyTransactions.kind, "imovel_aluguel")).all().length;
     const resultado = db.transaction((tx) =>
       liquidarAluguelNpcNaTx(tx, CAMPANHA, NPC_GRATUITO, 7777, {}),
     );
@@ -241,7 +243,8 @@ describe("pagamento autônomo de aluguel NPC", () => {
     const estado = (resultado.dados.__moradiaPagamento ?? {}) as Record<string, unknown>;
     assert.equal(estado.status, "sem_custo");
     assert.equal(db.select().from(schema.moneyTransactions)
-      .where(eq(schema.moneyTransactions.kind, "imovel_aluguel")).all().length, 0);
+      .where(eq(schema.moneyTransactions.kind, "imovel_aluguel")).all().length, transacoesAntes,
+    "locação gratuita não deve criar pernas financeiras");
   });
 
   it("limita parcelas atrasadas por tick e continua a recuperação sem perder o cursor", () => {
