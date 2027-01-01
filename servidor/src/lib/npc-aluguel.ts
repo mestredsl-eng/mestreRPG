@@ -52,6 +52,7 @@ function lerPendenciasAluguel(valor: unknown): EstadoPagamentoAluguelNpc[] {
 function estadoExigeRevisaoAoEncerrar(estado: EstadoPagamentoAluguelNpc): boolean {
   return estado.status === "inadimplente"
     || estado.status === "regularizando_atraso"
+    || estado.status === "pendente_conta"
     || estado.status === "inconsistencia_ledger"
     || estado.status === "contrato_alterado"
     || (Number.isSafeInteger(estado.atrasoCents) && Number(estado.atrasoCents) > 0)
@@ -300,6 +301,14 @@ export function liquidarAluguelNpcNaTx(
   const ultimoPeriodoDevido = periodoMs === 0
     ? 0
     : Math.floor((mundoMs - estado.inicioMundoMs) / periodoMs) - 1;
+  const resumirAtrasoAtual = () => {
+    const atrasoPeriodos = Math.max(0, ultimoPeriodoDevido - estado!.proximoPeriodoIndex + 1);
+    const totalBruto = atrasoPeriodos * valorCents;
+    return {
+      atrasoPeriodos,
+      atrasoCents: Number.isSafeInteger(totalBruto) ? totalBruto : Number.MAX_SAFE_INTEGER,
+    };
+  };
   if (ultimoPeriodoDevido < estado.proximoPeriodoIndex) {
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
@@ -328,9 +337,12 @@ export function liquidarAluguelNpcNaTx(
       )).limit(1).all();
     if (!proprietario || proprietario.status === "arquivado") {
       const anterior = estado.status;
-      estado = { ...estado, status: "pendente_conta", motivo: "proprietario_indisponivel" };
+      estado = {
+        ...estado, status: "pendente_conta", motivo: "proprietario_indisponivel",
+        ...resumirAtrasoAtual(),
+      };
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-        anterior, estado.status, estado.motivo, mundoMs);
+        anterior, estado.status, estado.motivo, mundoMs, estado.atrasoCents ?? 0);
       return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
     }
     nomeProprietario = proprietario.name;
@@ -346,9 +358,12 @@ export function liquidarAluguelNpcNaTx(
       )).limit(1).all();
     if (!empresa || empresa.status !== "ativo") {
       const anterior = estado.status;
-      estado = { ...estado, status: "pendente_conta", motivo: "proprietario_indisponivel" };
+      estado = {
+        ...estado, status: "pendente_conta", motivo: "proprietario_indisponivel",
+        ...resumirAtrasoAtual(),
+      };
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-        anterior, estado.status, estado.motivo, mundoMs);
+        anterior, estado.status, estado.motivo, mundoMs, estado.atrasoCents ?? 0);
       return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
     }
     nomeProprietario = empresa.name;
@@ -370,8 +385,11 @@ export function liquidarAluguelNpcNaTx(
       : !contaCredora ? (contasCredoras.length > 1 ? "conta_proprietario_ambigua" : "conta_proprietario_ausente")
       : "moeda_incompativel";
     const anterior = estado.status;
-    estado = { ...estado, status: "pendente_conta", motivo };
-    registrarTransicaoAluguel(tx, campaignId, characterId, prop.id, anterior, estado.status, motivo, mundoMs);
+    estado = {
+      ...estado, status: "pendente_conta", motivo, ...resumirAtrasoAtual(),
+    };
+    registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
+      anterior, estado.status, motivo, mundoMs, estado.atrasoCents ?? 0);
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
 
