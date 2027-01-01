@@ -6,6 +6,7 @@ import {
   deveBuscarVagaNpc,
   lerEstadoBuscaVagaNpc,
   NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+  NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS,
   npcPodeCandidatar,
   podeBuscarVagaNpc,
   registrarBuscaVagaNpc,
@@ -69,7 +70,36 @@ describe("busca persistente de vagas NPC", () => {
       ultimaBuscaMundoMs: 42,
       proximaBuscaMundoMs: 42 + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
       ultimoResultado: "sem_caixa",
+      cursorVagaId: null,
     });
+  });
+
+  it("persiste cursor keyset e usa intervalo menor enquanto há próximas páginas", () => {
+    const primeiraPagina = registrarBuscaVagaNpc(
+      { nome: "NPC" }, 100, "sem_vaga_compativel",
+      NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS, "vaga-000256",
+    );
+    assert.deepEqual(lerEstadoBuscaVagaNpc(primeiraPagina), {
+      ultimaBuscaMundoMs: 100,
+      proximaBuscaMundoMs: 100 + NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS,
+      ultimoResultado: "sem_vaga_compativel",
+      cursorVagaId: "vaga-000256",
+    });
+    assert.equal(deveBuscarVagaNpc(
+      primeiraPagina, 100 + NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS - 1,
+    ), false);
+    assert.equal(deveBuscarVagaNpc(
+      primeiraPagina, 100 + NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS,
+    ), true);
+
+    const cicloConcluido = registrarBuscaVagaNpc(
+      primeiraPagina, 100 + NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS,
+      "sem_vaga_compativel", NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS, null,
+    );
+    assert.equal(lerEstadoBuscaVagaNpc(cicloConcluido).cursorVagaId, null);
+    assert.equal(deveBuscarVagaNpc(
+      cicloConcluido, 100 + NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS + NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS - 1,
+    ), false);
   });
 
   it("ignora vencimento persistido anterior à última busca", () => {
