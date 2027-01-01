@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
+import { and, eq } from "drizzle-orm";
 import { criarBancoTemporario, fecharBanco } from "./_banco-temporario.js";
 
 const CAMPANHA = "cmp-npc-moradia";
@@ -115,22 +116,22 @@ describe("moradia autônoma NPC — elegibilidade fail-closed", () => {
     assert.equal(resultado, null);
 
     const personagem = db.select().from(schema.characters)
-      .where((await import("drizzle-orm")).eq(schema.characters.id, NPC)).get();
+      .where(eq(schema.characters.id, NPC)).get();
     assert.equal(personagem?.residencePropertyId, null);
 
     const evento = db.select().from(schema.civilRegistryEvents)
-      .where((await import("drizzle-orm")).and(
-        (await import("drizzle-orm")).eq(schema.civilRegistryEvents.campaignId, CAMPANHA),
-        (await import("drizzle-orm")).eq(schema.civilRegistryEvents.characterId, NPC),
-        (await import("drizzle-orm")).eq(schema.civilRegistryEvents.acao, "imovel.morador_sair"),
+      .where(and(
+        eq(schema.civilRegistryEvents.campaignId, CAMPANHA),
+        eq(schema.civilRegistryEvents.characterId, NPC),
+        eq(schema.civilRegistryEvents.acao, "imovel.morador_sair"),
       )).get();
     assert.ok(evento, "invalidação de residência deve emitir evento civil");
     assert.deepEqual(evento?.depois, { residencePropertyId: null, motivo: "local_residencial_indisponivel" });
 
     const auditoria = db.select().from(schema.auditLogs)
-      .where((await import("drizzle-orm")).and(
-        (await import("drizzle-orm")).eq(schema.auditLogs.campaignId, CAMPANHA),
-        (await import("drizzle-orm")).eq(schema.auditLogs.action, "npc.moradia_vinculo_invalidado"),
+      .where(and(
+        eq(schema.auditLogs.campaignId, CAMPANHA),
+        eq(schema.auditLogs.action, "npc.moradia_vinculo_invalidado"),
       )).get();
     assert.ok(auditoria, "invalidação também deve ser auditada");
   });
