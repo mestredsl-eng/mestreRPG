@@ -157,7 +157,7 @@ describe("pagamento autônomo de aluguel NPC", () => {
 
     const pernas = db.select().from(schema.moneyTransactions).where(and(
       eq(schema.moneyTransactions.campaignId, CAMPANHA),
-      eq(schema.moneyTransactions.kind, "aluguel"),
+      eq(schema.moneyTransactions.kind, "imovel_aluguel"),
     )).all();
     assert.equal(pernas.length, 2);
     assert.deepEqual(pernas.map((perna) => perna.amountCents).sort((a, b) => a! - b!), [-12500, 12500]);
@@ -167,7 +167,7 @@ describe("pagamento autônomo de aluguel NPC", () => {
     );
     dadosNpc = retry.dados;
     assert.equal(retry.parcelasPagas, 0);
-    assert.equal(db.select().from(schema.moneyTransactions).where(eq(schema.moneyTransactions.kind, "aluguel")).all().length, 2,
+    assert.equal(db.select().from(schema.moneyTransactions).where(eq(schema.moneyTransactions.kind, "imovel_aluguel")).all().length, 2,
       "repetir o mesmo instante não pode gerar outro débito/crédito");
   });
 
@@ -187,7 +187,7 @@ describe("pagamento autônomo de aluguel NPC", () => {
     assert.equal(semSaldo.parcelasPagas, 0);
     assert.equal(semSaldo.status, "inadimplente");
     assert.equal(db.select().from(schema.moneyTransactions)
-      .where(eq(schema.moneyTransactions.kind, "aluguel")).all().length, 2,
+      .where(eq(schema.moneyTransactions.kind, "imovel_aluguel")).all().length, 2,
     "falha por saldo não pode gerar perna parcial");
 
     db.update(schema.financialAccounts).set({ balanceCents: 150000, updatedAt: new Date() })
