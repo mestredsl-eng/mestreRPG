@@ -35,7 +35,7 @@ const ABAS_ESPECTADOR = ABAS_JOGADOR.filter((nome) =>
   !["Personagens", "Mapa", "Trabalho"].includes(nome));
 
 async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
-  await page.addCookies([{ name: "mestre_rpg_session", value: cookie.split("=").pop(), url: BASE }]);
+  await page.context().addCookies([{ name: "mestre_rpg_session", value: cookie.split("=").pop(), url: BASE }]);
   await page.goto(BASE, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Campanhas" }).first().click();
   await page.locator(".cartao-campanha", { hasText: nome }).first().click();
