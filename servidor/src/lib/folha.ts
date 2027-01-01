@@ -145,6 +145,9 @@ export function pernaFolha(
  *  zerada tem SUM(legs)==0==balance por construção (mesmo critério
  *  de empresas.ts: perna saldo_inicial só quando saldo ≠ 0). */
 export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: string, moeda = "BRL"): ContaRow | "conta_ambigua" {
+  const [personagem] = tx.select({ isNpc: characters.isNpc }).from(characters)
+    .where(and(eq(characters.id, characterId), eq(characters.campaignId, cid))).limit(1).all();
+  const ehNpc = personagem?.isNpc === true;
   const contas = tx.select().from(financialAccounts)
     .where(and(eq(financialAccounts.campaignId, cid), eq(financialAccounts.characterId, characterId)))
     .orderBy(financialAccounts.createdAt).all();
@@ -155,17 +158,31 @@ export function contaCorrentePersonagemNaTx(tx: Tx, cid: string, characterId: st
   // cria a conta corrente ('banco') on-demand — NUNCA 'pix', senão a
   // conta interna entraria na contagem de pix e tornaria permanente
   // a ambiguidade de quem tem 1 pix manual + conta da folha.
+  //
+  // Conta usada pela folha de NPC recebe opt-in de despesas autônomas.
+  // Um false gravado explicitamente pelo Mestre é respeitado; contas de
+  // jogadores nunca recebem esse atributo por efeito colateral da folha.
+  const habilitarDespesasNpc = (conta: ContaRow): ContaRow => {
+    if (!ehNpc) return conta;
+    const dados = conta.data !== null && typeof conta.data === "object" && !Array.isArray(conta.data)
+      ? conta.data as Record<string, unknown> : {};
+    if (dados.npcAutonomia === true || dados.npcAutonomia === false) return conta;
+    const novosDados = { ...dados, npcAutonomia: true };
+    tx.update(financialAccounts).set({ data: novosDados, updatedAt: new Date() })
+      .where(eq(financialAccounts.id, conta.id)).run();
+    return { ...conta, data: novosDados };
+  };
   const pix = contas.filter((c) => c.type === "pix");
-  if (pix.length === 1) return pix[0];
+  if (pix.length === 1) return habilitarDespesasNpc(pix[0]!);
   if (pix.length > 1) return "conta_ambigua";
-  if (contas.length === 1) return contas[0];
+  if (contas.length === 1) return habilitarDespesasNpc(contas[0]!);
   if (contas.length > 1) return "conta_ambigua";
   const id = crypto.randomUUID();
   const agora = new Date();
   tx.insert(financialAccounts).values({
     id, characterId, shopId: null, companyId: null, territoryId: null,
     campaignId: cid, type: "banco", name: "Conta corrente", currency: moeda,
-    balanceCents: 0, data: {}, createdAt: agora, updatedAt: agora,
+    balanceCents: 0, data: ehNpc ? { npcAutonomia: true } : {}, createdAt: agora, updatedAt: agora,
   }).run();
   return tx.select().from(financialAccounts).where(eq(financialAccounts.id, id)).get()!;
 }
