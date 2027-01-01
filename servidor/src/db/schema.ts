@@ -529,7 +529,7 @@ export const moneyTransactions = sqliteTable("money_transactions", {
   territoryId: text("territory_id").references((): any => territories.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   // tipo: saldo_inicial|entrada|saida|pix_ficticio|ajuste_mestre|transferencia
-  // F6: + arrecadacao|despesa_publica|estorno_fiscal|folha (F6d 0072)
+  // F6: + arrecadacao|despesa_publica|estorno_fiscal|folha; N-VIVO: aluguel.
   kind: text("kind").notNull(),
   amount: real("amount").notNull(),
   currency: text("currency").notNull().default("BRL"),
