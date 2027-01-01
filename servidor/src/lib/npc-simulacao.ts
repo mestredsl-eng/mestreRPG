@@ -16,7 +16,7 @@
 //  - idempotência por `__simulacao.mundoMs === mundoMs` do avanço;
 //  - morto (epoch `__morte` vigente) e status não-ativo nunca entram
 //    na fila;
-//  - `__simulacao` e `__trabalhoBusca` são chaves internas server-managed — não projetadas.
+//  - `__simulacao`, `__trabalhoBusca` e `__moradiaStatus` são chaves internas server-managed — não projetadas.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces } from "../db/schema.js";
@@ -818,6 +818,12 @@ export function materializarSimulacaoNpcNaTx(
         contextosAtividade.residenciaPlacePorPersonagem.delete(p.id);
         const residenciaPropertyIdNpc = assegurarMoradiaNpcNaTx(tx, campaignId, p.id, mundoMs);
         if (residenciaPropertyIdNpc) {
+          // O helper limpa eventual alerta antigo; refletir isso no snapshot
+          // local para o UPDATE final do tick não restaurar a chave removida.
+          if (Object.prototype.hasOwnProperty.call(dadosBase, "__moradiaStatus")) {
+            dadosBase = { ...dadosBase };
+            delete dadosBase.__moradiaStatus;
+          }
           const [moradiaNpc] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties)
             .where(and(eq(properties.id, residenciaPropertyIdNpc), eq(properties.campaignId, campaignId)))
             .limit(1).all();
@@ -825,6 +831,13 @@ export function materializarSimulacaoNpcNaTx(
             contextosAtividade.residenciaPlacePorPersonagem.set(p.id, moradiaNpc.worldPlaceId);
             contextosAtividade.residenciaPersonagens.add(p.id);
           }
+        } else {
+          // Sem residência, o helper pode ter criado/atualizado o alerta.
+          // Releitura somente neste ramo evita sobrescrever o estado no fim do tick.
+          const [moradiaAtualizada] = tx.select({ data: characters.data }).from(characters)
+            .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId)))
+            .limit(1).all();
+          dadosBase = dadosPersonagem(moradiaAtualizada?.data ?? dadosBase);
         }
         let acaoNecessidade: TipoNecessidadeNpc | null = null;
         let necessidadeSemRecurso = false;
