@@ -96,3 +96,16 @@ export function registrarBuscaVagaNpc(
     },
   };
 }
+
+/** Só autoriza a continuação da viagem quando o local ainda pertence ao empregador e está operacional no horário de mundo. */
+export function destinoTrabalhoNpcElegivel(input: {
+  empresaVinculoId: string | null;
+  empresaLocalId: string | null;
+  lojaAberta: boolean;
+  expedienteAberto: boolean;
+}): boolean {
+  return !!input.empresaVinculoId
+    && input.empresaLocalId === input.empresaVinculoId
+    && input.lojaAberta
+    && input.expedienteAberto;
+}
