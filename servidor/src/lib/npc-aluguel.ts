@@ -190,7 +190,7 @@ export function liquidarAluguelNpcNaTx(
   const periodicidade = prop.aluguelPeriodicidade ?? "";
   const periodoMs = periodicidade === "unico" ? 0 : PERIODOS_ALUGUEL_MS[periodicidade];
   const valorCents = prop.aluguelCents;
-  if (!Number.isSafeInteger(valorCents) || !valorCents || valorCents <= 0
+  if (valorCents == null || !Number.isSafeInteger(valorCents) || valorCents < 0
       || (periodoMs === undefined && periodicidade !== "unico")) {
     const anterior = lerEstadoPagamento(dados.__moradiaPagamento)?.status ?? "desconhecido";
     const estado: EstadoPagamentoAluguelNpc = {
@@ -227,6 +227,20 @@ export function liquidarAluguelNpcNaTx(
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   } else if (estado.status === "contrato_alterado" || estado.status === "inconsistencia_ledger"
       || estado.status === "contrato_invalido") {
+    return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
+  }
+
+  // O endpoint de locação permite valor zero. Tratar como moradia gratuita
+  // explicitamente evita classificá-la como contrato inválido ou criar
+  // obrigações/contas financeiras desnecessárias.
+  if (valorCents === 0) {
+    const anterior = estado.status;
+    estado = {
+      ...estado, status: "sem_custo", motivo: "locacao_sem_cobranca",
+      atrasoPeriodos: 0, atrasoCents: 0,
+    };
+    registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
+      anterior, estado.status, estado.motivo, mundoMs);
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
 
