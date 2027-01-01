@@ -184,15 +184,23 @@ try {
         .run(empresaNpcRemota, CID, "Empresa NPC Remota", "servicos", null, "ativo", JSON.stringify({ autonomiaNpc: true }), agoraEmp, agoraEmp);
       w.prepare("insert into financial_accounts (id,character_id,shop_id,company_id,campaign_id,type,name,currency,balance_cents,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(contaEmpresaNpcRemota, null, null, empresaNpcRemota, CID, "banco", "Caixa Empresa Remota", "BRL", 100000, "{}", agoraEmp, agoraEmp);
-      // A primeira vaga tem candidatura recusada terminal. A segunda,
-      // ordenada depois pelo ID, deve continuar elegível para o mesmo NPC.
+      // A primeira vaga tem candidatura recusada terminal. As 255 vagas
+      // seguintes são incompatíveis com a profissão e, juntas com a primeira,
+      // preenchem a página de 256. A vaga válida fica obrigatoriamente na
+      // página seguinte, provando que o cursor keyset avança além do limite.
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(vagaNpcRemotaRejeitada, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota já recusada", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
       w.prepare("insert into job_applications (id,campaign_id,opening_id,company_id,character_id,membership_id,status,request_id,payload_hash,decidido_em,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?)")
         .run(crypto.randomUUID(), CID, vagaNpcRemotaRejeitada, empresaNpcRemota, npcEmpregoRemoto, null, "recusada",
           `npc-contratacao:${npcEmpregoRemoto}:${vagaNpcRemotaRejeitada}`, "fixture-recusa-terminal", agoraEmp, agoraEmp, agoraEmp);
+      const inserirVagaIncompativel = w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)");
+      for (let n = 2; n <= 256; n++) {
+        const id = `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+        inserirVagaIncompativel.run(id, CID, empresaNpcRemota, "zelador", "zelador",
+          "Vaga incompatível para teste de paginação", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+      }
       w.prepare("insert into job_openings (id,campaign_id,company_id,cargo,category,descricao,salary_cents,periodicidade,status,request_id,payload_hash,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?,?,?)")
-        .run(vagaNpcRemota, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota alternativa", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
+        .run(vagaNpcRemota, CID, empresaNpcRemota, "arquiteto", "arquiteto", "Vaga remota alternativa após primeira página", 5000, "mensal", "aberta", null, null, agoraEmp, agoraEmp);
       // A vaga posterior deve continuar aberta depois da contratação:
       // o NPC já empregado não pode procurar outro vínculo só por estar
       // sem currentPlaceId (a candidatura remota segue elegível).
@@ -232,6 +240,42 @@ try {
       const aceita = w.prepare("select status from job_applications where campaign_id=? and character_id=? and opening_id=?")
         .get(CID, npcEmpregoRemoto, vagaNpcRemota)?.status;
       return !!vinculo && recusada === "recusada" && aceita === "aceita";
+    } finally { w.close(); }
+  };
+  // Aceleração restrita ao DB descartável do smoke: antecipa apenas o
+  // vencimento da próxima página, sem tocar no relógio nem no DB da campanha real.
+  const acelerarProximaPaginaNpcRemoto = () => {
+    const w = abrirDb(BANCO);
+    try {
+      const linha = w.prepare("select data from characters where id=? and campaign_id=?")
+        .get(npcEmpregoRemoto, CID);
+      if (!linha?.data) return false;
+      let dados;
+      try { dados = typeof linha.data === "string" ? JSON.parse(linha.data) : linha.data; }
+      catch { return false; }
+      const busca = dados?.__trabalhoBusca;
+      if (typeof busca?.cursorVagaId !== "string"
+          || busca.cursorVagaId >= vagaNpcRemota
+          || !Number.isSafeInteger(busca.ultimaBuscaMundoMs)
+          || !Number.isSafeInteger(busca.proximaBuscaMundoMs)
+          || busca.proximaBuscaMundoMs <= busca.ultimaBuscaMundoMs) return false;
+      busca.proximaBuscaMundoMs = busca.ultimaBuscaMundoMs;
+      w.prepare("update characters set data=?,updated_at=? where id=? and campaign_id=?")
+        .run(JSON.stringify(dados), Date.now(), npcEmpregoRemoto, CID);
+      return true;
+    } finally { w.close(); }
+  };
+  const npcRemotoAvancouCursorAntesDaVaga = () => {
+    const w = abrirDb(BANCO);
+    try {
+      const linha = w.prepare("select data from characters where id=? and campaign_id=?")
+        .get(npcEmpregoRemoto, CID);
+      if (!linha?.data) return false;
+      try {
+        const dados = typeof linha.data === "string" ? JSON.parse(linha.data) : linha.data;
+        const cursor = dados?.__trabalhoBusca?.cursorVagaId;
+        return typeof cursor === "string" && cursor < vagaNpcRemota;
+      } catch { return false; }
     } finally { w.close(); }
   };
   const npcRemotoPermaneceComUmVinculoSemLocal = () => {
@@ -320,10 +364,10 @@ try {
   };
 
   let okA = false, okB = false, okDM = false, okNpcAuto = false, okNpcContratado = false;
-  let okNpcVagaAlternativa = false, okNpcEmpregoSemLocal = false;
+  let okNpcVagaAlternativa = false, okNpcEmpregoSemLocal = false, okNpcBuscaPaginada = false;
   let folhaPreparada = false, okFolhaAuto = false, okFolhaSemCaixa = false;
   let saldoAposContratacao = null;
-  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okNpcVagaAlternativa && okNpcEmpregoSemLocal && okFolhaAuto && okFolhaSemCaixa); i++) {
+  for (let i = 0; i < 36 && !(okA && okB && okDM && okNpcAuto && okNpcContratado && okNpcVagaAlternativa && okNpcEmpregoSemLocal && okNpcBuscaPaginada && okFolhaAuto && okFolhaSemCaixa); i++) {
     await dormir(5000);
     okA = estadoDe(aA.acordo, CID) === "liquidado";
     okB = estadoDe(aB.acordo, CIDB) === "liquidado";
@@ -333,6 +377,8 @@ try {
     okNpcContratado = !!vinculoNpc;
     okNpcVagaAlternativa = npcRemotoFoiContratadoAposRecusa();
     okNpcEmpregoSemLocal = npcRemotoPermaneceComUmVinculoSemLocal();
+    okNpcBuscaPaginada = okNpcBuscaPaginada || npcRemotoAvancouCursorAntesDaVaga();
+    acelerarProximaPaginaNpcRemoto();
     if (vinculoNpc && !folhaPreparada) {
       const w = abrirDb(BANCO);
       try {
@@ -391,6 +437,9 @@ try {
       && verificacaoRemota.statusVagaTerminal === "aberta"
       && verificacaoRemota.statusVagaAlternativa === "fechada",
     JSON.stringify({ npcEmpregoRemoto, ...verificacaoRemota }));
+  t("busca keyset alcança vaga compatível além da primeira página de 256",
+    okNpcBuscaPaginada && okNpcVagaAlternativa,
+    JSON.stringify({ cursorAvancouAntesDaVaga: okNpcBuscaPaginada, ...verificacaoRemota }));
   t("NPC empregado sem currentPlaceId não recebe segundo vínculo remoto", okNpcEmpregoSemLocal,
     JSON.stringify({
       currentPlaceId: verificacaoRemota.currentPlaceId,
