@@ -19,7 +19,7 @@
 //  - `__simulacao`, `__trabalhoBusca` e `__moradiaStatus` são chaves internas server-managed — não projetadas.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
-import { auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces } from "../db/schema.js";
+import { auditLogs, campaigns, characters, employments, properties, rideRequests, shops, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import { lerEstadoVampiro } from "./vampiros.js";
@@ -33,7 +33,7 @@ import {
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
-import { podeBuscarVagaNpc, registrarBuscaVagaNpc } from "./npc-candidatura.js";
+import { destinoTrabalhoNpcElegivel, podeBuscarVagaNpc, registrarBuscaVagaNpc } from "./npc-candidatura.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
   trabalhosAtivosNpcNaTx,
@@ -344,6 +344,7 @@ function aplicarViagemTrabalhoNaTx(
   let inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
   const employmentId = typeof v.employmentId === "string" ? v.employmentId : null;
   const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" ? v.finalidade : (employmentId ? "trabalho" : null);
+  let empresaTrabalhoId: string | null = null;
   const propertyId = typeof v.propertyId === "string" ? v.propertyId : null;
   const destino = typeof v.destinoPlaceId === "string" ? v.destinoPlaceId : null;
   const cancelar = (motivo: string): ResultadoViagem => {
@@ -366,11 +367,12 @@ function aplicarViagemTrabalhoNaTx(
   }
   if (finalidade === "trabalho") {
     if (!employmentId) return cancelar("viagem_invalida");
-    const [emp] = tx.select({ id: employments.id }).from(employments).where(and(
+    const [emp] = tx.select({ id: employments.id, companyId: employments.companyId }).from(employments).where(and(
       eq(employments.id, employmentId), eq(employments.characterId, characterId),
       eq(employments.campaignId, campaignId), eq(employments.status, "ativo"),
     )).limit(1).all();
     if (!emp) return cancelar("vinculo_encerado");
+    empresaTrabalhoId = emp.companyId;
   } else if (finalidade === "residencia") {
     if (!propertyId || propertyId !== residencePropertyId) return cancelar("vinculo_residencial_removido");
     const [prop] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties).where(and(
@@ -382,6 +384,26 @@ function aplicarViagemTrabalhoNaTx(
     eq(worldPlaces.id, destino), eq(worldPlaces.campaignId, campaignId),
   )).limit(1).all();
   if (!destRow || destRow.arquivado) return cancelar("destino_arquivado");
+  if (finalidade === "trabalho") {
+    const [lojaDestino] = destRow.shopId
+      ? tx.select({
+          companyId: shops.companyId,
+          isOpen: shops.isOpen,
+          data: shops.data,
+        }).from(shops).where(and(
+          eq(shops.id, destRow.shopId),
+          eq(shops.campaignId, campaignId),
+        )).limit(1).all()
+      : [];
+    if (!destinoTrabalhoNpcElegivel({
+      empresaVinculoId: empresaTrabalhoId,
+      empresaLocalId: lojaDestino?.companyId ?? null,
+      lojaAberta: lojaDestino?.isOpen === true,
+      expedienteAberto: !!lojaDestino && lojaAbertaEmMundo(lojaDestino.data, mundoMs),
+    })) {
+      return cancelar("expediente_fechado");
+    }
+  }
   if (finalidade === "sanitario"
       && (destRow.acesso !== "livre" || !lugarPermiteSanitarioNaTx(tx, destRow))) {
     return cancelar("servico_indisponivel");
