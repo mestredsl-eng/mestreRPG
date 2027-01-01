@@ -94,7 +94,7 @@ export function assegurarMoradiaNpcNaTx(
     if (removido.changes === 1) {
       registrarEventoCivil(tx, {
         campaignId, atorId: null, characterId,
-        acao: "imovel.moradia_vinculo_invalidado", entidade: "property",
+        acao: "imovel.morador_sair", entidade: "property",
         entidadeId: npc.residencePropertyId,
         antes: { residencePropertyId: npc.residencePropertyId },
         depois: { residencePropertyId: null, motivo },
