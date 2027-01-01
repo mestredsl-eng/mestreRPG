@@ -16,6 +16,54 @@ interface PropriedadeMoradiaNpc {
   worldPlaceId: string | null;
 }
 
+function objetoMoradiaNpc(valor: unknown): Record<string, unknown> {
+  return valor !== null && typeof valor === "object" && !Array.isArray(valor)
+    ? valor as Record<string, unknown> : {};
+}
+
+/** Registra uma única pendência crítica por transição/motivo; não cria abrigo ou coordenada fictícios. */
+function registrarBloqueioMoradiaNaTx(
+  tx: Tx, campaignId: string, characterId: string, dataNpc: unknown,
+  motivo: string, mundoMs: number,
+): void {
+  const dados = objetoMoradiaNpc(dataNpc);
+  const estadoAnterior = objetoMoradiaNpc(dados.__moradiaStatus);
+  if (estadoAnterior.status === "bloqueada" && estadoAnterior.motivo === motivo) return;
+  const novoEstado = { status: "bloqueada", motivo, desdeMundoMs: mundoMs };
+  tx.update(characters).set({
+    data: { ...dados, __moradiaStatus: novoEstado },
+    updatedAt: new Date(),
+  }).where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).run();
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+    action: "npc.moradia_sem_solucao",
+    detail: {
+      characterId, severidade: "critica", motivo, mundoMs,
+      orientacao: "Cadastrar moradia elegível ou corrigir a origem/localização física do NPC.",
+    },
+    createdAt: new Date(),
+  }).run();
+}
+
+/** Remove o alerta interno quando a ficha volta a ter uma solução habitacional válida. */
+function limparBloqueioMoradiaNaTx(
+  tx: Tx, campaignId: string, characterId: string, dataNpc: unknown, mundoMs: number,
+): void {
+  const dados = objetoMoradiaNpc(dataNpc);
+  const estadoAnterior = objetoMoradiaNpc(dados.__moradiaStatus);
+  if (estadoAnterior.status !== "bloqueada") return;
+  const novosDados = { ...dados };
+  delete novosDados.__moradiaStatus;
+  tx.update(characters).set({ data: novosDados, updatedAt: new Date() })
+    .where(and(eq(characters.id, characterId), eq(characters.campaignId, campaignId))).run();
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+    action: "npc.moradia_solucao_encontrada",
+    detail: { characterId, motivoAnterior: estadoAnterior.motivo ?? null, mundoMs },
+    createdAt: new Date(),
+  }).run();
+}
+
 /** Só aceita moradia residencial já titulada ou locada ao próprio NPC. */
 export function propriedadeElegivelParaMoradiaNpc(
   propriedade: PropriedadeMoradiaNpc,
@@ -48,6 +96,7 @@ export function assegurarMoradiaNpcNaTx(
     status: characters.status,
     currentPlaceId: characters.currentPlaceId,
     residencePropertyId: characters.residencePropertyId,
+    data: characters.data,
   }).from(characters).where(and(
     eq(characters.id, characterId),
     eq(characters.campaignId, campaignId),
@@ -74,6 +123,7 @@ export function assegurarMoradiaNpcNaTx(
       : [];
     if (residenciaAtual && localAtual
         && propriedadeElegivelParaMoradiaNpc(residenciaAtual, characterId, localAtual.arquivado)) {
+      limparBloqueioMoradiaNaTx(tx, campaignId, characterId, npc.data, mundoMs);
       return residenciaAtual.id;
     }
 
@@ -111,7 +161,12 @@ export function assegurarMoradiaNpcNaTx(
       return null;
     }
   }
-  if (!npc.currentPlaceId) return null;
+  if (!npc.currentPlaceId) {
+    registrarBloqueioMoradiaNaTx(
+      tx, campaignId, characterId, npc.data, "origem_fisica_ausente", mundoMs,
+    );
+    return null;
+  }
 
   const candidatos = tx.select().from(properties).where(and(
     eq(properties.campaignId, campaignId),
@@ -137,7 +192,12 @@ export function assegurarMoradiaNpcNaTx(
     a.distancia - b.distancia || a.property.id.localeCompare(b.property.id));
 
   const escolhido = elegiveis[0]?.property;
-  if (!escolhido) return null;
+  if (!escolhido) {
+    registrarBloqueioMoradiaNaTx(
+      tx, campaignId, characterId, npc.data, "sem_moradia_propria_ou_locada_alcancavel", mundoMs,
+    );
+    return null;
+  }
 
   const requestId = "npc-moradia:" + crypto.createHash("sha256")
     .update([campaignId, characterId, String(mundoMs)].join(":")).digest("hex").slice(0, 40);
@@ -171,6 +231,7 @@ export function assegurarMoradiaNpcNaTx(
     tx.update(properties).set({ status: "ocupado", updatedAt: new Date() })
       .where(and(eq(properties.id, escolhido.id), eq(properties.status, "disponivel"))).run();
   }
+  limparBloqueioMoradiaNaTx(tx, campaignId, characterId, npc.data, mundoMs);
   tx.insert(propertyRequests).values({
     campaignId, requestId, propertyId: escolhido.id, op: "morar", payloadHash, createdAt: new Date(),
   }).run();
