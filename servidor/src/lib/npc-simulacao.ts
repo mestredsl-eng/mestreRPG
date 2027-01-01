@@ -16,7 +16,7 @@
 //  - idempotência por `__simulacao.mundoMs === mundoMs` do avanço;
 //  - morto (epoch `__morte` vigente) e status não-ativo nunca entram
 //    na fila;
-//  - `__simulacao`, `__trabalhoBusca` e `__moradiaStatus` são chaves internas server-managed — não projetadas.
+//  - `__simulacao`, `__trabalhoBusca`, `__moradiaStatus` e `__moradiaPagamento` são chaves internas server-managed — não projetadas.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import { auditLogs, campaigns, characters, employments, properties, rideRequests, shops, worldPlaces } from "../db/schema.js";
@@ -33,6 +33,7 @@ import {
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
+import { liquidarAluguelNpcNaTx } from "./npc-aluguel.js";
 import {
   destinoTrabalhoNpcElegivel,
   lerEstadoBuscaVagaNpc,
@@ -868,6 +869,10 @@ export function materializarSimulacaoNpcNaTx(
             .limit(1).all();
           dadosBase = dadosPersonagem(moradiaAtualizada?.data ?? dadosBase);
         }
+        // A locação válida gera obrigações no relógio de mundo; saldo/conta
+        // ausentes mantêm a parcela pendente, sem crédito ou conta fictícia.
+        const pagamentoAluguel = liquidarAluguelNpcNaTx(tx, campaignId, p.id, mundoMs, dadosBase);
+        dadosBase = pagamentoAluguel.dados;
         let acaoNecessidade: TipoNecessidadeNpc | null = null;
         let necessidadeSemRecurso = false;
         let compraAutonoma = false;
