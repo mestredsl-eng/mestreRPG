@@ -654,6 +654,8 @@ jobs:
         run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
       - name: Regressão responsiva do cabeçalho (#509)
         run: node teste-shell-overflow-509.mjs
+      - name: Navegação categorizada da campanha (permissões, ARIA e teclado)
+        run: npm run test:nav-categorias
       - name: Suítes obrigatórias v1.0.8 — Navegador
         shell: bash
         run: |
