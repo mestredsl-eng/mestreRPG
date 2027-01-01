@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   candidaturaNpcTerminal,
+  destinoTrabalhoNpcElegivel,
   deveBuscarVagaNpc,
   lerEstadoBuscaVagaNpc,
   NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
@@ -91,3 +92,27 @@ describe("busca persistente de vagas NPC", () => {
   });
 });
 
+describe("deslocamento de trabalho NPC — destino revalidado", () => {
+  it("permite seguir apenas para loja ativa do empregador dentro do expediente", () => {
+    assert.equal(destinoTrabalhoNpcElegivel({
+      empresaVinculoId: "empresa-1",
+      empresaLocalId: "empresa-1",
+      lojaAberta: true,
+      expedienteAberto: true,
+    }), true);
+  });
+
+  it("cancela quando loja fechou, expediente encerrou ou local pertence a outra empresa", () => {
+    const base = {
+      empresaVinculoId: "empresa-1",
+      empresaLocalId: "empresa-1",
+      lojaAberta: true,
+      expedienteAberto: true,
+    };
+    assert.equal(destinoTrabalhoNpcElegivel({ ...base, lojaAberta: false }), false);
+    assert.equal(destinoTrabalhoNpcElegivel({ ...base, expedienteAberto: false }), false);
+    assert.equal(destinoTrabalhoNpcElegivel({ ...base, empresaLocalId: "empresa-2" }), false);
+    assert.equal(destinoTrabalhoNpcElegivel({ ...base, empresaLocalId: null }), false);
+    assert.equal(destinoTrabalhoNpcElegivel({ ...base, empresaVinculoId: null }), false);
+  });
+});
