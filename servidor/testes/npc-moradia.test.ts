@@ -8,10 +8,13 @@ const USUARIO = "usr-npc-moradia";
 const MEMBRESIA = "mem-npc-moradia";
 const NPC = "char-npc-moradia";
 const NPC_SEM_CASA = "char-npc-sem-casa";
+const NPC_CASA_SEM_ORIGEM = "char-npc-casa-sem-origem";
 const LOCADOR = "char-locador-moradia";
 const IMOVEL = "prop-npc-moradia";
 const LUGAR = "place-npc-moradia";
 const ORIGEM_SEM_CASA = "place-npc-sem-casa";
+const LUGAR_CASA_SEM_ORIGEM = "place-npc-casa-sem-origem";
+const IMOVEL_CASA_SEM_ORIGEM = "prop-npc-casa-sem-origem";
 
 let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema: typeof import("../src/db/schema.js");
@@ -59,6 +62,12 @@ before(async () => {
       isNpc: true, currentPlaceId: ORIGEM_SEM_CASA,
       createdAt: agora, updatedAt: agora,
     },
+    {
+      id: NPC_CASA_SEM_ORIGEM, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "NPC com casa e sem posição", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, currentPlaceId: null,
+      createdAt: agora, updatedAt: agora,
+    },
   ]).run();
   db.insert(schema.worldPlaces).values({
     id: LUGAR, campaignId: CAMPANHA, nome: "Residência arquivada",
@@ -68,6 +77,17 @@ before(async () => {
   db.insert(schema.worldPlaces).values({
     id: ORIGEM_SEM_CASA, campaignId: CAMPANHA, nome: "Local atual do NPC",
     tipo: "poi", acesso: "livre", data: {}, arquivado: false,
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.worldPlaces).values({
+    id: LUGAR_CASA_SEM_ORIGEM, campaignId: CAMPANHA, nome: "Casa do NPC sem posição",
+    tipo: "residencia", acesso: "livre", data: {}, arquivado: false,
+    createdAt: agora, updatedAt: agora,
+  }).run();
+  db.insert(schema.properties).values({
+    id: IMOVEL_CASA_SEM_ORIGEM, campaignId: CAMPANHA,
+    worldPlaceId: LUGAR_CASA_SEM_ORIGEM,
+    tipo: "casa", characterId: NPC_CASA_SEM_ORIGEM, status: "disponivel",
     createdAt: agora, updatedAt: agora,
   }).run();
   db.insert(schema.properties).values({
@@ -161,6 +181,28 @@ describe("moradia autônoma NPC — elegibilidade fail-closed", () => {
       )).get();
     assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.severidade, "critica");
     assert.equal((alerta?.detail as Record<string, unknown> | undefined)?.motivo, "origem_fisica_ausente");
+  });
+
+  it("vincula imóvel existente quando não há currentPlaceId sem teletransportar o NPC", () => {
+    const resultado = db.transaction((tx) =>
+      assegurarMoradiaNpcNaTx(tx, CAMPANHA, NPC_CASA_SEM_ORIGEM, 345000),
+    );
+    assert.equal(resultado, IMOVEL_CASA_SEM_ORIGEM);
+    const personagem = db.select().from(schema.characters)
+      .where(eq(schema.characters.id, NPC_CASA_SEM_ORIGEM)).get();
+    assert.equal(personagem?.residencePropertyId, IMOVEL_CASA_SEM_ORIGEM);
+    assert.equal(personagem?.currentPlaceId, null, "a atribuição de residência não pode teletransportar o NPC");
+    const propriedade = db.select().from(schema.properties)
+      .where(eq(schema.properties.id, IMOVEL_CASA_SEM_ORIGEM)).get();
+    assert.equal(propriedade?.status, "ocupado");
+    const evento = db.select().from(schema.civilRegistryEvents)
+      .where(and(
+        eq(schema.civilRegistryEvents.campaignId, CAMPANHA),
+        eq(schema.civilRegistryEvents.characterId, NPC_CASA_SEM_ORIGEM),
+        eq(schema.civilRegistryEvents.acao, "imovel.morar"),
+      )).get();
+    assert.equal((evento?.depois as Record<string, unknown> | undefined)?.origemFisicaAusente, true);
+    assert.equal((evento?.depois as Record<string, unknown> | undefined)?.deslocamentoRealizado, false);
   });
 
   it("registra bloqueio crítico quando há origem física, mas nenhum imóvel residencial próprio/locado", () => {
