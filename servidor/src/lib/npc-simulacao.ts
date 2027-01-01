@@ -35,6 +35,8 @@ import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
+  deveBuscarVagaNpc,
+  registrarBuscaVagaNpc,
   trabalhosAtivosNpcNaTx,
   type TrabalhoAtivoNpc,
 } from "./npc-trabalho.js";
@@ -898,9 +900,13 @@ export function materializarSimulacaoNpcNaTx(
         // Empresas precisam habilitar explicitamente autonomiaNpc em
         // companies.data. A contratação é registrada na mesma tx/savepoint
         // do tick e só vale a partir do próximo ciclo de simulação.
-        const contratacaoNpc = !trabalho
+        const buscaVagaDevida = !trabalho && deveBuscarVagaNpc(dadosBase, mundoMs);
+        const contratacaoNpc = buscaVagaDevida
           ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs)
           : null;
+        if (buscaVagaDevida && contratacaoNpc) {
+          dadosBase = registrarBuscaVagaNpc(dadosBase, mundoMs, contratacaoNpc.motivo);
+        }
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
           : compraAutonoma ? { acao: "ocioso" as const, motivo: "necessidade_critica_compra_autonoma" }
