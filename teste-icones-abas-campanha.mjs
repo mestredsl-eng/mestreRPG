@@ -163,6 +163,21 @@ try {
     });
     ok("mestre. uma aba atual acessível, com aria-controls e aria-labelledby", sem.umaAbaAtual && sem.tabAtualLigada && sem.inicio, JSON.stringify(sem));
 
+    // Fluxo completo só com teclado: abrir categoria, escolher item e receber foco.
+    await page.locator("#categoria-jogo").press("ArrowDown");
+    await page.waitForFunction(() => {
+      const primeiro = document.querySelector("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
+      return !!primeiro && document.activeElement === primeiro;
+    });
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#aba-mesa[aria-selected='true']");
+    await page.waitForFunction(() =>
+      !document.querySelector("#topo-nav-submenu-jogo") &&
+      document.activeElement?.id === "aba-mesa",
+    );
+    ok("mestre. Enter seleciona a seção focada, fecha submenu e mantém foco",
+      await page.locator("#aba-mesa").getAttribute("aria-selected") === "true");
+
     // Seleção por grupo preserva a página e deixa o item atual identificado.
     await page.locator("#categoria-jogo").click();
     await page.locator("#topo-nav-submenu-jogo .topo-nav-submenu-itens")
