@@ -3,6 +3,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import {
   auditLogs, characters, companies, financialAccounts, moneyTransactions, properties, worldPlaces,
 } from "../db/schema.js";
+import { carregarRegrasSincrono } from "./regras.js";
 import { DIA_MUNDO_MS } from "./fase-temporal-mundo.js";
 import type { Tx } from "./titularidade.js";
 
@@ -116,7 +117,7 @@ function registrarTransicaoAluguel(
   mundoMs: number,
   atrasoCents = 0,
 ): void {
-  if (estadoAnterior === estadoNovo && motivo === null) return;
+  if (estadoAnterior === estadoNovo) return;
   tx.insert(auditLogs).values({
     id: crypto.randomUUID(),
     actorId: null,
@@ -141,8 +142,9 @@ function registrarTransicaoAluguel(
  * - Não cria crédito, conta, dívida bancária ou saldo.
  * - O primeiro tick ancora o contrato e nunca cobra períodos anteriores
  *   à primeira observação pela simulação.
- * - Uma falha de saldo/conta mantém a próxima parcela pendente; retries
- *   usam requestIds determinísticos e o ledger existente.
+ * - Falha de saldo/conta mantém a próxima parcela pendente; retries usam
+ *   requestIds determinísticos e o ledger existente.
+ * - Recupera até três parcelas vencidas por tick, evitando trabalho ilimitado.
  */
 export function liquidarAluguelNpcNaTx(
   tx: Tx,
@@ -190,17 +192,17 @@ export function liquidarAluguelNpcNaTx(
   const valorCents = prop.aluguelCents;
   if (!Number.isSafeInteger(valorCents) || !valorCents || valorCents <= 0
       || (periodoMs === undefined && periodicidade !== "unico")) {
-    const estado = {
+    const anterior = lerEstadoPagamento(dados.__moradiaPagamento)?.status ?? "desconhecido";
+    const estado: EstadoPagamentoAluguelNpc = {
       propertyId: prop.id,
       assinaturaContrato: assinaturaContratoAluguel(prop),
       inicioMundoMs: mundoMs,
       proximoPeriodoIndex: 0,
       status: "contrato_invalido",
       motivo: "valor_ou_periodicidade_invalida",
-    } satisfies EstadoPagamentoAluguelNpc;
+    };
     registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-      lerEstadoPagamento(dados.__moradiaPagamento)?.status ?? "desconhecido",
-      estado.status, estado.motivo, mundoMs);
+      anterior, estado.status, estado.motivo, mundoMs);
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
 
@@ -215,15 +217,16 @@ export function liquidarAluguelNpcNaTx(
       status: "em_dia",
     };
   } else if (estado.assinaturaContrato !== assinatura) {
-    // Alterar proprietário, valor ou periodicidade durante uma locação
-    // exige adjudicação: não redireciona nem reprecifica parcelas antigas.
+    // Mudança de proprietário, valor ou periodicidade durante a locação
+    // exige adjudicação: não redirecionar nem reprecificar parcelas antigas.
     const anterior = estado.status;
     estado = { ...estado, status: "contrato_alterado", motivo: "termos_da_locacao_mudaram" };
     registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-      anterior, estado.status, estado.motivo ?? null, mundoMs,
+      anterior, estado.status, estado.motivo, mundoMs,
       Number.isSafeInteger(estado.atrasoCents) ? Number(estado.atrasoCents) : 0);
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
-  } else if (estado.status === "contrato_alterado" || estado.status === "inconsistencia_ledger") {
+  } else if (estado.status === "contrato_alterado" || estado.status === "inconsistencia_ledger"
+      || estado.status === "contrato_invalido") {
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
 
@@ -243,12 +246,12 @@ export function liquidarAluguelNpcNaTx(
 
   let contasCredoras: (typeof financialAccounts.$inferSelect)[];
   let nomeProprietario: string;
-  let proprietarioCharacterId: string | null = null;
   if (prop.characterId) {
     if (prop.characterId === characterId) {
+      const anterior = estado.status;
       estado = { ...estado, status: "contrato_invalido", motivo: "npc_nao_pode_pagar_aluguel_a_si_proprio" };
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-        "em_dia", estado.status, estado.motivo ?? null, mundoMs);
+        anterior, estado.status, estado.motivo, mundoMs);
       return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
     }
     const [proprietario] = tx.select({ name: characters.name, status: characters.status })
@@ -257,13 +260,13 @@ export function liquidarAluguelNpcNaTx(
         eq(characters.campaignId, campaignId),
       )).limit(1).all();
     if (!proprietario || proprietario.status === "arquivado") {
+      const anterior = estado.status;
       estado = { ...estado, status: "pendente_conta", motivo: "proprietario_indisponivel" };
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-        estado.status, estado.status, estado.motivo, mundoMs);
+        anterior, estado.status, estado.motivo, mundoMs);
       return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
     }
     nomeProprietario = proprietario.name;
-    proprietarioCharacterId = prop.characterId;
     contasCredoras = tx.select().from(financialAccounts).where(and(
       eq(financialAccounts.campaignId, campaignId),
       eq(financialAccounts.characterId, prop.characterId),
@@ -275,9 +278,10 @@ export function liquidarAluguelNpcNaTx(
         eq(companies.campaignId, campaignId),
       )).limit(1).all();
     if (!empresa || empresa.status !== "ativo") {
+      const anterior = estado.status;
       estado = { ...estado, status: "pendente_conta", motivo: "proprietario_indisponivel" };
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-        estado.status, estado.status, estado.motivo, mundoMs);
+        anterior, estado.status, estado.motivo, mundoMs);
       return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
     }
     nomeProprietario = empresa.name;
@@ -286,9 +290,10 @@ export function liquidarAluguelNpcNaTx(
       eq(financialAccounts.companyId, prop.companyId),
     )).all().filter((conta) => conta.type !== "cartao_credito");
   } else {
+    const anterior = estado.status;
     estado = { ...estado, status: "contrato_invalido", motivo: "proprietario_ausente" };
     registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-      estado.status, estado.status, estado.motivo, mundoMs);
+      anterior, estado.status, estado.motivo, mundoMs);
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
 
@@ -303,18 +308,13 @@ export function liquidarAluguelNpcNaTx(
     return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas: 0, status: estado.status };
   }
 
-  const casasDecimais = (() => {
-    // O contrato financeiro usa centavos como inteiro. A coluna amount é
-    // apenas projeção numérica, respeitando a configuração da campanha.
-    try {
-      const regras = carregarRegrasAluguelNaTx(tx, campaignId);
-      return regras;
-    } catch {
-      return 2;
-    }
-  })();
+  const regrasFinanceiras = carregarRegrasSincrono(tx, campaignId);
+  const casasDecimaisBrutas = regrasFinanceiras?.config?.financeiro?.casasDecimais;
+  const casasDecimais = Number.isInteger(casasDecimaisBrutas)
+      && Number(casasDecimaisBrutas) >= 0 && Number(casasDecimaisBrutas) <= 6
+    ? Number(casasDecimaisBrutas) : 2;
+
   let parcelasPagas = 0;
-  const motivoAnterior = estado.status;
   for (let periodo = estado.proximoPeriodoIndex;
        periodo <= ultimoPeriodoDevido && parcelasPagas < MAX_PARCELAS_POR_TICK;
        periodo++) {
@@ -334,9 +334,10 @@ export function liquidarAluguelNpcNaTx(
         && debitoExistente.amountCents === -valorCents
         && creditoExistente.amountCents === valorCents;
       if (!parCompleto) {
+        const anterior = estado.status;
         estado = { ...estado, status: "inconsistencia_ledger", motivo: "pernas_de_aluguel_incompletas_ou_divergentes" };
         registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-          motivoAnterior, estado.status, estado.motivo ?? null, mundoMs);
+          anterior, estado.status, estado.motivo, mundoMs);
         break;
       }
       estado = { ...estado, proximoPeriodoIndex: periodo + 1, ultimoPagamentoMundoMs: mundoMs };
@@ -345,14 +346,16 @@ export function liquidarAluguelNpcNaTx(
     }
 
     if (contaDevedora.balanceCents < valorCents) {
+      const anterior = estado.status;
       const atrasoPeriodos = ultimoPeriodoDevido - periodo + 1;
-      const atrasoCents = atrasoPeriodos * valorCents;
+      const atrasoCentsBrutos = atrasoPeriodos * valorCents;
+      const atrasoCents = Number.isSafeInteger(atrasoCentsBrutos) ? atrasoCentsBrutos : Number.MAX_SAFE_INTEGER;
       estado = {
         ...estado, status: "inadimplente", motivo: "saldo_insuficiente",
-        atrasoPeriodos, atrasoCents: Number.isSafeInteger(atrasoCents) ? atrasoCents : Number.MAX_SAFE_INTEGER,
+        atrasoPeriodos, atrasoCents,
       };
       registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-        motivoAnterior, estado.status, estado.motivo, mundoMs, estado.atrasoCents);
+        anterior, estado.status, estado.motivo, mundoMs, atrasoCents);
       break;
     }
 
@@ -364,8 +367,6 @@ export function liquidarAluguelNpcNaTx(
       tx, campaignId, contaCredora, valorCents, requestCredito,
       `Locatário NPC: ${characterId}`, `Recebimento de aluguel do imóvel ${prop.id}, período ${periodo}`, casasDecimais,
     );
-    // Releitura local do saldo para que parcelas vencidas consecutivas
-    // usem o saldo após o débito anterior, não o snapshot inicial.
     contaDevedora.balanceCents -= valorCents;
     contaCredora.balanceCents += valorCents;
     estado = {
@@ -375,24 +376,17 @@ export function liquidarAluguelNpcNaTx(
     parcelasPagas++;
   }
 
-  if (parcelasPagas > 0 && motivoAnterior !== "em_dia") {
+  const periodosRestantes = Math.max(0, ultimoPeriodoDevido - estado.proximoPeriodoIndex + 1);
+  if (estado.status === "em_dia" && periodosRestantes > 0) {
+    const atrasoCentsBrutos = periodosRestantes * valorCents;
+    const atrasoCents = Number.isSafeInteger(atrasoCentsBrutos) ? atrasoCentsBrutos : Number.MAX_SAFE_INTEGER;
+    estado = {
+      ...estado, status: "regularizando_atraso", motivo: "limite_de_parcelas_por_tick",
+      atrasoPeriodos: periodosRestantes, atrasoCents,
+    };
     registrarTransicaoAluguel(tx, campaignId, characterId, prop.id,
-      motivoAnterior, "em_dia", null, mundoMs);
-  }
-  if (estado.status === "inadimplente" && estado.atrasoCents === undefined) {
-    const pendentes = Math.max(0, ultimoPeriodoDevido - estado.proximoPeriodoIndex + 1);
-    estado = { ...estado, atrasoPeriodos: pendentes, atrasoCents: pendentes * valorCents };
+      "em_dia", estado.status, estado.motivo, mundoMs, atrasoCents);
   }
 
   return { dados: { ...dados, __moradiaPagamento: estado }, parcelasPagas, status: estado.status };
 }
-
-// Import tardio mantido no mesmo contrato síncrono da tx para não criar
-// uma dependência circular com o módulo de relógio.
-function carregarRegrasAluguelNaTx(tx: Tx, campaignId: string): number {
-  const regras = carregarRegrasSincronoAluguel(tx, campaignId);
-  const casas = regras?.config?.financeiro?.casasDecimais;
-  return Number.isInteger(casas) && casas >= 0 && casas <= 6 ? casas : 2;
-}
-
-import { carregarRegrasSincrono as carregarRegrasSincronoAluguel } from "./regras.js";
