@@ -33,7 +33,14 @@ import {
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
-import { destinoTrabalhoNpcElegivel, podeBuscarVagaNpc, registrarBuscaVagaNpc } from "./npc-candidatura.js";
+import {
+  destinoTrabalhoNpcElegivel,
+  lerEstadoBuscaVagaNpc,
+  NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+  NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS,
+  podeBuscarVagaNpc,
+  registrarBuscaVagaNpc,
+} from "./npc-candidatura.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
   trabalhosAtivosNpcNaTx,
@@ -937,16 +944,23 @@ export function materializarSimulacaoNpcNaTx(
         // Empresas precisam habilitar explicitamente autonomiaNpc em
         // companies.data. A contratação é registrada na mesma tx/savepoint
         // do tick e só vale a partir do próximo ciclo de simulação.
+        const estadoBuscaVaga = lerEstadoBuscaVagaNpc(dadosBase);
         const buscaVagaDevida = podeBuscarVagaNpc({
           possuiVinculoAtivo: trabalho !== null,
           data: dadosBase,
           mundoMs,
         });
         const contratacaoNpc = buscaVagaDevida
-          ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs)
+          ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs, estadoBuscaVaga.cursorVagaId)
           : null;
         if (buscaVagaDevida && contratacaoNpc) {
-          dadosBase = registrarBuscaVagaNpc(dadosBase, mundoMs, contratacaoNpc.motivo);
+          const cursorVagaSeguinte = contratacaoNpc.proximoCursorVagaId ?? null;
+          const intervaloBusca = cursorVagaSeguinte
+            ? NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS
+            : NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS;
+          dadosBase = registrarBuscaVagaNpc(
+            dadosBase, mundoMs, contratacaoNpc.motivo, intervaloBusca, cursorVagaSeguinte,
+          );
         }
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
