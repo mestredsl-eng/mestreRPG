@@ -184,6 +184,17 @@ export function contratarNpcEmVagaCompativelNaTx(
   let acessoCandidaturaDisponivel = false;
   let empresaComOptin = false;
   let candidaturaTerminalEncontrada = false;
+  // O gate remoto depende apenas da ficha/inventário do NPC, não da vaga.
+  // Reutiliza o resultado dentro da busca para não repetir até 256 leituras.
+  let gateInternetAvaliado = false;
+  let internetElegivel = false;
+  const internetNpcElegivel = () => {
+    if (!gateInternetAvaliado) {
+      internetElegivel = gateInternetDoNpcNaTx(tx, personagem).elegivel;
+      gateInternetAvaliado = true;
+    }
+    return internetElegivel;
+  };
   for (const vaga of compativeis) {
     const dadosEmpresa = vaga.companyData !== null && typeof vaga.companyData === "object" && !Array.isArray(vaga.companyData)
       ? vaga.companyData as Record<string, unknown> : {};
@@ -207,9 +218,7 @@ export function contratarNpcEmVagaCompativelNaTx(
             eq(worldPlaces.arquivado, false),
           )).limit(1).get()
       : false;
-    const acessoRemoto = presenteNaEmpresa
-      ? false
-      : gateInternetDoNpcNaTx(tx, personagem).elegivel;
+    const acessoRemoto = presenteNaEmpresa ? false : internetNpcElegivel();
     if (!npcPodeCandidatar({ presenteNoLocal: presenteNaEmpresa, internetElegivel: acessoRemoto })) continue;
     acessoCandidaturaDisponivel = true;
 
