@@ -90,7 +90,7 @@ function registrarTransacaoAluguelNaTx(
     companyId: conta.companyId,
     territoryId: conta.territoryId,
     campaignId,
-    kind: "aluguel",
+    kind: "imovel_aluguel",
     amount: amountCents / (10 ** casasDecimais),
     currency: conta.currency,
     account: conta.type,
