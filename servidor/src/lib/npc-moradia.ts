@@ -20,8 +20,9 @@ interface PropriedadeMoradiaNpc {
 export function propriedadeElegivelParaMoradiaNpc(
   propriedade: PropriedadeMoradiaNpc,
   characterId: string,
+  localArquivado = false,
 ): boolean {
-  if (!propriedade.id || !propriedade.worldPlaceId) return false;
+  if (localArquivado || !propriedade.id || !propriedade.worldPlaceId) return false;
   if (propriedade.tipo !== "casa" && propriedade.tipo !== "apartamento") return false;
   if (propriedade.status === "alugado") {
     return propriedade.occupantCharacterId === characterId;
@@ -52,7 +53,66 @@ export function assegurarMoradiaNpcNaTx(
     eq(characters.campaignId, campaignId),
   )).limit(1).all();
   if (!npc || !npc.isNpc || !["aprovada", "reaberta"].includes(npc.status)) return null;
-  if (npc.residencePropertyId) return npc.residencePropertyId;
+  if (npc.residencePropertyId) {
+    const [residenciaAtual] = tx.select({
+      id: properties.id,
+      tipo: properties.tipo,
+      status: properties.status,
+      characterId: properties.characterId,
+      occupantCharacterId: properties.occupantCharacterId,
+      worldPlaceId: properties.worldPlaceId,
+    }).from(properties).where(and(
+      eq(properties.id, npc.residencePropertyId),
+      eq(properties.campaignId, campaignId),
+    )).limit(1).all();
+    const [localAtual] = residenciaAtual?.worldPlaceId
+      ? tx.select({ id: worldPlaces.id, arquivado: worldPlaces.arquivado }).from(worldPlaces)
+          .where(and(
+            eq(worldPlaces.id, residenciaAtual.worldPlaceId),
+            eq(worldPlaces.campaignId, campaignId),
+          )).limit(1).all()
+      : [];
+    if (residenciaAtual && localAtual
+        && propriedadeElegivelParaMoradiaNpc(residenciaAtual, characterId, localAtual.arquivado)) {
+      return residenciaAtual.id;
+    }
+
+    // Um ID antigo não mantém uma moradia válida: imóvel vendido,
+    // locação encerrada, local removido/arquivado ou referência órfã
+    // precisa ser desvinculado antes de procurar outra opção legítima.
+    const motivo = !residenciaAtual ? "imovel_inexistente"
+      : !localAtual || localAtual.arquivado ? "local_residencial_indisponivel"
+      : "titularidade_ou_locacao_encerrada";
+    const removido = tx.update(characters).set({
+      residencePropertyId: null,
+      updatedAt: new Date(),
+    }).where(and(
+      eq(characters.id, characterId),
+      eq(characters.campaignId, campaignId),
+      eq(characters.residencePropertyId, npc.residencePropertyId),
+    )).run();
+    if (removido.changes === 1) {
+      registrarEventoCivil(tx, {
+        campaignId, atorId: null, characterId,
+        acao: "imovel.moradia_vinculo_invalidado", entidade: "property",
+        entidadeId: npc.residencePropertyId,
+        antes: { residencePropertyId: npc.residencePropertyId },
+        depois: { residencePropertyId: null, motivo },
+      });
+      tx.insert(auditLogs).values({
+        id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+        action: "npc.moradia_vinculo_invalidado",
+        detail: { characterId, propertyId: npc.residencePropertyId, motivo, mundoMs },
+        createdAt: new Date(),
+      }).run();
+    } else {
+      const [atualizado] = tx.select({ residencePropertyId: characters.residencePropertyId })
+        .from(characters).where(and(
+          eq(characters.id, characterId), eq(characters.campaignId, campaignId),
+        )).limit(1).all();
+      if (atualizado?.residencePropertyId) return atualizado.residencePropertyId;
+    }
+  }
   if (!npc.currentPlaceId) return null;
 
   const candidatos = tx.select().from(properties).where(and(
