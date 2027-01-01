@@ -346,10 +346,20 @@ export function liquidarAluguelNpcNaTx(
     const creditoExistente = existentes.find((txMoney) => txMoney.requestId === requestCredito);
     if (debitoExistente || creditoExistente) {
       const parCompleto = !!debitoExistente && !!creditoExistente
+        && debitoExistente.kind === "imovel_aluguel"
+        && creditoExistente.kind === "imovel_aluguel"
         && debitoExistente.accountId === contaDevedora.id
         && creditoExistente.accountId === contaCredora.id
+        && debitoExistente.currency === contaDevedora.currency
+        && creditoExistente.currency === contaCredora.currency
         && debitoExistente.amountCents === -valorCents
-        && creditoExistente.amountCents === valorCents;
+        && creditoExistente.amountCents === valorCents
+        && Number.isSafeInteger(debitoExistente.balanceBeforeCents)
+        && Number.isSafeInteger(debitoExistente.balanceAfterCents)
+        && Number.isSafeInteger(creditoExistente.balanceBeforeCents)
+        && Number.isSafeInteger(creditoExistente.balanceAfterCents)
+        && debitoExistente.balanceAfterCents === debitoExistente.balanceBeforeCents! - valorCents
+        && creditoExistente.balanceAfterCents === creditoExistente.balanceBeforeCents! + valorCents;
       if (!parCompleto) {
         const anterior = estado.status;
         estado = { ...estado, status: "inconsistencia_ledger", motivo: "pernas_de_aluguel_incompletas_ou_divergentes" };
