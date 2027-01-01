@@ -33,10 +33,9 @@ import {
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
 import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
 import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
+import { deveBuscarVagaNpc, registrarBuscaVagaNpc } from "./npc-candidatura.js";
 import {
   contratarNpcEmVagaCompativelNaTx,
-  deveBuscarVagaNpc,
-  registrarBuscaVagaNpc,
   trabalhosAtivosNpcNaTx,
   type TrabalhoAtivoNpc,
 } from "./npc-trabalho.js";
