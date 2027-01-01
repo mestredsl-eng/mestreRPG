@@ -9,6 +9,7 @@ const MEMBRESIA = "mem-folha-npc-optin";
 const NPC = "char-folha-npc";
 const JOGADOR = "char-folha-jogador";
 const NPC_BLOQUEADO = "char-folha-npc-bloqueado";
+const NPC_EXISTENTE = "char-folha-npc-existente";
 
 let db: Awaited<ReturnType<typeof criarBancoTemporario>>["db"];
 let schema: typeof import("../src/db/schema.js");
@@ -50,13 +51,26 @@ before(async () => {
       name: "NPC com despesas bloqueadas", data: {}, overrides: {}, status: "aprovada",
       isNpc: true, createdAt: agora, updatedAt: agora,
     },
+    {
+      id: NPC_EXISTENTE, campaignId: CAMPANHA, membershipId: MEMBRESIA,
+      name: "NPC com conta antiga", data: {}, overrides: {}, status: "aprovada",
+      isNpc: true, createdAt: agora, updatedAt: agora,
+    },
   ]).run();
-  db.insert(schema.financialAccounts).values({
-    id: "acc-npc-bloqueado", campaignId: CAMPANHA, characterId: NPC_BLOQUEADO,
-    shopId: null, companyId: null, territoryId: null, type: "banco",
-    name: "Conta bloqueada", currency: "BRL", balanceCents: 0,
-    data: { npcAutonomia: false }, createdAt: agora, updatedAt: agora,
-  }).run();
+  db.insert(schema.financialAccounts).values([
+    {
+      id: "acc-npc-bloqueado", campaignId: CAMPANHA, characterId: NPC_BLOQUEADO,
+      shopId: null, companyId: null, territoryId: null, type: "banco",
+      name: "Conta bloqueada", currency: "BRL", balanceCents: 0,
+      data: { npcAutonomia: false }, createdAt: agora, updatedAt: agora,
+    },
+    {
+      id: "acc-npc-existente", campaignId: CAMPANHA, characterId: NPC_EXISTENTE,
+      shopId: null, companyId: null, territoryId: null, type: "banco",
+      name: "Conta antiga", currency: "BRL", balanceCents: 2500,
+      data: {}, createdAt: agora, updatedAt: agora,
+    },
+  ]).run();
 });
 
 after(async () => {
@@ -80,6 +94,18 @@ describe("opt-in financeiro criado pela folha", () => {
     if (contaJogador === "conta_ambigua") return;
     assert.equal((contaJogador.data as Record<string, unknown>).npcAutonomia, undefined);
     assert.deepEqual(contaJogador.data, {});
+  });
+
+  it("habilita conta antiga de NPC quando não há escolha explícita anterior", () => {
+    const conta = db.transaction((tx) =>
+      contaCorrentePersonagemNaTx(tx, CAMPANHA, NPC_EXISTENTE, "BRL"),
+    );
+    assert.notEqual(conta, "conta_ambigua");
+    if (conta === "conta_ambigua") return;
+    assert.equal((conta.data as Record<string, unknown>).npcAutonomia, true);
+    const persistida = db.select().from(schema.financialAccounts)
+      .where(eq(schema.financialAccounts.id, "acc-npc-existente")).get();
+    assert.equal((persistida?.data as Record<string, unknown>).npcAutonomia, true);
   });
 
   it("respeita bloqueio explícito do Mestre em conta existente", () => {
