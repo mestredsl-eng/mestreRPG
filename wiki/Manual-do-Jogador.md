@@ -58,3 +58,26 @@ Não altere diretamente o banco de dados nem tente contornar as validações do 
 - [[Regras, atributos e testes|Regras-atributos-e-testes]]
 - [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]]
 - [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
+
+
+## Fluxo detalhado do jogador
+
+### Convite e vínculo
+
+Abra o link de convite, confira o nome da campanha e o papel oferecido e aceite somente se estiver correto. Convites inválidos, encerrados ou sem usos disponíveis não criam vínculo. Se o convite exigir aprovação, acompanhe o status em **Participantes** ou peça ao Mestre que confirme a entrada.
+
+### Criar, preencher e enviar ficha
+
+A criação depende de um modelo publicado pelo Mestre. Em **Personagens**, selecione **Novo personagem**, informe o nome e o modelo disponível e use **Criar e preencher**. Preencha apenas os campos editáveis para o seu papel. Ao terminar, use **Salvar** para guardar o rascunho ou **Enviar para aprovação** quando a ficha estiver pronta para revisão. O Mestre pode aprovar, devolver com orientações ou bloquear conforme o fluxo da campanha.
+
+### Acompanhar a ficha
+
+Na ficha do personagem, o índice pode levar às áreas **Ficha**, **Módulos**, **Patrimônio** e **Extrato XP**. Campos calculados, privados ou somente leitura não devem ser alterados por meios externos. A edição é novamente validada pelo servidor; uma mudança na tela não garante que uma operação sem permissão será aceita.
+
+### Itens e compras
+
+No **Patrimônio**, consulte inventário, quantidade, categoria, peso e localização quando esses dados estiverem cadastrados. Equipar, transferir, vender ou remover itens depende das permissões configuradas pelo Mestre. Compras em lojas da Internet diegética geram operações e recibos internos da campanha, não pagamentos reais. Veja [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]] e [[Internet diegética|Internet-diegetica]].
+
+### Se a ação for recusada
+
+Confirme se está na campanha certa, se o personagem pertence à sua conta, se foi aprovado quando isso for exigido e se o Mestre liberou a operação. Anote a mensagem apresentada e encaminhe-a ao Mestre; não tente corrigir a ficha diretamente no banco.
