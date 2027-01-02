@@ -128,7 +128,11 @@ export function comprarNecessidadeNpcNaTx(
       const limiteCompraCents = Number.isSafeInteger(dadosContaNpc.limiteCompraCents) ? Number(dadosContaNpc.limiteCompraCents) : null;
       const orcamento = avaliarOrcamentoCompraNpc({ saldoCents: contaNpc.balanceCents, precoCents: oferta.priceCents, reservaMinimaCents, limiteCompraCents, urgencia, permitirUsoReservaEmergencial: dadosContaNpc.permitirUsoReservaEmergencial === true });
       if (!orcamento.permitida) continue;
-      const casasDecimais = carregarRegrasSincrono(tx, campaignId)?.config.financeiro.casasDecimais ?? 2;
+      const regrasFinanceiras = carregarRegrasSincrono(tx, campaignId);
+      const casasDecimaisBrutas = regrasFinanceiras?.config?.financeiro?.casasDecimais;
+      const casasDecimais = Number.isInteger(casasDecimaisBrutas)
+          && Number(casasDecimaisBrutas) >= 0 && Number(casasDecimaisBrutas) <= 6
+        ? Number(casasDecimaisBrutas) : 2;
       const agora = new Date();
       const orderId = crypto.randomUUID();
       const txOut = crypto.randomUUID();
@@ -139,14 +143,14 @@ export function comprarNecessidadeNpcNaTx(
       const baixa = oferta.stockQty === null ? null : tx.update(shopOffers)
         .set({ stockQty: oferta.stockQty - 1, updatedAt: agora })
         .where(and(eq(shopOffers.id, oferta.id), eq(shopOffers.stockQty, oferta.stockQty))).run();
-      if (baixa && (baixa as { changes?: number }).changes !== 1) continue;
+      if (baixa && baixa.changes !== 1) continue;
 
       const saida = tx.update(financialAccounts).set({ balanceCents: novoSaldoNpc, updatedAt: agora })
         .where(and(eq(financialAccounts.id, contaNpc.id), eq(financialAccounts.balanceCents, contaNpc.balanceCents))).run();
-      if ((saida as { changes?: number }).changes !== 1) throw new Error("npc_conta_alterada_concorrente");
+      if (saida.changes !== 1) throw new Error("npc_conta_alterada_concorrente");
       const entrada = tx.update(financialAccounts).set({ balanceCents: novoSaldoCaixa, updatedAt: agora })
         .where(and(eq(financialAccounts.id, caixa.id), eq(financialAccounts.balanceCents, caixa.balanceCents))).run();
-      if ((entrada as { changes?: number }).changes !== 1) throw new Error("caixa_loja_alterado_concorrente");
+      if (entrada.changes !== 1) throw new Error("caixa_loja_alterado_concorrente");
 
       tx.insert(moneyTransactions).values({
         id: txOut, characterId, shopId: loja.id, campaignId, kind: "compra",

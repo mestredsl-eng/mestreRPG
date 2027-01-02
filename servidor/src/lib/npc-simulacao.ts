@@ -744,6 +744,11 @@ export function materializarSimulacaoNpcNaTx(
       eq(characters.isNpc, true),
       or(
         inArray(characters.status, [...STATUS_SIMULACAO]),
+        // NPCs com viagem em trânsito precisam ser incluídos mesmo quando o
+        // status da ficha não é ativa (ex.: morto/arquivado) para que a
+        // viagem seja cancelada com trilha. O json_extract lê direto do
+        // JSON da coluna `data` porque o estado de viagem não é uma coluna
+        // própria da tabela.
         inArray(sql`json_extract(${characters.data}, '$.__viagem.status')`, ["em_transito", "pendente"]),
       ),
       ...(apos ? [gt(characters.id, apos)] : []),
