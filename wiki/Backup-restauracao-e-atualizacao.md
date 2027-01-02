@@ -46,6 +46,28 @@ Em clones Git oficiais, o script de inicialização pode verificar e aplicar atu
 
 `banco/`, `arquivos/`, `backups/`, `configuracao/` e `logs/` podem conter dados operacionais. Não os remova ao substituir ou atualizar o código.
 
+## Diferença entre backup do servidor e snapshot da campanha
+
+O backup operacional do servidor inclui o banco SQLite, arquivos físicos das campanhas, configuração do servidor, versão e manifesto com hashes. A cópia integrada usa a API de backup do SQLite, para não capturar o banco em estado inconsistente enquanto há gravações. O snapshot da campanha, por outro lado, registra o estado de uma campanha e é gerenciado pelo Mestre dentro da aplicação.
+
+## Procedimento recomendado
+
+1. Abra **Administração → Servidor → Backups** e execute **Backup agora**.
+2. Aguarde a conclusão e confira se o novo backup aparece na lista.
+3. Antes de atualizar, faça a cópia e valide espaço livre e destino.
+4. Atualize o código e instale dependências somente quando necessário.
+5. Execute migrações e build; depois verifique `/api/health` e os logs.
+
+Para cópia manual, pare o servidor antes de copiar o arquivo SQLite bruto. Não copie o banco enquanto ele estiver recebendo gravações. Preserve também arquivos de campanha e configurações necessárias.
+
+## Restaurar
+
+A restauração exige confirmação administrativa e validação do conteúdo. O fluxo cria backup do estado atual e agenda a aplicação no próximo boot controlado; a inicialização aplica a restauração antes das migrações e da abertura normal do banco. Em falha, o procedimento operacional prevê rollback para o estado anterior. Não substitua manualmente o banco durante o funcionamento do servidor.
+
+## Integridade e cuidados
+
+O manifesto SHA-256 ajuda a detectar arquivo ausente ou alterado. Não apague `banco/`, `arquivos/`, `backups/`, `configuracao/` ou `logs/` ao atualizar o código. Para recuperação de uma campanha individual, use [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]; para a configuração de acesso externo, consulte [[Configuração do servidor|Configuracao-do-servidor]].
+
 ## Fonte
 
 [Guia operacional](https://github.com/mestredsl-eng/mestreRPG/blob/main/docs/GUIA-OPERACAO.md)
