@@ -1035,12 +1035,12 @@ test("migration 0114 vincula um órgão a uma única empresa financeira sem cruz
     "órgão precisa existir",
   );
   assert.throws(
-    () => inserir.run({ id: "link-no-company", campaign: "campaign-a", organ: "organ-a", company: "company-missing", actor: "master-a", createdAt: 200 }),
+    () => inserir.run({ id: "link-no-company", campaign: "campaign-a", organ: "organ-b", company: "company-missing", actor: "master-a", createdAt: 200 }),
     /FOREIGN KEY constraint failed/,
     "empresa precisa existir",
   );
   assert.throws(
-    () => inserir.run({ id: "link-no-campaign", campaign: "campaign-missing", organ: "organ-a", company: "company-b", actor: "master-a", createdAt: 200 }),
+    () => inserir.run({ id: "link-no-campaign", campaign: "campaign-missing", organ: "organ-b", company: "company-b", actor: "master-a", createdAt: 200 }),
     /FOREIGN KEY constraint failed/,
     "campanha precisa existir",
   );
