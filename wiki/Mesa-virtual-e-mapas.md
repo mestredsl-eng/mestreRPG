@@ -21,6 +21,24 @@ Jogadores só podem interagir com tokens que já podem visualizar. O Mestre cont
 
 A medição da régua é descrita como local e temporária: não é transmitida nem gravada como traço persistente. A régua e o pincel da névoa são ferramentas mutuamente exclusivas, conforme o README.
 
+## Fluxo de uma sessão na Mesa
+
+O Mestre inicia a sessão em **Iniciar sessão**. Durante a sessão ativa, o cabeçalho oferece **Pausar**, **Retomar** e **Encerrar**. Sair da tela não é o mesmo que encerrar a sessão.
+
+### Chat e turnos
+
+O chat permite mensagem pública e envio para destinatário escolhido; mensagens secretas ficam restritas aos mestres. A área de turno oferece iniciar a sequência, avançar, voltar, pular ou encerrar. Quando a iniciativa d20 estiver habilitada e os dados forem válidos, o Mestre pode usar **Rolar iniciativa** para ordenar participantes. O temporizador aceita 1 a 1.440 minutos e deve ser configurado antes de iniciar a contagem.
+
+### Encontros e VTT
+
+A Mesa reúne encontros de combate, ordem de turnos e efeitos ativos da rodada. No mapa tático, tokens de personagem e NPC podem ser exibidos conforme a visibilidade definida pelo Mestre; a névoa de guerra é sincronizada. A régua permite medir entre pontos livres ou usar tokens visíveis como referência, com encaixe e suporte a toque. A medição é temporária e local: não é gravada como traço nem transmitida aos participantes.
+
+### Mapa da cena e privacidade
+
+O mapa da cena permite alternar camadas, selecionar lugares, personagens e marcadores e consultar pistas conhecidas. O Mestre controla quais elementos entram na cena; não revele um NPC, pista ou arquivo apenas porque existe no banco. O mapa deve respeitar a proporção original da imagem e a permissão de visualização de cada participante.
+
+Se um mapa ou uma imagem não estiver vinculado à cena, a tela não deve inventar uma localização: vincule o arquivo correto ou deixe o elemento sem imagem. Consulte [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]], [[Combate, vida e condições|Combate-vida-e-condicoes]] e [[Diário, arquivos e histórico|Diario-arquivos-e-historico]].
+
 ## Fontes
 
 - [README](https://github.com/mestredsl-eng/mestreRPG/blob/main/README.md)
