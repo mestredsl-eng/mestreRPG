@@ -39,7 +39,7 @@ jobs:
           test -s wiki/Home.md
           test -s wiki/_Sidebar.md
 
-          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\\n')"
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
           git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
             clone --depth=1 "https://github.com/${GH_REPOSITORY}.wiki.git" "$RUNNER_TEMP/wiki"
 
