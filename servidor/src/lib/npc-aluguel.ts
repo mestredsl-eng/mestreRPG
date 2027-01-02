@@ -130,7 +130,7 @@ function registrarTransicaoAluguel(
   propertyId: string,
   estadoAnterior: string,
   estadoNovo: string,
-  motivo: string | null,
+  motivo: string | null | undefined,
   mundoMs: number,
   atrasoCents = 0,
 ): void {
