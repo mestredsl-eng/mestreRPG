@@ -42,9 +42,7 @@ async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
   await page.getByRole("tablist", { name: "Seções da campanha" }).waitFor({ timeout: 15000 });
 }
 
-async function aguardarFocoGatilhoDaCategoria(page, submenu) {
-  const submenuId = await submenu.first().getAttribute("id");
-  const categoriaId = submenuId?.replace(/^topo-nav-submenu-/, "");
+async function aguardarFocoGatilhoDaCategoria(page, categoriaId) {
   if (!categoriaId) throw new Error("Submenu sem identificador de categoria para restaurar o foco.");
 
   await page.waitForFunction(
@@ -85,9 +83,12 @@ async function coletarAbasPorCategoria(page) {
     // ler itens de uma categoria aberta anteriormente (race condition no CI).
     const aberto = page.locator(".topo-nav-submenu");
     if (await aberto.count()) {
+      // Escape remove o submenu do DOM; capturamos sua categoria antes de fechá-lo.
+      const submenuId = await aberto.first().getAttribute("id");
+      const categoriaAbertaId = submenuId?.replace(/^topo-nav-submenu-/, "");
       await page.keyboard.press("Escape");
       await aberto.waitFor({ state: "hidden", timeout: 5000 });
-      await aguardarFocoGatilhoDaCategoria(page, aberto);
+      await aguardarFocoGatilhoDaCategoria(page, categoriaAbertaId);
     }
     if (!(await submenu.isVisible())) await gatilho.click();
     await submenu.waitFor({ state: "visible", timeout: 5000 });
@@ -107,9 +108,12 @@ async function coletarAbasPorCategoria(page) {
   // bloco confunda o estado residual da coleta com uma falha de teclado.
   const submenuAberto = page.locator(".topo-nav-submenu");
   if (await submenuAberto.count()) {
+    // Capture o id enquanto o elemento ainda está conectado ao documento.
+    const submenuId = await submenuAberto.first().getAttribute("id");
+    const categoriaAbertaId = submenuId?.replace(/^topo-nav-submenu-/, "");
     await page.keyboard.press("Escape");
     await submenuAberto.waitFor({ state: "hidden", timeout: 5000 });
-    await aguardarFocoGatilhoDaCategoria(page, submenuAberto);
+    await aguardarFocoGatilhoDaCategoria(page, categoriaAbertaId);
   }
 
   return { itens, categorias };
