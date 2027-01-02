@@ -23,6 +23,14 @@ A mesma conta pode ter papéis diferentes em campanhas diferentes, além de vín
 
 Algumas operações de transferência de campanha são exclusivas de ADMIN; ser Mestre da campanha não equivale a administrar a instalação ou a guilda.
 
+## Guildas: limites de autoridade
+
+A gestão de guilda pertence ao escopo da guilda. GM administra somente as guildas em que tem vínculo GM ativo; não ganha papel de Mestre nas campanhas associadas. Ser Mestre de campanha também não concede gestão automática da guilda.
+
+Convites internos de guilda concedem somente o papel de membro, nunca GM ou ADMIN. A remoção ou o rebaixamento do último GM ativo é bloqueada até que haja sucessão. A transferência do responsável administrativo é uma operação distinta e não rebaixa o responsável anterior.
+
+Para procedimentos de criação, membros, convites, responsabilidade e vínculo de campanhas, consulte [[Guildas e gestão de membros|Guildas-e-gestao-de-membros]].
+
 ## Como verificar um bloqueio
 
 1. Confirme que a pessoa está autenticada na conta correta.
@@ -31,7 +39,7 @@ Algumas operações de transferência de campanha são exclusivas de ADMIN; ser 
 4. Confira a regra global e a permissão individual do recurso.
 5. Verifique o estado do registro: por exemplo, personagem aprovado, vaga aberta, arquivo aprovado ou NPC revelado.
 
-Convites não podem conceder ADMIN nem GM. A revogação de acesso deve invalidar permissões e canais em tempo real; ocultar botões não é substituto para a validação feita pelo backend.
+Convites de campanha e de guilda não podem conceder ADMIN. Convites internos de guilda também não concedem GM. A revogação de acesso deve invalidar permissões e canais em tempo real; ocultar botões não é substituto para a validação feita pelo backend.
 
 ## Proteções técnicas
 
@@ -39,6 +47,7 @@ A documentação registra proteções no banco por triggers, validação na API,
 
 ## Páginas relacionadas
 
+- [[Guildas e gestão de membros|Guildas-e-gestao-de-membros]]
 - [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
 - [[Manual do Mestre|Manual-do-Mestre]]
 - [[Manual do Jogador|Manual-do-Jogador]]

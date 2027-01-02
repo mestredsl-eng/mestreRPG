@@ -1,22 +1,34 @@
 # Empresas, trabalho e folha
 
-O domínio econômico e civil inclui empresas, vínculos de emprego e obrigações de pagamento. O changelog da versão 1.1.3 registra compra de insumos e estoque por empresa, vagas, empregos, fluxo de atendente e folha privada.
+O domínio econômico e civil inclui empresas, vínculos de emprego, lojas, estoque, receitas e obrigações de pagamento. A versão 1.1.3 registra compra de insumos e estoque por empresa, vagas, empregos, fluxo de atendente, produção e folha privada.
 
-## Empresas
+## Empresas e gestores
 
-Empresas participam da economia da campanha e podem possuir veículos e estoque e contratar ou operar atividades conforme os módulos disponíveis. Operações comerciais podem depender de licenças vigentes.
+A empresa é uma entidade econômica da campanha. Gestores autorizados podem administrar operações da empresa sem receber, por isso, papel de Mestre da campanha. As permissões são vinculadas à campanha e à empresa e são revalidadas pelo servidor.
 
-## Empregos e vínculos
+Empresas podem aparecer como titulares de veículos, imóveis, estoque, lojas e contas financeiras conforme os vínculos cadastrados. A existência de uma empresa não cria automaticamente endereço, loja, licença, funcionários ou saldo.
 
-O histórico registra vínculos de emprego e vagas, além de campos de início e fim relacionados ao relógio de mundo. Os fluxos de contratação e desligamento precisam respeitar autorização e coerência temporal.
+## Lojas, ofertas e caixas
 
-## Folha privada
+As lojas são separadas por campanha e possuem gestores, ofertas e contas de caixa próprias. O personagem pode comprar uma oferta disponível ou vender itens elegíveis de seu inventário para a loja.
 
-O changelog registra obrigações e liquidações de folha (`payroll_obligations` e `payroll_settlements`). A geração é lazy e também associada ao avanço do relógio, com ciclos de 7, 15 ou 30 dias de mundo. O pagamento é atômico e pode preferir uma conta do empregado; ambiguidades de conta podem bloquear o pagamento.
+Antes de confirmar, confira se a loja está aberta, se a oferta continua ativa, a quantidade disponível, o preço, a conta selecionada e o saldo. O servidor revalida preço, estoque, quantidade, titularidade do item e permissões; se a oferta mudou, a interface pode pedir confirmação novamente. Um item equipado ou sem valor cadastrado pode não estar disponível para venda.
 
-## Privacidade
+As operações produzem recibos e mantêm a relação com inventário e histórico financeiro. São transações fictícias da campanha: não há integração com pagamentos reais.
 
-A consulta de folha é descrita como self-scope: o empregado consulta sua própria folha, enquanto informações de terceiros permanecem restritas conforme o papel e a autorização.
+## Estoque e compra de insumos
+
+A empresa pode comprar insumos e manter estoque conforme os modelos de item e operações disponíveis. A movimentação precisa preservar procedência, quantidade e vínculo com a empresa. Não altere o banco diretamente para acrescentar estoque: use as operações autorizadas de patrimônio/comércio.
+
+O estoque pode servir de insumo para receitas de produção. A validação da disponibilidade e o consumo acontecem no servidor; uma ordem não deve consumir parcialmente os insumos quando a operação falha.
+
+## Receitas e produção
+
+O catálogo de receitas pode representar operações rurais, industriais e artesanais. O Mestre cria e mantém receitas com itens de entrada, itens de saída, tempo de mundo e, quando aplicável, perícia, GD e faixa de rendimento.
+
+Uma ordem pode ser executada por personagem ou empresa elegível. O vínculo da receita a uma empresa restringe quem pode executá-la. A ordem registra o executor, local, insumos consumidos e destino previsto do produto. O relógio de mundo controla o término.
+
+O executor NPC está fora do escopo da fatia de produção documentada e é recusado pela rota atual. Não presuma que todo trabalhador NPC opere receitas automaticamente. Veja [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]] para regras de insumo, cancelamento, resultado e estados da ordem.
 
 ## Vagas e candidaturas
 
@@ -26,17 +38,34 @@ Gestores de empresa e Mestre veem **Vagas das empresas que gestiono**. Em **Nova
 
 ## Folha de pagamento
 
-A consulta de folha é self-scope: o empregado consulta sua própria folha. Obrigações são geradas de forma lazy e também no avanço do relógio de mundo, em ciclos de 7, 15 ou 30 dias de mundo completos. O pagamento é atômico e prefere a conta do empregado quando há uma única conta PIX elegível. Se houver ambiguidade de conta, a liquidação pode ser bloqueada; contas internas do tipo banco não entram na contagem de contas PIX. Desligamento pode gerar cálculo proporcional do período.
+A consulta de folha é self-scope: o empregado consulta sua própria folha. Obrigações são geradas de forma lazy e também no avanço do relógio de mundo, em ciclos de 7, 15 ou 30 dias de mundo completos. O pagamento é atômico e prefere a conta do empregado quando há uma única conta PIX elegível.
+
+Se houver ambiguidade de conta, a liquidação pode ser bloqueada; contas internas do tipo banco não entram na contagem de contas PIX. Desligamento pode gerar cálculo proporcional do período. A folha de outra pessoa não fica aberta ao empregado sem autorização.
+
+## Utilidades e licenças
+
+Uma empresa pode ser responsável por utilidades territoriais quando o registro indica essa gestão, e pode ser consumidora de cobrança de utilidade quando possui loja ou imóvel elegível no território. A cobrança recorrente depende de tributo ativo associado à utilidade e conta pagadora válida. Consulte [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]] e [[Finanças, tributos e bancos|Financas-tributos-e-bancos]].
+
+Operações comerciais e de produção podem ser bloqueadas por exigência de licença vigente e pelas regras de zoneamento territorial. Consulte [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]] antes de abrir ou operar um estabelecimento.
 
 ## Limites e erros comuns
 
-- Sem personagem aprovado: não há personagem elegível para candidatura.
-- Vaga fechada/cancelada: não recebe novas candidaturas.
-- Salário preenchido sem periodicidade: o formulário exige corrigir antes de publicar.
-- Contas ambíguas ou inconsistentes: revise as contas financeiras do personagem com o Mestre.
+- **Sem personagem aprovado:** não há personagem elegível para candidatura.
+- **Vaga fechada/cancelada:** não recebe novas candidaturas.
+- **Salário preenchido sem periodicidade:** o formulário exige corrigir antes de publicar.
+- **Loja fechada ou oferta esgotada:** a operação comercial permanece bloqueada.
+- **Saldo/conta incompatível:** revise a conta selecionada e os lançamentos da empresa ou personagem.
+- **Produção não inicia:** confira receita ativa, estoque, executor, local, licença e zoneamento.
+- **Folha ambígua:** configure uma conta pagadora inequívoca em vez de depender de uma seleção arbitrária.
 
-A privacidade de folha impede consultar remuneração de terceiros sem autorização. Consulte [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]], [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] e [[Personagens e fichas|Personagens-e-fichas]].
+## Páginas relacionadas
+
+- [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]]
+- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]]
+- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
+- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]]
+- [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]]
 
 ## Fonte
 
-[Changelog — F6 e F6d](https://github.com/mestredsl-eng/mestreRPG/blob/main/CHANGELOG.md)
+[Changelog — comércio, F6, F6d e produção](https://github.com/mestredsl-eng/mestreRPG/blob/main/CHANGELOG.md)

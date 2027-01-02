@@ -18,6 +18,7 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
 - [[Personagens e fichas|Personagens-e-fichas]]
 - [[Regras, atributos e testes|Regras-atributos-e-testes]]
+- [[Pontos de Sangue e Poderes|Pontos-de-sangue-e-poderes]]
 - [[Combate, vida e condições|Combate-vida-e-condicoes]]
 - [[Experiência e progressão|Experiencia-e-progressao]]
 - [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]]
@@ -25,6 +26,7 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]
 - [[Acervo e conteúdo|Acervo-e-conteudo]]
 - [[Internet diegética|Internet-diegetica]]
+- [[Internet privada e comunicação|Internet-privada-e-comunicacao]]
 
 ## Mundo e simulação da campanha
 
@@ -32,10 +34,12 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
 - [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]]
 - [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]]
+- [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]]
 - [[Finanças, tributos e bancos|Financas-tributos-e-bancos]]
 - [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]]
 - [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]]
 - [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]]
+- [[Prisão e custódia|Prisao-e-custodia]]
 - [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]]
 
 ## Operação e administração
@@ -43,6 +47,7 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Configuração do servidor|Configuracao-do-servidor]]
 - [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]]
 - [[Contas, papéis e permissões|Contas-papeis-e-permissoes]]
+- [[Guildas e gestão de membros|Guildas-e-gestao-de-membros]]
 - [[Segurança e privacidade|Seguranca-e-privacidade]]
 - [[Solução de problemas|Solucao-de-problemas]]
 
@@ -66,11 +71,11 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 
 ## Observação de versão
 
-O fluxo de trabalho do projeto está voltado à versão **1.1.4**, mas os manifests consultados na branch `main` ainda declaram `1.1.3`. Portanto, esta Wiki não deve anunciar a 1.1.4 como lançamento publicado até que o versionamento e o processo oficial de release sejam atualizados.
+O fluxo de trabalho do projeto está voltado à versão **1.1.4**, mas os manifests consultados na branch principal ainda declaram **1.1.3**. Portanto, esta Wiki não deve anunciar a 1.1.4 como lançamento publicado até que o versionamento e o processo oficial de release sejam atualizados.
 
 ## Como esta Wiki é mantida
 
-As páginas-fonte ficam na pasta `wiki/` do repositório principal. Alterações incorporadas em `main` são sincronizadas com a Wiki pelo workflow **Publish GitHub Wiki**. Para editar ou acrescentar artigos, faça a alteração na pasta-fonte e abra uma Pull Request; evite manter versões divergentes editando diretamente a Wiki.
+As páginas-fonte ficam na pasta wiki do repositório principal. Alterações incorporadas em main são sincronizadas com a Wiki pelo workflow **Publish GitHub Wiki**. Para editar ou acrescentar artigos, faça a alteração na pasta-fonte e abra uma Pull Request; evite manter versões divergentes editando diretamente a Wiki.
 
 ## Fontes oficiais
 
