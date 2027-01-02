@@ -145,6 +145,33 @@ trabalhoRouter.get("/vagas", (req, res) => {
 trabalhoRouter.get("/empresas", (req, res) => {
   const cid = campanhaId(req);
   const membership = req.membership!;
+  const filtro = and(
+    eq(companyManagers.campaignId, cid),
+    eq(companyManagers.membershipId, membership.id),
+  );
+
+  // Sem query string, mantém compatibilidade com clientes antigos.
+  if (req.query.limite === undefined && req.query.offset === undefined) {
+    const lista = db.select({
+      id: companies.id,
+      nome: companies.name,
+      status: companies.status,
+      papel: companyManagers.role,
+    }).from(companyManagers)
+      .innerJoin(companies, eq(companies.id, companyManagers.companyId))
+      .where(filtro)
+      .all();
+    res.json({ empresas: lista });
+    return;
+  }
+
+  const pagina = lerPaginacao(req, res);
+  if (!pagina) return;
+  const [contagem] = db.select({ total: sql<number>`count(*)` })
+    .from(companyManagers)
+    .innerJoin(companies, eq(companies.id, companyManagers.companyId))
+    .where(filtro)
+    .all();
   const lista = db.select({
     id: companies.id,
     nome: companies.name,
@@ -152,12 +179,18 @@ trabalhoRouter.get("/empresas", (req, res) => {
     papel: companyManagers.role,
   }).from(companyManagers)
     .innerJoin(companies, eq(companies.id, companyManagers.companyId))
-    .where(and(
-      eq(companyManagers.campaignId, cid),
-      eq(companyManagers.membershipId, membership.id),
-    ))
+    .where(filtro)
+    .orderBy(companies.name, companies.id)
+    .limit(pagina.limite).offset(pagina.offset)
     .all();
-  res.json({ empresas: lista });
+  const total = contagem?.total ?? 0;
+  res.json({
+    empresas: lista,
+    paginacao: {
+      total, limite: pagina.limite, offset: pagina.offset,
+      temMais: pagina.offset + lista.length < total,
+    },
+  });
 });
 
 /** GET /candidaturas — self-scope estrito e paginação limitada.

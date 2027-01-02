@@ -1491,8 +1491,15 @@ export const api = {
       `/campaigns/${cid}/trabalho/vagas?${params.toString()}`,
     );
   },
-  trabalhoEmpresas: (cid: string) =>
-    requisicao<{ empresas: EmpresaGestao[] }>(`/campaigns/${cid}/trabalho/empresas`),
+  trabalhoEmpresas: (cid: string, opcoes?: { limite?: number; offset?: number }) => {
+    const params = opcoes
+      ? `?${new URLSearchParams({ limite: String(opcoes.limite ?? 25), offset: String(opcoes.offset ?? 0) }).toString()}`
+      : "";
+    return requisicao<{
+      empresas: EmpresaGestao[];
+      paginacao?: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/trabalho/empresas${params}`);
+  },
   trabalhoCandidaturas: (cid: string, opcoes: { limite?: number; offset?: number } = {}) => {
     const params = new URLSearchParams({
       limite: String(opcoes.limite ?? 50),
@@ -1503,8 +1510,15 @@ export const api = {
       paginacao: { total: number; limite: number; offset: number; temMais: boolean };
     }>(`/campaigns/${cid}/trabalho/candidaturas?${params.toString()}`);
   },
-  empresasListar: (cid: string) =>
-    requisicao<{ empresas: EmpresaResumo[] }>(`/campaigns/${cid}/companies`),
+  empresasListar: (cid: string, opcoes?: { limite?: number; offset?: number }) => {
+    const params = opcoes
+      ? `?${new URLSearchParams({ limite: String(opcoes.limite ?? 25), offset: String(opcoes.offset ?? 0) }).toString()}`
+      : "";
+    return requisicao<{
+      empresas: EmpresaResumo[];
+      paginacao?: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies${params}`);
+  },
   empresaCriar: (cid: string, dados: { name: string; category?: string; description?: string; data?: Record<string, unknown> }) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/companies`, { method: "POST", body: JSON.stringify(dados) }),
   empresaObter: (cid: string, empresaId: string) =>
@@ -1551,8 +1565,15 @@ export const api = {
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/concluir`, { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID() }) }),
   corridaCancelar: (cid: string, rideId: string) =>
     requisicao<{ corrida: CorridaResumo }>(`/campaigns/${cid}/corridas/${encodeURIComponent(rideId)}/cancelar`, { method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID() }) }),
-  empresaVagas: (cid: string, empresaId: string) =>
-    requisicao<{ vagas: VagaEmpresa[] }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`),
+  empresaVagas: (cid: string, empresaId: string, opcoes?: { limite?: number; offset?: number }) => {
+    const params = opcoes
+      ? `?${new URLSearchParams({ limite: String(opcoes.limite ?? 25), offset: String(opcoes.offset ?? 0) }).toString()}`
+      : "";
+    return requisicao<{
+      vagas: VagaEmpresa[];
+      paginacao?: { total: number; limite: number; offset: number; temMais: boolean };
+    }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas${params}`);
+  },
   empresaVagaCriar: (cid: string, empresaId: string, dados: VagaInput) =>
     requisicao<{ id: string; replay?: boolean }>(`/campaigns/${cid}/companies/${encodeURIComponent(empresaId)}/vagas`, { method: "POST", body: JSON.stringify(dados) }),
   empresaVagaEditar: (cid: string, empresaId: string, vagaId: string, dados: Partial<VagaInput>) =>
