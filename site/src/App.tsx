@@ -44,8 +44,8 @@ const GRUPOS_CAMPANHA: {
   icone: NomeIconeInterface;
   ids: string[];
 }[] = [
-  { id: "jogo", rotulo: "Jogo", icone: "mesa", ids: ["mesa", "diario", "historico", "info"] },
-  { id: "campanha", rotulo: "Campanha", icone: "campanhas", ids: ["arquivos"] },
+  { id: "jogo", rotulo: "Jogo", icone: "mesa", ids: ["mesa", "diario", "historico"] },
+  { id: "campanha", rotulo: "Campanha", icone: "campanhas", ids: ["info", "arquivos"] },
   { id: "personagens", rotulo: "Personagens", icone: "personagens", ids: ["personagens", "fichas", "xp"] },
   { id: "mundo", rotulo: "Mundo", icone: "territorio", ids: ["orgaos", "territorio", "lugares", "mapa"] },
   { id: "atividades", rotulo: "Atividades", icone: "trabalho", ids: ["trabalho"] },
