@@ -39,6 +39,12 @@ for (const fileName of markdownFiles) {
     continue;
   }
 
+  const openingLinkCount = (content.match(/\[\[/g) ?? []).length;
+  const closingLinkCount = (content.match(/\]\]/g) ?? []).length;
+  if (openingLinkCount !== closingLinkCount) {
+    errors.push(`Delimitadores de link interno desbalanceados em ${fileName}: ${openingLinkCount} abertura(s), ${closingLinkCount} fechamento(s).`);
+  }
+
   const links = [];
   const openLinks = content.split("[[").slice(1);
   for (const token of openLinks) {
