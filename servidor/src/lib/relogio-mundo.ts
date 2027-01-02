@@ -141,14 +141,28 @@ export function heartbeatRelogioNaTx(tx: Tx, cid: string, agoraMs = Date.now()):
   }, agoraMs);
 }
 
-/** Varredura global leve do sweep 60s (spec §3 permite "global leve"):
- *  uma tx por campanha — uma ruim não derruba as demais. */
+/** Varredura global do sweep 60s:
+ *  uma tx por campanha — uma ruim não derruba as demais.
+ *
+ *  O simulador é carregado dinamicamente para evitar ciclo estático:
+ *  npc-simulacao importa DIA_MUNDO_MS deste módulo. Clock e NPCs são
+ *  materializados na MESMA transação e pelo mesmo tempo lógico; não há
+ *  timer paralelo, catch-up de downtime ou execução em mundo pausado.
+ */
 export async function sincronizarRelogioMundo(): Promise<void> {
   const agora = Date.now();
+  const { materializarSimulacaoNpcNaTx } = await import("./npc-simulacao.js");
+  const { liquidarFolhasAutonomasNaTx } = await import("./folha.js");
   const todas = await db.select({ id: campaigns.id }).from(campaigns);
   for (const { id: cid } of todas) {
     try {
-      db.transaction((tx) => heartbeatRelogioNaTx(tx, cid, agora));
+      db.transaction((tx) => {
+        heartbeatRelogioNaTx(tx, cid, agora);
+        if (!mundoVivoAtivoNaTx(tx, cid)) return;
+        const mundoMs = mundoAgoraNaTx(tx, cid, agora);
+        materializarSimulacaoNpcNaTx(tx, cid, mundoMs);
+        liquidarFolhasAutonomasNaTx(tx, cid, mundoMs);
+      });
     } catch { /* uma campanha ruim não derruba o sweep das demais */ }
   }
 }

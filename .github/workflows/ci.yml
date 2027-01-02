@@ -54,6 +54,7 @@ on:
       - test/issue-155-homologacao-w
       # Base da PR #329 (stack 1.1.0 comércio sobre #328) — faz o CI rodar nela.
       - feat/1.1.0-lojas-backend
+      - feat/npc-vivo-autonomia-integral # CI da autonomia NPC e candidaturas remotas
     types:
       - opened
       - synchronize
@@ -65,6 +66,7 @@ on:
       - main
       - integracao/acervo
       - feat/522-n-vivo-5-rotina-deslocamento-cotidiano # CI para commits diretos desta PR empilhada; checkout sempre registra o SHA exato
+      - feat/npc-vivo-autonomia-integral # CI dos commits diretos da PR #657
   workflow_dispatch:
     inputs:
       pr_number:
@@ -251,7 +253,7 @@ jobs:
       - name: Testes unitários do parser de cookie de sessão (Issue #296)
         run: npx tsx --test servidor/testes/auth-cookie.test.ts
       - name: Testes unitários do schema de comércio (Issue #286)
-        run: npx tsx --test servidor/testes/comercio-schema.test.ts
+        run: npx tsx --test servidor/testes/comercio-schema.test.ts servidor/testes/npc-comercio.test.ts servidor/testes/npc-moradia.test.ts servidor/testes/npc-candidatura.test.ts servidor/testes/geografia-mapa.test.ts
       - name: Regressão da paginação e projeção do histórico de pedidos (#589)
         run: npx tsx --test servidor/testes/comercio-paginacao-legacy.test.ts
       - name: Testes de configuração do ambiente (.env)
@@ -308,6 +310,8 @@ jobs:
         run: node teste-286-n1-detalhe.mjs
       - name: Homologação SQLite do motor de simulação NPC (N-VIVO-1/N-VIVO-2)
         run: node teste-522-n-vivo-1.mjs
+      - name: Homologação de heartbeat, contratação e candidatura remota NPC
+        run: node teste-mundo-vivo.mjs
       - name: Testes da leitura social e memória de notícias dos NPCs (N-SOCIAL-1)
         run: npx tsx --test servidor/testes/npc-internet.test.ts
       - name: Testes de ACL transacional das facções (SOC-1)

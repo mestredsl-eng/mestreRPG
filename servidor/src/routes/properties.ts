@@ -1,11 +1,12 @@
 // P2 civil/território/imóveis (1.1.3, #411 — GO Dono 7333984114,
 // contrato TG 7333843506, migration 0073). Imóvel = registro público
-// territorial com titularidade XOR personagem|empresa (CHECK DDL),
-// locação manual sem recorrência automática nesta fatia.
+// territorial com titularidade XOR personagem|empresa (CHECK DDL).
+// Esta rota registra título, ocupação e locação manual; não movimenta caixa.
 //
-// Pagamento NÃO acopla: compra/aluguel são pernas
-// money_transactions kind='imovel_compra'/'imovel_aluguel' em rotas
-// financeiras existentes — aqui só título e ocupação.
+// Pagamento NÃO acopla à mutação de título: compra/aluguel são pernas
+// money_transactions kind='imovel_compra'/'imovel_aluguel'. O heartbeat
+// liquida locações NPC já existentes em npc-aluguel.ts, sob opt-in
+// financeiro explícito e usando o mesmo ledger canônico.
 //
 // refs fracas territory_id/world_place_id validadas na escrita
 // (mesma campanha; place arquivado rejeita) — SEM FK física.

@@ -529,7 +529,7 @@ export const moneyTransactions = sqliteTable("money_transactions", {
   territoryId: text("territory_id").references((): any => territories.id),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   // tipo: saldo_inicial|entrada|saida|pix_ficticio|ajuste_mestre|transferencia
-  // F6: + arrecadacao|despesa_publica|estorno_fiscal|folha (F6d 0072)
+  // F6: + arrecadacao|despesa_publica|estorno_fiscal|folha; imóvel: imovel_compra|imovel_aluguel.
   kind: text("kind").notNull(),
   amount: real("amount").notNull(),
   currency: text("currency").notNull().default("BRL"),
@@ -1124,15 +1124,19 @@ export const shopOffers = sqliteTable("shop_offers", {
   index("shop_offers_campaign_shop_active_category_created_idx").on(t.campaignId, t.shopId, t.isActive, t.category, t.createdAt, t.id),
 ]);
 
-// Pedido/recibo de compra na loja. Escopo idempotente aceito na matriz
-// #289: campanha + usuário humano iniciador (createdBy) + direção
-// (compra|venda_para_loja) + requestId — NÃO global por campanha.
+// Pedido/recibo de compra na loja. A unicidade legada por createdBy
+// preserva retries humanos; shop_order_actor_request_idx usa campanha +
+// actorKind + actorId + direção + requestId para todos os novos atores (inclui NPC).
 export const shopOrders = sqliteTable("shop_orders", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
   shopId: text("shop_id").notNull().references(() => shops.id, { onDelete: "cascade" }),
   requestId: text("request_id").notNull(),
-  createdBy: text("created_by").notNull(), // user id do iniciador humano
+  // Autoria humana é opcional: NPC não é usuário. actorKind/actorId
+  // identificam o iniciador real e têm idempotência própria.
+  createdBy: text("created_by"), // usuário humano; NULL para operação autônoma NPC
+  actorKind: text("actor_kind").notNull().default("user"), // user|npc
+  actorId: text("actor_id"), // users.id ou characters.id conforme actorKind
   direction: text("direction").notNull(), // compra | venda_para_loja | compra_para_empresa
   // E1-b (#286): comprador XOR — personagem (balcão/LOJA-B) OU empresa
   // (institucional). Exatamente um NOT NULL (CHECK na migration 0075).
@@ -1153,6 +1157,9 @@ export const shopOrders = sqliteTable("shop_orders", {
   createdAt: createdAt(),
 }, (t) => [
   uniqueIndex("shop_order_request_idx").on(t.campaignId, t.createdBy, t.direction, t.requestId),
+  uniqueIndex("shop_order_actor_request_idx").on(t.campaignId, t.actorKind, t.actorId, t.direction, t.requestId)
+    .where(sql`actor_id IS NOT NULL`),
+  check("shop_order_actor_kind_check", sql`${t.actorKind} IN ('user', 'npc')`),
   index("shop_orders_shop_idx").on(t.shopId),
   index("shop_orders_buyer_idx").on(t.buyerCharacterId),
   index("shop_orders_buyer_company_idx").on(t.buyerCompanyId),

@@ -16,10 +16,10 @@
 //  - idempotência por `__simulacao.mundoMs === mundoMs` do avanço;
 //  - morto (epoch `__morte` vigente) e status não-ativo nunca entram
 //    na fila;
-//  - `__simulacao` é chave interna server-managed — não projetada.
+//  - `__simulacao`, `__trabalhoBusca`, `__moradiaStatus`, `__moradiaPagamento` e `__moradiaPendenciasAluguel` são chaves internas server-managed — não projetadas.
 import crypto from "node:crypto";
 import { and, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
-import { auditLogs, campaigns, characters, employments, properties, rideRequests, worldPlaces } from "../db/schema.js";
+import { auditLogs, campaigns, characters, employments, properties, rideRequests, shops, worldPlaces } from "../db/schema.js";
 import { horaMundo } from "./fase-temporal-mundo.js";
 import { morteVigente } from "./morte.js";
 import { lerEstadoVampiro } from "./vampiros.js";
@@ -31,7 +31,22 @@ import {
   type CursorNoticiasNpc,
 } from "./npc-internet.js";
 import { denunciarOcorrenciaPresenciadaNpcNaTx } from "./denuncias-npc.js";
-import { trabalhosAtivosNpcNaTx, type TrabalhoAtivoNpc } from "./npc-trabalho.js";
+import { comprarNecessidadeNpcNaTx } from "./npc-comercio.js";
+import { assegurarMoradiaNpcNaTx } from "./npc-moradia.js";
+import { liquidarAluguelNpcNaTx } from "./npc-aluguel.js";
+import {
+  destinoTrabalhoNpcElegivel,
+  lerEstadoBuscaVagaNpc,
+  NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS,
+  NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS,
+  podeBuscarVagaNpc,
+  registrarBuscaVagaNpc,
+} from "./npc-candidatura.js";
+import {
+  contratarNpcEmVagaCompativelNaTx,
+  trabalhosAtivosNpcNaTx,
+  type TrabalhoAtivoNpc,
+} from "./npc-trabalho.js";
 import { buscarCaminhoNaTx, caminhoAprovadoValidoNaTx } from "./caminhos.js";
 import { lojaAbertaEmMundo } from "./estoque-lojas.js";
 import { selecionarTransporteNpcNaTx, iniciarTransporteNpcNaTx, concluirTransporteNpcNaTx, cancelarTransporteNpcNaTx, moverMotoristaNpcComPassageiroNaTx, transporteNpcValidoNaTx } from "./npc-transporte.js";
@@ -337,6 +352,7 @@ function aplicarViagemTrabalhoNaTx(
   let inicio = typeof v.inicioMundoMs === "number" && Number.isSafeInteger(v.inicioMundoMs) ? v.inicioMundoMs : null;
   const employmentId = typeof v.employmentId === "string" ? v.employmentId : null;
   const finalidade = v.finalidade === "residencia" || v.finalidade === "sanitario" ? v.finalidade : (employmentId ? "trabalho" : null);
+  let empresaTrabalhoId: string | null = null;
   const propertyId = typeof v.propertyId === "string" ? v.propertyId : null;
   const destino = typeof v.destinoPlaceId === "string" ? v.destinoPlaceId : null;
   const cancelar = (motivo: string): ResultadoViagem => {
@@ -359,11 +375,12 @@ function aplicarViagemTrabalhoNaTx(
   }
   if (finalidade === "trabalho") {
     if (!employmentId) return cancelar("viagem_invalida");
-    const [emp] = tx.select({ id: employments.id }).from(employments).where(and(
+    const [emp] = tx.select({ id: employments.id, companyId: employments.companyId }).from(employments).where(and(
       eq(employments.id, employmentId), eq(employments.characterId, characterId),
       eq(employments.campaignId, campaignId), eq(employments.status, "ativo"),
     )).limit(1).all();
     if (!emp) return cancelar("vinculo_encerado");
+    empresaTrabalhoId = emp.companyId;
   } else if (finalidade === "residencia") {
     if (!propertyId || propertyId !== residencePropertyId) return cancelar("vinculo_residencial_removido");
     const [prop] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties).where(and(
@@ -375,6 +392,26 @@ function aplicarViagemTrabalhoNaTx(
     eq(worldPlaces.id, destino), eq(worldPlaces.campaignId, campaignId),
   )).limit(1).all();
   if (!destRow || destRow.arquivado) return cancelar("destino_arquivado");
+  if (finalidade === "trabalho") {
+    const [lojaDestino] = destRow.shopId
+      ? tx.select({
+          companyId: shops.companyId,
+          isOpen: shops.isOpen,
+          data: shops.data,
+        }).from(shops).where(and(
+          eq(shops.id, destRow.shopId),
+          eq(shops.campaignId, campaignId),
+        )).limit(1).all()
+      : [];
+    if (!destinoTrabalhoNpcElegivel({
+      empresaVinculoId: empresaTrabalhoId,
+      empresaLocalId: lojaDestino?.companyId ?? null,
+      lojaAberta: lojaDestino?.isOpen === true,
+      expedienteAberto: !!lojaDestino && lojaAbertaEmMundo(lojaDestino.data, mundoMs),
+    })) {
+      return cancelar("expediente_fechado");
+    }
+  }
   if (finalidade === "sanitario"
       && (destRow.acesso !== "livre" || !lugarPermiteSanitarioNaTx(tx, destRow))) {
     return cancelar("servico_indisponivel");
@@ -707,6 +744,11 @@ export function materializarSimulacaoNpcNaTx(
       eq(characters.isNpc, true),
       or(
         inArray(characters.status, [...STATUS_SIMULACAO]),
+        // NPCs com viagem em trânsito precisam ser incluídos mesmo quando o
+        // status da ficha não é ativa (ex.: morto/arquivado) para que a
+        // viagem seja cancelada com trilha. O json_extract lê direto do
+        // JSON da coluna `data` porque o estado de viagem não é uma coluna
+        // própria da tabela.
         inArray(sql`json_extract(${characters.data}, '$.__viagem.status')`, ["em_transito", "pendente"]),
       ),
       ...(apos ? [gt(characters.id, apos)] : []),
@@ -805,13 +847,45 @@ export function materializarSimulacaoNpcNaTx(
         savepoint = `npc_simulacao_${telemetria.candidatosLidos - pagina.length + pagina.indexOf(p) + 1}`;
         tx.run(sql.raw(`SAVEPOINT ${savepoint}`));
         let dadosBase = dadosOriginais;
+        // Recalcula a residência no mesmo tick: um vínculo antigo pode ter
+        // sido removido por venda, fim da locação ou arquivamento do local.
+        contextosAtividade.residenciaPersonagens.delete(p.id);
+        contextosAtividade.residenciaPlacePorPersonagem.delete(p.id);
+        const residenciaPropertyIdNpc = assegurarMoradiaNpcNaTx(tx, campaignId, p.id, mundoMs);
+        if (residenciaPropertyIdNpc) {
+          // O helper limpa eventual alerta antigo; refletir isso no snapshot
+          // local para o UPDATE final do tick não restaurar a chave removida.
+          if (Object.prototype.hasOwnProperty.call(dadosBase, "__moradiaStatus")) {
+            dadosBase = { ...dadosBase };
+            delete dadosBase.__moradiaStatus;
+          }
+          const [moradiaNpc] = tx.select({ worldPlaceId: properties.worldPlaceId }).from(properties)
+            .where(and(eq(properties.id, residenciaPropertyIdNpc), eq(properties.campaignId, campaignId)))
+            .limit(1).all();
+          if (moradiaNpc?.worldPlaceId) {
+            contextosAtividade.residenciaPlacePorPersonagem.set(p.id, moradiaNpc.worldPlaceId);
+            contextosAtividade.residenciaPersonagens.add(p.id);
+          }
+        } else {
+          // Sem residência, o helper pode ter criado/atualizado o alerta.
+          // Releitura somente neste ramo evita sobrescrever o estado no fim do tick.
+          const [moradiaAtualizada] = tx.select({ data: characters.data }).from(characters)
+            .where(and(eq(characters.id, p.id), eq(characters.campaignId, campaignId)))
+            .limit(1).all();
+          dadosBase = dadosPersonagem(moradiaAtualizada?.data ?? dadosBase);
+        }
+        // A locação válida gera obrigações no relógio de mundo; saldo/conta
+        // ausentes mantêm a parcela pendente, sem crédito ou conta fictícia.
+        const pagamentoAluguel = liquidarAluguelNpcNaTx(tx, campaignId, p.id, mundoMs, dadosBase);
+        dadosBase = pagamentoAluguel.dados;
         let acaoNecessidade: TipoNecessidadeNpc | null = null;
         let necessidadeSemRecurso = false;
+        let compraAutonoma = false;
         let viagemPlanejada: Record<string, unknown> | null = null;
         // Viagem em curso tem prioridade: só executa consumo/serviço após chegada validada.
         let placeIdAtual = p.currentPlaceId;
         let viagemEvento: { acao: AcaoNpcSimulada; motivo: string } | null = null;
-        const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, p.residencePropertyId);
+        const viagem = aplicarViagemTrabalhoNaTx(tx, campaignId, p.id, dadosBase, mundoMs, placeIdAtual, sequencia, residenciaPropertyIdNpc);
         if (viagem) { dadosBase = viagem.dados; placeIdAtual = viagem.placeId; viagemEvento = viagem.evento; }
         // A corrida pode ter sido criada por um passageiro processado antes
         // do motorista na mesma página. Atualize o conjunto em memória para
@@ -848,7 +922,12 @@ export function materializarSimulacaoNpcNaTx(
                 cursorBuscaSanitaria = null;
               }
               const itemId = tipo === "sanitario" ? undefined : primeiroItemCompativelComNecessidadeNaTx(tx, p.id, tipo);
-              if (tipo !== "sanitario" && !itemId) { necessidadeSemRecurso = true; continue; }
+              if (tipo !== "sanitario" && !itemId) {
+                compraAutonoma = comprarNecessidadeNpcNaTx(tx, campaignId, p.id, mundoMs, tipo, tipo === "comer" ? necessidades.medidores.fome : necessidades.medidores.hidratacao);
+                necessidadeSemRecurso = true;
+                if (compraAutonoma) break;
+                continue;
+              }
               if (!placeIdAtual) { necessidadeSemRecurso = true; continue; }
               try {
                 satisfazerNecessidadeNaTx(tx, campaignId,
@@ -868,12 +947,38 @@ export function materializarSimulacaoNpcNaTx(
           }
         }
         let decisaoTrabalho: DecisaoTrabalho | null = null;
-        const trabalho = placeIdAtual ? trabalhos.get(p.id) ?? null : null;
+        // O vínculo ativo não desaparece quando o NPC está sem localização.
+        // Sem origem física ele não pode viajar, mas continua empregado e
+        // não deve iniciar uma segunda busca/contratação.
+        const trabalho = trabalhos.get(p.id) ?? null;
+        // Empresas precisam habilitar explicitamente autonomiaNpc em
+        // companies.data. A contratação é registrada na mesma tx/savepoint
+        // do tick e só vale a partir do próximo ciclo de simulação.
+        const estadoBuscaVaga = lerEstadoBuscaVagaNpc(dadosBase);
+        const buscaVagaDevida = podeBuscarVagaNpc({
+          possuiVinculoAtivo: trabalho !== null,
+          data: dadosBase,
+          mundoMs,
+        });
+        const contratacaoNpc = buscaVagaDevida
+          ? contratarNpcEmVagaCompativelNaTx(tx, campaignId, p.id, mundoMs, estadoBuscaVaga.cursorVagaId)
+          : null;
+        if (buscaVagaDevida && contratacaoNpc) {
+          const cursorVagaSeguinte = contratacaoNpc.proximoCursorVagaId ?? null;
+          const intervaloBusca = cursorVagaSeguinte
+            ? NPC_BUSCA_VAGA_INTERVALO_PAGINA_MUNDO_MS
+            : NPC_BUSCA_VAGA_INTERVALO_MUNDO_MS;
+          dadosBase = registrarBuscaVagaNpc(
+            dadosBase, mundoMs, contratacaoNpc.motivo, intervaloBusca, cursorVagaSeguinte,
+          );
+        }
         let escolha: { acao: AcaoNpcSimulada; motivo: string } = acaoNecessidade
           ? { acao: acaoNecessidade, motivo: "necessidade_critica_" + acaoNecessidade }
+          : compraAutonoma ? { acao: "ocioso" as const, motivo: "necessidade_critica_compra_autonoma" }
           : necessidadeSemRecurso ? { acao: "ocioso" as const, motivo: "necessidade_critica_sem_recurso" }
           : viagemEvento ? viagemEvento
           : trabalho ? (decisaoTrabalho = decidirTrabalhoNpcNaTx(tx, campaignId, p.id, placeIdAtual, trabalho, dadosBase, mundoMs))
+          : contratacaoNpc?.contratado ? { acao: "ocioso" as const, motivo: "contratado_aguardando_proximo_ciclo" }
           : placeIdAtual ? escolherAtividadeNpc({ horaMundo: horaAtualMundo, naResidencia: contextosAtividade.residenciaPlacePorPersonagem.get(p.id) === placeIdAtual })
           : { acao: "ocioso" as const, motivo: "sem_localizacao" };
         const residenciaPlaceId = contextosAtividade.residenciaPlacePorPersonagem.get(p.id) ?? null;
@@ -883,7 +988,7 @@ export function materializarSimulacaoNpcNaTx(
             && residenciaPlaceId && placeIdAtual !== residenciaPlaceId) {
           const caminhoCasa = buscarCaminhoNaTx(tx, campaignId, placeIdAtual, residenciaPlaceId, {});
           if (caminhoCasa.ok) {
-            viagemPlanejada = { status: "pendente", finalidade: "residencia", propertyId: p.residencePropertyId,
+            viagemPlanejada = { status: "pendente", finalidade: "residencia", propertyId: residenciaPropertyIdNpc,
               destinoPlaceId: residenciaPlaceId, placeIds: caminhoCasa.placeIds, routeIds: caminhoCasa.routeIds,
               passo: 0, motivo: "sem_eta_canonico_para_modalidade_disponivel" };
             escolha = { acao: "ocioso", motivo: "deslocamento_pendente_sem_eta_canonico" };
