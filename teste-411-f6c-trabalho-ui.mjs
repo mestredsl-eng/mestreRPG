@@ -113,9 +113,32 @@ try {
     ok("M1. Mestre vê primeira página paginada de empresas",
       await gestao.count() === 1
         && await gestao.getByText("Padaria Central").count() === 1);
+    const rotaEmpresas = `**/campaigns/${campId}/companies**`;
+    await p.route(rotaEmpresas, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/companies") && url.searchParams.get("offset") === "25") {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ erro: "falha_simulada" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    const respostaFalhaEmpresas = p.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith("/companies") && url.searchParams.get("offset") === "25";
+    });
     await gestao.getByRole("button", { name: "Próximas empresas" }).click();
+    await respostaFalhaEmpresas;
+    await gestao.getByRole("alert").waitFor({ timeout: 15000 });
+    ok("M1. falha ao paginar não mantém empresas da página anterior acionáveis",
+      await gestao.getByText("Padaria Central").count() === 0);
+    await p.unroute(rotaEmpresas);
+    await gestao.getByRole("button", { name: "Tentar novamente" }).click();
     await gestao.getByText("27 empresa(s) · mostrando 2 nesta página").waitFor({ timeout: 15000 });
-    ok("M1. próxima página de empresas é exibida",
+    ok("M1. retry recupera a página de empresas após falha transitória",
       await gestao.getByText("27 empresa(s) · mostrando 2 nesta página").count() === 1);
     await gestao.getByRole("button", { name: "Empresas anteriores" }).click();
     const gestaoAberta = await abrirGestao(p);
