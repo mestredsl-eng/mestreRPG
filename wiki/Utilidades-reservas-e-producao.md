@@ -43,7 +43,7 @@ Os estados registrados são:
 | **realizada** | Reserva concluída. |
 | **cancelada** | Reserva cancelada. |
 | **expirada** | Reserva não permaneceu válida até o período previsto. |
-| **no_show** | Ausência registrada conforme o ciclo do recurso. |
+| **no_show** | Ausência registrada manualmente; o ciclo temporal atual não materializa esse estado automaticamente. |
 
 A capacidade efetiva é derivada na transação a partir do recurso cadastrado; o sistema não deve confiar em uma capacidade enviada livremente pelo cliente. O relógio de mundo determina a evolução temporal e a realização automática. O horário do computador não substitui o calendário da campanha.
 
