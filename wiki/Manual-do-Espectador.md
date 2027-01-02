@@ -39,6 +39,26 @@ Revise as permissões de cada espectador em **Participantes**. Libere apenas as 
 - [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
 - [[Contas, papéis e permissões|Contas-papeis-e-permissoes]]
 
+## Como interpretar os limites de acesso
+
+O papel de espectador é uma participação de leitura controlada por campanha. A presença na campanha não equivale a acesso total: a configuração geral de arquivos e as permissões individuais do espectador são verificadas pelo servidor.
+
+### Biblioteca e histórico
+
+A consulta à biblioteca pode depender tanto da regra da campanha que permite espectadores quanto da permissão individual **ver biblioteca**. O histórico também pode ser liberado individualmente. Se qualquer condição negar o acesso, a API responde com bloqueio e o conteúdo não deve ser tratado como disponível.
+
+### Ficha e NPCs
+
+A ficha de um NPC pode permanecer oculta até o Mestre aprová-la e usar a ação de exibição. Mesmo quando a ficha está visível, a projeção para jogadores e espectadores limita-se aos campos públicos. Campos privados e dados de outros participantes não se tornam públicos por estarem na mesma campanha.
+
+### Chat e mesa
+
+O chat público e as rolagens públicas podem ser acompanhados. A permissão para enviar mensagens é independente da permissão de leitura; mensagens privadas e secretas continuam limitadas aos destinatários autorizados. O espectador não recebe ações de edição de ficha, patrimônio ou regras.
+
+### Se algo não aparecer
+
+Peça ao Mestre que confira a permissão individual de mensagem, biblioteca ou histórico e a configuração geral da campanha. Consulte também [[Contas, papéis e permissões|Contas-papeis-e-permissoes]], [[Mesa virtual e mapas|Mesa-virtual-e-mapas]] e [[Segurança e privacidade|Seguranca-e-privacidade]].
+
 ## Fonte
 
 [README — etapa 13, modo espectador](https://github.com/mestredsl-eng/mestreRPG/blob/main/README.md)
