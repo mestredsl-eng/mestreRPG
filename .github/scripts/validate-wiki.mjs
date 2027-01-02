@@ -40,15 +40,20 @@ for (const fileName of markdownFiles) {
     continue;
   }
 
+  // Ignore fenced and inline code: examples are not rendered navigation links.
+  const contentForLinks = content
+    .replace(/```[\\s\\S]*?```|~~~[\\s\\S]*?~~~/g, "")
+    .replace(/`+[^`\\n]*`+/g, "");
+
   // As páginas são Markdown; [[Página|Texto]] é sintaxe MediaWiki e não é aceita aqui.
-  if (content.includes("[[") || content.includes("]]")) {
+  if (contentForLinks.includes("[[") || contentForLinks.includes("]]")) {
     errors.push("Sintaxe de link não suportada em " + fileName + "; use [Texto](URL-completo-da-Wiki).");
   }
 
   const links = [];
   const markdownWikiLink = /\[([^\]]+)\]\(https:\/\/github\.com\/mestredsl-eng\/mestreRPG\/wiki\/([A-Za-z0-9._~-]+)(?:#[^)]+)?\)/g;
 
-  for (const match of content.matchAll(markdownWikiLink)) {
+  for (const match of contentForLinks.matchAll(markdownWikiLink)) {
     const label = match[1].trim();
     let target = match[2].trim();
 
