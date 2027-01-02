@@ -1790,8 +1790,11 @@ export const publicOrganShifts = sqliteTable("public_organ_shifts", {
   status: text("status").notNull().default("ativo"), // ativo|pausado|arquivado
   createdAt: createdAt(),
   updatedAt: updatedAt(),
+  requestId: text("request_id").notNull(),
+  requestPayloadHash: text("request_payload_hash").notNull(),
 }, (t) => [
   index("public_organ_shifts_active_idx").on(t.campaignId, t.organId, t.status),
+  uniqueIndex("public_organ_shifts_request_unique_idx").on(t.campaignId, t.organId, t.requestId),
   check("public_organ_shift_start_minute_check", sql`inicio_minuto >= 0 AND inicio_minuto < 1440`),
   check("public_organ_shift_end_minute_check", sql`fim_minuto >= 0 AND fim_minuto < 1440`),
   check("public_organ_shift_not_empty_check", sql`inicio_minuto != fim_minuto`),

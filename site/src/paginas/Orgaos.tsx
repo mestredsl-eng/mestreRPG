@@ -391,6 +391,8 @@ function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
   const [mundoAgora, setMundoAgora] = useState<number | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Reusa a chave quando a mesma submissão é repetida após timeout/erro.
+  const chaveEscala = useRef<{ payload: string; id: string } | null>(null);
   const [territorioId, setTerritorioId] = useState("");
   const [nome, setNome] = useState("Plantão");
   const [dias, setDias] = useState<number[]>([1,2,3,4,5]);
@@ -472,10 +474,26 @@ function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
           if (!escalados.length || !dias.length || minutoRelogio(inicio) === minutoRelogio(fim)) {
             setErro("Selecione dias, agentes e horários diferentes."); return;
           }
-          void executar(() => api.orgaoPoliciaEscalaCriar(campaignId,orgaoId,{
-            nome:nome.trim(),diasSemana:dias,inicioMinuto:minutoRelogio(inicio),
-            fimMinuto:minutoRelogio(fim),orgMemberIds:escalados,
-          }));
+          const dadosEscala = {
+            nome: nome.trim(),
+            diasSemana: [...dias],
+            inicioMinuto: minutoRelogio(inicio),
+            fimMinuto: minutoRelogio(fim),
+            orgMemberIds: [...escalados],
+          };
+          const payloadChave = JSON.stringify({
+            ...dadosEscala,
+            diasSemana: [...dadosEscala.diasSemana].sort((a, b) => a - b),
+            orgMemberIds: [...dadosEscala.orgMemberIds].sort(),
+          });
+          const requestId = chaveEscala.current?.payload === payloadChave
+            ? chaveEscala.current.id
+            : crypto.randomUUID();
+          chaveEscala.current = { payload: payloadChave, id: requestId };
+          void executar(async () => {
+            await api.orgaoPoliciaEscalaCriar(campaignId, orgaoId, { requestId, ...dadosEscala });
+            if (chaveEscala.current?.id === requestId) chaveEscala.current = null;
+          });
         }}>
           <strong>Novo plantão</strong>
           <label>Nome<input value={nome} onChange={(e) => setNome(e.target.value)} required maxLength={100}/></label>

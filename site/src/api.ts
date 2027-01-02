@@ -1304,7 +1304,7 @@ export const api = {
       method: "PATCH", body: JSON.stringify({ status }),
     }),
   orgaoPoliciaEscalaCriar: (cid: string, orgaoId: string, dados: {
-    nome: string; diasSemana: number[]; inicioMinuto: number; fimMinuto: number; orgMemberIds: string[];
+    requestId: string; nome: string; diasSemana: number[]; inicioMinuto: number; fimMinuto: number; orgMemberIds: string[];
   }) =>
     requisicao<{ id: string }>(`/campaigns/${cid}/orgaos/${encodeURIComponent(orgaoId)}/policia/escalas`, {
       method: "POST", body: JSON.stringify(dados),

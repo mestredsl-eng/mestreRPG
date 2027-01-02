@@ -200,6 +200,9 @@ try {
       const p = await ctx.newPage();
       const erros = [];
       p.on("pageerror", (e) => erros.push(String(e)));
+      let tentativasEscala = 0;
+      let payloadEscalaInicial = null;
+      let payloadEscalaConfirmada = null;
       await abrirAbaOrgaos(p);
       const item = p.locator(".orgao-item", { hasText: "Delegacia E2E" });
       await item.waitFor({ state: "visible", timeout: 5000 });
@@ -230,9 +233,55 @@ try {
       await escalaForm.locator('select[multiple]').selectOption(memberId);
       await escalaForm.locator('label').filter({ hasText: "Início" }).locator("input").fill("22:00");
       await escalaForm.locator('label').filter({ hasText: "Fim" }).locator("input").fill("06:00");
+      await p.route("**/policia/escalas", async (route) => {
+        tentativasEscala += 1;
+        const payload = route.request().postDataJSON();
+        if (tentativasEscala === 1) {
+          payloadEscalaInicial = payload;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ erro: "falha_simulada_escala" }),
+          });
+          return;
+        }
+        payloadEscalaConfirmada = payload;
+        await route.continue();
+      });
+      await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
+      await painel.getByRole("alert").filter({ hasText: "falha_simulada_escala" }).waitFor({ timeout: 5000 });
+      t("POL-2A: primeira falha preserva a tentativa de escala", !!payloadEscalaInicial?.requestId);
       await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
       await painel.getByText(/Plantão E2E.*Policial NPC E2E/).waitFor({ timeout: 5000 });
+      await p.unroute("**/policia/escalas");
+      t("POL-2A: retry da mesma escala reutiliza requestId",
+        !!payloadEscalaConfirmada?.requestId && payloadEscalaConfirmada.requestId === payloadEscalaInicial?.requestId);
       t("POL-2A: Mestre cadastra plantão noturno e designa NPC", true);
+
+      const configEscalaCriada = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const escalaCriada = configEscalaCriada.json?.escalas?.find((x) => x.nome === "Plantão E2E");
+      const endpointEscala = `/campaigns/${CID}/orgaos/${organId}/policia/escalas`;
+      const repeticaoEscala = await req(BASE, "POST", endpointEscala, { cookie: M, body: payloadEscalaConfirmada });
+      const payloadDivergente = { ...payloadEscalaConfirmada, nome: "Plantão E2E divergente" };
+      const chaveReutilizada = await req(BASE, "POST", endpointEscala, { cookie: M, body: payloadDivergente });
+      const configEscalaRepetida = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const bancoEscala = abrirDb(BANCO);
+      let escalasPersistidas = 0;
+      let auditoriasEscala = 0;
+      try {
+        escalasPersistidas = bancoEscala.prepare(
+          "select count(*) as total from public_organ_shifts where campaign_id = ? and organ_id = ? and request_id = ?",
+        ).get(CID, organId, payloadEscalaConfirmada.requestId).total;
+        auditoriasEscala = bancoEscala.prepare(
+          "select count(*) as total from audit_logs where campaign_id = ? and action = ?",
+        ).get(CID, "policia.escala_criar").total;
+      } finally { bancoEscala.close(); }
+      t("POL-2A: retry HTTP retorna a mesma escala sem nova auditoria",
+        repeticaoEscala.status === 200 && repeticaoEscala.json?.id === escalaCriada?.id
+          && configEscalaRepetida.json?.escalas?.filter((x) => x.nome === "Plantão E2E").length === 1
+          && escalasPersistidas === 1 && auditoriasEscala === 1);
+      t("POL-2A: chave igual com payload diferente é rejeitada",
+        chaveReutilizada.status === 409 && configEscalaRepetida.json?.escalas?.length === configEscalaCriada.json?.escalas?.length);
       const listaPlantoes = painel.locator(".lista-eventos").filter({ hasText: "Plantões cadastrados" });
       await listaPlantoes.getByRole("button", { name: "Pausar" }).click();
       await listaPlantoes.getByText(/Plantão E2E.*pausado/).waitFor({ timeout: 5000 });

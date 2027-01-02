@@ -4,6 +4,7 @@
 // NPC do órgão; sucessão fecha mandato anterior e abre novo na mesma
 // tx com 2 eventos (orgao.exonerar + orgao.sucessao).
 import { Router, type Request, type Response } from "express";
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { and, asc, count, eq, gt, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { getDb } from "../db/index.js";
@@ -422,6 +423,7 @@ orgaosRouter.patch("/:id", requirePapel("mestre"), (req, res) => {
 const diasSemanaSchema = z.array(z.number().int().min(0).max(6)).min(1).max(7)
   .refine((dias) => new Set(dias).size === dias.length, "dias_semana_duplicados");
 const escalaPolicialSchema = z.object({
+  requestId: z.string().uuid().transform((value) => value.toLowerCase()),
   nome: z.string().trim().min(2).max(100),
   diasSemana: diasSemanaSchema,
   inicioMinuto: z.number().int().min(0).max(1439),
@@ -588,7 +590,18 @@ orgaosRouter.get("/:id/policia", requirePapel("mestre"), (req, res) => {
           eq(publicOrganJurisdictions.organId, req.params.id),
         )).orderBy(asc(territories.nome)).all();
 
-      const escalas = tx.select().from(publicOrganShifts).where(and(
+      const escalas = tx.select({
+        id: publicOrganShifts.id,
+        campaignId: publicOrganShifts.campaignId,
+        organId: publicOrganShifts.organId,
+        nome: publicOrganShifts.nome,
+        diasSemana: publicOrganShifts.diasSemana,
+        inicioMinuto: publicOrganShifts.inicioMinuto,
+        fimMinuto: publicOrganShifts.fimMinuto,
+        status: publicOrganShifts.status,
+        createdAt: publicOrganShifts.createdAt,
+        updatedAt: publicOrganShifts.updatedAt,
+      }).from(publicOrganShifts).where(and(
         eq(publicOrganShifts.campaignId, cid),
         eq(publicOrganShifts.organId, req.params.id),
       )).orderBy(asc(publicOrganShifts.nome), asc(publicOrganShifts.id)).all();
@@ -731,29 +744,67 @@ orgaosRouter.post("/:id/policia/escalas", requirePapel("mestre"), (req, res) => 
   const body = escalaPolicialSchema.safeParse(req.body ?? {});
   if (!body.success) return erro(res, 400, "dados_invalidos");
   try {
-    const id = db.transaction((tx) => {
+    const resultado = db.transaction((tx) => {
       exigirMestrePolicialNaTx(tx, req);
       exigirOrgaoPoliciaNaTx(tx, cid, req.params.id);
+      const payloadCanonico = JSON.stringify({
+        nome: body.data.nome,
+        diasSemana: [...body.data.diasSemana].sort((a, b) => a - b),
+        inicioMinuto: body.data.inicioMinuto,
+        fimMinuto: body.data.fimMinuto,
+        orgMemberIds: [...body.data.orgMemberIds].sort(),
+      });
+      const payloadHash = createHash("sha256").update(payloadCanonico).digest("hex");
+      const localizarRepeticao = () => tx.select({
+        id: publicOrganShifts.id,
+        requestPayloadHash: publicOrganShifts.requestPayloadHash,
+      }).from(publicOrganShifts).where(and(
+        eq(publicOrganShifts.campaignId, cid),
+        eq(publicOrganShifts.organId, req.params.id),
+        eq(publicOrganShifts.requestId, body.data.requestId),
+      )).limit(1).all()[0];
+
+      const anterior = localizarRepeticao();
+      if (anterior) {
+        if (anterior.requestPayloadHash !== payloadHash) {
+          throw Object.assign(new Error("request_id_reutilizado_com_payload_diferente"), { status: 409 });
+        }
+        return { id: anterior.id, repetida: true };
+      }
+
       validarMembrosEscalaNaTx(tx, cid, req.params.id, body.data.orgMemberIds);
       const agora = new Date();
       const shiftId = crypto.randomUUID();
-      tx.insert(publicOrganShifts).values({
+      const insercao = tx.insert(publicOrganShifts).values({
         id: shiftId, campaignId: cid, organId: req.params.id, nome: body.data.nome,
         diasSemana: body.data.diasSemana, inicioMinuto: body.data.inicioMinuto,
         fimMinuto: body.data.fimMinuto, status: "ativo", createdAt: agora, updatedAt: agora,
+        requestId: body.data.requestId, requestPayloadHash: payloadHash,
+      }).onConflictDoNothing({
+        target: [publicOrganShifts.campaignId, publicOrganShifts.organId, publicOrganShifts.requestId],
       }).run();
+
+      if ((insercao.changes ?? 0) === 0) {
+        const concorrente = localizarRepeticao();
+        if (!concorrente) throw new Error("escala_idempotente_indisponivel");
+        if (concorrente.requestPayloadHash !== payloadHash) {
+          throw Object.assign(new Error("request_id_reutilizado_com_payload_diferente"), { status: 409 });
+        }
+        return { id: concorrente.id, repetida: true };
+      }
+
       tx.insert(publicOrganShiftMembers).values(body.data.orgMemberIds.map((orgMemberId) => ({
         id: crypto.randomUUID(), campaignId: cid, shiftId, orgMemberId,
         status: "ativo", createdAt: agora, updatedAt: agora,
       }))).run();
       auditarConfiguracaoPolicialNaTx(tx, req, cid, "policia.escala_criar", {
-        organId: req.params.id, shiftId, membros: body.data.orgMemberIds,
-        diasSemana: body.data.diasSemana, inicioMinuto: body.data.inicioMinuto,
-        fimMinuto: body.data.fimMinuto,
+        organId: req.params.id, shiftId, requestId: body.data.requestId,
+        membros: body.data.orgMemberIds, diasSemana: body.data.diasSemana,
+        inicioMinuto: body.data.inicioMinuto, fimMinuto: body.data.fimMinuto,
       });
-      return shiftId;
+      return { id: shiftId, repetida: false };
     });
-    res.status(201).json({ id });
+    res.status(resultado.repetida ? 200 : 201).json({ id: resultado.id, replayed: resultado.repetida });
   } catch (e) {
     return respostaPolicialErro(res, e);
   }
