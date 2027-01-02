@@ -40,6 +40,15 @@ try {
   const empA = (await RC("POST", "", { cookie: cookieMestre, body: { name: "Empresa A F6c" } })).json?.id;
   const empB = (await RC("POST", "", { cookie: cookieMestre, body: { name: "Empresa B F6c" } })).json?.id;
   await RC("POST", `/${empA}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId, role: "gestor" } });
+  const empresasLegada = await R("GET", "/companies", { cookie: cookieMestre });
+  t("listagem legada do Mestre mantém coleção completa sem metadados",
+    empresasLegada.status === 200 && empresasLegada.json?.empresas?.length === 2
+      && empresasLegada.json?.paginacao === undefined);
+  const empresasLimiteInvalido = await R("GET", "/companies?limite=101", { cookie: cookieMestre });
+  const empresasOffsetInvalido = await R("GET", "/companies?offset=100001", { cookie: cookieMestre });
+  t("listagem paginada de empresas rejeita limite acima de 100", empresasLimiteInvalido.status === 400);
+  t("listagem paginada de empresas rejeita offset acima de 100000", empresasOffsetInvalido.status === 400);
+
   const empresasPagina1 = await R("GET", "/companies?limite=1&offset=0", { cookie: cookieMestre });
   const empresasPagina2 = await R("GET", "/companies?limite=1&offset=1", { cookie: cookieMestre });
   t("lista de empresas pagina no SQL com total e continuação",
@@ -111,6 +120,10 @@ try {
   t("gestor descobre só a própria empresa → 200 [empA] (contrato legado)", r.status === 200
     && (r.json?.empresas ?? []).length === 1 && r.json.empresas[0].id === empA
     && r.json?.paginacao === undefined, JSON.stringify(r.json).slice(0,160));
+  const empresasGestorLimiteInvalido = await RT("GET", "/empresas?limite=101", { cookie: j1.cookie });
+  const empresasGestorOffsetInvalido = await RT("GET", "/empresas?offset=-1", { cookie: j1.cookie });
+  t("lista de empresas do gestor rejeita limite acima de 100", empresasGestorLimiteInvalido.status === 400);
+  t("lista de empresas do gestor rejeita offset negativo", empresasGestorOffsetInvalido.status === 400);
   const empresasGestorPagina = await RT("GET", "/empresas?limite=1&offset=0", { cookie: j1.cookie });
   t("empresas gerenciadas aceitam paginação com escopo do gestor",
     empresasGestorPagina.status === 200 && empresasGestorPagina.json?.empresas?.length === 1
