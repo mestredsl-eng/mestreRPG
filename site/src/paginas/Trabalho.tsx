@@ -448,6 +448,13 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou,
     const minha = ++geracao.current;
     const vigente = () => montado.current && geracao.current === minha;
     setErro(null);
+    // A nova página precisa substituir a anterior; em caso de erro, não
+    // manter vagas antigas disponíveis para edição/decisão.
+    setVagas(null);
+    setCandidaturas([]);
+    setPaginacaoVagas({ total: 0, limite: 25, offset: offsetVagas, temMais: false });
+    setPaginacaoCandidaturas({ total: 0, limite: 50, offset: 0, temMais: false });
+    setCarregandoMaisCandidaturas(false);
     try {
       const [v, todas] = await Promise.all([
         api.empresaVagas(campaignId, empresaId, { limite: 25, offset: offsetVagas }),
