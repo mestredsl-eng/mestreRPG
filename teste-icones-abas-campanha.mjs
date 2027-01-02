@@ -173,6 +173,26 @@ async function checarAbas(page, esperadas, papel) {
   return { nomes, categorias };
 }
 
+// A validação de IDs inválidos deve falhar imediatamente, sem chegar ao timeout de foco.
+const idsSubmenuValidos = CATEGORIAS.every((categoriaId) =>
+  obterCategoriaDoSubmenu(`topo-nav-submenu-${categoriaId}`) === categoriaId);
+ok("submenu. todos os identificadores de categoria permitidos são reconhecidos", idsSubmenuValidos);
+
+for (const [descricao, submenuId, mensagemEsperada] of [
+  ["ausente", null, "Submenu sem identificador de categoria para restaurar o foco."],
+  ["malformado", "submenu-jogo", 'Identificador de submenu inválido para restaurar o foco: "submenu-jogo".'],
+  ["categoria desconhecida", "topo-nav-submenu-inexistente", 'Identificador de submenu inválido para restaurar o foco: "topo-nav-submenu-inexistente".'],
+]) {
+  let mensagemRecebida;
+  try {
+    obterCategoriaDoSubmenu(submenuId);
+  } catch (erro) {
+    mensagemRecebida = erro instanceof Error ? erro.message : String(erro);
+  }
+  ok(`submenu. identificador ${descricao} gera diagnóstico imediato`, mensagemRecebida === mensagemEsperada,
+    mensagemRecebida ?? "nenhum erro lançado");
+}
+
 let browser;
 
 try {
