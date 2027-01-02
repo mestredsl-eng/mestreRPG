@@ -801,7 +801,7 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
       - name: Checkout da PR
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref || steps.alvo.outputs.sha }}
           fetch-depth: 0
