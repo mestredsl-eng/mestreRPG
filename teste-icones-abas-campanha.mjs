@@ -224,7 +224,8 @@ try {
     ok("mestre. uma aba atual acessível, com aria-controls e aria-labelledby", sem.umaAbaAtual && sem.tabAtualLigada && sem.inicio, JSON.stringify(sem));
 
     // Fluxo completo só com teclado: abrir categoria, escolher item e receber foco.
-    await page.locator("#categoria-jogo").press("ArrowDown");
+    await focarCategoria(page, "categoria-jogo");
+    await page.keyboard.press("ArrowDown");
     await page.waitForFunction(() => {
       const primeiro = document.querySelector("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
       return !!primeiro && document.activeElement === primeiro;
