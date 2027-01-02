@@ -34,6 +34,25 @@ Antes de uma campanha importante, faça um backup pelo painel administrativo. Co
 
 O guia original recomenda testar com o próprio grupo os convites e cadastros, a leitura do Acervo em telas pequenas e o fluxo real de condução de uma sessão.
 
+## Lista de conferência da primeira sessão
+
+Antes de convidar o grupo, faça esta sequência:
+
+1. Confirme que o servidor iniciou e `/api/health` não indica falha operacional.
+2. Crie a campanha e revise **Regras**: atributos, pontuação, HP, vitalidade, dinheiro e permissões.
+3. Em **Modelos de ficha**, crie e publique ao menos uma versão; sem modelo publicado, **Novo personagem** fica indisponível.
+4. Gere convites com o papel correto e confirme se exigem aprovação.
+5. Crie ou aprove os personagens e revise a visibilidade das fichas de NPC.
+6. Cadastre os lugares, mapas e arquivos necessários para a primeira cena.
+7. Faça um backup operacional e, se necessário, um snapshot de recuperação da campanha.
+8. Abra **Mesa**, inicie a sessão, verifique chat, ordem de turnos, dados e temporizador.
+
+## Durante a partida
+
+Mantenha informações secretas em mensagens/anotações restritas, verifique a visibilidade de tokens e mapas e só avance o relógio do mundo quando os efeitos temporais forem desejados. Após a sessão, encerre a sessão pela Mesa e registre decisões no Diário ou Histórico.
+
+Para o roteiro de permissões, use [[Manual do Mestre|Manual-do-Mestre]]; para a participação do jogador, [[Manual do Jogador|Manual-do-Jogador]]; para a operação da Mesa, [[Mesa virtual e mapas|Mesa-virtual-e-mapas]].
+
 ## Fonte
 
 [Guia Primeira partida](https://github.com/mestredsl-eng/mestreRPG/blob/main/docs/PRIMEIRA-PARTIDA.md)
