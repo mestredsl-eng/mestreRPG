@@ -302,6 +302,55 @@ try {
     await cxJ3.close();
     await cxG2.close();
   }
+
+  // ---------- M5: paginação das vagas da empresa e retry após falha ----------
+  {
+    let vagasExtrasCriadas = 0;
+    for (let i = 1; i <= 24; i++) {
+      const criada = await R("POST", `/companies/${empA}/vagas`, {
+        cookie: cookieMestre,
+        body: { cargo: `Vaga paginação ${String(i).padStart(2, "0")}` },
+      });
+      if (criada.status === 201) vagasExtrasCriadas++;
+    }
+    ok("M5. cenário cria 24 vagas extras para exceder a página", vagasExtrasCriadas === 24, String(vagasExtrasCriadas));
+
+    const cx = await ctx(j1.cookie);
+    const p = await cx.newPage();
+    await abrirTrabalho(p);
+    const gestao = await abrirGestao(p);
+    await gestao.getByText("26 vaga(s) · mostrando 25 nesta página").waitFor({ timeout: 15000 });
+
+    const rotaVagas = `**/campaigns/${campId}/companies/${empA}/vagas**`;
+    await p.route(rotaVagas, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith(`/companies/${empA}/vagas`) && url.searchParams.get("offset") === "25") {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ erro: "falha_simulada" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    const respostaFalhaVagas = p.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith(`/companies/${empA}/vagas`) && url.searchParams.get("offset") === "25";
+    });
+    await gestao.getByRole("button", { name: "Próximas vagas" }).click();
+    await respostaFalhaVagas;
+    await gestao.getByRole("alert").waitFor({ timeout: 15000 });
+    ok("M5. falha ao paginar vagas oculta a página antiga e suas ações",
+      await gestao.locator(".lista-vagas li").count() === 0
+        && await gestao.getByRole("button", { name: "Nova vaga" }).count() === 0);
+    await p.unroute(rotaVagas);
+    await gestao.getByRole("button", { name: "Tentar novamente" }).click();
+    await gestao.getByText("26 vaga(s) · mostrando 1 nesta página").waitFor({ timeout: 15000 });
+    ok("M5. retry recupera a segunda página de vagas",
+      await gestao.getByText("26 vaga(s) · mostrando 1 nesta página").count() === 1);
+    await cx.close();
+  }
 } finally {
   if (browser) await browser.close();
   if (proc) await encerrarServidor(proc);
