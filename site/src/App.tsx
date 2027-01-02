@@ -616,19 +616,26 @@ function Shell() {
                               evento.preventDefault();
                               const tecla = evento.key;
                               setCategoriaAberta(categoria.id);
-                              // Espera o submenu ser renderizado pelo React antes de focar.
-                              const poll = () => {
+                              // Aguarda a renderização do submenu sem criar um loop
+                              // infinito caso a categoria seja fechada/trocada antes do foco.
+                              let tentativas = 0;
+                              const focarPrimeiroOuUltimoItem = () => {
+                                tentativas += 1;
+                                const gatilho = document.getElementById(`categoria-${categoria.id}`);
+                                if (!gatilho || gatilho.getAttribute("aria-expanded") !== "true") return;
                                 const itens = document.querySelectorAll<HTMLButtonElement>(
                                   `#topo-nav-submenu-${categoria.id} .topo-nav-submenu-itens > button`,
                                 );
                                 if (itens.length > 0) {
                                   const destino = tecla === "ArrowUp" ? itens.item(itens.length - 1) : itens.item(0);
                                   destino?.focus();
-                                } else {
-                                  requestAnimationFrame(poll);
+                                  return;
                                 }
+                                // O React normalmente publica o submenu no próximo frame.
+                                // Três tentativas cobrem a atualização sem agendar frames indefinidamente.
+                                if (tentativas < 3) requestAnimationFrame(focarPrimeiroOuUltimoItem);
                               };
-                              requestAnimationFrame(poll);
+                              requestAnimationFrame(focarPrimeiroOuUltimoItem);
                             }}
                           >
                             <IconeInterface nome={categoria.icone} />
