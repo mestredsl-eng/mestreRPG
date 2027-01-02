@@ -18,7 +18,7 @@ O frete registra origem, destino, rota, carga e recompensa. Seu ciclo passa por 
 
 Antes de solicitar ou aceitar uma viagem, confira se origem/destino existem e estão ativos, se o veículo pertence à campanha e está disponível e se o motorista/transportador está elegível. Para falhas de deslocamento, consulte os registros da viagem e o estado do relógio antes de repetir a operação.
 
-Páginas relacionadas: [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]], [[Internet diegética|Internet-diegetica]] e [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]].
+Páginas relacionadas: [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]], [[Internet-diegetica|Internet diegética]] e [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]].
 
 ## Fonte
 

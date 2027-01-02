@@ -27,7 +27,7 @@ O domínio de ocorrências (`incidents`) registra gravidade, despacho de guarda 
 
 Não copie prontuários, informações de vítimas, descrições restritas ou custos privados para comunicados públicos.
 
-Páginas relacionadas: [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]], [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]] e [[Finanças, tributos e bancos|Financas-tributos-e-bancos]].
+Páginas relacionadas: [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]], [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]] e [[Financas-tributos-e-bancos|Finanças, tributos e bancos]].
 
 ## Fonte
 

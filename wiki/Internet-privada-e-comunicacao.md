@@ -60,11 +60,11 @@ Não misture conteúdo secreto de campanha com publicações públicas ou com a 
 
 ## Páginas relacionadas
 
-- [[Internet diegética|Internet-diegetica]]
-- [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
-- [[Personagens e fichas|Personagens-e-fichas]]
-- [[Contas, papéis e permissões|Contas-papeis-e-permissoes]]
-- [[Segurança e privacidade|Seguranca-e-privacidade]]
+- [[Internet-diegetica|Internet diegética]]
+- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
+- [[Personagens-e-fichas|Personagens e fichas]]
+- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
+- [[Seguranca-e-privacidade|Segurança e privacidade]]
 
 ## Fontes
 

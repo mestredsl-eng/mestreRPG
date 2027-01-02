@@ -22,7 +22,7 @@ O zoneamento é estruturado por território e pode definir regras de uso, altura
 
 Se uma operação for recusada, confira campanha, titularidade, referência territorial, ocupação atual, regra de zoneamento e licença vigente. Não presuma que qualquer lugar possa receber qualquer atividade.
 
-Páginas relacionadas: [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]], [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] e [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]].
+Páginas relacionadas: [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]], [[Financas-tributos-e-bancos|Finanças, tributos e bancos]] e [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]].
 
 ## Fonte
 

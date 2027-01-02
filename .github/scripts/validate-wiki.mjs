@@ -53,7 +53,8 @@ for (const fileName of markdownFiles) {
 
     const expression = token.slice(0, closingIndex);
     const parts = expression.split("|");
-    let target = (parts.length > 1 ? parts.at(-1) : parts[0]).trim();
+    // GitHub Wiki usa [[Destino-da-pagina|Texto exibido]]: o destino é sempre o primeiro campo.
+    let target = (parts[0] ?? "").trim();
 
     if (target.startsWith("./")) target = target.slice(2);
     if (target.toLowerCase().endsWith(".md")) target = target.slice(0, -3);

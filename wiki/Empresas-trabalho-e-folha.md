@@ -28,7 +28,7 @@ O catálogo de receitas pode representar operações rurais, industriais e artes
 
 Uma ordem pode ser executada por personagem ou empresa elegível. O vínculo da receita a uma empresa restringe quem pode executá-la. A ordem registra o executor, local, insumos consumidos e destino previsto do produto. O relógio de mundo controla o término.
 
-O executor NPC está fora do escopo da fatia de produção documentada e é recusado pela rota atual. Não presuma que todo trabalhador NPC opere receitas automaticamente. Veja [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]] para regras de insumo, cancelamento, resultado e estados da ordem.
+O executor NPC está fora do escopo da fatia de produção documentada e é recusado pela rota atual. Não presuma que todo trabalhador NPC opere receitas automaticamente. Veja [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]] para regras de insumo, cancelamento, resultado e estados da ordem.
 
 ## Vagas e candidaturas
 
@@ -44,9 +44,9 @@ Se houver ambiguidade de conta, a liquidação pode ser bloqueada; contas intern
 
 ## Utilidades e licenças
 
-Uma empresa pode ser responsável por utilidades territoriais quando o registro indica essa gestão, e pode ser consumidora de cobrança de utilidade quando possui loja ou imóvel elegível no território. A cobrança recorrente depende de tributo ativo associado à utilidade e conta pagadora válida. Consulte [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]] e [[Finanças, tributos e bancos|Financas-tributos-e-bancos]].
+Uma empresa pode ser responsável por utilidades territoriais quando o registro indica essa gestão, e pode ser consumidora de cobrança de utilidade quando possui loja ou imóvel elegível no território. A cobrança recorrente depende de tributo ativo associado à utilidade e conta pagadora válida. Consulte [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]] e [[Financas-tributos-e-bancos|Finanças, tributos e bancos]].
 
-Operações comerciais e de produção podem ser bloqueadas por exigência de licença vigente e pelas regras de zoneamento territorial. Consulte [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]] antes de abrir ou operar um estabelecimento.
+Operações comerciais e de produção podem ser bloqueadas por exigência de licença vigente e pelas regras de zoneamento territorial. Consulte [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]] antes de abrir ou operar um estabelecimento.
 
 ## Limites e erros comuns
 
@@ -60,11 +60,11 @@ Operações comerciais e de produção podem ser bloqueadas por exigência de li
 
 ## Páginas relacionadas
 
-- [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]]
-- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]]
-- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
-- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]]
-- [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]]
+- [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]]
+- [[Financas-tributos-e-bancos|Finanças, tributos e bancos]]
+- [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]]
+- [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]]
+- [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]]
 
 ## Fonte
 

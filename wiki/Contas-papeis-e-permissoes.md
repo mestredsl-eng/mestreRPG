@@ -29,7 +29,7 @@ A gestão de guilda pertence ao escopo da guilda. GM administra somente as guild
 
 Convites internos de guilda concedem somente o papel de membro, nunca GM ou ADMIN. A remoção ou o rebaixamento do último GM ativo é bloqueada até que haja sucessão. A transferência do responsável administrativo é uma operação distinta e não rebaixa o responsável anterior.
 
-Para procedimentos de criação, membros, convites, responsabilidade e vínculo de campanhas, consulte [[Guildas e gestão de membros|Guildas-e-gestao-de-membros]].
+Para procedimentos de criação, membros, convites, responsabilidade e vínculo de campanhas, consulte [[Guildas-e-gestao-de-membros|Guildas e gestão de membros]].
 
 ## Como verificar um bloqueio
 
@@ -47,12 +47,12 @@ A documentação registra proteções no banco por triggers, validação na API,
 
 ## Páginas relacionadas
 
-- [[Guildas e gestão de membros|Guildas-e-gestao-de-membros]]
-- [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
-- [[Manual do Mestre|Manual-do-Mestre]]
-- [[Manual do Jogador|Manual-do-Jogador]]
-- [[Manual do Espectador|Manual-do-Espectador]]
-- [[Segurança e privacidade|Seguranca-e-privacidade]]
+- [[Guildas-e-gestao-de-membros|Guildas e gestão de membros]]
+- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
+- [[Manual-do-Mestre|Manual do Mestre]]
+- [[Manual-do-Jogador|Manual do Jogador]]
+- [[Manual-do-Espectador|Manual do Espectador]]
+- [[Seguranca-e-privacidade|Segurança e privacidade]]
 
 ## Fonte normativa
 

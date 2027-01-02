@@ -29,7 +29,7 @@ Use **Importar JSON** e confira a prévia antes de confirmar. A prévia permite 
 
 O Acervo global é fonte de conteúdo reutilizável; a campanha pode consultar e sincronizar os elementos para sua biblioteca conforme o fluxo disponível. Não presuma que importar um nome cria efeitos mecânicos, permissões ou preço: esses dados devem existir no item e nas regras correspondentes.
 
-O suplemento de Caçadores & Caçados citado na documentação de necessidades v1.1.4 é um recorte de integração em desenvolvimento, não uma declaração de release publicada. Consulte [[Regras, atributos e testes|Regras-atributos-e-testes]] e [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]] antes de aplicar itens a uma campanha.
+O suplemento de Caçadores & Caçados citado na documentação de necessidades v1.1.4 é um recorte de integração em desenvolvimento, não uma declaração de release publicada. Consulte [[Regras-atributos-e-testes|Regras, atributos e testes]] e [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]] antes de aplicar itens a uma campanha.
 
 ## Fonte
 

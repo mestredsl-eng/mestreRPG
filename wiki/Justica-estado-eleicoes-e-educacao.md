@@ -22,7 +22,7 @@ O Mestre cadastra cursos com título, disciplina, nível, duração em horas de 
 
 Confira janela temporal, território, candidato, personagem, saldo e lugar. Se uma matrícula for recusada, verifique conta pagadora, recebedor do curso e se já existe matrícula ativa. Dados de votos, processos e eventos restritos não devem ser divulgados em páginas ou mensagens públicas.
 
-Consulte [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]], [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] e [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]].
+Consulte [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]], [[Financas-tributos-e-bancos|Finanças, tributos e bancos]] e [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]].
 
 ## Fonte
 

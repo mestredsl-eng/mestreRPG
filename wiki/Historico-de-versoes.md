@@ -37,7 +37,7 @@ Quando uma frente da 1.1.4 for concluída, atualize a Wiki somente depois de con
 
 Para cada versão, registrar data e identificador, novidades para Mestre/Jogador/Espectador, mudanças técnicas e migrações, requisitos de atualização, limitações conhecidas, validações executadas, compatibilidade e recuperação.
 
-Páginas relacionadas: [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]], [[Testes e validação|Testes-e-validacao]], [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]] e [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]].
+Páginas relacionadas: [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]], [[Testes-e-validacao|Testes e validação]], [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]] e [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]].
 
 ## Fonte primária
 

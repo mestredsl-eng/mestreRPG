@@ -61,14 +61,14 @@ A bandeja é uma camada visual compartilhada. A configuração de ocultar a band
 4. Confira o valor oficial exibido no histórico/resultado da Mesa.
 5. Em falha de WebGL, use o resultado textual e o fallback Canvas; não repita a rolagem só porque o efeito visual não carregou.
 
-Para regras de teste e consequências, consulte [[Regras, atributos e testes|Regras-atributos-e-testes]] e [[Combate, vida e condições|Combate-vida-e-condicoes]]. Para conversas privadas entre personagens, consulte [[Internet privada e comunicação|Internet-privada-e-comunicacao]].
+Para regras de teste e consequências, consulte [[Regras-atributos-e-testes|Regras, atributos e testes]] e [[Combate-vida-e-condicoes|Combate, vida e condições]]. Para conversas privadas entre personagens, consulte [[Internet-privada-e-comunicacao|Internet privada e comunicação]].
 
 ## Páginas relacionadas
 
-- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]]
-- [[Combate, vida e condições|Combate-vida-e-condicoes]]
-- [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]
-- [[Internet privada e comunicação|Internet-privada-e-comunicacao]]
+- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
+- [[Combate-vida-e-condicoes|Combate, vida e condições]]
+- [[Diario-arquivos-e-historico|Diário, arquivos e histórico]]
+- [[Internet-privada-e-comunicacao|Internet privada e comunicação]]
 
 ## Fontes
 

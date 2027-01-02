@@ -30,7 +30,7 @@ O backend disponibiliza operações de concessão de XP, compra de ponto e estor
 4. Registre um motivo quando o fluxo solicitar justificativa.
 5. Após a operação, recarregue o extrato e confira o lançamento resultante.
 
-Os custos, limites e opções de compra dependem da configuração de pontuação da campanha. Não presuma preço fixo por nível ou atributo. Para configurar reservas e custos, consulte [[Regras, atributos e testes|Regras-atributos-e-testes]]; para criar e aprovar fichas, consulte [[Personagens e fichas|Personagens-e-fichas]].
+Os custos, limites e opções de compra dependem da configuração de pontuação da campanha. Não presuma preço fixo por nível ou atributo. Para configurar reservas e custos, consulte [[Regras-atributos-e-testes|Regras, atributos e testes]]; para criar e aprovar fichas, consulte [[Personagens-e-fichas|Personagens e fichas]].
 
 ## Fontes
 

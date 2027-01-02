@@ -33,7 +33,7 @@ Na ficha do personagem e no VTT, os indicadores podem apresentar HP, vitalidade 
 
 ## Limite importante
 
-A presença de um item no inventário não cria automaticamente dano, imunidade, cura ou efeito sobrenatural. O Acervo fornece registros e definições; o efeito mecânico deve existir na regra configurada e no código correspondente. Consulte [[Regras, atributos e testes|Regras-atributos-e-testes]], [[Mesa virtual e mapas|Mesa-virtual-e-mapas]] e [[Acervo e conteúdo|Acervo-e-conteudo]].
+A presença de um item no inventário não cria automaticamente dano, imunidade, cura ou efeito sobrenatural. O Acervo fornece registros e definições; o efeito mecânico deve existir na regra configurada e no código correspondente. Consulte [[Regras-atributos-e-testes|Regras, atributos e testes]], [[Mesa-virtual-e-mapas|Mesa virtual e mapas]] e [[Acervo-e-conteudo|Acervo e conteúdo]].
 
 ## Fontes
 

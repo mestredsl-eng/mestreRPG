@@ -10,7 +10,7 @@ O papel **MESTRE** administra uma campanha e conduz suas sessões. Ele é atribu
 4. Em **Convites**, use **Gerar convite**, copie o link/código e envie ao grupo.
 5. Em **Participantes**, confira os vínculos e as permissões de jogadores e espectadores.
 
-Para a primeira partida, consulte também [[Primeira campanha e primeira sessão|Primeira-campanha-e-sessao]].
+Para a primeira partida, consulte também [[Primeira-campanha-e-sessao|Primeira campanha e primeira sessão]].
 
 ## Participantes e convites
 
@@ -61,20 +61,20 @@ Antes da primeira sessão real, atualizações ou mudanças operacionais importa
 
 ## Páginas relacionadas
 
-- [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
-- [[Contas, papéis e permissões|Contas-papeis-e-permissoes]]
-- [[Personagens e fichas|Personagens-e-fichas]]
-- [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]]
-- [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
-- [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]
-- [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]]
+- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
+- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
+- [[Personagens-e-fichas|Personagens e fichas]]
+- [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]]
+- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
+- [[Diario-arquivos-e-historico|Diário, arquivos e histórico]]
+- [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]]
 
 
 ## Procedimento completo para preparar uma campanha
 
 ### 1. Publicar um modelo antes de criar fichas
 
-Em **Modelos de ficha**, crie um modelo, abra-o e edite a estrutura em uma versão de rascunho. Salve o rascunho e publique quando estiver pronto para uso. Uma versão publicada fica bloqueada para edição; para mudar os campos depois, crie uma nova versão. A criação de personagens depende de existir pelo menos um modelo publicado. Consulte [[Personagens e fichas|Personagens-e-fichas]].
+Em **Modelos de ficha**, crie um modelo, abra-o e edite a estrutura em uma versão de rascunho. Salve o rascunho e publique quando estiver pronto para uso. Uma versão publicada fica bloqueada para edição; para mudar os campos depois, crie uma nova versão. A criação de personagens depende de existir pelo menos um modelo publicado. Consulte [[Personagens-e-fichas|Personagens e fichas]].
 
 ### 2. Receber jogadores e revisar personagens
 
@@ -82,15 +82,15 @@ Gere um convite para o papel desejado e envie o link ou código. O convidado con
 
 ### 3. Conduzir a sessão
 
-Na **Mesa**, use **Iniciar sessão** para abrir a sessão. Durante o jogo, a sessão pode ser pausada e retomada; use **Encerrar** apenas quando a sessão realmente terminar. O chat distingue mensagens públicas, privadas para destinatários escolhidos e mensagens secretas restritas aos mestres. A área de turno permite iniciar, avançar, voltar, pular e encerrar a sequência; a iniciativa d20 pode preencher a ordem. O temporizador aceita períodos de 1 minuto a 24 horas. Consulte [[Mesa virtual e mapas|Mesa-virtual-e-mapas]].
+Na **Mesa**, use **Iniciar sessão** para abrir a sessão. Durante o jogo, a sessão pode ser pausada e retomada; use **Encerrar** apenas quando a sessão realmente terminar. O chat distingue mensagens públicas, privadas para destinatários escolhidos e mensagens secretas restritas aos mestres. A área de turno permite iniciar, avançar, voltar, pular e encerrar a sequência; a iniciativa d20 pode preencher a ordem. O temporizador aceita períodos de 1 minuto a 24 horas. Consulte [[Mesa-virtual-e-mapas|Mesa virtual e mapas]].
 
 ### 4. Registrar e recuperar decisões
 
-Use **Diário** para notas da campanha e **Anotações do mestre** para material restrito ou compartilhado seletivamente. Em **Histórico**, crie pontos de recuperação antes de mudanças importantes e confira o resumo do estado da campanha e o histórico de restaurações. Backup operacional do servidor é diferente de snapshot de uma campanha: consulte [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]] e [[Diário, arquivos e histórico|Diario-arquivos-e-historico]].
+Use **Diário** para notas da campanha e **Anotações do mestre** para material restrito ou compartilhado seletivamente. Em **Histórico**, crie pontos de recuperação antes de mudanças importantes e confira o resumo do estado da campanha e o histórico de restaurações. Backup operacional do servidor é diferente de snapshot de uma campanha: consulte [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]] e [[Diario-arquivos-e-historico|Diário, arquivos e histórico]].
 
 ### 5. Avançar o tempo do mundo com critério
 
-O relógio tem estado próprio e controles exclusivos do Mestre. Ao avançar um dia ou um período, o servidor processa ciclos vinculados ao tempo do mundo, como obrigações de folha, produção, reservas, corridas e emergências, dentro das transações previstas por cada domínio. Antes de grandes saltos, revise os efeitos esperados em [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]].
+O relógio tem estado próprio e controles exclusivos do Mestre. Ao avançar um dia ou um período, o servidor processa ciclos vinculados ao tempo do mundo, como obrigações de folha, produção, reservas, corridas e emergências, dentro das transações previstas por cada domínio. Antes de grandes saltos, revise os efeitos esperados em [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]].
 
 ### Quando uma ação não aparece
 

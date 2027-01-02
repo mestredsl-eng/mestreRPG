@@ -27,7 +27,7 @@ Ativar a cobrança de utilidade não cria um preço arbitrário. A geração dep
 
 Os consumidores considerados são imóveis do território e empresas vinculadas a lojas instaladas em lugares daquele território. A conta pagadora deve ser explicitamente configurada ou ser a única conta elegível. Sem conta ou com várias contas sem escolha inequívoca, o ciclo não seleciona uma conta aleatória e a cobrança não é gerada.
 
-A geração é associada ao relógio de mundo e protegida contra duplicação quando o mesmo ciclo é reprocessado. A cobrança gerada fica pendente; isso não significa que foi paga automaticamente. Consulte [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] para o ciclo fiscal e a liquidação.
+A geração é associada ao relógio de mundo e protegida contra duplicação quando o mesmo ciclo é reprocessado. A cobrança gerada fica pendente; isso não significa que foi paga automaticamente. Consulte [[Financas-tributos-e-bancos|Finanças, tributos e bancos]] para o ciclo fiscal e a liquidação.
 
 ## Reservas de recursos
 
@@ -80,12 +80,12 @@ Quando o teste não alcança a GD, a receita usa o piso da faixa de rendimento; 
 
 ## Páginas relacionadas
 
-- [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]]
-- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]]
-- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]]
-- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]]
-- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
-- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]]
+- [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]]
+- [[Financas-tributos-e-bancos|Finanças, tributos e bancos]]
+- [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]]
+- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
+- [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]]
+- [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]]
 
 ## Fontes
 

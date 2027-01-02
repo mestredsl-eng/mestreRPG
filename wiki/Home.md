@@ -6,59 +6,59 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 
 ## Comece por aqui
 
-- [[Visão geral|Visao-geral]] — propósito, conceitos e componentes.
-- [[Instalação e primeiro acesso|Instalacao-e-primeiro-acesso]] — requisitos e inicialização.
-- [[Primeira campanha e sessão|Primeira-campanha-e-sessao]] — roteiro inicial.
-- [[Manual do Mestre|Manual-do-Mestre]] — administração da campanha e condução da mesa.
-- [[Manual do Jogador|Manual-do-Jogador]] — personagem, ficha e participação.
-- [[Manual do Espectador|Manual-do-Espectador]] — acompanhamento e limites de acesso.
+- [[Visao-geral|Visão geral]] — propósito, conceitos e componentes.
+- [[Instalacao-e-primeiro-acesso|Instalação e primeiro acesso]] — requisitos e inicialização.
+- [[Primeira-campanha-e-sessao|Primeira campanha e sessão]] — roteiro inicial.
+- [[Manual-do-Mestre|Manual do Mestre]] — administração da campanha e condução da mesa.
+- [[Manual-do-Jogador|Manual do Jogador]] — personagem, ficha e participação.
+- [[Manual-do-Espectador|Manual do Espectador]] — acompanhamento e limites de acesso.
 
 ## Sistemas de jogo
 
-- [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
-- [[Personagens e fichas|Personagens-e-fichas]]
-- [[Regras, atributos e testes|Regras-atributos-e-testes]]
-- [[Pontos de Sangue e Poderes|Pontos-de-sangue-e-poderes]]
-- [[Combate, vida e condições|Combate-vida-e-condicoes]]
-- [[Experiência e progressão|Experiencia-e-progressao]]
-- [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]]
-- [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
-- [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]
-- [[Acervo e conteúdo|Acervo-e-conteudo]]
-- [[Internet diegética|Internet-diegetica]]
-- [[Internet privada e comunicação|Internet-privada-e-comunicacao]]
+- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
+- [[Personagens-e-fichas|Personagens e fichas]]
+- [[Regras-atributos-e-testes|Regras, atributos e testes]]
+- [[Pontos-de-sangue-e-poderes|Pontos de Sangue e Poderes]]
+- [[Combate-vida-e-condicoes|Combate, vida e condições]]
+- [[Experiencia-e-progressao|Experiência e progressão]]
+- [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]]
+- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
+- [[Diario-arquivos-e-historico|Diário, arquivos e histórico]]
+- [[Acervo-e-conteudo|Acervo e conteúdo]]
+- [[Internet-diegetica|Internet diegética]]
+- [[Internet-privada-e-comunicacao|Internet privada e comunicação]]
 
 ## Mundo e simulação da campanha
 
-- [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]]
-- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
-- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]]
-- [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]]
-- [[Utilidades, reservas e produção|Utilidades-reservas-e-producao]]
-- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]]
-- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]]
-- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]]
-- [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]]
-- [[Prisão e custódia|Prisao-e-custodia]]
-- [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]]
+- [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]]
+- [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]]
+- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
+- [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]]
+- [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]]
+- [[Financas-tributos-e-bancos|Finanças, tributos e bancos]]
+- [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]]
+- [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]]
+- [[Justica-estado-eleicoes-e-educacao|Justiça, Estado, eleições e educação]]
+- [[Prisao-e-custodia|Prisão e custódia]]
+- [[Transportes-veiculos-corridas-e-fretes|Transportes, veículos, corridas e fretes]]
 
 ## Operação e administração
 
-- [[Configuração do servidor|Configuracao-do-servidor]]
-- [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]]
-- [[Contas, papéis e permissões|Contas-papeis-e-permissoes]]
-- [[Guildas e gestão de membros|Guildas-e-gestao-de-membros]]
-- [[Segurança e privacidade|Seguranca-e-privacidade]]
-- [[Solução de problemas|Solucao-de-problemas]]
+- [[Configuracao-do-servidor|Configuração do servidor]]
+- [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]]
+- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
+- [[Guildas-e-gestao-de-membros|Guildas e gestão de membros]]
+- [[Seguranca-e-privacidade|Segurança e privacidade]]
+- [[Solucao-de-problemas|Solução de problemas]]
 
 ## Desenvolvimento e manutenção
 
-- [[Arquitetura técnica|Arquitetura-tecnica]]
-- [[Banco de dados e migrações|Banco-de-dados-e-migracoes]]
-- [[API e comunicação em tempo real|API-e-comunicacao-em-tempo-real]]
-- [[Testes e validação|Testes-e-validacao]]
-- [[Contribuição e Pull Requests|Contribuicao-e-Pull-Requests]]
-- [[Histórico de versões|Historico-de-versoes]]
+- [[Arquitetura-tecnica|Arquitetura técnica]]
+- [[Banco-de-dados-e-migracoes|Banco de dados e migrações]]
+- [[API-e-comunicacao-em-tempo-real|API e comunicação em tempo real]]
+- [[Testes-e-validacao|Testes e validação]]
+- [[Contribuicao-e-Pull-Requests|Contribuição e Pull Requests]]
+- [[Historico-de-versoes|Histórico de versões]]
 
 ## Estados usados nesta documentação
 

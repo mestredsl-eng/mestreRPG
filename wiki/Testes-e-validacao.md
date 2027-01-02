@@ -35,4 +35,4 @@ A disponibilidade de cada script depende do `package.json` da versão consultada
 
 ## Páginas relacionadas
 
-[[Contribuição e Pull Requests|Contribuicao-e-Pull-Requests]], [[Arquitetura técnica|Arquitetura-tecnica]], [[Banco de dados e migrações|Banco-de-dados-e-migracoes]] e [[Segurança e privacidade|Seguranca-e-privacidade]].
+[[Contribuicao-e-Pull-Requests|Contribuição e Pull Requests]], [[Arquitetura-tecnica|Arquitetura técnica]], [[Banco-de-dados-e-migracoes|Banco de dados e migrações]] e [[Seguranca-e-privacidade|Segurança e privacidade]].

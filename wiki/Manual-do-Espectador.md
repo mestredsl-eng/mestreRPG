@@ -35,9 +35,9 @@ Revise as permissões de cada espectador em **Participantes**. Libere apenas as 
 
 ## Páginas relacionadas
 
-- [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
-- [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
-- [[Contas, papéis e permissões|Contas-papeis-e-permissoes]]
+- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
+- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
+- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
 
 ## Como interpretar os limites de acesso
 
@@ -57,7 +57,7 @@ O chat público e as rolagens públicas podem ser acompanhados. A permissão par
 
 ### Se algo não aparecer
 
-Peça ao Mestre que confira a permissão individual de mensagem, biblioteca ou histórico e a configuração geral da campanha. Consulte também [[Contas, papéis e permissões|Contas-papeis-e-permissoes]], [[Mesa virtual e mapas|Mesa-virtual-e-mapas]] e [[Segurança e privacidade|Seguranca-e-privacidade]].
+Peça ao Mestre que confira a permissão individual de mensagem, biblioteca ou histórico e a configuração geral da campanha. Consulte também [[Contas-papeis-e-permissoes|Contas, papéis e permissões]], [[Mesa-virtual-e-mapas|Mesa virtual e mapas]] e [[Seguranca-e-privacidade|Segurança e privacidade]].
 
 ## Fonte
 

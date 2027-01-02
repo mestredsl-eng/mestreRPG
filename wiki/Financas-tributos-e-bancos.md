@@ -21,7 +21,7 @@ O banco é uma empresa marcada como banco ou uma entidade explicitamente configu
 
 Esses valores pertencem à economia fictícia da campanha; não representam conta real, crédito real ou pagamento a terceiros.
 
-Páginas relacionadas: [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]], [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]] e [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]].
+Páginas relacionadas: [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]], [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]] e [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]].
 
 ## Fonte
 

@@ -4,7 +4,7 @@ Este roteiro resume o guia de primeira partida do repositório.
 
 ## 1. Preparar o servidor
 
-Inicie o sistema conforme [[Instalação e primeiro acesso|Instalacao-e-primeiro-acesso]]. Acesse `http://localhost:3001` e entre com sua conta.
+Inicie o sistema conforme [[Instalacao-e-primeiro-acesso|Instalação e primeiro acesso]]. Acesse `http://localhost:3001` e entre com sua conta.
 
 ## 2. Criar a campanha
 
@@ -51,7 +51,7 @@ Antes de convidar o grupo, faça esta sequência:
 
 Mantenha informações secretas em mensagens/anotações restritas, verifique a visibilidade de tokens e mapas e só avance o relógio do mundo quando os efeitos temporais forem desejados. Após a sessão, encerre a sessão pela Mesa e registre decisões no Diário ou Histórico.
 
-Para o roteiro de permissões, use [[Manual do Mestre|Manual-do-Mestre]]; para a participação do jogador, [[Manual do Jogador|Manual-do-Jogador]]; para a operação da Mesa, [[Mesa virtual e mapas|Mesa-virtual-e-mapas]].
+Para o roteiro de permissões, use [[Manual-do-Mestre|Manual do Mestre]]; para a participação do jogador, [[Manual-do-Jogador|Manual do Jogador]]; para a operação da Mesa, [[Mesa-virtual-e-mapas|Mesa virtual e mapas]].
 
 ## Fonte
 

@@ -32,7 +32,7 @@ A biblioteca organiza arquivos por pastas, busca, categoria e status. O upload �
 
 O Mestre pode consultar o resumo da campanha, criar snapshots manuais com descrição, listar pontos anteriores, restaurar um ponto e consultar o histórico de restaurações. A restauração passa por uma barreira que evita mutações concorrentes durante a troca do estado. Antes de restaurar, confira o ponto escolhido e o estado atual; uma restauração altera dados da campanha e deve ser tratada como operação administrativa.
 
-Snapshots da campanha não substituem o backup operacional do servidor. Para backup de banco, arquivos e configuração, consulte [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]].
+Snapshots da campanha não substituem o backup operacional do servidor. Para backup de banco, arquivos e configuração, consulte [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]].
 
 ## Fonte
 

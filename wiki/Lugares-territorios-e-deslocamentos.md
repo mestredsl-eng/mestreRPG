@@ -31,7 +31,7 @@ O diretório de caminhos registra rotas físicas entre lugares. O personagem sol
 
 O mapa da cena permite consultar a residência do personagem e, quando autorizado, definir ou remover o vínculo. A busca de endereço usa geocodificação; também é possível selecionar um ponto de referência da malha territorial. Resultado de geocodificação é uma sugestão de coordenada e deve ser conferido pelo Mestre antes de salvar. Não invente coordenadas para locais sem referência.
 
-Consulte [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]], [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]] e [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]].
+Consulte [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]], [[Transportes-veiculos-corridas-e-fretes|Transportes, veículos, corridas e fretes]] e [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]].
 
 ## Fonte
 

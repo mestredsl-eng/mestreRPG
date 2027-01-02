@@ -57,7 +57,7 @@ O modelo versionado serve de referência; credenciais e segredos locais não dev
 
 ## Diagnóstico mínimo
 
-Confirme versão do Node, porta, logs e `GET /api/health`. O health reporta backend, banco, diretório de arquivos, disco e backups. Para os procedimentos de instalação, atualização e recuperação, consulte [[Instalação e primeiro acesso|Instalacao-e-primeiro-acesso]], [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]] e [[Solução de problemas|Solucao-de-problemas]].
+Confirme versão do Node, porta, logs e `GET /api/health`. O health reporta backend, banco, diretório de arquivos, disco e backups. Para os procedimentos de instalação, atualização e recuperação, consulte [[Instalacao-e-primeiro-acesso|Instalação e primeiro acesso]], [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]] e [[Solucao-de-problemas|Solução de problemas]].
 
 ## Fonte
 

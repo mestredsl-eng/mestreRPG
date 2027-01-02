@@ -36,7 +36,7 @@ Ao publicar o servidor via proxy ou túnel, configure corretamente domínio e n�
 
 ## Como revisar uma suspeita de acesso
 
-Confirme a conta, o membership, o papel de campanha, a configuração global do recurso e a permissão individual. Depois confira a resposta da API e os logs de auditoria disponíveis. Ocultar um botão não é controle de segurança: o backend deve rejeitar a operação não autorizada. Consulte [[Contas, papéis e permissões|Contas-papeis-e-permissoes]], [[Diário, arquivos e histórico|Diario-arquivos-e-historico]] e [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]].
+Confirme a conta, o membership, o papel de campanha, a configuração global do recurso e a permissão individual. Depois confira a resposta da API e os logs de auditoria disponíveis. Ocultar um botão não é controle de segurança: o backend deve rejeitar a operação não autorizada. Consulte [[Contas-papeis-e-permissoes|Contas, papéis e permissões]], [[Diario-arquivos-e-historico|Diário, arquivos e histórico]] e [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]].
 
 ## Fontes
 

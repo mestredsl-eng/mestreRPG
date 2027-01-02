@@ -57,11 +57,11 @@ A versão 1.1.3 registra unidades prisionais, ocupação, entrada/saída de deti
 
 ## Páginas relacionadas
 
-- [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]]
-- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]]
-- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
-- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]]
-- [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]]
+- [[Justica-estado-eleicoes-e-educacao|Justiça, Estado, eleições e educação]]
+- [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]]
+- [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]]
+- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
+- [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]]
 
 ## Fontes
 

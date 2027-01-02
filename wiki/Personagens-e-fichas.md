@@ -38,7 +38,7 @@ NPC é um tipo de personagem gerenciado pelo Mestre. Um NPC em rascunho permanec
 
 ### Localização na ficha
 
-O detalhe da ficha oferece navegação direta para **Ficha**, **Módulos**, **Patrimônio** e **Extrato XP**. A lista de personagens permite busca, filtro por status e, para o Mestre, filtro por tipo (jogador/NPC) e consulta dos arquivados. Consulte [[Regras, atributos e testes|Regras-atributos-e-testes]], [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]] e [[Experiência e progressão|Experiencia-e-progressao]].
+O detalhe da ficha oferece navegação direta para **Ficha**, **Módulos**, **Patrimônio** e **Extrato XP**. A lista de personagens permite busca, filtro por status e, para o Mestre, filtro por tipo (jogador/NPC) e consulta dos arquivados. Consulte [[Regras-atributos-e-testes|Regras, atributos e testes]], [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]] e [[Experiencia-e-progressao|Experiência e progressão]].
 
 ## Fonte
 
