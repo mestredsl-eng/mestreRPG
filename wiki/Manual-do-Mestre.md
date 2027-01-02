@@ -68,3 +68,30 @@ Antes da primeira sessão real, atualizações ou mudanças operacionais importa
 - [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
 - [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]
 - [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]]
+
+
+## Procedimento completo para preparar uma campanha
+
+### 1. Publicar um modelo antes de criar fichas
+
+Em **Modelos de ficha**, crie um modelo, abra-o e edite a estrutura em uma versão de rascunho. Salve o rascunho e publique quando estiver pronto para uso. Uma versão publicada fica bloqueada para edição; para mudar os campos depois, crie uma nova versão. A criação de personagens depende de existir pelo menos um modelo publicado. Consulte [[Personagens e fichas|Personagens-e-fichas]].
+
+### 2. Receber jogadores e revisar personagens
+
+Gere um convite para o papel desejado e envie o link ou código. O convidado consegue conferir campanha e papel antes de aceitar. Na aba **Participantes**, confira os vínculos e as aprovações. Em **Personagens**, filtre por status e tipo, abra a ficha enviada e use **Aprovar** ou **Devolver**; também há bloqueio, desbloqueio e arquivamento. Arquivar preserva ficha, inventário e histórico em modo somente leitura.
+
+### 3. Conduzir a sessão
+
+Na **Mesa**, use **Iniciar sessão** para abrir a sessão. Durante o jogo, a sessão pode ser pausada e retomada; use **Encerrar** apenas quando a sessão realmente terminar. O chat distingue mensagens públicas, privadas para destinatários escolhidos e mensagens secretas restritas aos mestres. A área de turno permite iniciar, avançar, voltar, pular e encerrar a sequência; a iniciativa d20 pode preencher a ordem. O temporizador aceita períodos de 1 minuto a 24 horas. Consulte [[Mesa virtual e mapas|Mesa-virtual-e-mapas]].
+
+### 4. Registrar e recuperar decisões
+
+Use **Diário** para notas da campanha e **Anotações do mestre** para material restrito ou compartilhado seletivamente. Em **Histórico**, crie pontos de recuperação antes de mudanças importantes e confira o resumo do estado da campanha e o histórico de restaurações. Backup operacional do servidor é diferente de snapshot de uma campanha: consulte [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]] e [[Diário, arquivos e histórico|Diario-arquivos-e-historico]].
+
+### 5. Avançar o tempo do mundo com critério
+
+O relógio tem estado próprio e controles exclusivos do Mestre. Ao avançar um dia ou um período, o servidor processa ciclos vinculados ao tempo do mundo, como obrigações de folha, produção, reservas, corridas e emergências, dentro das transações previstas por cada domínio. Antes de grandes saltos, revise os efeitos esperados em [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]].
+
+### Quando uma ação não aparece
+
+A ausência de um botão pode ser consequência do papel, do status do personagem, da configuração da campanha ou da versão do recurso. Confira primeiro o papel e a permissão no escopo da campanha; a interface não concede acesso que o backend não autorizou.
