@@ -18,7 +18,9 @@ import { avaliarWcag, avaliarFocoIndicador } from "./wcag-avaliador-297.mjs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req,
-} from "./teste-base.mjs";
+  selecionarAbaCampanha,
+  contarAbaCampanha,
+   } from "./teste-base.mjs";
 
 const REPO = dirname(fileURLToPath(import.meta.url));
 
@@ -123,7 +125,7 @@ async function irCampanha(page, nome = "Campanha Teste") {
   await page.getByText(nome, { exact: true }).first().click();
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 
 // ---------- classificação sugerida (honesta: REVIEW ≠ PASS) ----------
@@ -399,7 +401,7 @@ try {
     await checarTela(page, "campanha (visão geral)", vp.nome);
 
     for (const nomeAba of ["Personagens", "Diário", "Arquivos", "Convites"]) {
-      const tem = await page.locator(".abas button", { hasText: nomeAba }).count();
+      const tem = await contarAbaCampanha(page, nomeAba);
       if (!tem) continue;
       await aba(page, nomeAba);
       await page.waitForTimeout(400);

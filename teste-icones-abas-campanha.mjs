@@ -1,19 +1,18 @@
 #!/usr/bin/env node
-// Teste E2E de iconografia das abas de campanha (Issue #233 / #132).
-// Cobre: ícones SVG presentes em todas as abas por papel, rótulos
-// preservados, abas de mestre ocultas para jogador/espectador,
-// troca de aba funcional, foco de teclado e mobile 390px.
-// Servidor+SQLite+site descartáveis.
+// Teste E2E da navegação categorizada da campanha.
+// Cobre: preservação integral das seções por papel, grupos sem duplicidade,
+// ícones/rótulos, seleção funcional, tabpanel ARIA, teclado e mobile 390px.
+// Servidor + SQLite + site descartáveis.
 import { chromium } from "playwright";
 import Database from "better-sqlite3";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, req, encerrarServidor, limparDir,
+  criarCenario, encerrarServidor, limparDir,
 } from "./teste-base.mjs";
 
-const DIR = dirTeste("icones-abas");
+const DIR = dirTeste("icones-abas-categorias");
 const BANCO = `${DIR}/mestre-rpg-teste.db`;
-prepararBanco(BANCO);
+await prepararBanco(BANCO);
 const porta = await portaLivre();
 const BASE = `http://127.0.0.1:${porta}`;
 const proc = subirServidor(porta, { banco: BANCO, arquivos: `${DIR}/arq`, backups: `${DIR}/bks` });
@@ -24,188 +23,328 @@ const ok = (nome, cond, extra = "") => {
   console.log(`${cond ? "ok" : "FALHOU"} ${nome}${extra ? " — " + extra : ""}`);
 };
 
-const ABAS_TODAS = [
-  ["Informações", "informacoes"],
-  ["Mesa", "mesa"],
-  ["Personagens", "personagens"],
-  ["Diário", "diario"],
-  ["Histórico", "historico"],
-  ["Arquivos", "arquivos"],
-  ["Fichas", "fichas"],
-  ["Regras", "regras"],
-  ["Participantes", "participantes"],
-  ["Convites", "convites"],
+const CATEGORIAS = ["jogo", "campanha", "personagens", "mundo", "atividades", "gestao"];
+const ABAS_MESTRE = [
+  "Informações", "Mesa", "Personagens", "Diário", "Histórico", "Arquivos",
+  "Órgãos", "Território", "Lugares", "Mapa", "Trabalho", "Fichas", "Regras",
+  "Participantes", "Convites", "Instalações", "Recompensas XP",
 ];
-const ABAS_MESTRE = ["Fichas", "Regras", "Participantes", "Convites"];
+const ABAS_JOGADOR = ABAS_MESTRE.filter((nome) =>
+  !["Fichas", "Regras", "Participantes", "Convites", "Instalações", "Recompensas XP"].includes(nome));
+const ABAS_ESPECTADOR = ABAS_JOGADOR.filter((nome) =>
+  !["Personagens", "Mapa", "Trabalho"].includes(nome));
 
-// Abre a campanha no app: nav Campanhas → cartão da campanha.
-async function abrirCampanha(page, nome = "Campanha Teste") {
+async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
+  await page.context().addCookies([{ name: "mestre_rpg_session", value: cookie.split("=").pop(), url: BASE }]);
+  await page.goto(BASE, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Campanhas" }).first().click();
   await page.locator(".cartao-campanha", { hasText: nome }).first().click();
-  await page.locator(".abas").waitFor({ timeout: 15000 });
+  await page.getByRole("tablist", { name: "Seções da campanha" }).waitFor({ timeout: 15000 });
 }
 
-// Para cada aba esperada: botão existe, tem svg.icone-interface e o
-// rótulo textual permanece (ícone nunca substitui o nome acessível).
-async function checarAbas(page, esperadas, papel) {
-  const botoes = page.locator(".abas button");
-  const total = await botoes.count();
-  ok(`${papel}. total de abas visíveis = ${esperadas.length}`, total === esperadas.length, `visíveis=${total}`);
-  for (const [rotulo] of esperadas) {
-    const btn = botoes.filter({ hasText: rotulo }).first();
-    const existe = (await btn.count()) === 1;
-    if (!existe) { ok(`${papel}. aba "${rotulo}" presente`, false); continue; }
-    const temIcone = await btn.locator("svg.icone-interface").count();
-    const texto = (await btn.innerText()).replace(/\s+/g, " ").trim();
-    ok(`${papel}. aba "${rotulo}": ícone svg + rótulo`, temIcone === 1 && texto.startsWith(rotulo.slice(0, 4)),
-      `icone=${temIcone} texto="${texto.slice(0, 30)}"`);
-  }
+async function aguardarFocoGatilhoDaCategoria(page, categoriaId) {
+  if (!categoriaId) throw new Error("Submenu sem identificador de categoria para restaurar o foco.");
+
+  await page.waitForFunction(
+    (esperado) => document.activeElement?.id === `categoria-${esperado}`,
+    categoriaId,
+    { timeout: 5000 },
+  );
 }
+
+async function focarCategoria(page, id) {
+  await page.locator(`#${id}`).focus();
+  await page.waitForFunction(
+    (esperado) => document.activeElement?.id === esperado,
+    id,
+    { timeout: 5000 },
+  );
+}
+
+async function pressionarTeclaCategoria(page, id, tecla, proximaId) {
+  await focarCategoria(page, id);
+  await page.keyboard.press(tecla);
+  await page.waitForFunction(
+    (esperado) => document.activeElement?.id === esperado,
+    proximaId,
+    { timeout: 5000 },
+  );
+}
+
+async function coletarAbasPorCategoria(page) {
+  const itens = [];
+  const categorias = [];
+  for (const id of CATEGORIAS) {
+    const gatilho = page.locator(`#categoria-${id}`);
+    if (!(await gatilho.count())) continue;
+    categorias.push(id);
+    const submenu = page.locator(`#topo-nav-submenu-${id}`);
+    // Fecha qualquer submenu residual antes de abrir o próximo, para não
+    // ler itens de uma categoria aberta anteriormente (race condition no CI).
+    const aberto = page.locator(".topo-nav-submenu");
+    if (await aberto.count()) {
+      // Escape remove o submenu do DOM; capturamos sua categoria antes de fechá-lo.
+      const submenuId = await aberto.first().getAttribute("id");
+      const categoriaAbertaId = submenuId?.replace(/^topo-nav-submenu-/, "");
+      await page.keyboard.press("Escape");
+      await aberto.waitFor({ state: "hidden", timeout: 5000 });
+      await aguardarFocoGatilhoDaCategoria(page, categoriaAbertaId);
+    }
+    if (!(await submenu.isVisible())) await gatilho.click();
+    await submenu.waitFor({ state: "visible", timeout: 5000 });
+    const botoes = submenu.locator(".topo-nav-submenu-itens > button");
+    const quantidade = await botoes.count();
+    const itensCategoria = [];
+    for (let i = 0; i < quantidade; i++) {
+      const botao = botoes.nth(i);
+      const rotulo = (await botao.innerText()).replace(/\s+/g, " ").replace(/Atual$/i, "").trim();
+      const icone = await botao.locator("svg.icone-interface").count();
+      itensCategoria.push(rotulo);
+      itens.push({ rotulo, icone, categoria: id });
+    }
+  }
+
+  // Cada execução começa e termina sem submenu aberto; evita que o próximo
+  // bloco confunda o estado residual da coleta com uma falha de teclado.
+  const submenuAberto = page.locator(".topo-nav-submenu");
+  if (await submenuAberto.count()) {
+    // Capture o id enquanto o elemento ainda está conectado ao documento.
+    const submenuId = await submenuAberto.first().getAttribute("id");
+    const categoriaAbertaId = submenuId?.replace(/^topo-nav-submenu-/, "");
+    await page.keyboard.press("Escape");
+    await submenuAberto.waitFor({ state: "hidden", timeout: 5000 });
+    await aguardarFocoGatilhoDaCategoria(page, categoriaAbertaId);
+  }
+
+  return { itens, categorias };
+}
+
+const CATEGORIA_ESPERADA_POR_SECAO = Object.freeze({
+  "Informações": "campanha", "Arquivos": "campanha",
+  "Mesa": "jogo", "Diário": "jogo", "Histórico": "jogo",
+  "Personagens": "personagens", "Fichas": "personagens", "Recompensas XP": "personagens",
+  "Órgãos": "mundo", "Território": "mundo", "Lugares": "mundo", "Mapa": "mundo",
+  "Trabalho": "atividades",
+  "Regras": "gestao", "Participantes": "gestao", "Convites": "gestao", "Instalações": "gestao",
+});
+
+async function checarAbas(page, esperadas, papel) {
+  const { itens, categorias } = await coletarAbasPorCategoria(page);
+  const nomes = itens.map((item) => item.rotulo);
+  const semDuplicidade = new Set(nomes).size === nomes.length;
+  ok(`${papel}. total de seções visíveis preservado`, nomes.length === esperadas.length, `esperadas=${esperadas.length} visíveis=${nomes.length}`);
+  ok(`${papel}. todas as seções esperadas aparecem uma única vez`,
+    esperadas.every((nome) => nomes.filter((atual) => atual === nome).length === 1) && semDuplicidade,
+    nomes.join(" | "));
+  ok(`${papel}. cada seção pertence à categoria especificada`,
+    itens.every((item) => CATEGORIA_ESPERADA_POR_SECAO[item.rotulo] === item.categoria)
+      && itens.length === esperadas.length,
+    itens.filter((item) => CATEGORIA_ESPERADA_POR_SECAO[item.rotulo] !== item.categoria)
+      .map((item) => `${item.rotulo}: esperado ${CATEGORIA_ESPERADA_POR_SECAO[item.rotulo] ?? "sem grupo"}, recebido ${item.categoria}`).join(" | "));
+  ok(`${papel}. cada seção possui ícone SVG`, itens.every((item) => item.icone === 1),
+    itens.filter((item) => item.icone !== 1).map((item) => item.rotulo).join(", "));
+  const gruposComItens = categorias.map((id) =>
+    itens.some((item) => item.categoria === id));
+  ok(`${papel}. categorias só aparecem quando têm itens autorizados`,
+    categorias.length > 0 && gruposComItens.every(Boolean));
+  return { nomes, categorias };
+}
+
+let browser;
 
 try {
   await esperarSaudavel(BASE, proc);
   const c = await criarCenario(BASE, BANCO, { campanha: "Campanha Teste" });
 
-  // Espectador: promove jogador2 a role=espectador no banco de teste.
+  // Converte jogador2 em espectador apenas no banco temporário da suíte.
   const db = new Database(BANCO);
   db.prepare("update memberships set role='espectador' where user_id=?").run(c.jogadores.jogador2.id);
   db.close();
 
-  const browser = await chromium.launch();
+  browser = await chromium.launch();
 
-  // ---------- 1. MESTRE: 10 abas, todas com ícone + rótulo ----------
+  // ---------- 1. MESTRE: todas as 17 seções continuam acessíveis ----------
   {
     const ctx = await browser.newContext();
-    await ctx.addCookies([{ name: "mestre_rpg_session", value: c.cookieMestre.split("=").pop(), url: BASE }]);
     const page = await ctx.newPage();
-    await page.goto(BASE, { waitUntil: "networkidle" });
-    await abrirCampanha(page);
-    await checarAbas(page, ABAS_TODAS, "mestre");
+    await abrirCampanha(page, c.cookieMestre);
+    const { nomes, categorias } = await checarAbas(page, ABAS_MESTRE, "mestre");
+    ok("mestre. todos os seis grupos aparecem", CATEGORIAS.every((id) => categorias.includes(id)));
+    ok("mestre. Administração global continua fora do contexto da campanha",
+      await page.getByRole("button", { name: "Administração" }).count() === 0);
+    ok("mestre. Conta e Sair permanecem disponíveis",
+      await page.getByRole("button", { name: "Conta" }).count() === 1
+      && await page.getByRole("button", { name: "Sair" }).count() === 1);
 
-    // Troca de aba funcional: Diário vira ativo e mostra conteúdo da aba.
-    await page.locator(".abas button", { hasText: "Diário" }).click();
-    await page.waitForTimeout(400);
-    const ativo = await page.locator(".abas button.ativo").first().innerText();
-    ok("mestre. troca para Diário marca botão ativo", ativo.includes("Diário"), ativo.trim());
+    // Os gatilhos das categorias formam um grupo navegável por teclado.
+    // Enviar as teclas pelo teclado da página (após focar o gatilho) replica o
+    // fluxo real e evita o refocus implícito de locator.press entre eventos.
+    await pressionarTeclaCategoria(page, "categoria-jogo", "ArrowRight", "categoria-campanha");
+    ok("mestre. ArrowRight avança entre categorias",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-campanha");
 
-    // Foco de teclado: Tab real dispara :focus-visible (outline 2px solid).
-    await page.locator(".abas button").first().focus();
-    await page.keyboard.press("Tab");
-    const foco = await page.evaluate(() => {
-      const el = document.activeElement;
-      const cs = getComputedStyle(el);
-      return { tag: el.tagName, cls: el.className, outline: `${cs.outlineStyle} ${cs.outlineWidth}` };
-    });
-    ok("mestre. aba focável por teclado com outline visível", foco.tag === "BUTTON" && /abas|secundario|ativo/.test(foco.cls) && /solid 2px/.test(foco.outline), JSON.stringify(foco));
+    await pressionarTeclaCategoria(page, "categoria-campanha", "ArrowRight", "categoria-personagens");
+    ok("mestre. setas percorrem as categorias sem abrir submenus",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-personagens"
+      && await page.locator(".topo-nav-submenu").count() === 0);
 
-    // Issue #132 P3 — semântica ARIA: tablist/tab/tabpanel ligados.
+    await pressionarTeclaCategoria(page, "categoria-personagens", "End", "categoria-gestao");
+    ok("mestre. End foca a última categoria",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
+
+    await pressionarTeclaCategoria(page, "categoria-gestao", "Home", "categoria-jogo");
+    ok("mestre. Home retorna à primeira categoria",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-jogo");
+
+    await pressionarTeclaCategoria(page, "categoria-jogo", "ArrowLeft", "categoria-gestao");
+    ok("mestre. ArrowLeft percorre o grupo no sentido inverso",
+      await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
+
+    await pressionarTeclaCategoria(page, "categoria-gestao", "ArrowRight", "categoria-jogo");
+
+    // As setas verticais abrem a categoria e colocam o foco no primeiro/último item.
+    await focarCategoria(page, "categoria-jogo");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(() => {
+      const primeiro = document.querySelector("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
+      return !!primeiro && document.activeElement === primeiro;
+    }, null, { timeout: 5000 });
+    ok("mestre. ArrowDown abre categoria e foca o primeiro item",
+      await page.evaluate(() => document.activeElement?.textContent?.includes("Mesa") ?? false));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo", null, { timeout: 5000 });
+
+    await focarCategoria(page, "categoria-jogo");
+    await page.keyboard.press("ArrowUp");
+    await page.waitForFunction(() => {
+      const itens = document.querySelectorAll("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
+      return itens.length > 0 && document.activeElement === itens.item(itens.length - 1);
+    }, null, { timeout: 5000 });
+    ok("mestre. ArrowUp abre categoria e foca o último item",
+      await page.evaluate(() => document.activeElement?.textContent?.includes("Histórico") ?? false));
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo", null, { timeout: 5000 });
+
+    // A aba atual permanece semanticamente ligada ao painel de conteúdo.
     const sem = await page.evaluate(() => {
-      const tl = document.querySelector(".abas[role=tablist]");
-      const tabs = [...document.querySelectorAll(".abas [role=tab]")];
-      const ativoTab = tabs.find((t) => t.getAttribute("aria-selected") === "true");
-      const painel = document.querySelector("[role=tabpanel]");
+      const lista = document.querySelector('[role="tablist"][aria-label="Seções da campanha"]');
+      const abas = [...(lista?.querySelectorAll('[role="tab"]') ?? [])];
+      const ativa = abas.find((tab) => tab.getAttribute("aria-selected") === "true");
+      const painel = document.querySelector('[role="tabpanel"]');
       return {
-        tablist: !!tl && tl.getAttribute("aria-label") === "Seções da campanha",
-        rolesOk: tabs.length === 10 && tabs.every((t) =>
-          t.id && t.getAttribute("aria-controls") &&
-          (t.tabIndex === 0) === (t === ativoTab)),
-        painelLigado: !!(painel && ativoTab &&
-          painel.id === ativoTab.getAttribute("aria-controls") &&
-          painel.getAttribute("aria-labelledby") === ativoTab.id),
+        umaAbaAtual: abas.length === 1 && !!ativa,
+        tabAtualLigada: !!(ativa && painel
+          && ativa.id === painel.getAttribute("aria-labelledby")
+          && ativa.getAttribute("aria-controls") === painel.id),
+        inicio: ativa?.id === "aba-info",
       };
     });
-    ok("mestre. tablist com aria-label; tabs com aria-selected/controls e roving tabindex", sem.tablist && sem.rolesOk, JSON.stringify(sem));
-    ok("mestre. painel ativo é tabpanel ligado à aba selecionada", sem.painelLigado);
+    ok("mestre. uma aba atual acessível, com aria-controls e aria-labelledby", sem.umaAbaAtual && sem.tabAtualLigada && sem.inicio, JSON.stringify(sem));
 
-    // Teclado APG: setas movem foco+seleção; Home/End vão às pontas.
-    await page.locator(".abas button", { hasText: "Informações" }).click();
-    await page.waitForTimeout(200);
-    await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(200);
-    const aposSeta = await page.evaluate(() => ({
-      foco: document.activeElement.id,
-      sel: document.querySelector(".abas [aria-selected=true]")?.id,
-    }));
-    ok("mestre. ArrowRight move foco e seleção para Mesa", aposSeta.foco === "aba-mesa" && aposSeta.sel === "aba-mesa", JSON.stringify(aposSeta));
-    await page.keyboard.press("End");
-    await page.waitForTimeout(200);
-    const aposEnd = await page.evaluate(() => ({
-      foco: document.activeElement.id,
-      painel: document.querySelector("[role=tabpanel]")?.id,
-    }));
-    ok("mestre. End vai à última aba (Convites) com painel correspondente", aposEnd.foco === "aba-convites" && aposEnd.painel === "painel-convites", JSON.stringify(aposEnd));
-    await page.keyboard.press("Home");
-    await page.waitForTimeout(200);
-    ok("mestre. Home volta à primeira aba (Informações)", (await page.evaluate(() => document.activeElement.id)) === "aba-info");
+    // Fluxo completo só com teclado: abrir categoria, escolher item e receber foco.
+    await focarCategoria(page, "categoria-jogo");
+    await page.keyboard.press("ArrowDown");
+    await page.waitForFunction(() => {
+      const primeiro = document.querySelector("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
+      return !!primeiro && document.activeElement === primeiro;
+    });
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("#aba-mesa[aria-selected='true']");
+    await page.waitForFunction(() =>
+      !document.querySelector("#topo-nav-submenu-jogo") &&
+      document.activeElement?.id === "aba-mesa",
+    );
+    ok("mestre. Enter seleciona a seção focada, fecha submenu e mantém foco",
+      await page.locator("#aba-mesa").getAttribute("aria-selected") === "true");
 
-    // Mobile 390px: abas não estouram a viewport (flex-wrap permite rolagem interna).
+    // Seleção por grupo preserva a página e deixa o item atual identificado.
+    await page.locator("#categoria-jogo").click();
+    await page.locator("#topo-nav-submenu-jogo .topo-nav-submenu-itens")
+      .getByRole("button", { name: "Diário", exact: true }).click();
+    await page.waitForSelector("#aba-diario[aria-selected='true']");
+    await page.waitForSelector("#painel-diario[role='tabpanel'][aria-labelledby='aba-diario']");
+    await page.waitForFunction(() => document.activeElement?.id === "aba-diario", null, { timeout: 5000 });
+    const diarioAtual = await page.locator("#aba-diario").innerText();
+    ok("mestre. selecionar Diário fecha o submenu, troca o painel e devolve foco",
+      diarioAtual.includes("Diário")
+      && await page.locator("#topo-nav-submenu-jogo").count() === 0
+      && await page.evaluate(() => document.activeElement?.id === "aba-diario"));
+
+    // Foco visível, fechamento por Esc e retorno ao gatilho.
+    await page.locator("#categoria-jogo").click();
+    await page.locator("#topo-nav-submenu-jogo .topo-nav-submenu-itens button").first().focus();
+    await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
+    ok("mestre. Escape fecha a categoria e restaura foco ao gatilho",
+      await page.locator("#topo-nav-submenu-jogo").count() === 0
+      && await page.evaluate(() => document.activeElement?.id) === "categoria-jogo");
+
+    // Tablist continua oferecendo navegação global por setas, Home e End.
+    await page.locator("#aba-diario").focus();
+    await page.locator("#aba-diario").press("ArrowRight");
+    await page.waitForSelector("#aba-historico[aria-selected='true']");
+    ok("mestre. ArrowRight avança na sequência completa de seções",
+      await page.evaluate(() => document.activeElement?.id) === "aba-historico");
+    await page.locator("#aba-historico").press("End");
+    await page.waitForSelector("#aba-xp[aria-selected='true']");
+    ok("mestre. End alcança a última seção permitida (XP)",
+      await page.evaluate(() => document.activeElement?.id) === "aba-xp");
+    await page.locator("#aba-xp").press("Home");
+    await page.waitForSelector("#aba-info[aria-selected='true']");
+    ok("mestre. Home retorna à primeira seção (Informações)",
+      await page.evaluate(() => document.activeElement?.id) === "aba-info");
+
+    // Menu fecha também ao interagir fora da área da navegação.
+    await page.locator("#categoria-mundo").click();
+    await page.locator(".marca").click();
+    ok("mestre. clique fora fecha o submenu",
+      await page.locator("#topo-nav-submenu-mundo").count() === 0);
+
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(300);
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    ok("mestre. mobile 390px sem overflow horizontal da página", overflow <= 1, `overflow=${overflow}px`);
+    ok("mestre. mobile 390px sem overflow horizontal", overflow <= 1, `overflow=${overflow}px`);
     await ctx.close();
   }
 
-  // ---------- 2. JOGADOR: abas de mestre ausentes, ícones nas demais ----------
+  // ---------- 2. JOGADOR: sem gestão, mantém suas 11 seções ----------
   {
     const ctx = await browser.newContext();
-    await ctx.addCookies([{ name: "mestre_rpg_session", value: c.jogadores.jogador1.cookie.split("=").pop(), url: BASE }]);
     const page = await ctx.newPage();
-    await page.goto(BASE, { waitUntil: "networkidle" });
-    await abrirCampanha(page);
-    const esperadas = ABAS_TODAS.filter(([r]) => !ABAS_MESTRE.includes(r));
-    await checarAbas(page, esperadas, "jogador");
-    for (const rotulo of ABAS_MESTRE) {
-      const n = await page.locator(".abas button", { hasText: rotulo }).count();
-      ok(`jogador. aba mestre "${rotulo}" ausente`, n === 0, `encontradas=${n}`);
-    }
+    await abrirCampanha(page, c.jogadores.jogador1.cookie);
+    const { nomes, categorias } = await checarAbas(page, ABAS_JOGADOR, "jogador");
+    ok("jogador. grupo Gestão não é publicado", !categorias.includes("gestao"));
+    ok("jogador. grupo Personagens é publicado", categorias.includes("personagens"));
+    ok("jogador. Fichas/Regras/Participantes/Convites/Instalações/XP não são expostos",
+      !["Fichas", "Regras", "Participantes", "Convites", "Instalações", "Recompensas XP"].some((nome) => nomes.includes(nome)));
     await ctx.close();
   }
 
-  // ---------- 2b. ESPECTADOR: Personagens também some (403 no backend) ----------
+  // ---------- 3. ESPECTADOR: somente suas 8 seções ----------
   {
     const ctx = await browser.newContext();
-    await ctx.addCookies([{ name: "mestre_rpg_session", value: c.jogadores.jogador2.cookie.split("=").pop(), url: BASE }]);
     const page = await ctx.newPage();
-    await page.goto(BASE, { waitUntil: "networkidle" });
-    await abrirCampanha(page);
-    const rotulos = await page.locator(".abas button").allInnerTexts();
-    const nomes = rotulos.map((t) => t.replace(/\s+/g, " ").trim());
-    ok("espectador. só abas públicas visíveis", nomes.length === 5 &&
-      ["Informações", "Mesa", "Diário", "Histórico", "Arquivos"].every((r) => nomes.some((n) => n.startsWith(r))),
-      nomes.join(" | "));
-    for (const r of [...ABAS_MESTRE, "Personagens"]) {
-      ok(`espectador. aba "${r}" ausente`, !nomes.some((n) => n.startsWith(r)));
-    }
-    const icones = await page.locator(".abas button svg.icone-interface").count();
-    ok("espectador. ícones presentes nas abas visíveis", icones === nomes.length, `icones=${icones}`);
+    await abrirCampanha(page, c.jogadores.jogador2.cookie);
+    const { categorias } = await checarAbas(page, ABAS_ESPECTADOR, "espectador");
+    ok("espectador. categorias Personagens, Atividades e Gestão ausentes",
+      !categorias.includes("personagens") && !categorias.includes("atividades") && !categorias.includes("gestao"));
+    const gatilhoMundo = page.locator("#categoria-mundo");
+    const submenuMundo = page.locator("#topo-nav-submenu-mundo");
+    if (!(await submenuMundo.isVisible())) await gatilhoMundo.click();
+    ok("espectador. Mapa não é incluído no grupo Mundo",
+      await submenuMundo.getByRole("button", { name: "Mapa", exact: true }).count() === 0);
     await ctx.close();
   }
 
-  // ---------- 3. Todos os 10 desenhos são SVGs distintos e válidos ----------
-  {
-    const ctx = await browser.newContext();
-    await ctx.addCookies([{ name: "mestre_rpg_session", value: c.cookieMestre.split("=").pop(), url: BASE }]);
-    const page = await ctx.newPage();
-    await page.goto(BASE, { waitUntil: "networkidle" });
-    await abrirCampanha(page);
-    const desenhos = await page.evaluate(() =>
-      [...document.querySelectorAll(".abas button svg.icone-interface")].map((s) => s.innerHTML.replace(/\s+/g, "")));
-    const unicos = new Set(desenhos);
-    ok("mestre. cada aba tem desenho SVG distinto", desenhos.length === 10 && unicos.size === 10,
-      `icones=${desenhos.length} unicos=${unicos.size}`);
-    const ariaHidden = await page.evaluate(() =>
-      [...document.querySelectorAll(".abas button svg.icone-interface")].every((s) => s.getAttribute("aria-hidden") === "true"));
-    ok("mestre. ícones aria-hidden (não poluem accessible name)", ariaHidden);
-    await ctx.close();
-  }
-
-  await browser.close();
 } finally {
-  encerrarServidor(proc);
+  if (browser) await browser.close().catch(() => {});
+  await encerrarServidor(proc);
   limparDir(DIR);
 }
 
-const falhas = resultados.filter((r) => !r.ok);
+const falhas = resultados.filter((resultado) => !resultado.ok);
 console.log(`\n${resultados.length - falhas.length}/${resultados.length} verificações OK`);
-if (falhas.length) { console.log("FALHAS:", falhas.map((f) => f.nome).join(" | ")); process.exit(1); }
+if (falhas.length) {
+  console.log("FALHAS:", falhas.map((falha) => falha.nome).join(" | "));
+  process.exit(1);
+}

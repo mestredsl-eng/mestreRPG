@@ -8,7 +8,8 @@ import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
-} from "./teste-base.mjs";
+  selecionarAbaCampanha,
+   } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -135,7 +136,7 @@ try {
   t("reconexão restaura 'Conectado'", /Conectado/.test(await textoIndicador(page)), await textoIndicador(page));
 
   sec("Resync pós-reconexão ao abrir aba sincronizada");
-  await page.locator(".abas button", { hasText: "Diário" }).first().click();
+  await selecionarAbaCampanha(page, "Diário");
   await page.waitForFunction(
     () => /Atualizado às \d{2}:\d{2}/.test(document.querySelector(".conexao")?.textContent ?? ""),
     { timeout: 20000 },
@@ -144,7 +145,7 @@ try {
   t("marca atualizada após resync do Diário", /Atualizado às/.test(marca3), marca3);
 
   sec("Reconexão com Personagens aberto → resync automático");
-  await page.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(page, "Personagens");
   // espera a montagem terminar (GET characters + sheet-templates + vinculaveis)
   await page.waitForResponse(
     (r) => r.url().includes(`/api/campaigns/${c.campId}/characters`) && r.request().method() === "GET",
@@ -174,7 +175,7 @@ try {
   t("GET do shell automático pós-reconexão", !!(await getShell));
 
   sec("Troca de abas — marca é por tela ativa");
-  await page.locator(".abas button", { hasText: "Informações" }).first().click();
+  await selecionarAbaCampanha(page, "Informações");
   await page.waitForTimeout(500);
   const marcaInfo = await textoIndicador(page);
   t("marca do shell visível em Informações", /Atualizado às \d{2}:\d{2}/.test(marcaInfo), marcaInfo);
@@ -183,7 +184,7 @@ try {
   t("relógio cruzou fronteira de minuto", await aguardarViradaMinuto(minutoMarca), `minutoMarca=${minutoMarca}`);
   // Diário monta e sincroniza na aba dele; depois o mestre cria anotação
   // → anotacoes:atualizadas → Diario recarrega e carimba "diario".
-  await page.locator(".abas button", { hasText: "Diário" }).first().click();
+  await selecionarAbaCampanha(page, "Diário");
   await page.waitForTimeout(1000);
   const nota = await req(BASE, "POST", `/campaigns/${c.campId}/anotacoes`, {
     cookie: c.cookieMestre,
@@ -194,7 +195,7 @@ try {
   // Volta a Informações: o shell NÃO recarregou (troca de aba não emite
   // GET), então a marca exibida deve ser a do shell — a sync do Diário
   // não pode vazar para a aba Informações.
-  await page.locator(".abas button", { hasText: "Informações" }).first().click();
+  await selecionarAbaCampanha(page, "Informações");
   await page.waitForTimeout(500);
   const marcaInfoDepois = await textoIndicador(page);
   t("sync do Diário não altera a marca de Informações", marcaInfoDepois === marcaInfo, `${marcaInfo} → ${marcaInfoDepois}`);
@@ -206,7 +207,7 @@ try {
   // sobrescreveria estado e avançaria a marca por último.
 
   // --- shell da campanha (GET /api/campaigns/:id) ---
-  await page.locator(".abas button", { hasText: "Informações" }).first().click();
+  await selecionarAbaCampanha(page, "Informações");
   await page.waitForTimeout(500);
   const tsShell0 = await indicador(page).getAttribute("data-sync-ts");
   let getShellCount = 0;
@@ -243,7 +244,7 @@ try {
   await page.unroute(`**/api/campaigns/${c.campId}`);
 
   // --- Personagens (GET /api/campaigns/:id/characters) ---
-  await page.locator(".abas button", { hasText: "Personagens" }).first().click();
+  await selecionarAbaCampanha(page, "Personagens");
   await sleepMs(1500); // mount GETs (characters + sheet-templates + vinculaveis)
   const tsP0 = await indicador(page).getAttribute("data-sync-ts");
   let getPersCount = 0;
@@ -273,7 +274,7 @@ try {
   await page.unroute(`**/api/campaigns/${c.campId}/characters**`);
 
   sec("Reconexão com GET falhando → connect não é sync (B3)");
-  await page.locator(".abas button", { hasText: "Informações" }).first().click();
+  await selecionarAbaCampanha(page, "Informações");
   await sleepMs(500);
   const tsB3 = await indicador(page).getAttribute("data-sync-ts");
   // aborta os GETs do shell: a reconexão acontece, mas o GET falha

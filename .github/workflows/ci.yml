@@ -4,8 +4,8 @@ on:
   pull_request:
     branches:
       - main
-      - feat/610-pol2a-sync-0114 # validação POL-2A sincronizada
-      - feat/611-pol2b-sync-0115 # validação POL-2B sincronizada
+      - feat/610-pol2a-sync-0114 # base POL-2A
+      - feat/611-pol2b-sync-0115 # base empilhada da POL-2B
       - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
       - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
@@ -129,7 +129,7 @@ jobs:
           echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
           echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref }}
       - name: Confirmar revisão testada
@@ -139,7 +139,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
           node-version: 22
           cache: npm
@@ -509,7 +509,7 @@ jobs:
           echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
           echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref }}
       - name: Confirmar revisão testada
@@ -520,7 +520,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
           node-version: 22
       - run: npm ci
@@ -554,7 +554,7 @@ jobs:
         run: |
           node teste-bat-adocao-legado-boot.mjs
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
           node-version: 20
       - name: Rebuild do addon nativo para Node 20 (ABI 115)
@@ -628,7 +628,7 @@ jobs:
           echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
           echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref }}
       - name: Confirmar revisão testada
@@ -638,7 +638,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
           node-version: 22
           cache: npm
@@ -658,6 +658,8 @@ jobs:
         run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
       - name: Regressão responsiva do cabeçalho (#509)
         run: node teste-shell-overflow-509.mjs
+      - name: Navegação categorizada da campanha (permissões, ARIA e teclado)
+        run: npm run test:nav-categorias
       - name: Suítes obrigatórias v1.0.8 — Navegador
         shell: bash
         run: |
@@ -803,7 +805,7 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
       - name: Checkout da PR
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref || steps.alvo.outputs.sha }}
           fetch-depth: 0
@@ -812,7 +814,7 @@ jobs:
           SHA_ESPERADO: ${{ steps.alvo.outputs.sha }}
         run: test "$(git rev-parse HEAD)" = "$SHA_ESPERADO"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
           node-version: 26
           cache: npm

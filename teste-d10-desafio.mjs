@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Testes: Desafio do Mestre + D10.
 // Fluxo: mestre escolhe personagem + campo numérico da ficha (positivos
 // derivados no servidor), adiciona dados negativos, jogador rola,
@@ -212,7 +213,7 @@ let testId;
   await p.waitForTimeout(900);
   await p.locator(".cartao-campanha", { hasText: "teste-mestree" }).first().click();
   await p.waitForTimeout(1200);
-  await p.getByRole("tab", { name: /Mesa/ }).click();
+  await selecionarAbaCampanha(p, "Mesa");
   await p.waitForTimeout(1000);
   await p.locator("tr", { hasText: "Sessão Desafio" }).first().click();
   await p.waitForTimeout(1800);
@@ -259,7 +260,7 @@ let testId;
   await p3.waitForTimeout(700);
   await p3.locator(".cartao-campanha", { hasText: "teste-mestree" }).first().click();
   await p3.waitForTimeout(1000);
-  await p3.getByRole("tab", { name: /Mesa/ }).click();
+  await selecionarAbaCampanha(p3, "Mesa");
   await p3.waitForTimeout(800);
   await p3.locator("tr", { hasText: "Sessão Desafio" }).first().click();
   await p3.waitForTimeout(1500);

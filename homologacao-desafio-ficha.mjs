@@ -9,6 +9,7 @@ import { io as ioClient } from "socket.io-client";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, abrirDb, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -762,7 +763,7 @@ try {
     await p.waitForTimeout(900);
     await p.locator(".cartao-campanha", { hasText: "Campanha Teste" }).first().click();
     await p.waitForTimeout(1200);
-    await p.getByRole("tab", { name: /Mesa/ }).click();
+    await selecionarAbaCampanha(p, "Mesa");
     await p.waitForTimeout(1000);
     await p.locator("tr", { hasText: "Mesa Ficha" }).first().click();
     await p.waitForTimeout(1800);

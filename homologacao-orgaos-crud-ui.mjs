@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, abrirDb, encerrarServidor } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, abrirDb, encerrarServidor, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-orgaos-crud-"));
 const BANCO = join(DIR, "mestre-rpg.db");
@@ -93,7 +93,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: NOME }).first().click();
     await p.waitForTimeout(900);
-    await p.getByRole("tab", { name: "Órgãos" }).click();
+    await selecionarAbaCampanha(p, "Órgãos");
     await p.waitForTimeout(700);
   }
 
@@ -151,112 +151,6 @@ try {
     await ctx.close();
   }
 
-  // POL-2A — configuração policial real pela tela do órgão e ACL de Mestre.
-  {
-    const delegacia = await req(BASE, "POST", `/campaigns/${CID}/orgaos`, {
-      cookie: M, body: { nome: "Delegacia E2E", tipo: "policia", territoryId: sede },
-    });
-    const organId = delegacia.json?.orgao?.id;
-    const npcId = randomUUID();
-    const vehicleId = randomUUID();
-    const agora = Date.now();
-    const banco = abrirDb(BANCO);
-    try {
-      banco.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
-        .run(npcId, CID, c.membMestre, null, "Policial NPC E2E", "{}", "{}", "aprovada", 1, agora, agora);
-      banco.prepare("insert into vehicles (id,character_id,owner_type,owner_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
-        .run(vehicleId, npcId, "personagem", npcId, CID, "Viatura E2E", "carro", "propriedade", "{}", agora, agora);
-    } finally { banco.close(); }
-    const nomeacao = await req(BASE, "POST", `/campaigns/${CID}/orgaos/${organId}/membros`, {
-      cookie: M, body: { characterId: npcId, membershipId: null, cargo: "patrulheiro", inicio: agora },
-    });
-    const memberId = nomeacao.json?.membro?.id;
-    t("POL-2A: órgão policial e agente NPC de teste criados",
-      delegacia.status === 201 && !!organId && nomeacao.status === 201 && !!memberId,
-      JSON.stringify({ delegacia: delegacia.status, nomeacao: nomeacao.status, body: nomeacao.json }));
-
-    const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-    await ctx.addCookies([{ name: "mestre_rpg_session", value: M.split("=")[1], url: BASE }]);
-    const p = await ctx.newPage();
-    const erros = [];
-    p.on("pageerror", (e) => erros.push(String(e)));
-    await abrirAbaOrgaos(p);
-    const item = p.locator(".orgao-item", { hasText: "Delegacia E2E" });
-    await item.waitFor({ state: "visible", timeout: 5000 });
-    await item.click();
-    const detalhe = p.locator(".cartao-detalhe-orgao");
-    const painel = detalhe.locator('section[aria-label="Configuração policial"]');
-    await painel.getByRole("heading", { name: "Escalas, jurisdição e recursos policiais" }).waitFor({ timeout: 10000 });
-    t("POL-2A: Mestre recebe a configuração policial no detalhe", await painel.count() === 1);
-
-    const jurisdicaoForm = painel.locator("form.formulario").nth(0);
-    await jurisdicaoForm.locator("select").selectOption(sede);
-    await jurisdicaoForm.getByRole("button", { name: "Adicionar território" }).click();
-    await painel.getByText("Centro Administrativo E2E · ativo").waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre cadastra jurisdição explícita", true);
-
-    const escalaForm = painel.locator("form.formulario").nth(1);
-    await escalaForm.locator("input").first().fill("Plantão E2E");
-    await escalaForm.locator('select[multiple]').selectOption(memberId);
-    await escalaForm.locator('label').filter({ hasText: "Início" }).locator("input").fill("22:00");
-    await escalaForm.locator('label').filter({ hasText: "Fim" }).locator("input").fill("06:00");
-    await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
-    await painel.getByText(/Plantão E2E.*Policial NPC E2E/).waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre cadastra plantão noturno e designa NPC", true);
-
-    const regraForm = painel.locator("form.formulario").nth(2);
-    await regraForm.locator('label').filter({ hasText: "Missão" }).locator("input").fill("patrulha_local");
-    await regraForm.getByRole("button", { name: "Salvar regra" }).click();
-    await painel.getByText(/assalto \/ patrulha_local/).waitFor({ timeout: 5000 });
-    const regraConfig = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
-    const regraPolicialId = regraConfig.json?.regras?.find((r) =>
-      r.occurrenceType === "assalto" && r.mission === "patrulha_local")?.id;
-    t("POL-2A: regra operacional retorna identificador persistente", !!regraPolicialId);
-    await painel.getByRole("button", { name: "Desativar regra" }).click();
-    await painel.getByText(/assalto \/ patrulha_local.*· desativado$/).waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre desativa regra sem apagar histórico", true);
-    await painel.getByRole("button", { name: "Reativar regra" }).click();
-    await painel.getByText(/assalto \/ patrulha_local.*· ativo$/).waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre reativa regra desativada", true);
-
-    const recursoForm = painel.locator("form.formulario").nth(3);
-    const tipoRecursoSelect = recursoForm.locator("select").first();
-    await tipoRecursoSelect.selectOption("equipamento");
-    t("POL-2A: equipamento exige agente titular na UI",
-      await recursoForm.locator("select").nth(1).getAttribute("required") !== null);
-    await tipoRecursoSelect.selectOption("inventario");
-    t("POL-2A: inventário exige agente titular na UI",
-      await recursoForm.locator("select").nth(1).getAttribute("required") !== null);
-    await tipoRecursoSelect.selectOption("veiculo");
-    t("POL-2A: viatura pode ficar cadastrada sem agente designado",
-      await recursoForm.locator("select").nth(1).getAttribute("required") === null);
-    await recursoForm.locator('label').filter({ hasText: "ID do ativo" }).locator("input").fill(vehicleId);
-    await recursoForm.locator("select").nth(1).selectOption(memberId);
-    await recursoForm.getByRole("button", { name: "Associar recurso" }).click();
-    await painel.getByText(new RegExp("veiculo · " + vehicleId)).waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre associa viatura existente e responsável real", true);
-
-    const afastamentoForm = painel.locator("form.formulario").nth(4);
-    await afastamentoForm.locator("select").first().selectOption(memberId);
-    await afastamentoForm.locator('label').filter({ hasText: "Duração (horas do mundo)" }).locator("input").fill("8");
-    await afastamentoForm.getByRole("button", { name: "Registrar exceção" }).click();
-    await painel.getByText(/afastamento ·/).waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre agenda afastamento pelo relógio do mundo", true);
-    await painel.getByRole("button", { name: "Cancelar", exact: true }).last().click();
-    await painel.getByText("Nenhuma exceção ativa.").waitFor({ timeout: 5000 });
-    t("POL-2A: Mestre cancela afastamento sem apagar histórico", true);
-
-    t("POL-2A: sem erros de página na configuração policial", erros.length === 0, erros.join(" | "));
-    await ctx.close();
-
-    const leituraNegada = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: J1 });
-    t("POL-2A: jogador não acessa configuração interna policial", leituraNegada.status === 403, String(leituraNegada.status));
-    const regraNegada = await req(BASE, "PATCH",
-      `/campaigns/${CID}/orgaos/${organId}/policia/regras/${regraPolicialId}`,
-      { cookie: J1, body: { status: "desativado" } });
-    t("POL-2A: jogador não altera status de regra policial", regraNegada.status === 403, String(regraNegada.status));
-  }
-
   // JOGADOR — leitura, sem affordances de escrita; backend também nega POST.
   {
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
@@ -276,6 +170,132 @@ try {
     t("servidor continua negando escrita de jogador", negado.status === 403, String(negado.status));
     await ctx.close();
   }
+
+    // POL-2A — configuração policial real pela tela do órgão e ACL de Mestre.
+    {
+      const delegacia = await req(BASE, "POST", `/campaigns/${CID}/orgaos`, {
+        cookie: M, body: { nome: "Delegacia E2E", tipo: "policia", territoryId: sede },
+      });
+      const organId = delegacia.json?.orgao?.id;
+      const npcId = randomUUID();
+      const vehicleId = randomUUID();
+      const agora = Date.now();
+      const banco = abrirDb(BANCO);
+      try {
+        banco.prepare("insert into characters (id,campaign_id,membership_id,template_version_id,name,data,overrides,status,is_npc,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+          .run(npcId, CID, c.membMestre, null, "Policial NPC E2E", "{}", "{}", "aprovada", 1, agora, agora);
+        banco.prepare("insert into vehicles (id,character_id,owner_type,owner_id,campaign_id,name,kind,ownership,data,created_at,updated_at) values (?,?,?,?,?,?,?,?,?,?,?)")
+          .run(vehicleId, npcId, "personagem", npcId, CID, "Viatura E2E", "carro", "propriedade", "{}", agora, agora);
+      } finally { banco.close(); }
+      const nomeacao = await req(BASE, "POST", `/campaigns/${CID}/orgaos/${organId}/membros`, {
+        cookie: M, body: { characterId: npcId, membershipId: null, cargo: "patrulheiro", inicio: agora },
+      });
+      const memberId = nomeacao.json?.membro?.id;
+      t("POL-2A: órgão policial e agente NPC de teste criados",
+        delegacia.status === 201 && !!organId && nomeacao.status === 201 && !!memberId,
+        JSON.stringify({ delegacia: delegacia.status, nomeacao: nomeacao.status, body: nomeacao.json }));
+  
+      const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 } });
+      await ctx.addCookies([{ name: "mestre_rpg_session", value: M.split("=")[1], url: BASE }]);
+      const p = await ctx.newPage();
+      const erros = [];
+      p.on("pageerror", (e) => erros.push(String(e)));
+      await abrirAbaOrgaos(p);
+      const item = p.locator(".orgao-item", { hasText: "Delegacia E2E" });
+      await item.waitFor({ state: "visible", timeout: 5000 });
+      await item.click();
+      const detalhe = p.locator(".cartao-detalhe-orgao");
+      const painel = detalhe.locator('section[aria-label="Configuração policial"]');
+      await painel.getByRole("heading", { name: "Escalas, jurisdição e recursos policiais" }).waitFor({ timeout: 10000 });
+      t("POL-2A: Mestre recebe a configuração policial no detalhe", await painel.count() === 1);
+  
+      const jurisdicaoForm = painel.locator("form.formulario").nth(0);
+      await jurisdicaoForm.locator("select").selectOption(sede);
+      await jurisdicaoForm.getByRole("button", { name: "Adicionar território" }).click();
+      await painel.getByText("Centro Administrativo E2E · ativo").waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre cadastra jurisdição explícita", true);
+  
+      const escalaForm = painel.locator("form.formulario").nth(1);
+      await escalaForm.locator("input").first().fill("Plantão E2E");
+      await escalaForm.locator('select[multiple]').selectOption(memberId);
+      await escalaForm.locator('label').filter({ hasText: "Início" }).locator("input").fill("22:00");
+      await escalaForm.locator('label').filter({ hasText: "Fim" }).locator("input").fill("06:00");
+      await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
+      await painel.getByText(/Plantão E2E.*Policial NPC E2E/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre cadastra plantão noturno e designa NPC", true);
+  
+      const regraForm = painel.locator("form.formulario").nth(2);
+      await regraForm.locator('label').filter({ hasText: "Missão" }).locator("input").fill("patrulha_local");
+      await regraForm.getByRole("button", { name: "Salvar regra" }).click();
+      await painel.getByText(/assalto \/ patrulha_local/).waitFor({ timeout: 5000 });
+      const regraConfig = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const regraPolicialId = regraConfig.json?.regras?.find((r) =>
+        r.occurrenceType === "assalto" && r.mission === "patrulha_local")?.id;
+      t("POL-2A: regra operacional retorna identificador persistente", !!regraPolicialId);
+      await painel.getByRole("button", { name: "Desativar regra" }).click();
+      await painel.getByText(/assalto \/ patrulha_local.*· desativado$/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre desativa regra sem apagar histórico", true);
+      await painel.getByRole("button", { name: "Reativar regra" }).click();
+      await painel.getByText(/assalto \/ patrulha_local.*· ativo$/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre reativa regra desativada", true);
+  
+      const recursoForm = painel.locator("form.formulario").nth(3);
+      const tipoRecursoSelect = recursoForm.locator("select").first();
+      await tipoRecursoSelect.selectOption("equipamento");
+      t("POL-2A: equipamento exige agente titular na UI",
+        await recursoForm.locator("select").nth(1).getAttribute("required") !== null);
+      await tipoRecursoSelect.selectOption("inventario");
+      t("POL-2A: inventário exige agente titular na UI",
+        await recursoForm.locator("select").nth(1).getAttribute("required") !== null);
+      await tipoRecursoSelect.selectOption("veiculo");
+      t("POL-2A: viatura pode ficar cadastrada sem agente designado",
+        await recursoForm.locator("select").nth(1).getAttribute("required") === null);
+      await recursoForm.locator('label').filter({ hasText: "ID do ativo" }).locator("input").fill(vehicleId);
+      await recursoForm.locator("select").nth(1).selectOption(memberId);
+      await recursoForm.getByRole("button", { name: "Associar recurso" }).click();
+      await painel.getByText(new RegExp("veiculo · " + vehicleId)).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre associa viatura existente e responsável real", true);
+  
+      const afastamentoForm = painel.locator("form.formulario").nth(4);
+      await afastamentoForm.locator("select").first().selectOption(memberId);
+      await afastamentoForm.locator('label').filter({ hasText: "Duração (horas do mundo)" }).locator("input").fill("8");
+      await afastamentoForm.getByRole("button", { name: "Registrar exceção" }).click();
+      await painel.getByText(/afastamento ·/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre agenda afastamento pelo relógio do mundo", true);
+      await painel.getByRole("button", { name: "Cancelar", exact: true }).last().click();
+      await painel.getByText("Nenhuma exceção ativa.").waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre cancela afastamento sem apagar histórico", true);
+  
+      t("POL-2A: sem erros de página na configuração policial", erros.length === 0, erros.join(" | "));
+      await ctx.close();
+  
+      const leituraNegada = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: J1 });
+      t("POL-2A: jogador não acessa configuração interna policial", leituraNegada.status === 403, String(leituraNegada.status));
+      const regraNegada = await req(BASE, "PATCH",
+        `/campaigns/${CID}/orgaos/${organId}/policia/regras/${regraPolicialId}`,
+        { cookie: J1, body: { status: "desativado" } });
+      t("POL-2A: jogador não altera status de regra policial", regraNegada.status === 403, String(regraNegada.status));
+    }
+  
+    // JOGADOR — leitura, sem affordances de escrita; backend também nega POST.
+    {
+      const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+      await ctx.addCookies([{ name: "mestre_rpg_session", value: J1.split("=")[1], url: BASE }]);
+      const p = await ctx.newPage();
+      const erros = [];
+      p.on("pageerror", (e) => erros.push(String(e)));
+      await abrirAbaOrgaos(p);
+      const cartao = p.locator("section.cartao", { has: p.locator("h2", { hasText: "Órgãos públicos" }) });
+      t("jogador vê Prefeitura", await cartao.getByText("Prefeitura de New York City").count() >= 1);
+      t("jogador não vê botão de criação", await cartao.getByRole("button", { name: "Novo órgão público" }).count() === 0);
+      t("jogador não vê botão de edição", await cartao.getByRole("button", { name: "Editar" }).count() === 0);
+      t("zero pageerror jogador", erros.length === 0, erros.join(" | "));
+      const negado = await req(BASE, "POST", `/campaigns/${CID}/orgaos`, {
+        cookie: J1, body: { nome: "Órgão indevido", tipo: "outro", territoryId: sede },
+      });
+      t("servidor continua negando escrita de jogador", negado.status === 403, String(negado.status));
+      await ctx.close();
+    }
 
   // Tentativa de usar sede de outra campanha: 404 uniforme.
   {

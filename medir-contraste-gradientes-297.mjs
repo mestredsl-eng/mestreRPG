@@ -47,6 +47,8 @@ import { fileURLToPath } from "node:url";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req,
+  selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 const REPO = dirname(fileURLToPath(import.meta.url));
@@ -530,7 +532,7 @@ async function irCampanha(page, nome = "Campanha Teste") {
   await page.getByText(nome, { exact: true }).first().click();
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 
 async function medir(page, pagina, viewport) {
@@ -825,7 +827,7 @@ try {
     await medir(page, "campanha (visão geral)", vp.nome);
 
     for (const nomeAba of ["Personagens", "Diário", "Arquivos", "Convites"]) {
-      const tem = await page.locator(".abas button", { hasText: nomeAba }).count();
+      const tem = await contarAbaCampanha(page, nomeAba);
       if (!tem) continue;
       await aba(page, nomeAba);
       await page.waitForTimeout(400);

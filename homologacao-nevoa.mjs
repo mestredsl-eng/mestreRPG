@@ -15,6 +15,7 @@ import { hashSenha } from "./servidor/dist/lib/password.js";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req, abrirDb, sessao,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -63,7 +64,7 @@ async function login(page, user, senha) {
 async function irMesa(page) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText("Campanha Teste", { exact: true }).first().click();
-  await page.locator(".abas button", { hasText: "Mesa" }).first().click();
+  await selecionarAbaCampanha(page, "Mesa");
 }
 async function abrirSessao(page, nome, aguardarPresenca = true) {
   const linha = page.locator("tr.clicavel", { hasText: nome });
@@ -989,23 +990,68 @@ try {
     nFinalOff2 === nAntesOff2, `depois=${nFinalOff2}`);
 
   sec("Toque real mobile (CDP) — mestre 390×844");
+  await garantirQuietNevoa(pgM2);
   await garantirPincel(pgM2);
-  const nM2 = await nTracos(pgM2);
-  const boxM2 = await pgM2.locator(".vtt-nevoa-canvas-pincel").boundingBox();
+  // Usa o estado persistido como referência; o texto da UI pode estar um
+  // ciclo de render atrás durante a reconciliação Socket.IO de outros
+  // participantes.
+  const vttAntesTouch = await vttStateHttp({ camp: campId, id: sidA, cookie: cookieMestre });
+  const nHttpM2 = (vttAntesTouch?.nevoa?.revelados ?? []).length;
+  const canvasPincelM2 = pgM2.locator(".vtt-nevoa-canvas-pincel");
+  await canvasPincelM2.evaluate((el) => el.scrollIntoView({ block: "center", inline: "center" }));
+  const boxM2 = await canvasPincelM2.boundingBox();
+  if (!boxM2 || boxM2.width < 20 || boxM2.height < 20) {
+    throw new Error("canvas mobile indisponível para toque real: " + JSON.stringify(boxM2));
+  }
+  const viewportM2 = await pgM2.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }));
   const cdp = await ctxM2.newCDPSession(pgM2);
-  const ptsTouch = [[0.3, 0.3], [0.4, 0.3], [0.4, 0.4], [0.3, 0.4], [0.3, 0.3]]
-    .map(([fx, fy]) => ({ x: boxM2.x + boxM2.width * fx, y: boxM2.y + boxM2.height * fy }));
-  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [ptsTouch[0]] });
-  for (const p of ptsTouch.slice(1, -1)) {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [p] });
-    await pgM2.waitForTimeout(30);
+  const ponto = (fx, fy) => ({ x: boxM2.x + boxM2.width * fx, y: boxM2.y + boxM2.height * fy, id: 1, force: 1 });
+  const inicioTouch = ponto(0.45, 0.45);
+  const fimTouch = ponto(0.55, 0.55);
+  if ([inicioTouch, fimTouch].some((p) => p.x < 0 || p.y < 0 || p.x > viewportM2.width || p.y > viewportM2.height)) {
+    throw new Error("pontos do toque ficaram fora da viewport: " + JSON.stringify({ inicioTouch, fimTouch, viewportM2, boxM2 }));
+  }
+  await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [inicioTouch] });
+  // ID explícito e passos intermediários: mantém o pointerId estável no CDP
+  // e reproduz a sequência já homologada no gesto touch da régua.
+  for (let i = 1; i <= 10; i++) {
+    await cdp.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [ponto(0.45 + (0.1 * i) / 10, 0.45 + (0.1 * i) / 10)],
+    });
+    await pgM2.waitForTimeout(25);
   }
   await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+
+  // Espera a gravação autoritativa, não apenas a atualização do rótulo
+  // visual. Se o gesto não chegar, deixa um diagnóstico útil no log.
+  const limiteTouch = Date.now() + 20000;
+  let nHttpDepoisTouch = nHttpM2;
+  while (Date.now() < limiteTouch && nHttpDepoisTouch !== nHttpM2 + 1) {
+    await pgM2.waitForTimeout(100);
+    const atual = await vttStateHttp({ camp: campId, id: sidA, cookie: cookieMestre });
+    nHttpDepoisTouch = (atual?.nevoa?.revelados ?? []).length;
+  }
+  if (nHttpDepoisTouch !== nHttpM2 + 1) {
+    const diagTouch = await pgM2.evaluate(() => ({
+      status: document.querySelector(".vtt-nevoa-controles .meta")?.textContent ?? null,
+      erros: [...document.querySelectorAll(".vtt-erro, .erro, [class*=erro]")].map((e) => e.textContent?.trim()).filter(Boolean),
+      canvas: (() => {
+        const el = document.querySelector(".vtt-nevoa-canvas-pincel");
+        if (!(el instanceof HTMLCanvasElement)) return null;
+        const r = el.getBoundingClientRect();
+        return { width: r.width, height: r.height, touchAction: getComputedStyle(el).touchAction };
+      })(),
+      pincel: !!document.querySelector(".vtt-nevoa-canvas-pincel"),
+    }));
+    throw new Error("toque real mobile não persistiu um traço: antes=" + nHttpM2
+      + " depois=" + nHttpDepoisTouch + " diag=" + JSON.stringify(diagTouch));
+  }
   await pgM2.waitForFunction((n) => {
     const txt = document.querySelector(".vtt-nevoa-controles .meta")?.textContent ?? "";
-    return txt.includes("desativada") ? n === 0 : Number(txt.match(/ativa \((\d+)/)?.[1]) === n;
-  }, nM2 + 1, { timeout: 30000 });
-  t("gesto touch real no mobile ativou 1 traço", (await nTracos(pgM2)) === nM2 + 1);
+    return Number(txt.match(/ativa \((\d+)/)?.[1]) === n;
+  }, nHttpM2 + 1, { timeout: 10000 });
+  t("gesto touch real no mobile ativou 1 traço", (await nTracos(pgM2)) === nHttpM2 + 1);
   // canvas interno acompanha CSS × DPR
   const dimCanvas = await pgM2.locator(".vtt-nevoa-canvas").evaluate((cv) => ({
     w: cv.width, h: cv.height, cw: cv.clientWidth, ch: cv.clientHeight, dpr: window.devicePixelRatio,

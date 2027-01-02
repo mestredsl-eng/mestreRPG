@@ -13,6 +13,7 @@ import { dirname, join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("microinteracoes-132");
@@ -89,7 +90,7 @@ try {
     // Marcador de identidade do nó: troca de aba deve produzir OUTRO
     // elemento (remount) — é o que faz a animação de entrada repetir.
     await page.evaluate(() => { window.__painel1 = document.querySelector("[role='tabpanel']"); });
-    await page.getByRole("tab", { name: "Diário" }).click();
+    await selecionarAbaCampanha(page, "Diário");
     await page.locator("#painel-diario").waitFor({ timeout: 15000 });
     const remontou = await page.evaluate(() =>
       window.__painel1 !== document.querySelector("[role='tabpanel']"));
