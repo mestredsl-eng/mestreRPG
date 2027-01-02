@@ -214,6 +214,16 @@ try {
       await jurisdicaoForm.getByRole("button", { name: "Adicionar território" }).click();
       await painel.getByText("Centro Administrativo E2E · ativo").waitFor({ timeout: 5000 });
       t("POL-2A: Mestre cadastra jurisdição explícita", true);
+      const jurisdicoesAntes = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const jurisdicaoId = jurisdicoesAntes.json?.jurisdicoes?.find((j) => j.territoryId === sede)?.id;
+      const reenvioJurisdicao = await req(BASE, "POST", `/campaigns/${CID}/orgaos/${organId}/policia/jurisdicoes`, {
+        cookie: M, body: { territoryId: sede },
+      });
+      const jurisdicoesDepois = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      t("POL-2A: repetir jurisdição reutiliza o vínculo sem duplicar",
+        reenvioJurisdicao.status === 201
+          && reenvioJurisdicao.json?.id === jurisdicaoId
+          && jurisdicoesDepois.json?.jurisdicoes?.filter((j) => j.territoryId === sede).length === 1);
   
       const escalaForm = painel.locator("form.formulario").nth(1);
       await escalaForm.locator("input").first().fill("Plantão E2E");
@@ -223,6 +233,13 @@ try {
       await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
       await painel.getByText(/Plantão E2E.*Policial NPC E2E/).waitFor({ timeout: 5000 });
       t("POL-2A: Mestre cadastra plantão noturno e designa NPC", true);
+      const listaPlantoes = painel.locator(".lista-eventos").filter({ hasText: "Plantões cadastrados" });
+      await listaPlantoes.getByRole("button", { name: "Pausar" }).click();
+      await listaPlantoes.getByText(/Plantão E2E.*pausado/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre pausa plantão sem apagar a escala", true);
+      await listaPlantoes.getByRole("button", { name: "Ativar" }).click();
+      await listaPlantoes.getByText(/Plantão E2E.*ativo/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre reativa plantão pausado", true);
   
       const regraForm = painel.locator("form.formulario").nth(2);
       await regraForm.locator('label').filter({ hasText: "Missão" }).locator("input").fill("patrulha_local");
@@ -255,6 +272,14 @@ try {
       await recursoForm.getByRole("button", { name: "Associar recurso" }).click();
       await painel.getByText(new RegExp("veiculo · " + vehicleId)).waitFor({ timeout: 5000 });
       t("POL-2A: Mestre associa viatura existente e responsável real", true);
+      const statusViatura = painel.getByLabel("Disponibilidade do recurso " + vehicleId);
+      await statusViatura.selectOption("indisponivel");
+      await painel.getByText(new RegExp("veiculo · " + vehicleId + " · indisponivel")).waitFor({ timeout: 5000 });
+      const configViaturaIndisponivel = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      t("POL-2A: viatura indisponível permanece registrada com status persistido",
+        configViaturaIndisponivel.json?.recursos?.find((r) => r.resourceId === vehicleId)?.status === "indisponivel");
+      await statusViatura.selectOption("disponivel");
+      await painel.getByText(new RegExp("veiculo · " + vehicleId + " · disponivel")).waitFor({ timeout: 5000 });
   
       const afastamentoForm = painel.locator("form.formulario").nth(4);
       await afastamentoForm.locator("select").first().selectOption(memberId);

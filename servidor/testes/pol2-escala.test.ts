@@ -168,8 +168,31 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
     "afastamento ativo prevalece sobre escala recorrente");
 
+    db.insert(schema.publicOrganShiftExceptions).values({
+      id: "indisponibilidade-plantao", campaignId: "camp-pol2", organId: "policia-a",
+      orgMemberId: "orgm-plantao", inicioMundoMs: mundoDomingo23 - HORA,
+      fimMundoMs: mundoDomingo23 + HORA, tipo: "indisponivel", motivo: "recurso indisponível",
+      status: "ativo", createdAt: now, updatedAt: now,
+    }).run();
+    assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
+      tx, "camp-pol2", "policia-a", mundoDomingo23,
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
+    "afastamento e indisponibilidade sobrepostos continuam bloqueando o agente");
+
     db.update(schema.publicOrganShiftExceptions).set({ status: "cancelado", updatedAt: now })
       .where(eq(schema.publicOrganShiftExceptions.id, "afastamento-plantao")).run();
+    assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
+      tx, "camp-pol2", "policia-a", mundoDomingo23,
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
+    "cancelar um afastamento não remove outra indisponibilidade sobreposta");
+
+    db.update(schema.publicOrganShiftExceptions).set({ status: "cancelado", updatedAt: now })
+      .where(eq(schema.publicOrganShiftExceptions.id, "indisponibilidade-plantao")).run();
+    assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
+      tx, "camp-pol2", "policia-a", mundoDomingo23,
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao", "npc-plantao-2"],
+    "o agente retorna à equipe quando todas as exceções são canceladas");
+
     db.update(schema.memberships).set({ status: "removido", updatedAt: now })
       .where(eq(schema.memberships.id, "membership-mestre")).run();
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
