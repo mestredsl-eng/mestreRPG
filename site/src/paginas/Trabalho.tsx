@@ -8,8 +8,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import {
   api, listarTodosPersonagens,
-  type CandidaturaEmpresaTodas, type CandidaturaMinha, type EmpresaGestao,
-  type EmpresaResumo, type PersonagemResumo, type PeriodicidadeVaga,
+  type CandidaturaEmpresaTodas, type CandidaturaMinha,
+  type PersonagemResumo, type PeriodicidadeVaga,
   type StatusCandidatura, type VagaBoard, type VagaEmpresa, type VagaInput,
 } from "../api";
 import { EstadoCarregando, EstadoErro } from "../EstadoFeedback";
@@ -57,6 +57,11 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [candidaturas, setCandidaturas] = useState<CandidaturaMinha[] | null>(null);
   const [personagens, setPersonagens] = useState<PersonagemResumo[]>([]);
   const [empresasGestao, setEmpresasGestao] = useState<{ id: string; nome: string; origem: "gestor" | "mestre" }[]>([]);
+  const [offsetEmpresasGestao, setOffsetEmpresasGestao] = useState(0);
+  const [paginacaoEmpresasGestao, setPaginacaoEmpresasGestao] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
+  const [carregandoEmpresasGestao, setCarregandoEmpresasGestao] = useState(false);
+  const [erroEmpresasGestao, setErroEmpresasGestao] = useState<string | null>(null);
+  const [empresaSelecionadaId, setEmpresaSelecionadaId] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [filtroCategoria, setFiltroCategoria] = useState("");
@@ -66,6 +71,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
   const [categoriasServidor, setCategoriasServidor] = useState<string[]>([]);
   const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
   const geracao = useRef(0);
+  const geracaoEmpresasGestao = useRef(0);
   // Paginar candidaturas/vagas não exige refazer a lista do seletor do jogador.
   const personagensCache = useRef<{ chave: string; promise: Promise<PersonagemResumo[]> } | null>(null);
   const montado = useRef(true);
@@ -99,7 +105,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       } else {
         promessaPersonagens = Promise.resolve([]);
       }
-      const [v, cands, pers, gest] = await Promise.all([
+      const [v, cands, pers] = await Promise.all([
         api.trabalhoVagas(campaignId, {
           categoria: filtroCategoria || undefined, limite: 25, offset: offsetVagas,
         }),
@@ -110,17 +116,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
             paginacao: { total: 0, limite: 50, offset: 0, temMais: false },
           }),
         promessaPersonagens,
-        api.trabalhoEmpresas(campaignId),
       ]);
-      let empresas: { id: string; nome: string; origem: "gestor" | "mestre" }[] =
-        gest.empresas.map((e: EmpresaGestao) => ({ id: e.id, nome: e.nome, origem: "gestor" as const }));
-      if (souMestre) {
-        const todas = await api.empresasListar(campaignId);
-        const ids = new Set(empresas.map((e) => e.id));
-        for (const e of todas.empresas as EmpresaResumo[]) {
-          if (!ids.has(e.id)) empresas.push({ id: e.id, nome: e.name, origem: "mestre" });
-        }
-      }
       if (!vigente()) return;
       setVagas(v.vagas);
       setCategoriasServidor(v.categorias);
@@ -128,13 +124,60 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
       setCandidaturas(cands.candidaturas);
       setPaginacaoCandidaturas(cands.paginacao);
       setPersonagens(pers);
-      setEmpresasGestao(empresas);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar trabalho");
     }
   }, [campaignId, ehJogador, souMestre, filtroCategoria, offsetVagas, offsetCandidaturas]);
 
   useEffect(() => { void carregar(); }, [carregar]);
+
+  // A lista de gestão carrega em paralelo com o quadro, em páginas de 25.
+  // O detalhe de vagas/candidaturas só é montado depois que uma empresa é escolhida.
+  const carregarEmpresasGestao = useCallback(async () => {
+    const minha = ++geracaoEmpresasGestao.current;
+    const vigente = () => montado.current && geracaoEmpresasGestao.current === minha;
+    setCarregandoEmpresasGestao(true);
+    setErroEmpresasGestao(null);
+    // Não manter ações da página anterior durante a troca de campanha/página.
+    // Se a nova consulta falhar, a tela deve mostrar o erro sem expor lista obsoleta.
+    setEmpresasGestao([]);
+    setEmpresaSelecionadaId(null);
+    setPaginacaoEmpresasGestao({
+      total: 0, limite: 25, offset: offsetEmpresasGestao, temMais: false,
+    });
+    try {
+      const opcoes = { limite: 25, offset: offsetEmpresasGestao };
+      if (souMestre) {
+        const resposta = await api.empresasListar(campaignId, opcoes);
+        if (!vigente()) return;
+        const empresas = resposta.empresas.map((e) => ({
+          id: e.id, nome: e.name, origem: "mestre" as const,
+        }));
+        setEmpresasGestao(empresas);
+        setPaginacaoEmpresasGestao(resposta.paginacao ?? {
+          total: empresas.length, limite: 25, offset: offsetEmpresasGestao, temMais: false,
+        });
+        setEmpresaSelecionadaId((atual) => empresas.some((e) => e.id === atual) ? atual : null);
+      } else {
+        const resposta = await api.trabalhoEmpresas(campaignId, opcoes);
+        if (!vigente()) return;
+        const empresas = resposta.empresas.map((e) => ({
+          id: e.id, nome: e.nome, origem: "gestor" as const,
+        }));
+        setEmpresasGestao(empresas);
+        setPaginacaoEmpresasGestao(resposta.paginacao ?? {
+          total: empresas.length, limite: 25, offset: offsetEmpresasGestao, temMais: false,
+        });
+        setEmpresaSelecionadaId((atual) => empresas.some((e) => e.id === atual) ? atual : null);
+      }
+    } catch (e) {
+      if (vigente()) setErroEmpresasGestao(e instanceof Error ? e.message : "Erro ao carregar empresas");
+    } finally {
+      if (vigente()) setCarregandoEmpresasGestao(false);
+    }
+  }, [campaignId, souMestre, offsetEmpresasGestao]);
+
+  useEffect(() => { void carregarEmpresasGestao(); }, [carregarEmpresasGestao]);
 
   /** Personagens elegíveis do ator: aprovados, não-NPC. */
   const elegiveis = useMemo(
@@ -145,6 +188,7 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     ...CATEGORIAS_PROFISSIONAIS_PADRAO,
     ...categoriasServidor,
   ])).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  const empresaSelecionada = empresasGestao.find((e) => e.id === empresaSelecionadaId) ?? null;
 
   const candidatar = async (vaga: VagaBoard, characterId: string) => {
     const chave = `cand-${vaga.id}-${characterId}`;
@@ -173,7 +217,11 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     }
   };
 
-  if (vagas === null) return <EstadoCarregando />;
+  if (vagas === null) {
+    return erro
+      ? <EstadoErro aoTentarNovamente={carregar}>{erro}</EstadoErro>
+      : <EstadoCarregando />;
+  }
   if (erro && vagas.length === 0 && candidaturas === null) return <EstadoErro aoTentarNovamente={carregar}>{erro}</EstadoErro>;
 
   return (
@@ -293,12 +341,75 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
         </section>
       )}
 
-      {empresasGestao.length > 0 && (
+      {(empresasGestao.length > 0 || carregandoEmpresasGestao || erroEmpresasGestao) && (
         <section className="cartao" aria-label="Vagas da empresa">
-          <h3>Vagas das empresas que gestiono</h3>
-          {empresasGestao.map((emp) => (
-            <GestaoEmpresa key={emp.id} campaignId={campaignId} empresaId={emp.id} empresaNome={emp.nome} souMestre={souMestre} onMudou={carregar} />
-          ))}
+          <h3>{souMestre ? "Empresas da campanha" : "Vagas das empresas que gestiono"}</h3>
+          {erroEmpresasGestao && (
+            <EstadoErro aoTentarNovamente={carregarEmpresasGestao}>{erroEmpresasGestao}</EstadoErro>
+          )}
+          {empresasGestao.length === 0 ? (
+            carregandoEmpresasGestao && !erroEmpresasGestao ? <EstadoCarregando /> : null
+          ) : (
+            <>
+              <ul className="lista-candidaturas">
+                {empresasGestao.map((emp) => (
+                  <li key={emp.id} className="linha-entre">
+                    <strong>{emp.nome}</strong>
+                    <button
+                      type="button"
+                      className="secundario"
+                      aria-expanded={empresaSelecionadaId === emp.id}
+                      onClick={() => setEmpresaSelecionadaId((atual) => atual === emp.id ? null : emp.id)}
+                    >
+                      {empresaSelecionadaId === emp.id ? "Fechar gestão" : "Gerenciar vagas"}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {paginacaoEmpresasGestao.total > 0 && (
+                <div className="linha-entre">
+                  <span className="meta">
+                    {paginacaoEmpresasGestao.total} empresa(s) · mostrando {empresasGestao.length} nesta página
+                  </span>
+                  <div className="linha">
+                    <button
+                      type="button"
+                      className="secundario"
+                      disabled={offsetEmpresasGestao === 0}
+                      onClick={() => {
+                        setEmpresaSelecionadaId(null);
+                        setOffsetEmpresasGestao(Math.max(0, offsetEmpresasGestao - paginacaoEmpresasGestao.limite));
+                      }}
+                    >
+                      Empresas anteriores
+                    </button>
+                    <button
+                      type="button"
+                      className="secundario"
+                      disabled={!paginacaoEmpresasGestao.temMais}
+                      onClick={() => {
+                        setEmpresaSelecionadaId(null);
+                        setOffsetEmpresasGestao(offsetEmpresasGestao + paginacaoEmpresasGestao.limite);
+                      }}
+                    >
+                      Próximas empresas
+                    </button>
+                  </div>
+                </div>
+              )}
+              {empresaSelecionada && (
+                <GestaoEmpresa
+                  key={empresaSelecionada.id}
+                  campaignId={campaignId}
+                  empresaId={empresaSelecionada.id}
+                  empresaNome={empresaSelecionada.nome}
+                  souMestre={souMestre}
+                  onMudou={carregar}
+                  onFechar={() => setEmpresaSelecionadaId(null)}
+                />
+              )}
+            </>
+          )}
         </section>
       )}
     </div>
@@ -307,11 +418,13 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
 
 // ---------- gestão por empresa ----------
 
-function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou }: {
+function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou, onFechar }: {
   campaignId: string; empresaId: string; empresaNome: string; souMestre: boolean;
-  onMudou: () => Promise<void>;
+  onMudou: () => Promise<void>; onFechar: () => void;
 }) {
   const [vagas, setVagas] = useState<VagaEmpresa[] | null>(null);
+  const [offsetVagas, setOffsetVagas] = useState(0);
+  const [paginacaoVagas, setPaginacaoVagas] = useState({ total: 0, limite: 25, offset: 0, temMais: false });
   const [candidaturas, setCandidaturas] = useState<CandidaturaEmpresaTodas[]>([]);
   const [paginacaoCandidaturas, setPaginacaoCandidaturas] = useState({ total: 0, limite: 50, offset: 0, temMais: false });
   const [carregandoMaisCandidaturas, setCarregandoMaisCandidaturas] = useState(false);
@@ -334,19 +447,30 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
   const carregar = useCallback(async () => {
     const minha = ++geracao.current;
     const vigente = () => montado.current && geracao.current === minha;
+    setErro(null);
+    // A nova página precisa substituir a anterior; em caso de erro, não
+    // manter vagas antigas disponíveis para edição/decisão.
+    setVagas(null);
+    setCandidaturas([]);
+    setPaginacaoVagas({ total: 0, limite: 25, offset: offsetVagas, temMais: false });
+    setPaginacaoCandidaturas({ total: 0, limite: 50, offset: 0, temMais: false });
+    setCarregandoMaisCandidaturas(false);
     try {
       const [v, todas] = await Promise.all([
-        api.empresaVagas(campaignId, empresaId),
+        api.empresaVagas(campaignId, empresaId, { limite: 25, offset: offsetVagas }),
         api.empresaCandidaturas(campaignId, empresaId, { limite: 50, offset: 0 }),
       ]);
       if (!vigente()) return;
       setVagas(v.vagas);
+      setPaginacaoVagas(v.paginacao ?? {
+        total: v.vagas.length, limite: 25, offset: offsetVagas, temMais: false,
+      });
       setCandidaturas(todas.candidaturas);
       setPaginacaoCandidaturas(todas.paginacao);
     } catch (e) {
       if (vigente()) setErro(e instanceof Error ? e.message : "Erro ao carregar vagas");
     }
-  }, [campaignId, empresaId]);
+  }, [campaignId, empresaId, offsetVagas]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -414,7 +538,9 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
       }
       setFormAberto(false);
       setEditando(null);
-      await Promise.all([carregar(), onMudou()]);
+      if (!editando && offsetVagas !== 0) setOffsetVagas(0);
+      else await carregar();
+      await onMudou();
     } catch (err) {
       setErro(err instanceof Error ? err.message : "Erro ao salvar vaga");
     } finally {
@@ -455,13 +581,20 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
     }
   };
 
-  if (vagas === null) return <EstadoCarregando />;
+  if (vagas === null) {
+    return erro
+      ? <EstadoErro aoTentarNovamente={carregar}>{erro}</EstadoErro>
+      : <EstadoCarregando />;
+  }
 
   return (
     <div className="gestao-empresa">
       <div className="linha-entre">
         <h4>{empresaNome}{souMestre ? "" : " (você é gestor)"}</h4>
-        <button className="secundario" onClick={() => abrirForm()}>Nova vaga</button>
+        <div className="linha">
+          <button className="secundario" onClick={() => abrirForm()}>Nova vaga</button>
+          <button type="button" className="secundario" onClick={onFechar}>Fechar gestão</button>
+        </div>
       </div>
       {erro && <p className="erro" role="alert">{erro}</p>}
 
@@ -556,6 +689,31 @@ function GestaoEmpresa({ campaignId, empresaId, empresaNome, souMestre, onMudou 
             );
           })}
         </ul>
+      )}
+      {paginacaoVagas.total > 0 && (
+        <div className="linha-entre">
+          <span className="meta">
+            {paginacaoVagas.total} vaga(s) · mostrando {vagas.length} nesta página
+          </span>
+          <div className="linha">
+            <button
+              type="button"
+              className="secundario"
+              disabled={offsetVagas === 0}
+              onClick={() => setOffsetVagas(Math.max(0, offsetVagas - paginacaoVagas.limite))}
+            >
+              Vagas anteriores
+            </button>
+            <button
+              type="button"
+              className="secundario"
+              disabled={!paginacaoVagas.temMais}
+              onClick={() => setOffsetVagas(offsetVagas + paginacaoVagas.limite)}
+            >
+              Próximas vagas
+            </button>
+          </div>
+        </div>
       )}
       {paginacaoCandidaturas.total > 0 && (
         <div className="linha-entre">

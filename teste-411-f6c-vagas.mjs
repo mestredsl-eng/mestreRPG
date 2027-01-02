@@ -40,6 +40,25 @@ try {
   const empA = (await RC("POST", "", { cookie: cookieMestre, body: { name: "Empresa A F6c" } })).json?.id;
   const empB = (await RC("POST", "", { cookie: cookieMestre, body: { name: "Empresa B F6c" } })).json?.id;
   await RC("POST", `/${empA}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId, role: "gestor" } });
+  const empresasLegada = await R("GET", "/companies", { cookie: cookieMestre });
+  t("listagem legada do Mestre mantém coleção completa sem metadados",
+    empresasLegada.status === 200 && empresasLegada.json?.empresas?.length === 2
+      && empresasLegada.json?.paginacao === undefined);
+  const empresasLimiteInvalido = await R("GET", "/companies?limite=101", { cookie: cookieMestre });
+  const empresasOffsetInvalido = await R("GET", "/companies?offset=100001", { cookie: cookieMestre });
+  t("listagem paginada de empresas rejeita limite acima de 100", empresasLimiteInvalido.status === 400);
+  t("listagem paginada de empresas rejeita offset acima de 100000", empresasOffsetInvalido.status === 400);
+
+  const empresasPagina1 = await R("GET", "/companies?limite=1&offset=0", { cookie: cookieMestre });
+  const empresasPagina2 = await R("GET", "/companies?limite=1&offset=1", { cookie: cookieMestre });
+  t("lista de empresas pagina no SQL com total e continuação",
+    empresasPagina1.status === 200 && empresasPagina1.json?.empresas?.length === 1
+      && empresasPagina1.json?.paginacao?.total === 2
+      && empresasPagina1.json?.paginacao?.temMais === true);
+  t("segunda página de empresas não repete a primeira",
+    empresasPagina2.status === 200 && empresasPagina2.json?.empresas?.length === 1
+      && empresasPagina2.json?.empresas?.[0]?.id !== empresasPagina1.json?.empresas?.[0]?.id
+      && empresasPagina2.json?.paginacao?.temMais === false);
   const charJ2 = novoPersonagem(j2.membershipId, "Candidato J2 F6c");
   const charJ1 = novoPersonagem(j1.membershipId, "Candidato J1 F6c");
   const charNpc = (() => {
@@ -70,7 +89,20 @@ try {
   r = await RC("POST", `/${empA}/vagas`, { cookie: cookieMestre, body: { cargo: "Diferente", requestId: "vaga-req-1" } });
   t("requestId divergente → 409", r.status === 409, String(r.status));
   r = await RC("GET", `/${empA}/vagas`, { cookie: j1.cookie });
-  t("gestor lista vagas da própria empresa → 200", r.status === 200 && (r.json?.vagas ?? []).length >= 2, String(r.status));
+  t("gestor lista vagas da própria empresa → 200 (contrato legado)", r.status === 200
+    && (r.json?.vagas ?? []).length >= 2 && r.json?.paginacao === undefined, String(r.status));
+  const vagasEmpresaPagina1 = await RC("GET", `/${empA}/vagas?limite=1&offset=0`, { cookie: j1.cookie });
+  const vagasEmpresaPagina2 = await RC("GET", `/${empA}/vagas?limite=1&offset=1`, { cookie: j1.cookie });
+  t("gestão pagina vagas no SQL e informa total", vagasEmpresaPagina1.status === 200
+    && vagasEmpresaPagina1.json?.vagas?.length === 1
+    && vagasEmpresaPagina1.json?.paginacao?.total >= 2
+    && vagasEmpresaPagina1.json?.paginacao?.temMais === true);
+  t("segunda página da gestão não repete vaga", vagasEmpresaPagina2.status === 200
+    && vagasEmpresaPagina2.json?.vagas?.length === 1
+    && vagasEmpresaPagina2.json?.vagas?.[0]?.id !== vagasEmpresaPagina1.json?.vagas?.[0]?.id
+    && vagasEmpresaPagina2.json?.paginacao?.temMais === false);
+  const vagasEmpresaLimiteInvalido = await RC("GET", `/${empA}/vagas?limite=101`, { cookie: j1.cookie });
+  t("gestão rejeita limite de vagas acima do máximo → 400", vagasEmpresaLimiteInvalido.status === 400);
   r = await RC("GET", `/${empB}/vagas`, { cookie: j1.cookie });
   t("gestor lista vagas de B → 403", r.status === 403, String(r.status));
   // PATCH prospectivo
@@ -85,7 +117,19 @@ try {
   t("board contém vaga da empresa A", boardVagas.some((v) => v.id === vagaA1 && v.empresaNome === "Empresa A F6c"), JSON.stringify(boardVagas).slice(0,160));
   t("board sem candidaturas de terceiros (vazio antes de candidatar)", boardVagas.every((v) => (v.minhasCandidaturas ?? []).length === 0));
   r = await RT("GET", "/empresas", { cookie: j1.cookie });
-  t("gestor descobre só a própria empresa → 200 [empA]", r.status === 200 && (r.json?.empresas ?? []).length === 1 && r.json.empresas[0].id === empA, JSON.stringify(r.json).slice(0,160));
+  t("gestor descobre só a própria empresa → 200 [empA] (contrato legado)", r.status === 200
+    && (r.json?.empresas ?? []).length === 1 && r.json.empresas[0].id === empA
+    && r.json?.paginacao === undefined, JSON.stringify(r.json).slice(0,160));
+  const empresasGestorLimiteInvalido = await RT("GET", "/empresas?limite=101", { cookie: j1.cookie });
+  const empresasGestorOffsetInvalido = await RT("GET", "/empresas?offset=-1", { cookie: j1.cookie });
+  t("lista de empresas do gestor rejeita limite acima de 100", empresasGestorLimiteInvalido.status === 400);
+  t("lista de empresas do gestor rejeita offset negativo", empresasGestorOffsetInvalido.status === 400);
+  const empresasGestorPagina = await RT("GET", "/empresas?limite=1&offset=0", { cookie: j1.cookie });
+  t("empresas gerenciadas aceitam paginação com escopo do gestor",
+    empresasGestorPagina.status === 200 && empresasGestorPagina.json?.empresas?.length === 1
+      && empresasGestorPagina.json?.empresas?.[0]?.id === empA
+      && empresasGestorPagina.json?.paginacao?.total === 1
+      && empresasGestorPagina.json?.paginacao?.temMais === false);
   r = await RT("GET", "/empresas", { cookie: j2.cookie });
   t("jogador comum sem gestão → []", r.status === 200 && (r.json?.empresas ?? []).length === 0, JSON.stringify(r.json));
   r = await RT("GET", "/candidaturas", { cookie: j2.cookie });

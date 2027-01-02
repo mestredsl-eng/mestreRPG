@@ -39,6 +39,13 @@ try {
   // ---------- seeds via API ----------
   const R = (m, p, o = {}) => req(BASE, m, `/campaigns/${campId}${p}`, o);
   const empA = (await R("POST", "/companies", { cookie: cookieMestre, body: { name: "Padaria Central" } })).json?.id;
+  let empresasExtrasCriadas = 0;
+  for (let i = 1; i <= 26; i++) {
+    const criada = await R("POST", "/companies", {
+      cookie: cookieMestre, body: { name: `ZZ Empresa Trabalho ${String(i).padStart(2, "0")}` },
+    });
+    if (criada.status === 201) empresasExtrasCriadas++;
+  }
   await R("POST", `/companies/${empA}/gestores`, { cookie: cookieMestre, body: { membershipId: j1.membershipId, role: "gestor" } });
   const charJ2 = c.novoPersonagem(j2.membershipId, "Candidato UI");
   const charJ2b = c.novoPersonagem(j2.membershipId, "Candidato UI B");
@@ -58,7 +65,14 @@ try {
     await page.locator(".abas").waitFor({ timeout: 15000 });
     if (antesDeAbrirAba) await antesDeAbrirAba();
     await selecionarAbaCampanha(page, "Trabalho");
-    await page.waitForTimeout(1000);
+    await page.locator('section[aria-label="Vagas de emprego"]').waitFor({ timeout: 15000 });
+  };
+  const abrirGestao = async (page, nomeEmpresa = "Padaria Central") => {
+    const section = page.locator('section[aria-label="Vagas da empresa"]');
+    const linhaEmpresa = section.locator("li").filter({ hasText: nomeEmpresa });
+    await linhaEmpresa.getByRole("button", { name: "Gerenciar vagas" }).click();
+    await section.getByRole("button", { name: "Nova vaga" }).waitFor({ timeout: 15000 });
+    return section;
   };
 
   // ---------- M1: mestre vê board vazio + gestão e publica vaga ----------
@@ -66,13 +80,21 @@ try {
     const cx = await ctx(cookieMestre);
     const p = await cx.newPage();
     const chamadasPersonagens = [];
+    const chamadasDetalheEmpresa = [];
     await abrirTrabalho(p, async () => {
       await p.route(`**/campaigns/${campId}/characters**`, async (route) => {
         chamadasPersonagens.push(route.request().url());
         await route.continue();
       });
+      await p.route(`**/campaigns/${campId}/companies/**`, async (route) => {
+        const url = new URL(route.request().url());
+        if (/\/companies\/[^/]+\/(vagas|candidaturas)$/.test(url.pathname)) chamadasDetalheEmpresa.push(url);
+        await route.continue();
+      });
     });
     ok("M1. Mestre não baixa a população de personagens ao abrir Trabalho", chamadasPersonagens.length === 0, chamadasPersonagens.join(" | "));
+    ok("M1. carga inicial não consulta detalhes das empresas", chamadasDetalheEmpresa.length === 0);
+    ok("M1. cenário cria 26 empresas extras", empresasExtrasCriadas === 26, String(empresasExtrasCriadas));
     await p.unroute(`**/campaigns/${campId}/characters**`);
     const board = p.locator('section[aria-label="Vagas de emprego"]');
     await board.waitFor({ timeout: 15000 });
@@ -87,7 +109,50 @@ try {
     ok("M1. board vazio inicial", await board.getByText("Nenhuma vaga aberta").count() === 1);
     ok("M1. mestre NÃO vê 'Minhas candidaturas'", await p.locator('section[aria-label="Minhas candidaturas"]').count() === 0);
     const gestao = p.locator('section[aria-label="Vagas da empresa"]');
-    ok("M1. mestre vê seção de gestão (todas as empresas)", await gestao.count() === 1 && await gestao.getByText("Padaria Central").count() === 1);
+    await gestao.getByText("27 empresa(s) · mostrando 25 nesta página").waitFor({ timeout: 15000 });
+    ok("M1. Mestre vê primeira página paginada de empresas",
+      await gestao.count() === 1
+        && await gestao.getByText("Padaria Central").count() === 1);
+    const rotaEmpresas = `**/campaigns/${campId}/companies**`;
+    await p.route(rotaEmpresas, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith("/companies") && url.searchParams.get("offset") === "25") {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ erro: "falha_simulada" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    const respostaFalhaEmpresas = p.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith("/companies") && url.searchParams.get("offset") === "25";
+    });
+    await gestao.getByRole("button", { name: "Próximas empresas" }).click();
+    await respostaFalhaEmpresas;
+    await gestao.getByRole("alert").waitFor({ timeout: 15000 });
+    ok("M1. falha ao paginar não mantém empresas da página anterior acionáveis",
+      await gestao.getByText("Padaria Central").count() === 0);
+    await p.unroute(rotaEmpresas);
+    await gestao.getByRole("button", { name: "Tentar novamente" }).click();
+    await gestao.getByText("27 empresa(s) · mostrando 2 nesta página").waitFor({ timeout: 15000 });
+    ok("M1. retry recupera a página de empresas após falha transitória",
+      await gestao.getByText("27 empresa(s) · mostrando 2 nesta página").count() === 1);
+    await gestao.getByRole("button", { name: "Empresas anteriores" }).click();
+    const gestaoAberta = await abrirGestao(p);
+    ok("M1. somente a empresa selecionada carrega detalhes",
+      await gestaoAberta.getByRole("heading", { name: "Padaria Central" }).count() === 1
+        && chamadasDetalheEmpresa.length >= 2
+        && chamadasDetalheEmpresa.every((url) =>
+          url.pathname === `/api/campaigns/${campId}/companies/${empA}/vagas`
+          || url.pathname === `/api/campaigns/${campId}/companies/${empA}/candidaturas`));
+    ok("M1. detalhes da gestão usam limites explícitos",
+      chamadasDetalheEmpresa.some((url) => url.pathname.endsWith("/vagas")
+        && url.searchParams.get("limite") === "25" && url.searchParams.get("offset") === "0")
+        && chamadasDetalheEmpresa.some((url) => url.pathname.endsWith("/candidaturas")
+          && url.searchParams.get("limite") === "50" && url.searchParams.get("offset") === "0"));
 
     await gestao.getByRole("button", { name: "Nova vaga" }).click();
     await gestao.getByLabel("Cargo").fill("Padeiro");
@@ -156,15 +221,16 @@ try {
     const cx = await ctx(j1.cookie);
     const p = await cx.newPage();
     await abrirTrabalho(p);
-    const gestao = p.locator('section[aria-label="Vagas da empresa"]');
-    await gestao.waitFor({ timeout: 15000 });
-    ok("M3. gestor vê gestão da própria empresa", await gestao.getByText("Padaria Central").count() === 1);
+    const gestao = await abrirGestao(p);
+    ok("M3. gestor vê gestão da própria empresa",
+      await gestao.getByRole("heading", { name: "Padaria Central (você é gestor)" }).count() === 1);
 
     // j2 se recandidata (desistiu antes) — via API para isolar a UI da decisão
     const vagaId = (await R("GET", "/trabalho/vagas", { cookie: j2.cookie })).json?.vagas?.find((v) => v.cargo === "Padeiro")?.id;
     await R("POST", `/companies/${empA}/vagas/${vagaId}/candidaturas`, { cookie: j2.cookie, body: { characterId: charJ2 } });
     // reload volta ao Painel (SPA) — re-navega até a aba Trabalho
     await abrirTrabalho(p);
+    await abrirGestao(p);
 
     const cardVaga = gestao.locator("li", { hasText: "Padeiro" });
     ok("M3. gestor vê candidatura pendente do candidato", await cardVaga.getByText("Candidato UI").count() >= 1);
@@ -181,7 +247,7 @@ try {
     const cxM = await ctx(cookieMestre);
     const pm = await cxM.newPage();
     await abrirTrabalho(pm);
-    const gestaoM = pm.locator('section[aria-label="Vagas da empresa"]');
+    const gestaoM = await abrirGestao(pm);
     await gestaoM.getByRole("button", { name: "Nova vaga" }).click();
     await gestaoM.getByLabel("Cargo").fill("Atendente");
     await gestaoM.getByLabel("Salário (R$)").fill("1800");
@@ -204,7 +270,7 @@ try {
     const cxG = await ctx(j1.cookie);
     const pg = await cxG.newPage();
     await abrirTrabalho(pg);
-    const gestaoG = pg.locator('section[aria-label="Vagas da empresa"]');
+    const gestaoG = await abrirGestao(pg);
     const cardVaga2 = gestaoG.locator("li", { hasText: "Atendente" });
     await cardVaga2.getByLabel(/Motivo da recusa/).fill("turno incompatível");
     await cardVaga2.getByRole("button", { name: "Recusar" }).click();
@@ -224,7 +290,7 @@ try {
     const cxG2 = await ctx(j1.cookie);
     const pg2 = await cxG2.newPage();
     await abrirTrabalho(pg2);
-    const gestaoG2 = pg2.locator('section[aria-label="Vagas da empresa"]');
+    const gestaoG2 = await abrirGestao(pg2);
     const cardFechar = gestaoG2.locator("li", { hasText: "Atendente" });
     await cardFechar.getByRole("button", { name: "Fechar vaga" }).click();
     await pg2.waitForTimeout(1500);
@@ -235,6 +301,55 @@ try {
     ok("M4. vaga fechada some do board do jogador", sumiu === 0, `n=${sumiu}`);
     await cxJ3.close();
     await cxG2.close();
+  }
+
+  // ---------- M5: paginação das vagas da empresa e retry após falha ----------
+  {
+    let vagasExtrasCriadas = 0;
+    for (let i = 1; i <= 24; i++) {
+      const criada = await R("POST", `/companies/${empA}/vagas`, {
+        cookie: cookieMestre,
+        body: { cargo: `Vaga paginação ${String(i).padStart(2, "0")}` },
+      });
+      if (criada.status === 201) vagasExtrasCriadas++;
+    }
+    ok("M5. cenário cria 24 vagas extras para exceder a página", vagasExtrasCriadas === 24, String(vagasExtrasCriadas));
+
+    const cx = await ctx(j1.cookie);
+    const p = await cx.newPage();
+    await abrirTrabalho(p);
+    const gestao = await abrirGestao(p);
+    await gestao.getByText("26 vaga(s) · mostrando 25 nesta página").waitFor({ timeout: 15000 });
+
+    const rotaVagas = `**/campaigns/${campId}/companies/${empA}/vagas**`;
+    await p.route(rotaVagas, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname.endsWith(`/companies/${empA}/vagas`) && url.searchParams.get("offset") === "25") {
+        await route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          body: JSON.stringify({ erro: "falha_simulada" }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+    const respostaFalhaVagas = p.waitForResponse((resposta) => {
+      const url = new URL(resposta.url());
+      return url.pathname.endsWith(`/companies/${empA}/vagas`) && url.searchParams.get("offset") === "25";
+    });
+    await gestao.getByRole("button", { name: "Próximas vagas" }).click();
+    await respostaFalhaVagas;
+    await gestao.getByRole("alert").waitFor({ timeout: 15000 });
+    ok("M5. falha ao paginar vagas oculta a página antiga e suas ações",
+      await gestao.locator(".lista-vagas li").count() === 0
+        && await gestao.getByRole("button", { name: "Nova vaga" }).count() === 0);
+    await p.unroute(rotaVagas);
+    await gestao.getByRole("button", { name: "Tentar novamente" }).click();
+    await gestao.getByText("26 vaga(s) · mostrando 1 nesta página").waitFor({ timeout: 15000 });
+    ok("M5. retry recupera a segunda página de vagas",
+      await gestao.getByText("26 vaga(s) · mostrando 1 nesta página").count() === 1);
+    await cx.close();
   }
 } finally {
   if (browser) await browser.close();
