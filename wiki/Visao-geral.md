@@ -23,6 +23,16 @@ O Mestre RPG é uma plataforma para criar campanhas online, personalizar fichas 
 
 O banco SQLite guarda os dados estruturados. Arquivos de campanha ficam no diretório de arquivos. Backups e configurações operacionais ficam em diretórios separados do código. Consulte [[Configuração do servidor|Configuracao-do-servidor]] e [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]].
 
+## Próximas leituras por tarefa
+
+- **Instalar ou atualizar:** [[Instalação e primeiro acesso|Instalacao-e-primeiro-acesso]] e [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]].
+- **Preparar a campanha:** [[Primeira campanha e sessão|Primeira-campanha-e-sessao]], [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]] e [[Personagens e fichas|Personagens-e-fichas]].
+- **Conduzir a mesa:** [[Manual do Mestre|Manual-do-Mestre]], [[Mesa virtual e mapas|Mesa-virtual-e-mapas]] e [[Diário, arquivos e histórico|Diario-arquivos-e-historico]].
+- **Entender o mundo simulado:** [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]], [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]] e [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]].
+- **Consultar regras e economia:** [[Regras, atributos e testes|Regras-atributos-e-testes]], [[Patrimônio, inventário e equipamentos|Patrimonio-inventario-e-equipamentos]] e [[Finanças, tributos e bancos|Financas-tributos-e-bancos]].
+
+A Wiki documenta o comportamento confirmado na versão consultada. O changelog e o código da release instalada prevalecem quando houver divergência.
+
 ## Fontes
 
 - [README do repositório](https://github.com/mestredsl-eng/mestreRPG/blob/main/README.md)
