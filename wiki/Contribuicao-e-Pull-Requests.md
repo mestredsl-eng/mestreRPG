@@ -21,6 +21,19 @@ Contribuições devem preservar dados existentes, respeitar os limites de autori
 
 Verifique o diff completo, as permissões no backend, cenários negativos, concorrência, acessibilidade e efeitos colaterais. Não faça merge apenas porque a CI passou; a revisão do código e dos requisitos é etapa própria.
 
+## Publicação da Wiki
+
+As páginas versionadas em `wiki/` são sincronizadas para a Wiki do GitHub somente após a incorporação em `main` ou por execução manual do workflow **Publish GitHub Wiki** na branch `main`.
+
+Na primeira publicação, confirme:
+
+1. O recurso **Wikis** está habilitado em **Settings → Features**.
+2. Se a Wiki ainda não tiver páginas, crie uma primeira página pela aba **Wiki** do repositório. Isso inicializa o repositório Git especial usado pela Wiki.
+3. Em **Settings → Actions → General**, permita as permissões de escrita do `GITHUB_TOKEN` quando a política do repositório permitir. O workflow solicita `contents: write` apenas no job de publicação.
+4. Execute novamente **Publish GitHub Wiki** e confira o resultado do job.
+
+Se a Wiki ainda não estiver inicializada ou o token não tiver permissão, o job falhará com uma mensagem de diagnóstico; ele não deve apagar páginas existentes para contornar a falha. Não é necessário manter uma segunda cópia manual das páginas: edite os arquivos em `wiki/` e envie uma Pull Request.
+
 ## Fonte
 
 [Repositório](https://github.com/mestredsl-eng/mestreRPG)
