@@ -138,6 +138,13 @@ export default function Trabalho({ campaignId, souMestre, meuPapel }: Props) {
     const vigente = () => montado.current && geracaoEmpresasGestao.current === minha;
     setCarregandoEmpresasGestao(true);
     setErroEmpresasGestao(null);
+    // Não manter ações da página anterior durante a troca de campanha/página.
+    // Se a nova consulta falhar, a tela deve mostrar o erro sem expor lista obsoleta.
+    setEmpresasGestao([]);
+    setEmpresaSelecionadaId(null);
+    setPaginacaoEmpresasGestao({
+      total: 0, limite: 25, offset: offsetEmpresasGestao, temMais: false,
+    });
     try {
       const opcoes = { limite: 25, offset: offsetEmpresasGestao };
       if (souMestre) {
