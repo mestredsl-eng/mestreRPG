@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { and, asc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
-import { auditLogs, characters, properties, propertyRequests, worldPlaces } from "../db/schema.js";
+import { auditLogs, characters, companies, financialAccounts, moneyTransactions, properties, propertyRequests, worldPlaces } from "../db/schema.js";
 import { buscarCaminhoNaTx } from "./caminhos.js";
 import { registrarEventoCivil } from "./civil-organs.js";
 import type { Tx } from "./titularidade.js";
@@ -261,4 +261,317 @@ export function assegurarMoradiaNpcNaTx(
   }).run();
 
   return escolhido.id;
+}
+
+/**
+ * Resultado da tentativa de celebração de novo contrato de locação por
+ * iniciativa do NPC.
+ */
+export interface ResultadoLocacaoNpc {
+  contratado: boolean;
+  motivo:
+    | "contratado"
+    | "sem_imovel_disponivel"
+    | "sem_conta_npc"
+    | "sem_optin"
+    | "sem_locador"
+    | "moeda_incompativel"
+    | "sem_saldo_para_caucao"
+    | "contrato_existente";
+  propertyId?: string | null;
+  caucaoCents?: number | null;
+  primeiroAluguelCents?: number | null;
+}
+
+/**
+ * Celebra um novo contrato de locação por iniciativa do NPC.
+ *
+ * - O NPC precisa ter exatamente uma conta com npcAutonomia=true.
+ * - O imóvel precisa estar disponível, não arquivado, tipo residencial.
+ * - Caução = 1 mês de aluguel; primeiro aluguel = 1 período. Ambos pagos
+ *   da conta do NPC para a conta do locador, na mesma transação.
+ * - requestId determinístico protege retries/restarts.
+ * - Não cria imóvel, dinheiro nem crédito: movimenta saldos existentes.
+ */
+export function contratarLocacaoNpcNaTx(
+  tx: Tx,
+  campaignId: string,
+  characterId: string,
+  mundoMs: number,
+): ResultadoLocacaoNpc {
+  const [npc] = tx.select({
+    id: characters.id,
+    isNpc: characters.isNpc,
+    status: characters.status,
+    residencePropertyId: characters.residencePropertyId,
+    data: characters.data,
+  }).from(characters).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+  )).limit(1).all();
+  if (!npc || !npc.isNpc || !["aprovada", "reaberta"].includes(npc.status)) {
+    return { contratado: false, motivo: "sem_conta_npc" };
+  }
+  // NPC já tem vínculo residencial ativo: não celebra novo contrato.
+  if (npc.residencePropertyId) {
+    return { contratado: false, motivo: "contrato_existente", propertyId: npc.residencePropertyId };
+  }
+
+  // Valida a conta do NPC: exatamente uma, com opt-in, não cartão de crédito.
+  const contasNpc = tx.select().from(financialAccounts).where(and(
+    eq(financialAccounts.campaignId, campaignId),
+    eq(financialAccounts.characterId, characterId),
+  )).all().filter((conta) =>
+    (conta.data !== null && typeof conta.data === "object" && !Array.isArray(conta.data)
+      ? (conta.data as Record<string, unknown>).npcAutonomia === true
+      : false) && conta.type !== "cartao_credito");
+  if (contasNpc.length !== 1) {
+    return { contratado: false, motivo: contasNpc.length > 1 ? "sem_conta_npc" : "sem_optin" };
+  }
+  const contaNpc = contasNpc[0];
+
+  // Encontra um imóvel residencial disponível, não arquivado, sem ocupante.
+  const candidatos = tx.select({
+    propriedade: properties,
+    placeId: worldPlaces.id,
+  }).from(properties).innerJoin(worldPlaces, and(
+    eq(worldPlaces.id, properties.worldPlaceId),
+    eq(worldPlaces.campaignId, campaignId),
+    eq(worldPlaces.arquivado, false),
+  )).where(and(
+    eq(properties.campaignId, campaignId),
+    eq(properties.status, "disponivel"),
+    isNull(properties.occupantCharacterId),
+  )).orderBy(properties.id).limit(1).all()
+    .filter((linha) =>
+      linha.propriedade.tipo === "casa" || linha.propriedade.tipo === "apartamento");
+
+  if (candidatos.length === 0) {
+    return { contratado: false, motivo: "sem_imovel_disponivel" };
+  }
+
+  const prop = candidatos[0].propriedade;
+  const aluguelCents = prop.aluguelCents;
+  const periodicidade = prop.aluguelPeriodicidade ?? "mensal";
+  const caucaoCents = aluguelCents ?? 0; // caução = 1 mês de aluguel
+  const primeiroAluguelCents = aluguelCents ?? 0;
+  const totalCents = caucaoCents + primeiroAluguelCents;
+
+  // Encontra a conta do locador (titular do imóvel).
+  let locadorId: string | null = null;
+  let locadorNome: string | null = null;
+  if (prop.characterId) {
+    locadorId = prop.characterId;
+    const [locador] = tx.select({ name: characters.name }).from(characters).where(and(
+      eq(characters.id, prop.characterId),
+      eq(characters.campaignId, campaignId),
+    )).limit(1).all();
+    locadorNome = locador?.name ?? null;
+  } else if (prop.companyId) {
+    const [empresa] = tx.select({ name: companies.name }).from(companies).where(and(
+      eq(companies.id, prop.companyId),
+      eq(companies.campaignId, campaignId),
+    )).limit(1).all();
+    locadorNome = empresa?.name ?? null;
+    // Para imóvel de empresa, a conta credora é a conta da empresa.
+  }
+
+  let contasLocador: (typeof financialAccounts.$inferSelect)[];
+  if (prop.characterId) {
+    contasLocador = tx.select().from(financialAccounts).where(and(
+      eq(financialAccounts.campaignId, campaignId),
+      eq(financialAccounts.characterId, prop.characterId),
+    )).all().filter((conta) => conta.type !== "cartao_credito");
+  } else if (prop.companyId) {
+    contasLocador = tx.select().from(financialAccounts).where(and(
+      eq(financialAccounts.campaignId, campaignId),
+      eq(financialAccounts.companyId, prop.companyId),
+    )).all().filter((conta) => conta.type !== "cartao_credito");
+  } else {
+    contasLocador = [];
+  }
+  if (contasLocador.length !== 1) {
+    return { contratado: false, motivo: "sem_locador" };
+  }
+  const contaLocador = contasLocador[0];
+  if (contaNpc.currency !== contaLocador.currency) {
+    return { contratado: false, motivo: "moeda_incompativel" };
+  }
+
+  // Verifica saldo suficiente para caução + primeiro aluguel.
+  if (!Number.isSafeInteger(contaNpc.balanceCents) || contaNpc.balanceCents < totalCents) {
+    return { contratado: false, motivo: "sem_saldo_para_caucao" };
+  }
+
+  // Idempotência: requestId estável por NPC + imóvel.
+  const requestId = `npc-locacao:${campaignId}:${characterId}:${prop.id}`;
+  const payloadHash = crypto.createHash("sha256")
+    .update(JSON.stringify({ op: "npc_locacao_v1", campaignId, characterId, propertyId: prop.id }))
+    .digest("hex");
+
+  const [pedidoExistente] = tx.select().from(propertyRequests).where(and(
+    eq(propertyRequests.campaignId, campaignId),
+    eq(propertyRequests.requestId, requestId),
+  )).limit(1).all();
+  if (pedidoExistente) {
+    return { contratado: pedidoExistente.propertyId === prop.id, motivo: "contratado", propertyId: prop.id };
+  }
+
+  const agora = new Date();
+  const casasDecimais = 2;
+
+  // --- Perna 1: caução (NPC → locador) ---
+  const antesCaucao = contaNpc.balanceCents;
+  const depoisCaucao = antesCaucao - caucaoCents;
+  tx.update(financialAccounts).set({
+    balanceCents: depoisCaucao, updatedAt: agora,
+  }).where(and(
+    eq(financialAccounts.id, contaNpc.id),
+    eq(financialAccounts.balanceCents, antesCaucao),
+  )).run();
+  tx.insert(moneyTransactions).values({
+    id: crypto.randomUUID(),
+    characterId: contaNpc.characterId,
+    shopId: contaNpc.shopId,
+    companyId: contaNpc.companyId,
+    territoryId: contaNpc.territoryId,
+    campaignId,
+    kind: "imovel_caucao",
+    amount: caucaoCents / (10 ** casasDecimais),
+    currency: contaNpc.currency,
+    account: contaNpc.type,
+    accountId: contaNpc.id,
+    amountCents: -caucaoCents,
+    balanceBeforeCents: antesCaucao,
+    balanceAfterCents: depoisCaucao,
+    counterparty: locadorNome ?? "Locador",
+    description: `Caução do imóvel ${prop.id}`,
+    requestId: `${requestId}:caucao`,
+    createdBy: null,
+    createdAt: agora,
+  }).run();
+
+  // --- Perna 2: primeiro aluguel (NPC → locador) ---
+  const antesAluguel = contaNpc.balanceCents - caucaoCents;
+  const depoisAluguel = antesAluguel - primeiroAluguelCents;
+  tx.update(financialAccounts).set({
+    balanceCents: depoisAluguel, updatedAt: agora,
+  }).where(and(
+    eq(financialAccounts.id, contaNpc.id),
+    eq(financialAccounts.balanceCents, antesAluguel),
+  )).run();
+  tx.insert(moneyTransactions).values({
+    id: crypto.randomUUID(),
+    characterId: contaNpc.characterId,
+    shopId: contaNpc.shopId,
+    companyId: contaNpc.companyId,
+    territoryId: contaNpc.territoryId,
+    campaignId,
+    kind: "imovel_aluguel",
+    amount: primeiroAluguelCents / (10 ** casasDecimais),
+    currency: contaNpc.currency,
+    account: contaNpc.type,
+    accountId: contaNpc.id,
+    amountCents: -primeiroAluguelCents,
+    balanceBeforeCents: antesAluguel,
+    balanceAfterCents: depoisAluguel,
+    counterparty: locadorNome ?? "Locador",
+    description: `Primeiro aluguel do imóvel ${prop.id}, período 1`,
+    requestId: `${requestId}:aluguel`,
+    createdBy: null,
+    createdAt: agora,
+  }).run();
+
+  // --- Crédito ao locador (caução + primeiro aluguel) ---
+  const antesLocador = contaLocador.balanceCents;
+  const depoisLocador = antesLocador + totalCents;
+  tx.update(financialAccounts).set({
+    balanceCents: depoisLocador, updatedAt: agora,
+  }).where(and(
+    eq(financialAccounts.id, contaLocador.id),
+    eq(financialAccounts.balanceCents, antesLocador),
+  )).run();
+  tx.insert(moneyTransactions).values({
+    id: crypto.randomUUID(),
+    characterId: contaLocador.characterId,
+    shopId: contaLocador.shopId,
+    companyId: contaLocador.companyId,
+    territoryId: contaLocador.territoryId,
+    campaignId,
+    kind: "imovel_aluguel",
+    amount: totalCents / (10 ** casasDecimais),
+    currency: contaLocador.currency,
+    account: contaLocador.type,
+    accountId: contaLocador.id,
+    amountCents: totalCents,
+    balanceBeforeCents: antesLocador,
+    balanceAfterCents: depoisLocador,
+    counterparty: `NPC: ${characterId}`,
+    description: `Recebimento de caução e primeiro aluguel do imóvel ${prop.id}`,
+    requestId: `${requestId}:credito_locador`,
+    createdBy: null,
+    createdAt: agora,
+  }).run();
+
+  // --- Atualiza o imóvel: status alugado, ocupante, termos ---
+  tx.update(properties).set({
+    occupantCharacterId: characterId,
+    aluguelCents,
+    aluguelPeriodicidade: periodicidade,
+    status: "alugado",
+    updatedAt: agora,
+  }).where(and(eq(properties.id, prop.id))).run();
+
+  // --- Atualiza o NPC: residencePropertyId ---
+  tx.update(characters).set({
+    residencePropertyId: prop.id,
+    updatedAt: agora,
+  }).where(and(
+    eq(characters.id, characterId),
+    eq(characters.campaignId, campaignId),
+    isNull(characters.residencePropertyId),
+  )).run();
+
+  // --- Grava o pedido de imóvel para idempotência ---
+  tx.insert(propertyRequests).values({
+    campaignId,
+    requestId,
+    propertyId: prop.id,
+    op: "locar",
+    payloadHash,
+    createdAt: agora,
+  }).run();
+
+  // --- Auditoria do evento civil ---
+  registrarEventoCivil(tx, {
+    campaignId, atorId: null, characterId,
+    acao: "imovel.locar", entidade: "property", entidadeId: prop.id,
+    antes: { status: "disponivel", occupantCharacterId: null },
+    depois: {
+      status: "alugado",
+      occupantCharacterId: characterId,
+      aluguelCents,
+      aluguelPeriodicidade: periodicidade,
+      origem: "locacao_autonoma_npc",
+    },
+  });
+  tx.insert(auditLogs).values({
+    id: crypto.randomUUID(), actorId: null, campaignId, guildId: null,
+    action: "npc.moradia_definida",
+    detail: {
+      characterId, propertyId: prop.id, requestId, mundoMs,
+      origem: "locacao_autonoma_npc",
+      caucaoCents, primeiroAluguelCents, totalCents,
+      deslocamentoRealizado: false,
+    },
+    createdAt: new Date(),
+  }).run();
+
+  return {
+    contratado: true,
+    motivo: "contratado",
+    propertyId: prop.id,
+    caucaoCents,
+    primeiroAluguelCents,
+  };
 }
