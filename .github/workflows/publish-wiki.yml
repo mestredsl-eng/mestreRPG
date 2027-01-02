@@ -28,6 +28,9 @@ jobs:
         with:
           fetch-depth: 1
 
+      - name: Validate Wiki sources before publishing
+        run: node .github/scripts/validate-wiki.mjs
+
       - name: Publish Markdown pages to the GitHub Wiki
         env:
           GH_TOKEN: ${{ secrets.WIKI_PUSH_TOKEN || github.token }}
