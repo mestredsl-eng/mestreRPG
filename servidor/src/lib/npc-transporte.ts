@@ -130,8 +130,15 @@ function veiculoOcupadoNaTx(tx: Tx, campaignId: string, vehicleId: string): bool
 
 function opcoesVeiculosNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, mundoMs: number, edgesKm: number[],
+  veiculosPermitidos?: readonly string[],
 ): OpcaoInterna[] {
   const elegiveis = veiculosElegiveisMotoristaNaTx(tx, campaignId, characterId, mundoMs);
+  // Recursos de frota pública/organizacional chegam nesta lista somente
+  // após validação de titularidade e reserva pelo despachador policial,
+  // dentro da mesma transação. Não exigem vínculo empregatício na empresa.
+  for (const vehicleId of veiculosPermitidos ?? []) {
+    if (typeof vehicleId === "string" && vehicleId.trim()) elegiveis.add(vehicleId);
+  }
   if (elegiveis.size === 0) return [];
   const rows = tx.select().from(vehicles).where(and(
     eq(vehicles.campaignId, campaignId), inArray(vehicles.id, [...elegiveis]),
@@ -144,10 +151,13 @@ function opcoesVeiculosNpcNaTx(
     const locatario = locatarioAtualNaTx(vehicle);
     const locacaoAtiva = locacaoVigenteNaTx(tx, campaignId, vehicle.id);
     const proprietario = vehicle.ownerType === "personagem" ? vehicle.ownerId : vehicle.characterId;
-    // Frota empresarial/compartilhada e locações têm cobrança própria ainda
-    // não integrada ao ciclo NPC; somente bem próprio e sem locatário entra.
-    if (proprietario !== characterId || locatario !== null || locacaoAtiva
-      || vehicle.ownership === "compartilhado") continue;
+    // Frota empresarial só pode ser usada quando o despachador a validou
+    // e reservou explicitamente. A allowlist não libera outros bens de terceiros.
+    const frotaEmpresarialAutorizada = vehicle.ownerType === "empresa"
+      && vehicle.characterId === null
+      && veiculosPermitidos?.includes(vehicle.id) === true;
+    if ((proprietario !== characterId && !frotaEmpresarialAutorizada)
+      || locatario !== null || locacaoAtiva || vehicle.ownership === "compartilhado") continue;
     const velocidade = numeroPositivo(data.velocidade_media_kmh);
     if (!velocidade) continue;
     const kind = (vehicle.kind ?? "").trim().toLocaleLowerCase();
@@ -180,9 +190,30 @@ function opcoesVeiculosNpcNaTx(
 
 /** Avalia modos apenas quando os parâmetros e recursos estão cadastrados.
  * ETA primeiro, custo monetário depois e desempate determinístico. */
+/**
+ * Aplica modalidades de transporte e allowlist de viaturas sem confundir os
+ * dois contratos: a allowlist restringe somente opções que usam veículo.
+ * Caminhada e transporte público continuam elegíveis mesmo quando a lista
+ * de viaturas reservadas está vazia ou contém apenas uma viatura da equipe.
+ * O genérico preserva OpcaoInterna e seu ETA/velocidade até a projeção pública.
+ */
+export function filtrarOpcoesTransportePermitidas<T extends OpcaoTransporteNpc>(
+  opcoes: readonly T[],
+  modosPermitidos?: readonly string[],
+  veiculosPermitidos?: readonly string[],
+): T[] {
+  const modos = modosPermitidos ? new Set(modosPermitidos) : null;
+  const veiculos = veiculosPermitidos ? new Set(veiculosPermitidos) : null;
+  return opcoes.filter((opcao) =>
+    (!modos || modos.has(opcao.modo))
+    && (!opcao.vehicleId || !veiculos || veiculos.has(opcao.vehicleId)),
+  );
+}
+
 export function selecionarTransporteNpcNaTx(
   tx: Tx, campaignId: string, characterId: string, origemPlaceId: string,
   destinoPlaceId: string, placeIds: string[], routeIds: string[], mundoMs: number,
+  modosPermitidos?: readonly string[], veiculosPermitidos?: readonly string[],
 ): OpcaoTransporteNpc | null {
   if (placeIds[0] !== origemPlaceId || placeIds.at(-1) !== destinoPlaceId) return null;
   const options: OpcaoInterna[] = [];
@@ -204,7 +235,7 @@ export function selecionarTransporteNpcNaTx(
     });
   }
 
-  if (edgesKm) options.push(...opcoesVeiculosNpcNaTx(tx, campaignId, characterId, mundoMs, edgesKm));
+  if (edgesKm) options.push(...opcoesVeiculosNpcNaTx(tx, campaignId, characterId, mundoMs, edgesKm, veiculosPermitidos));
 
   const plataforma = plataformaNaTx(tx, campaignId);
   if (edgesKm && km !== null && typeof plataforma !== "string") {
@@ -323,7 +354,10 @@ export function selecionarTransporteNpcNaTx(
     }
   }
 
-  const escolhida = ordenarOpcoesTransporteNpc(options)[0];
+  const elegiveis = filtrarOpcoesTransportePermitidas(
+    options, modosPermitidos, veiculosPermitidos,
+  );
+  const escolhida = ordenarOpcoesTransporteNpc(elegiveis)[0];
   if (!escolhida) return null;
   const { velocidadeKmh: _velocidade, ...publica } = escolhida;
   return publica;
