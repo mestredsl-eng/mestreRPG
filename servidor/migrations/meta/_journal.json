@@ -785,6 +785,20 @@
       "when": 1797962100000,
       "tag": "0113_account_identity_links",
       "breakpoints": true
+    },
+    {
+      "idx": 120,
+      "version": "7",
+      "when": 1797962100007,
+      "tag": "0120_comunidade_2_instituicoes",
+      "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "7",
+      "when": 1798493390826,
+      "tag": "0121_institutions_schema_reconcile",
+      "breakpoints": true
     }
   ]
 }

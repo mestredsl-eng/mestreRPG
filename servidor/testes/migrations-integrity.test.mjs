@@ -989,3 +989,63 @@ test("comando de integridade de migrations está disponível na raiz", () => {
   assert.equal(raiz.scripts["test:db-migrations"], "npm run test:db-migrations -w servidor");
   assert.equal(typeof servidor.scripts["test:db-migrations"], "string");
 });
+
+
+test("migration 0121 preserva instituições, instalações, solicitações e integridade referencial", (t) => {
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  db.pragma("foreign_keys = ON");
+  db.exec("CREATE TABLE campaigns (id TEXT PRIMARY KEY NOT NULL);");
+  db.prepare("INSERT INTO campaigns (id) VALUES (?)").run("campaign-0121");
+
+  const migration0120 = fs.readFileSync(
+    new URL("../migrations/0120_comunidade_2_instituicoes.sql", import.meta.url), "utf8",
+  );
+  const migration0121 = fs.readFileSync(
+    new URL("../migrations/0121_institutions_schema_reconcile.sql", import.meta.url), "utf8",
+  );
+  db.exec(migration0120);
+
+  db.prepare(`
+    INSERT INTO institutions (
+      id, campaign_id, nome, tipo, capacidade_total, estado_operacional,
+      notas_mestre, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run("institution-1", "campaign-0121", "Escola Central", "escola", 250, "ativa", "registro preservado", 1000, 1000);
+
+  db.prepare(`
+    INSERT INTO institution_installations (
+      id, campaign_id, institution_id, nome, tipo, capacidade,
+      estado_operacional, created_at, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run("installation-1", "campaign-0121", "institution-1", "Laboratório", "laboratorio", 30, "ativa", 1100, 1100);
+
+  db.prepare(`
+    INSERT INTO institution_requests (
+      campaign_id, request_id, institution_id, installation_id, op, payload_hash, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run("campaign-0121", "request-1", "institution-1", "installation-1", "create", "hash-1", 1200);
+
+  db.exec(migration0121);
+
+  assert.equal(db.pragma("foreign_keys", { simple: true }), 1, "FKs devem ser reativadas após a reconstrução");
+  assert.deepEqual(
+    db.prepare("SELECT id, nome, capacidade_total, notas_mestre FROM institutions").get(),
+    { id: "institution-1", nome: "Escola Central", capacidade_total: 250, notas_mestre: "registro preservado" },
+  );
+  assert.deepEqual(
+    db.prepare("SELECT id, institution_id, nome, capacidade FROM institution_installations").get(),
+    { id: "installation-1", institution_id: "institution-1", nome: "Laboratório", capacidade: 30 },
+  );
+  assert.equal(db.prepare("SELECT COUNT(*) AS total FROM institution_requests WHERE request_id='request-1'").get().total, 1);
+  assert.equal(db.pragma("foreign_key_check").length, 0, "reconstrução não pode deixar referências órfãs");
+
+  assert.throws(
+    () => db.prepare(`
+      INSERT INTO institutions (id, campaign_id, nome, tipo, estado_operacional, created_at, updated_at)
+      VALUES ('invalid-type', 'campaign-0121', 'Inválida', 'tipo_inexistente', 'ativa', 1300, 1300)
+    `).run(),
+    /CHECK constraint failed/,
+    "CHECK de tipo precisa continuar ativo após a reconstrução",
+  );
+});

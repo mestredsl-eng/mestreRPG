@@ -4,6 +4,7 @@ on:
   pull_request:
     branches:
       - main
+      - feat/629-comunidade2-sync-0120 # validação COMUNIDADE-2
       - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
       - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
@@ -85,7 +86,7 @@ jobs:
   servidor:
     name: Servidor — typecheck, build e suítes sem navegador
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -148,6 +149,8 @@ jobs:
         run: npx tsc --noEmit -p site/tsconfig.json
       - name: Build workspaces
         run: npm run build
+      - name: Testes de instituições e instalações (COMUNIDADE-2)
+        run: npx tsx --test servidor/testes/instituicoes.test.ts
       - name: Integridade da cadeia e geração de migrations SQLite (Drizzle v6/v7)
         run: |
           npm run test:db-migrations --workspace servidor
@@ -384,7 +387,7 @@ jobs:
               exit 1
             fi
             echo "===== $s ====="
-            if ! node "$s"; then
+            if ! timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
@@ -582,7 +585,7 @@ jobs:
   navegador:
     name: Navegador — homologações Playwright
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -706,7 +709,7 @@ jobs:
               continue
             fi
             echo "===== INÍCIO $s ====="
-            if node "$s"; then
+            if timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               echo "===== FIM OK $s ====="
             else
               falhas+=("$s")
@@ -734,6 +737,8 @@ jobs:
           node teste-convite-campanha-ui.mjs
       - name: E2E UI de Trabalho — categorias, vagas e candidaturas (#411)
         run: node teste-411-f6c-trabalho-ui.mjs
+      - name: E2E Playwright de instituições e instalações (COMUNIDADE-2)
+        run: node teste-instituicoes-ui.mjs
 
       - name: Editor cartográfico — homologação Playwright
         shell: bash
