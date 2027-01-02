@@ -45,6 +45,12 @@ async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
 async function aguardarFocoGatilhoDaCategoria(page, categoriaId) {
   if (!categoriaId) throw new Error("Submenu sem identificador de categoria para restaurar o foco.");
 
+  // O componente agenda a restauração do foco em requestAnimationFrame.
+  // O gatilho pode já estar focado antes do Escape (foi ele que abriu o menu),
+  // então a condição abaixo, sozinha, poderia passar antes do callback pendente.
+  await page.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
   await page.waitForFunction(
     (esperado) => document.activeElement?.id === `categoria-${esperado}`,
     categoriaId,

@@ -554,10 +554,7 @@ function Shell() {
   const moverFocoNoGrupo = (evento: ReactKeyboardEvent<HTMLDivElement>) => {
     if (!["ArrowRight", "ArrowLeft", "Home", "End"].includes(evento.key)) return;
     const botoes = [...evento.currentTarget.querySelectorAll<HTMLButtonElement>("button")];
-    // A navegação por teclado parte do controle que realmente detém o foco.
-    // event.target pode apontar para um descendente SVG/span em alguns browsers.
-    const focoAtual = document.activeElement;
-    const atual = focoAtual instanceof HTMLButtonElement ? botoes.indexOf(focoAtual) : -1;
+    const atual = botoes.indexOf(evento.target as HTMLButtonElement);
     if (atual < 0 || botoes.length === 0) return;
     const proximo = evento.key === "Home"
       ? 0
