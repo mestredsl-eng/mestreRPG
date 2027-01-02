@@ -1796,7 +1796,6 @@ export const publicOrganShifts = sqliteTable("public_organ_shifts", {
   check("public_organ_shift_end_minute_check", sql`fim_minuto >= 0 AND fim_minuto < 1440`),
   check("public_organ_shift_not_empty_check", sql`inicio_minuto != fim_minuto`),
 ]);
-
 export const publicOrganShiftMembers = sqliteTable("public_organ_shift_members", {
   id: id(),
   campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
