@@ -26,7 +26,16 @@ CREATE INDEX `public_organ_companies_campaign_idx`
 --> statement-breakpoint
 CREATE TRIGGER `public_organ_companies_campaign_guard_insert`
 BEFORE INSERT ON `public_organ_companies`
-WHEN NOT EXISTS (
+WHEN EXISTS (
+  SELECT 1 FROM `campaigns` p WHERE p.`id` = NEW.`campaign_id`
+)
+AND EXISTS (
+  SELECT 1 FROM `public_organs` o WHERE o.`id` = NEW.`organ_id`
+)
+AND EXISTS (
+  SELECT 1 FROM `companies` c WHERE c.`id` = NEW.`company_id`
+)
+AND NOT EXISTS (
   SELECT 1
   FROM `public_organs` o
   INNER JOIN `companies` c ON c.`id` = NEW.`company_id`
@@ -40,7 +49,16 @@ END;
 --> statement-breakpoint
 CREATE TRIGGER `public_organ_companies_campaign_guard_update`
 BEFORE UPDATE OF `campaign_id`, `organ_id`, `company_id` ON `public_organ_companies`
-WHEN NOT EXISTS (
+WHEN EXISTS (
+  SELECT 1 FROM `campaigns` p WHERE p.`id` = NEW.`campaign_id`
+)
+AND EXISTS (
+  SELECT 1 FROM `public_organs` o WHERE o.`id` = NEW.`organ_id`
+)
+AND EXISTS (
+  SELECT 1 FROM `companies` c WHERE c.`id` = NEW.`company_id`
+)
+AND NOT EXISTS (
   SELECT 1
   FROM `public_organs` o
   INNER JOIN `companies` c ON c.`id` = NEW.`company_id`
