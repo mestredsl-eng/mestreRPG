@@ -29,7 +29,7 @@ Não use `[[Nome-da-página|Texto]]`: essa é a sintaxe MediaWiki, não a sintax
 
 ## Publicação da Wiki
 
-As páginas versionadas em `wiki/` são sincronizadas para a Wiki do GitHub somente após a incorporação em `main` ou por execução manual do workflow **Publish GitHub Wiki** na branch `main`.
+As páginas versionadas em `wiki/` são sincronizadas para a Wiki do GitHub somente após a incorporação em `main` ou por execução manual do workflow **Publish GitHub Wiki** na branch `main`. O próprio job de publicação executa o validador antes de acessar a Wiki; uma fonte inválida interrompe a execução sem alterar páginas.
 
 Na primeira publicação, confirme:
 
