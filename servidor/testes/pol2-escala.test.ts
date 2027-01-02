@@ -143,7 +143,10 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     ]).run();
     db.insert(schema.publicOrganShifts).values({
       id: "shift-noturno", campaignId: "camp-pol2", organId: "policia-a", nome: "Noturno",
-      diasSemana: [0], inicioMinuto: 22 * 60, fimMinuto: 6 * 60, status: "ativo", createdAt: now, updatedAt: now,
+      diasSemana: [0], inicioMinuto: 22 * 60, fimMinuto: 6 * 60, status: "ativo",
+      requestId: "11111111-1111-4111-8111-111111111114",
+      requestPayloadHash: "1111111111111111111111111111111111111111111111111111111111111111",
+      createdAt: now, updatedAt: now,
     }).run();
     db.insert(schema.publicOrganShiftMembers).values([
       { id: "shift-npc", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-plantao", status: "ativo", createdAt: now, updatedAt: now },
@@ -720,7 +723,10 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     db.insert(schema.publicOrganShifts).values({
       id: "shift-pol2-outro-orgao", campaignId: "camp-pol2", organId: "policia-b",
       nome: "Noturno B", diasSemana: [0], inicioMinuto: 22 * 60, fimMinuto: 6 * 60,
-      status: "ativo", createdAt: agora, updatedAt: agora,
+      status: "ativo",
+      requestId: "22222222-2222-4222-8222-222222222215",
+      requestPayloadHash: "2222222222222222222222222222222222222222222222222222222222222222",
+      createdAt: agora, updatedAt: agora,
     }).run();
     db.insert(schema.publicOrganShiftMembers).values({
       id: "shift-pol2-outro-orgao-member", campaignId: "camp-pol2",
