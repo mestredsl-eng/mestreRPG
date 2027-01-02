@@ -12,6 +12,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir, req,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("sangue-xp-ui");
@@ -118,7 +119,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha XP Sangue UI" }).click();
-    await page.getByRole("tab", { name: "Personagens", exact: true }).click();
+    await selecionarAbaCampanha(page, "Personagens");
   };
   const abrirFicha = async (page, nome) => {
     await abrirPersonagens(page);

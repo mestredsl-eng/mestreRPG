@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Teste visual da ficha — sobe o servidor numa CÓPIA do banco real,
 // navega até a ficha de um personagem real e captura screenshots +
 // métricas de layout (sobreposição, overflow horizontal, limites) em
@@ -113,7 +114,7 @@ try {
     // Campanhas → campanha → Personagens → primeiro personagem
     await page.getByRole("button", { name: "Campanhas" }).click();
     await page.locator(".cartao-campanha", { hasText: campanha.name }).first().click();
-    await page.getByRole("tab", { name: "Personagens" }).click();
+    await selecionarAbaCampanha(page, "Personagens");
     await page.locator("table.tabela tbody tr.clicavel").first().click();
     await page.locator(".ficha").waitFor({ timeout: 15000 });
     await page.waitForTimeout(600); // fontes/layout settle

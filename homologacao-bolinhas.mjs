@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Verificação visual dos seletores de pontos — desktop + mobile.
 // Uso: node homologacao-bolinhas.mjs   (backend :3001 já no ar)
 import Database from "better-sqlite3";
@@ -31,7 +32,7 @@ async function cenario(nome, width, height) {
   await page.waitForTimeout(800);
   await page.locator(".cartao-campanha", { hasText: "Campanha Teste E4" }).first().click();
   await page.waitForTimeout(1200);
-  await page.getByRole("tab", { name: /Personagens/ }).click();
+  await selecionarAbaCampanha(page, "Personagens");
   await page.waitForTimeout(800);
   await page.locator("tr", { hasText: "Herói Teste" }).first().click();
   await page.waitForTimeout(1000);

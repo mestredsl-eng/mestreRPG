@@ -5,7 +5,9 @@ import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir,
-} from "./teste-base.mjs";
+  selecionarAbaCampanha,
+  contarAbaCampanha,
+   } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
 const t = (n, c, extra = "") => { if (c) { pass++; console.log("  ok", n); } else { fail++; console.log("  FALHOU", n, extra); } };
@@ -32,7 +34,7 @@ async function irCampanha(page, nome = "Campanha Teste") {
   await page.getByText(nome, { exact: true }).first().click();
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 async function semNome(page) {
   return page.evaluate(() => {
@@ -82,7 +84,7 @@ try {
   await irCampanha(page);
   await page.waitForSelector(".abas", { timeout: 10000 });
   for (const nomeAba of ["Informações", "Mesa", "Personagens", "Diário", "Histórico", "Arquivos", "Fichas", "Regras", "Convites"]) {
-    const temAba = await page.locator(".abas button", { hasText: nomeAba }).count();
+    const temAba = await contarAbaCampanha(page, nomeAba);
     if (!temAba) { t(`aba ${nomeAba} existe`, false); continue; }
     await aba(page, nomeAba);
     await page.waitForTimeout(300);

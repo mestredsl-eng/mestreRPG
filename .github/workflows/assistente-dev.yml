@@ -26,9 +26,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Baixar repositório
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Preparar Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
           node-version: 24
           cache: npm
@@ -45,7 +45,7 @@ jobs:
         run: node scripts/assistente-dev.mjs
       - name: Publicar relatório como artefato
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882
         with:
           name: mestre-rpg-assistente-dev-${{ github.run_number }}
           path: |

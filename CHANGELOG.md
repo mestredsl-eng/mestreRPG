@@ -2,7 +2,9 @@
 
 ## [Unreleased]
 
-_Sem itens pendentes._
+### Interface e acessibilidade
+
+- **Navegação de campanha por categorias (PR #658):** organiza as seções em Jogo, Campanha, Personagens, Mundo, Atividades e Gestão sem alterar a matriz de permissões; mantém seções novas visíveis em “Outros”, seleção com teclado (setas, Home/End, Enter), abertura por ArrowUp/ArrowDown, fechamento por Escape/clique externo e restauração de foco. A lista autorizada é sincronizada antes da pintura após mudanças de papel em tempo real, com retorno a Informações se a seção ativa deixar de ser permitida. A suíte dedicada de categorias passa a ser obrigatória na CI.
 
 ## [1.1.3] - 2026-12-02
 

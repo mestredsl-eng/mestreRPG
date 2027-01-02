@@ -7,7 +7,7 @@ import { chromium } from "playwright";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, limparDir } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, limparDir, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-timer-"));
 const BANCO = join(DIR, "mestre-rpg.db");
@@ -42,7 +42,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: "Campanha Timer E2E" }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /^Mesa/ }).click();
+    await selecionarAbaCampanha(p, "Mesa");
     await p.waitForTimeout(800);
     await p.locator("tr.clicavel", { hasText: "Mesa Timer E2E" }).first().click();
     await p.waitForSelector(".timer-display", { timeout: 10000 });

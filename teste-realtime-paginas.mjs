@@ -11,7 +11,8 @@ import crypto from "node:crypto";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, comDb, sessao, req, encerrarServidor, limparDir, abrirDb,
-} from "./teste-base.mjs";
+  selecionarAbaCampanha,
+   } from "./teste-base.mjs";
 import { hashSenha } from "./servidor/dist/lib/password.js";
 
 let pass = 0, fail = 0;
@@ -41,7 +42,7 @@ async function abrirCampanha(page, nome) {
   await page.locator(".abas").waitFor({ timeout: 15000 });
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 /** Seleciona opção de um <select> pelo texto da <option>. */
 async function selecionarOpcao(page, escopo, rotulo) {

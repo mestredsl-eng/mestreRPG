@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import { mkdtempSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, abrirDb } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, abrirDb, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-territorio-"));
 const BANCO = join(DIR, "mestre-rpg.db");
@@ -79,7 +79,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: NOME }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: "Território" }).click();
+    await selecionarAbaCampanha(p, "Território");
     await p.waitForTimeout(900);
   }
 
