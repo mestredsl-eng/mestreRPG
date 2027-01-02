@@ -25,7 +25,7 @@ Verifique o diff completo, as permissões no backend, cenários negativos, conco
 
 As páginas-fonte são arquivos Markdown. Para apontar para outra página da Wiki, use um link Markdown com o endereço completo e o slug do arquivo, sem a extensão `.md`, por exemplo: `[Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre)`.
 
-Não use `[[Nome-da-página|Texto]]`: essa é a sintaxe MediaWiki, não a sintaxe Markdown adotada pelas páginas deste projeto. O validador verifica os destinos dos links internos e a presença de todos os artigos na Home e na barra lateral.
+O validador reconhece links internos somente neste formato exato: `https://github.com/mestredsl-eng/mestreRPG/wiki/<slug>`. Use o host `github.com` (sem `www`), o caminho e a capitalização do repositório como mostrados e um slug composto por letras ASCII, números, ponto, sublinhado, til ou hífen. Uma âncora `#secao` ao final é aceita. Não acrescente barra final, query string nem codifique o slug com percent-encoding; use o slug efetivo da página na Wiki. Não use `[[Nome-da-página|Texto]]`: essa é a sintaxe MediaWiki, não a sintaxe Markdown adotada pelas páginas deste projeto. O validador verifica os destinos dos links internos reconhecidos e a presença de todos os artigos na Home e na barra lateral.
 
 ## Publicação da Wiki
 
