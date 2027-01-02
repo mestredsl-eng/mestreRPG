@@ -616,13 +616,19 @@ function Shell() {
                               evento.preventDefault();
                               const tecla = evento.key;
                               setCategoriaAberta(categoria.id);
-                              window.requestAnimationFrame(() => {
+                              // Espera o submenu ser renderizado pelo React antes de focar.
+                              const poll = () => {
                                 const itens = document.querySelectorAll<HTMLButtonElement>(
                                   `#topo-nav-submenu-${categoria.id} .topo-nav-submenu-itens > button`,
                                 );
-                                const destino = tecla === "ArrowUp" ? itens.item(itens.length - 1) : itens.item(0);
-                                destino?.focus();
-                              });
+                                if (itens.length > 0) {
+                                  const destino = tecla === "ArrowUp" ? itens.item(itens.length - 1) : itens.item(0);
+                                  destino?.focus();
+                                } else {
+                                  requestAnimationFrame(poll);
+                                }
+                              };
+                              requestAnimationFrame(poll);
                             }}
                           >
                             <IconeInterface nome={categoria.icone} />

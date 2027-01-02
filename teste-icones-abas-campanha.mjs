@@ -50,13 +50,23 @@ async function coletarAbasPorCategoria(page) {
     if (!(await gatilho.count())) continue;
     categorias.push(id);
     const submenu = page.locator(`#topo-nav-submenu-${id}`);
+    // Fecha qualquer submenu residual antes de abrir o próximo, para não
+    // ler itens de uma categoria aberta anteriormente (race condition no CI).
+    const aberto = page.locator(".topo-nav-submenu");
+    if (await aberto.count()) {
+      await page.keyboard.press("Escape");
+      await aberto.waitFor({ state: "hidden", timeout: 5000 });
+    }
     if (!(await submenu.isVisible())) await gatilho.click();
+    await submenu.waitFor({ state: "visible", timeout: 5000 });
     const botoes = submenu.locator(".topo-nav-submenu-itens > button");
     const quantidade = await botoes.count();
+    const itensCategoria = [];
     for (let i = 0; i < quantidade; i++) {
       const botao = botoes.nth(i);
       const rotulo = (await botao.innerText()).replace(/\s+/g, " ").replace(/Atual$/i, "").trim();
       const icone = await botao.locator("svg.icone-interface").count();
+      itensCategoria.push(rotulo);
       itens.push({ rotulo, icone, categoria: id });
     }
   }
@@ -68,6 +78,7 @@ async function coletarAbasPorCategoria(page) {
     await page.keyboard.press("Escape");
     await submenuAberto.waitFor({ state: "hidden", timeout: 5000 });
   }
+
   return { itens, categorias };
 }
 
@@ -131,6 +142,7 @@ try {
     // Os gatilhos das categorias formam um grupo navegável por teclado.
     await page.locator("#categoria-jogo").focus();
     await page.locator("#categoria-jogo").press("ArrowRight");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-campanha", { timeout: 5000 });
     ok("mestre. ArrowRight avança entre categorias",
       await page.evaluate(() => document.activeElement?.id) === "categoria-campanha");
     await page.locator("#categoria-campanha").press("ArrowRight");
