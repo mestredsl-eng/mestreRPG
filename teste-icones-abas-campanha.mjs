@@ -42,6 +42,25 @@ async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
   await page.getByRole("tablist", { name: "Seções da campanha" }).waitFor({ timeout: 15000 });
 }
 
+async function focarCategoria(page, id) {
+  await page.locator(`#${id}`).focus();
+  await page.waitForFunction(
+    (esperado) => document.activeElement?.id === esperado,
+    id,
+    { timeout: 5000 },
+  );
+}
+
+async function pressionarTeclaCategoria(page, id, tecla, proximaId) {
+  await focarCategoria(page, id);
+  await page.keyboard.press(tecla);
+  await page.waitForFunction(
+    (esperado) => document.activeElement?.id === esperado,
+    proximaId,
+    { timeout: 5000 },
+  );
+}
+
 async function coletarAbasPorCategoria(page) {
   const itens = [];
   const categorias = [];
@@ -140,46 +159,53 @@ try {
       && await page.getByRole("button", { name: "Sair" }).count() === 1);
 
     // Os gatilhos das categorias formam um grupo navegável por teclado.
-    await page.locator("#categoria-jogo").focus();
-    await page.locator("#categoria-jogo").press("ArrowRight");
-    await page.waitForFunction(() => document.activeElement?.id === "categoria-campanha", { timeout: 5000 });
+    // Enviar as teclas pelo teclado da página (após focar o gatilho) replica o
+    // fluxo real e evita o refocus implícito de locator.press entre eventos.
+    await pressionarTeclaCategoria(page, "categoria-jogo", "ArrowRight", "categoria-campanha");
     ok("mestre. ArrowRight avança entre categorias",
       await page.evaluate(() => document.activeElement?.id) === "categoria-campanha");
-    await page.locator("#categoria-campanha").press("ArrowRight");
+
+    await pressionarTeclaCategoria(page, "categoria-campanha", "ArrowRight", "categoria-personagens");
     ok("mestre. setas percorrem as categorias sem abrir submenus",
       await page.evaluate(() => document.activeElement?.id) === "categoria-personagens"
       && await page.locator(".topo-nav-submenu").count() === 0);
-    await page.locator("#categoria-personagens").press("End");
+
+    await pressionarTeclaCategoria(page, "categoria-personagens", "End", "categoria-gestao");
     ok("mestre. End foca a última categoria",
       await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
-    await page.locator("#categoria-gestao").press("Home");
+
+    await pressionarTeclaCategoria(page, "categoria-gestao", "Home", "categoria-jogo");
     ok("mestre. Home retorna à primeira categoria",
       await page.evaluate(() => document.activeElement?.id) === "categoria-jogo");
-    await page.locator("#categoria-jogo").press("ArrowLeft");
+
+    await pressionarTeclaCategoria(page, "categoria-jogo", "ArrowLeft", "categoria-gestao");
     ok("mestre. ArrowLeft percorre o grupo no sentido inverso",
       await page.evaluate(() => document.activeElement?.id) === "categoria-gestao");
-    await page.locator("#categoria-gestao").press("ArrowRight");
+
+    await pressionarTeclaCategoria(page, "categoria-gestao", "ArrowRight", "categoria-jogo");
 
     // As setas verticais abrem a categoria e colocam o foco no primeiro/último item.
-    await page.locator("#categoria-jogo").press("ArrowDown");
+    await focarCategoria(page, "categoria-jogo");
+    await page.keyboard.press("ArrowDown");
     await page.waitForFunction(() => {
       const primeiro = document.querySelector("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
       return !!primeiro && document.activeElement === primeiro;
-    });
+    }, null, { timeout: 5000 });
     ok("mestre. ArrowDown abre categoria e foca o primeiro item",
       await page.evaluate(() => document.activeElement?.textContent?.includes("Mesa") ?? false));
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo", null, { timeout: 5000 });
 
-    await page.locator("#categoria-jogo").press("ArrowUp");
+    await focarCategoria(page, "categoria-jogo");
+    await page.keyboard.press("ArrowUp");
     await page.waitForFunction(() => {
       const itens = document.querySelectorAll("#topo-nav-submenu-jogo .topo-nav-submenu-itens > button");
       return itens.length > 0 && document.activeElement === itens.item(itens.length - 1);
-    });
+    }, null, { timeout: 5000 });
     ok("mestre. ArrowUp abre categoria e foca o último item",
       await page.evaluate(() => document.activeElement?.textContent?.includes("Histórico") ?? false));
     await page.keyboard.press("Escape");
-    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo", null, { timeout: 5000 });
 
     // A aba atual permanece semanticamente ligada ao painel de conteúdo.
     const sem = await page.evaluate(() => {
