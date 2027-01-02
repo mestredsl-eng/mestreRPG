@@ -319,7 +319,7 @@ const CATEGORIA_POR_SECAO = Object.freeze({
   "Mesa": "jogo",
   "Diário": "jogo",
   "Histórico": "jogo",
-  "Informações": "campanha",
+  "Informações": "jogo",
   "Arquivos": "campanha",
   "Personagens": "personagens",
   "Fichas": "personagens",
