@@ -30,7 +30,7 @@ jobs:
 
       - name: Publish Markdown pages to the GitHub Wiki
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.WIKI_PUSH_TOKEN || github.token }}
           GH_REPOSITORY: ${{ github.repository }}
           GH_SHA: ${{ github.sha }}
         shell: bash
@@ -47,7 +47,7 @@ jobs:
           # is created in the repository's Wiki interface.
           if ! git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
             clone --depth=1 "$wiki_url" "$RUNNER_TEMP/wiki"; then
-            echo "::error title=Wiki indisponível::Não foi possível clonar a Wiki. Confirme que o recurso está habilitado e, se ainda não houver páginas, crie a primeira página pela aba Wiki do repositório. Depois execute a publicação novamente."
+            echo "::error title=Wiki indisponível::Não foi possível clonar a Wiki. Confirme que o recurso está habilitado e inicializado. Se a credencial padrão do Actions não tiver acesso de escrita à Wiki, configure o secret WIKI_PUSH_TOKEN com uma credencial autorizada e execute novamente."
             exit 1
           fi
 
