@@ -812,7 +812,7 @@ jobs:
 
       - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
         with:
-          node-version: 26
+          node-version: 22
           cache: npm
 
       - name: Instalar dependências
