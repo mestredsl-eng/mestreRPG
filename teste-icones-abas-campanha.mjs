@@ -71,6 +71,15 @@ async function coletarAbasPorCategoria(page) {
   return { itens, categorias };
 }
 
+const CATEGORIA_ESPERADA_POR_SECAO = Object.freeze({
+  "Informações": "campanha", "Arquivos": "campanha",
+  "Mesa": "jogo", "Diário": "jogo", "Histórico": "jogo",
+  "Personagens": "personagens", "Fichas": "personagens", "Recompensas XP": "personagens",
+  "Órgãos": "mundo", "Território": "mundo", "Lugares": "mundo", "Mapa": "mundo",
+  "Trabalho": "atividades",
+  "Regras": "gestao", "Participantes": "gestao", "Convites": "gestao", "Instalações": "gestao",
+});
+
 async function checarAbas(page, esperadas, papel) {
   const { itens, categorias } = await coletarAbasPorCategoria(page);
   const nomes = itens.map((item) => item.rotulo);
@@ -79,6 +88,11 @@ async function checarAbas(page, esperadas, papel) {
   ok(`${papel}. todas as seções esperadas aparecem uma única vez`,
     esperadas.every((nome) => nomes.filter((atual) => atual === nome).length === 1) && semDuplicidade,
     nomes.join(" | "));
+  ok(`${papel}. cada seção pertence à categoria especificada`,
+    itens.every((item) => CATEGORIA_ESPERADA_POR_SECAO[item.rotulo] === item.categoria)
+      && itens.length === esperadas.length,
+    itens.filter((item) => CATEGORIA_ESPERADA_POR_SECAO[item.rotulo] !== item.categoria)
+      .map((item) => `${item.rotulo}: esperado ${CATEGORIA_ESPERADA_POR_SECAO[item.rotulo] ?? "sem grupo"}, recebido ${item.categoria}`).join(" | "));
   ok(`${papel}. cada seção possui ícone SVG`, itens.every((item) => item.icone === 1),
     itens.filter((item) => item.icone !== 1).map((item) => item.rotulo).join(", "));
   const gruposComItens = categorias.map((id) =>
@@ -151,7 +165,7 @@ try {
       return itens.length > 0 && document.activeElement === itens.item(itens.length - 1);
     });
     ok("mestre. ArrowUp abre categoria e foca o último item",
-      await page.evaluate(() => document.activeElement?.textContent?.includes("Informações") ?? false));
+      await page.evaluate(() => document.activeElement?.textContent?.includes("Histórico") ?? false));
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
 
