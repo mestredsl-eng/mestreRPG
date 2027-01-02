@@ -34,6 +34,20 @@ const ABAS_JOGADOR = ABAS_MESTRE.filter((nome) =>
 const ABAS_ESPECTADOR = ABAS_JOGADOR.filter((nome) =>
   !["Personagens", "Mapa", "Trabalho"].includes(nome));
 
+function obterCategoriaDoSubmenu(submenuId) {
+  if (!submenuId) {
+    throw new Error("Submenu sem identificador de categoria para restaurar o foco.");
+  }
+
+  const correspondencia = /^topo-nav-submenu-([a-z0-9-]+)$/.exec(submenuId);
+  const categoriaId = correspondencia?.[1];
+  if (!categoriaId || !CATEGORIAS.includes(categoriaId)) {
+    throw new Error(`Identificador de submenu inválido para restaurar o foco: "${submenuId}".`);
+  }
+
+  return categoriaId;
+}
+
 async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
   await page.context().addCookies([{ name: "mestre_rpg_session", value: cookie.split("=").pop(), url: BASE }]);
   await page.goto(BASE, { waitUntil: "networkidle" });
@@ -44,6 +58,9 @@ async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
 
 async function aguardarFocoGatilhoDaCategoria(page, categoriaId) {
   if (!categoriaId) throw new Error("Submenu sem identificador de categoria para restaurar o foco.");
+  if (!CATEGORIAS.includes(categoriaId)) {
+    throw new Error(`Categoria inválida para restaurar o foco: "${categoriaId}".`);
+  }
 
   // O componente agenda a restauração do foco em requestAnimationFrame.
   // O gatilho pode já estar focado antes do Escape (foi ele que abriu o menu),
@@ -91,7 +108,7 @@ async function coletarAbasPorCategoria(page) {
     if (await aberto.count()) {
       // Escape remove o submenu do DOM; capturamos sua categoria antes de fechá-lo.
       const submenuId = await aberto.first().getAttribute("id");
-      const categoriaAbertaId = submenuId?.replace(/^topo-nav-submenu-/, "");
+      const categoriaAbertaId = obterCategoriaDoSubmenu(submenuId);
       await page.keyboard.press("Escape");
       await aberto.waitFor({ state: "hidden", timeout: 5000 });
       await aguardarFocoGatilhoDaCategoria(page, categoriaAbertaId);
@@ -116,7 +133,7 @@ async function coletarAbasPorCategoria(page) {
   if (await submenuAberto.count()) {
     // Capture o id enquanto o elemento ainda está conectado ao documento.
     const submenuId = await submenuAberto.first().getAttribute("id");
-    const categoriaAbertaId = submenuId?.replace(/^topo-nav-submenu-/, "");
+    const categoriaAbertaId = obterCategoriaDoSubmenu(submenuId);
     await page.keyboard.press("Escape");
     await submenuAberto.waitFor({ state: "hidden", timeout: 5000 });
     await aguardarFocoGatilhoDaCategoria(page, categoriaAbertaId);
