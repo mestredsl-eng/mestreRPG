@@ -1,0 +1,82 @@
+import { readdir, readFile } from "node:fs/promises";
+import { resolve } from "node:path";
+
+const wikiDir = resolve(process.cwd(), "wiki");
+const entries = await readdir(wikiDir, { withFileTypes: true });
+const markdownFiles = entries
+  .filter((entry) => entry.isFile() && entry.name.endsWith(".md"))
+  .map((entry) => entry.name)
+  .sort();
+
+const pageNames = new Set(markdownFiles.map((name) => name.slice(0, -3)));
+const errors = [];
+
+for (const required of ["Home", "_Sidebar"]) {
+  if (!pageNames.has(required)) {
+    errors.push(`Página obrigatória ausente: ${required}.md`);
+  }
+}
+
+const lowerNames = new Map();
+for (const name of pageNames) {
+  const lower = name.toLocaleLowerCase("en-US");
+  const previous = lowerNames.get(lower);
+  if (previous && previous !== name) {
+    errors.push(`Nomes de páginas diferem apenas por maiúsculas/minúsculas: ${previous} / ${name}`);
+  } else {
+    lowerNames.set(lower, name);
+  }
+}
+
+const contents = new Map();
+const linksByPage = new Map();
+
+for (const fileName of markdownFiles) {
+  const pageName = fileName.slice(0, -3);
+  const content = await readFile(resolve(wikiDir, fileName), "utf8");
+  contents.set(pageName, content);
+
+  if (!content.trim()) {
+    errors.push(`Página vazia: ${fileName}`);
+    continue;
+  }
+
+  const links = [];
+  for (const match of content.matchAll(/\\[\\[([^\\]]+)\\]\\]/g)) {
+    const parts = match[1].split("|");
+    const target = (parts.length > 1 ? parts.at(-1) : parts[0])
+      .trim()
+      .replace(/^\\.\\//, "")
+      .replace(/\\.md$/i, "")
+      .split("#", 1)[0];
+
+    if (!target || !pageNames.has(target)) {
+      errors.push(`Link interno inválido em ${fileName}: [[${match[1]}]]`);
+    } else {
+      links.push(target);
+    }
+  }
+  linksByPage.set(pageName, new Set(links));
+}
+
+const homeLinks = linksByPage.get("Home") ?? new Set();
+const sidebarLinks = linksByPage.get("_Sidebar") ?? new Set();
+
+for (const pageName of pageNames) {
+  if (pageName === "Home" || pageName === "_Sidebar") continue;
+  if (!homeLinks.has(pageName)) {
+    errors.push(`Página não listada na Home: ${pageName}.md`);
+  }
+  if (!sidebarLinks.has(pageName)) {
+    errors.push(`Página não listada na barra lateral: ${pageName}.md`);
+  }
+}
+
+if (errors.length) {
+  console.error("Validação da Wiki falhou:");
+  for (const error of errors) console.error(`- ${error}`);
+  process.exitCode = 1;
+} else {
+  const articleCount = markdownFiles.length - 2;
+  console.log(`Wiki validada: ${articleCount} artigos, Home e barra lateral; nenhum link interno quebrado.`);
+}
