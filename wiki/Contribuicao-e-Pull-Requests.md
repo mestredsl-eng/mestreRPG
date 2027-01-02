@@ -36,7 +36,8 @@ Na primeira publicação, confirme:
 1. O recurso **Wikis** está habilitado em **Settings → Features**.
 2. Se a Wiki ainda não tiver páginas, crie uma primeira página pela aba **Wiki** do repositório. Isso inicializa o repositório Git especial usado pela Wiki.
 3. Em **Settings → Actions → General**, permita as permissões de escrita do `GITHUB_TOKEN` quando a política do repositório permitir. O workflow solicita `contents: write` apenas no job de publicação.
-4. Execute novamente **Publish GitHub Wiki** e confira o resultado do job.
+4. Se a credencial padrão do Actions não conseguir clonar ou enviar alterações para `<repositorio>.wiki.git`, crie nas configurações do repositório o secret `WIKI_PUSH_TOKEN` com uma credencial autorizada a editar a Wiki. O workflow dá preferência a esse secret e usa `GITHUB_TOKEN` como fallback.
+5. Execute novamente **Publish GitHub Wiki** e confira o resultado do job.
 
 Se a Wiki ainda não estiver inicializada ou o token não tiver permissão, o job falhará com uma mensagem de diagnóstico; ele não deve apagar páginas existentes para contornar a falha. Não é necessário manter uma segunda cópia manual das páginas: edite os arquivos em `wiki/` e envie uma Pull Request.
 
