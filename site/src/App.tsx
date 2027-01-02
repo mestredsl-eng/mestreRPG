@@ -44,8 +44,8 @@ const GRUPOS_CAMPANHA: {
   icone: NomeIconeInterface;
   ids: string[];
 }[] = [
-  { id: "jogo", rotulo: "Jogo", icone: "mesa", ids: ["mesa", "diario", "historico"] },
-  { id: "campanha", rotulo: "Campanha", icone: "campanhas", ids: ["info", "arquivos"] },
+  { id: "jogo", rotulo: "Jogo", icone: "mesa", ids: ["mesa", "diario", "historico", "info"] },
+  { id: "campanha", rotulo: "Campanha", icone: "campanhas", ids: ["arquivos"] },
   { id: "personagens", rotulo: "Personagens", icone: "personagens", ids: ["personagens", "fichas", "xp"] },
   { id: "mundo", rotulo: "Mundo", icone: "territorio", ids: ["orgaos", "territorio", "lugares", "mapa"] },
   { id: "atividades", rotulo: "Atividades", icone: "trabalho", ids: ["trabalho"] },
@@ -61,6 +61,8 @@ function agruparAbasCampanha(abas: ItemCategoriaCampanha[]): CategoriaCampanha[]
   const classificadas = new Set<string>();
   const grupos = GRUPOS_CAMPANHA.map((grupo) => {
     const itens = abas.filter((aba) => grupo.ids.includes(aba.id));
+    // Ordenar itens conforme a ordem definida no grupo
+    itens.sort((a, b) => grupo.ids.indexOf(a.id) - grupo.ids.indexOf(b.id));
     for (const item of itens) classificadas.add(item.id);
     return { id: grupo.id, rotulo: grupo.rotulo, icone: grupo.icone, itens };
   }).filter((grupo) => grupo.itens.length > 0);
@@ -705,7 +707,7 @@ function Shell() {
                   >
                     <IconeInterface nome={item.icone} />
                     <span>{item.rotulo}</span>
-                    {navegacaoCampanha?.ativa === item.id && <span className="topo-nav-item-atual" aria-hidden="true">Atual</span>}
+                    {navegacaoCampanha?.ativa === item.id && <span className="topo-nav-item-atual" aria-hidden="true"> Atual</span>}
                   </button>
                 ))}
               </div>

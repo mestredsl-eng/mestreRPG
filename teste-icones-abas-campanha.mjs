@@ -55,7 +55,7 @@ async function coletarAbasPorCategoria(page) {
     const quantidade = await botoes.count();
     for (let i = 0; i < quantidade; i++) {
       const botao = botoes.nth(i);
-      const rotulo = (await botao.innerText()).replace(/\s+/g, " ").replace(/Atual$/, "").trim();
+      const rotulo = (await botao.innerText()).replace(/\s+/g, " ").replace(/Atual$/i, "").trim();
       const icone = await botao.locator("svg.icone-interface").count();
       itens.push({ rotulo, icone, categoria: id });
     }
@@ -151,7 +151,7 @@ try {
       return itens.length > 0 && document.activeElement === itens.item(itens.length - 1);
     });
     ok("mestre. ArrowUp abre categoria e foca o último item",
-      await page.evaluate(() => document.activeElement?.textContent?.includes("Histórico") ?? false));
+      await page.evaluate(() => document.activeElement?.textContent?.includes("Informações") ?? false));
     await page.keyboard.press("Escape");
     await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
 
@@ -203,6 +203,7 @@ try {
     await page.locator("#categoria-jogo").click();
     await page.locator("#topo-nav-submenu-jogo .topo-nav-submenu-itens button").first().focus();
     await page.keyboard.press("Escape");
+    await page.waitForFunction(() => document.activeElement?.id === "categoria-jogo");
     ok("mestre. Escape fecha a categoria e restaura foco ao gatilho",
       await page.locator("#topo-nav-submenu-jogo").count() === 0
       && await page.evaluate(() => document.activeElement?.id) === "categoria-jogo");
