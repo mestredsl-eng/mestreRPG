@@ -1,0 +1,71 @@
+name: Publish GitHub Wiki
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "wiki/**"
+      - ".github/workflows/publish-wiki.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-github-wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          fetch-depth: 1
+
+      - name: Publish Markdown pages to the GitHub Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -s wiki/Home.md
+          test -s wiki/_Sidebar.md
+
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          wiki_url="https://github.com/${GH_REPOSITORY}.wiki.git"
+
+          # GitHub creates the backing wiki repository after its first page
+          # is created in the repository's Wiki interface.
+          if ! git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth=1 "$wiki_url" "$RUNNER_TEMP/wiki"; then
+            echo "::error title=Wiki indisponível::Não foi possível clonar a Wiki. Confirme que o recurso está habilitado e, se ainda não houver páginas, crie a primeira página pela aba Wiki do repositório. Depois execute a publicação novamente."
+            exit 1
+          fi
+
+          # Update matching pages without deleting pages or attachments that
+          # were created directly in the Wiki.
+          rsync -a --exclude='.git/' "$GITHUB_WORKSPACE/wiki/" "$RUNNER_TEMP/wiki/"
+
+          cd "$RUNNER_TEMP/wiki"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+
+          if git diff --cached --quiet; then
+            echo "Wiki already synchronized."
+            exit 0
+          fi
+
+          git commit -m "docs(wiki): sync from ${GH_SHA}"
+          wiki_branch="$(git branch --show-current)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            push origin "HEAD:${wiki_branch}"
