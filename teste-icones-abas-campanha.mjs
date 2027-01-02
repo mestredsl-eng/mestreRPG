@@ -42,6 +42,18 @@ async function abrirCampanha(page, cookie, nome = "Campanha Teste") {
   await page.getByRole("tablist", { name: "Seções da campanha" }).waitFor({ timeout: 15000 });
 }
 
+async function aguardarFocoGatilhoDaCategoria(page, submenu) {
+  const submenuId = await submenu.first().getAttribute("id");
+  const categoriaId = submenuId?.replace(/^topo-nav-submenu-/, "");
+  if (!categoriaId) throw new Error("Submenu sem identificador de categoria para restaurar o foco.");
+
+  await page.waitForFunction(
+    (esperado) => document.activeElement?.id === `categoria-${esperado}`,
+    categoriaId,
+    { timeout: 5000 },
+  );
+}
+
 async function focarCategoria(page, id) {
   await page.locator(`#${id}`).focus();
   await page.waitForFunction(
@@ -75,6 +87,7 @@ async function coletarAbasPorCategoria(page) {
     if (await aberto.count()) {
       await page.keyboard.press("Escape");
       await aberto.waitFor({ state: "hidden", timeout: 5000 });
+      await aguardarFocoGatilhoDaCategoria(page, aberto);
     }
     if (!(await submenu.isVisible())) await gatilho.click();
     await submenu.waitFor({ state: "visible", timeout: 5000 });
@@ -96,6 +109,7 @@ async function coletarAbasPorCategoria(page) {
   if (await submenuAberto.count()) {
     await page.keyboard.press("Escape");
     await submenuAberto.waitFor({ state: "hidden", timeout: 5000 });
+    await aguardarFocoGatilhoDaCategoria(page, submenuAberto);
   }
 
   return { itens, categorias };
