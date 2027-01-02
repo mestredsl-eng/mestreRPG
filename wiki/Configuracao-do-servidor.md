@@ -45,6 +45,20 @@ Variáveis de ambiente têm precedência sobre os caminhos equivalentes do JSON.
 
 Em produção, o backend serve o frontend compilado, API e Socket.IO na porta 3001. Em desenvolvimento, o Vite usa a porta 5173 e encaminha chamadas ao backend.
 
+## Acesso local, rede e proxy
+
+A instalação padrão serve a aplicação completa na porta 3001. No próprio computador, use `http://localhost:3001`; na rede local, use o IPv4 do servidor e a mesma porta, liberando o Firewall somente para a rede necessária. Desenvolvimento local usa o Vite em `http://localhost:5173`, com proxy para API e Socket.IO.
+
+Para acesso HTTPS externo, o TLS termina no proxy reverso ou túnel; o backend continua HTTP na rede interna. Configure **proxyHops** com o número real de proxies confiáveis e **dominioPublico** com o hostname puro, sem `https://`. Não aumente proxyHops em acesso direto: confiar em cabeçalhos encaminhados por clientes pode afetar detecção de IP, HTTPS e rate limit.
+
+## Arquivos de configuração
+
+O modelo versionado serve de referência; credenciais e segredos locais não devem ser colocados em `.env.example` nem enviados ao repositório. `configuracao/local.json` e configurações específicas da instalação são locais. Faça cópia segura antes de alterar os parâmetros operacionais e reinicie o servidor quando o parâmetro exigir.
+
+## Diagnóstico mínimo
+
+Confirme versão do Node, porta, logs e `GET /api/health`. O health reporta backend, banco, diretório de arquivos, disco e backups. Para os procedimentos de instalação, atualização e recuperação, consulte [[Instalação e primeiro acesso|Instalacao-e-primeiro-acesso]], [[Backup, restauração e atualização|Backup-restauracao-e-atualizacao]] e [[Solução de problemas|Solucao-de-problemas]].
+
 ## Fonte
 
 [Guia operacional](https://github.com/mestredsl-eng/mestreRPG/blob/main/docs/GUIA-OPERACAO.md)
