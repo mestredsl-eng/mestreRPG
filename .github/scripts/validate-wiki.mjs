@@ -65,6 +65,10 @@ for (const fileName of markdownFiles) {
 const homeLinks = linksByPage.get("Home") ?? new Set();
 const sidebarLinks = linksByPage.get("_Sidebar") ?? new Set();
 
+if (!sidebarLinks.has("Home")) {
+  errors.push("A barra lateral precisa apontar para Home.md.");
+}
+
 for (const pageName of pageNames) {
   if (pageName === "Home" || pageName === "_Sidebar") continue;
   if (!homeLinks.has(pageName)) {
