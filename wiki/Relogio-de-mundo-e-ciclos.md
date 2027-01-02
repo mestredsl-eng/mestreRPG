@@ -22,6 +22,26 @@ O horário real do computador e o relógio ficcional da campanha são conceitos 
 
 Operações acionadas pelo relógio devem ser idempotentes ou protegidas contra processamento duplicado. Atrasos ou reinícios do servidor precisam ser tratados conforme o contrato de cada domínio.
 
+## Leitura e avanço do relógio
+
+O relógio de mundo tem um estado próprio: informa o tempo acumulado, se está vivo e a fase temporal calculada no servidor. Esse tempo ficcional não deve ser confundido com a hora do computador ou com a duração real da sessão.
+
+O Mestre pode avançar para o próximo dia ou informar um período em horas/dias. O comando exige um identificador e a duração deve ser maior que zero e não ultrapassar o teto de 30 dias por avanço. Períodos vazios ou acima do teto são rejeitados. Repetir um comando idempotente não deve processar o mesmo avanço duas vezes.
+
+## O que pode ocorrer em um avanço
+
+No avanço do mundo, o backend materializa ciclos temporais de vários domínios, incluindo obrigações da folha, ordens de produção, reservas, corridas e chamados de emergência. Outros módulos usam o mesmo relógio para vencimentos, mandatos, audiências, eleições, cursos, empréstimos e progressão de pena. A transição é feita no servidor; abrir uma tela não deve ser interpretado como avançar o tempo.
+
+## Antes de saltos longos
+
+1. Confira a data/tempo atual do mundo.
+2. Revise compromissos e obrigações que vencem no período.
+3. Faça um snapshot da campanha antes de um salto importante.
+4. Avance em períodos menores quando quiser observar efeitos intermediários.
+5. Após o avanço, confira os módulos que receberam transições.
+
+Nem todos os tempos de cada domínio são iguais: períodos de folha podem ser de 7, 15 ou 30 dias de mundo; a duração de cursos, reservas, corridas e empréstimos vem da configuração ou do registro específico. Consulte [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]], [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] e [[Diário, arquivos e histórico|Diario-arquivos-e-historico]].
+
 ## Fonte
 
 [Changelog](https://github.com/mestredsl-eng/mestreRPG/blob/main/CHANGELOG.md)
