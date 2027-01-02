@@ -676,6 +676,64 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     assert.equal((despachoOrfao?.data as Record<string, unknown>).motivoEncerramento,
       "orgao_policia_inexistente",
       "despacho órfão recebe motivo explícito no fechamento auditável");
+
+    // Recria uma reserva POL-2B independente para o mesmo NPC em outro órgão.
+    // A reconciliação acima deve liberar a equipe do despacho órfão; a exclusividade
+    // global só pode ser provada por uma segunda matrícula válida, não por uma
+    // reserva que acabou de ser cancelada.
+    db.insert(schema.publicOrgans).values({
+      id: "policia-b", campaignId: "camp-pol2", territoryId: "territorio-a",
+      tipo: "policia", nome: "Delegacia B", data: {}, status: "ativo",
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.orgMembers).values({
+      id: "orgm-plantao-outro-orgao", campaignId: "camp-pol2", organId: "policia-b",
+      characterId: "npc-plantao", membershipId: null, cargo: "patrulheiro",
+      inicio: now, status: "ativo", createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.publicOrganShifts).values({
+      id: "shift-pol2-outro-orgao", campaignId: "camp-pol2", organId: "policia-b",
+      nome: "Noturno B", diasSemana: [0], inicioMinuto: 22 * 60, fimMinuto: 6 * 60,
+      status: "ativo", createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.publicOrganShiftMembers).values({
+      id: "shift-pol2-outro-orgao-member", campaignId: "camp-pol2",
+      shiftId: "shift-pol2-outro-orgao", orgMemberId: "orgm-plantao-outro-orgao",
+      status: "ativo", createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.publicOrganJurisdictions).values({
+      id: "jur-pol2-outro-orgao", campaignId: "camp-pol2", organId: "policia-b",
+      territoryId: "territorio-a", status: "ativo", createdAt: agora, updatedAt: agora,
+    }).run();
+    db.insert(schema.incidents).values({
+      id: "incident-pol2-cross-organ", campaignId: "camp-pol2",
+      placeId: "place-pol2-a", characterId: null, tipo: "assalto", status: "reportado",
+      gravidade: "grave", descricao: "Despacho ativo em órgão distinto",
+      procedureId: null, custos: {}, despachadoParaId: null,
+      abertoMundoMs: mundoDomingo23, fimMundoMs: null, requestId: null,
+      payloadHash: null, data: {}, createdAt: agora, updatedAt: agora,
+    }).run();
+    db.update(schema.publicPoliceDispatches).set({
+      organId: "policia-b", sourceId: "incident-pol2-cross-organ",
+      status: "em_cena", despachadoMundoMs: mundoDomingo23, chegadaMundoMs: mundoDomingo23,
+      data: {
+        membrosObrigatorios: ["orgm-plantao-outro-orgao"],
+        veiculosObrigatorios: [], equipamentosObrigatorios: [],
+      },
+      updatedAt: agora,
+    }).where(eq(schema.publicPoliceDispatches.id, "dispatch-b")).run();
+    db.insert(schema.publicPoliceDispatchMembers).values({
+      id: "dispatch-member-b", campaignId: "camp-pol2", dispatchId: "dispatch-b",
+      organId: "policia-b", orgMemberId: "orgm-plantao-outro-orgao",
+      characterId: "npc-plantao", origemPlaceId: "place-pol2-a",
+      placeIds: ["place-pol2-a"], routeIds: [], status: "em_cena",
+      data: { transportesPermitidos: ["caminhada"], vehicleIds: [] },
+      createdAt: agora, updatedAt: agora,
+    }).run();
+    assert.equal(db.transaction((tx) => recursosDespachoPolicialValidosNaTx(
+      tx, "camp-pol2", "dispatch-b", "policia-b", mundoDomingo23,
+    )), true, "reserva independente do mesmo NPC em outro órgão é válida antes da checagem global");
+
     // C-S1 e C-V2 ainda executam antes do POL-2B no hook do relógio.
     // Os NPCs já designados por esses domínios devem ficar indisponíveis
     // mesmo sem uma viagem NAV aberta.
