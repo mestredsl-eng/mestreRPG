@@ -1,6 +1,6 @@
 # Contas, papéis e permissões
 
-O Mestre RPG separa três escopos independentes. Um papel em um escopo não concede automaticamente autoridade em outro.
+O Mestre RPG separa três escopos independentes. Um papel em um escopo não concede automaticamente autoridade em outro. A autorização efetiva depende também do estado do vínculo e da permissão específica do recurso.
 
 ## Escopos
 
@@ -12,31 +12,38 @@ O Mestre RPG separa três escopos independentes. Um papel em um escopo não conc
 
 A mesma conta pode ter papéis diferentes em campanhas diferentes, além de vínculo a guilda e papel de plataforma.
 
-## Regras essenciais
+## O que cada escopo permite
 
-- ADMIN global não se torna Mestre de campanha automaticamente.
-- GM de guilda não se torna Mestre de campanha automaticamente.
-- Ser Mestre de uma campanha não concede gestão da guilda.
-- Convites e cadastros não podem gravar privilégios de ADMIN ou GM.
-- Operações de acesso a dados privados exigem membership ativo no escopo da campanha.
+- **ADMIN global:** administra usuários e configuração da instalação. Conceder ou revogar ADMIN é reservado ao ADMIN principal.
+- **ADMIN principal:** mantém a autoridade de topo da instalação; é protegido contra bloqueio, exclusão e rebaixamento.
+- **GM de guilda:** administra a própria guilda e seus membros, não guildas alheias. A remoção/rebaixamento do último GM ativo é recusada até haver sucessão.
+- **MESTRE:** administra a campanha, convites, participantes, regras, fichas, sessão e visibilidade.
+- **JOGADOR:** participa com personagem e executa ações próprias conforme regras e permissões liberadas.
+- **ESPECTADOR:** acompanha conteúdo compartilhado; permissões individuais podem liberar mensagem, biblioteca e histórico.
 
-## Administração da plataforma
+Algumas operações de transferência de campanha são exclusivas de ADMIN; ser Mestre da campanha não equivale a administrar a instalação ou a guilda.
 
-O ADMIN pode gerir usuários e a configuração global. Conceder ou revogar ADMIN é reservado ao ADMIN principal. A conta principal é protegida contra bloqueio, exclusão e rebaixamento.
+## Como verificar um bloqueio
 
-## Guildas
+1. Confirme que a pessoa está autenticada na conta correta.
+2. Confira se o membership da campanha está ativo e não removido/bloqueado.
+3. Confira o papel naquele membership, não apenas o papel de guilda ou plataforma.
+4. Confira a regra global e a permissão individual do recurso.
+5. Verifique o estado do registro: por exemplo, personagem aprovado, vaga aberta, arquivo aprovado ou NPC revelado.
 
-GM pode administrar sua guilda e seus membros. Não pode administrar uma guilda alheia. A remoção/rebaixamento do último GM ativo é recusada até haver sucessão. Algumas operações de transferência de campanha são exclusivas de ADMIN.
-
-## Campanhas
-
-- **ESPECTADOR:** conteúdo compartilhado e permissões individuais.
-- **JOGADOR:** participação no jogo e edição própria conforme permissões.
-- **MESTRE:** administra a campanha, sessão, mesa, fichas e permissões.
+Convites não podem conceder ADMIN nem GM. A revogação de acesso deve invalidar permissões e canais em tempo real; ocultar botões não é substituto para a validação feita pelo backend.
 
 ## Proteções técnicas
 
-A documentação registra proteções no banco por triggers, validação na API, invalidação de sessões/sockets em revogação de ADMIN e trilha de auditoria para operações administrativas.
+A documentação registra proteções no banco por triggers, validação na API, invalidação de sessões/sockets em revogação de ADMIN e trilha de auditoria para operações administrativas. Operações sensíveis devem ser revalidadas dentro da transação para evitar uso de permissões já revogadas.
+
+## Páginas relacionadas
+
+- [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
+- [[Manual do Mestre|Manual-do-Mestre]]
+- [[Manual do Jogador|Manual-do-Jogador]]
+- [[Manual do Espectador|Manual-do-Espectador]]
+- [[Segurança e privacidade|Seguranca-e-privacidade]]
 
 ## Fonte normativa
 
