@@ -14,6 +14,7 @@ import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let pass = 0, fail = 0;
@@ -156,11 +157,11 @@ async function irCampanha(page) {
   await page.getByText("Campanha Teste", { exact: true }).first().click();
 }
 async function abrirPersonagem(page, nome) {
-  const abaPers = page.locator(".abas button", { hasText: "Personagens" }).first();
+  const categoriaPers = page.locator("#categoria-personagens");
   // espera a campanha terminar de carregar; se estiver dentro da Internet
-  // (conversa/inbox), sai pelos "Voltar" internos até a aba aparecer
+  // (conversa/inbox), sai pelos "Voltar" internos até o menu reaparecer
   for (let i = 0; i < 6; i++) {
-    const visivel = await abaPers.waitFor({ state: "visible", timeout: 6000 }).then(() => true).catch(() => false);
+    const visivel = await categoriaPers.waitFor({ state: "visible", timeout: 6000 }).then(() => true).catch(() => false);
     if (visivel) break;
     const voltarRede = page.locator(".internet-rede").getByRole("button", { name: /Voltar/ }).first();
     if (await voltarRede.count()) await voltarRede.click().catch(() => {});
@@ -170,7 +171,7 @@ async function abrirPersonagem(page, nome) {
     }
     await page.waitForTimeout(500);
   }
-  await abaPers.click();
+  await selecionarAbaCampanha(page, "Personagens");
   const linha = page.locator("tr.clicavel", { hasText: nome });
   await linha.first().waitFor({ timeout: 15000 });
   await linha.first().click();

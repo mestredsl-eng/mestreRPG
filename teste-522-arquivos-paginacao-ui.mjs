@@ -6,6 +6,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-arquivos-paginacao-ui");
@@ -90,7 +91,7 @@ try {
   await page.getByRole("button", { name: "Campanhas" }).first().click();
   await page.locator(".cartao-campanha", { hasText: "Campanha Arquivos Paginação UI" }).first().click();
   await page.locator(".abas").waitFor({ timeout: 15000 });
-  await page.getByRole("tab", { name: "Arquivos" }).click();
+  await selecionarAbaCampanha(page, "Arquivos");
 
   const itens = page.locator(".biblioteca-lista > ul.lista-anotacoes > li");
   // A lista é DESC por createdAt/id: o registro 105 abre a primeira página,

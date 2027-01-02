@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
-  criarCenario, abrirDb, encerrarServidor, limparDir,
+  criarCenario, abrirDb, encerrarServidor, limparDir, selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 let DIR;
@@ -105,7 +105,7 @@ try {
 
   const respostaConvites = pageMestre.waitForResponse((response) =>
     new URL(response.url()).pathname === `/api/campaigns/${cid}/invitations` && response.request().method() === "GET");
-  await pageMestre.getByRole("tab", { name: /Convites/ }).click();
+  await selecionarAbaCampanha(pageMestre, "Convites");
   await respostaConvites;
 
   // Papel inicial já é "jogador"; gera convite sem aprovação.
@@ -162,7 +162,7 @@ try {
       && url.searchParams.get("limite") === "50"
       && url.searchParams.get("offset") === "0";
   });
-  await pageMestre.getByRole("tab", { name: /Participantes/ }).click();
+  await selecionarAbaCampanha(pageMestre, "Participantes");
   const membrosPagina1 = await respostaMembros1;
   const dadosPagina1 = await membrosPagina1.json();
   const secao = pageMestre.locator("section.cartao").filter({ has: pageMestre.locator("h2", { hasText: "Participantes" }) });
@@ -196,7 +196,7 @@ try {
   ok("papel efetivo = jogador na linha do novo membro", membroTexto.includes("Jogador"));
 
   // --- Regressão: lista reflete o uso na coluna própria ---
-  await pageMestre.getByRole("tab", { name: /Convites/ }).click();
+  await selecionarAbaCampanha(pageMestre, "Convites");
   const linha = pageMestre.locator(".tabela tbody tr", { hasText: "Jogador" }).first();
   await linha.waitFor({ timeout: 10000 });
   const usos = (await linha.locator("td").nth(2).innerText()).trim();
@@ -207,7 +207,7 @@ try {
   await pageMestre.getByRole("button", { name: "Campanhas" }).first().click();
   await pageMestre.locator(".cartao-campanha", { hasText: "Campanha Convite UI" }).first().click();
   await pageMestre.locator(".abas").waitFor({ timeout: 15000 });
-  await pageMestre.getByRole("tab", { name: /Convites/ }).click();
+  await selecionarAbaCampanha(pageMestre, "Convites");
   await pageMestre.locator(".tabela").waitFor({ timeout: 10000 });
   ok("bloco de código único não reaparece após reload", await pageMestre.locator(".convite-criado").count() === 0);
   const textosDaLista = [

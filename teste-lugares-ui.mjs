@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, req, encerrarServidor, limparDir, comDb, abrirDb,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("lugares-ui");
@@ -59,7 +60,7 @@ async function login(page) {
 async function abrirCampanha(page) {
   await page.getByRole("button", { name: "Campanhas" }).click();
   await page.getByText("Campanha Lugares UI", { exact: true }).first().click();
-  await page.locator(".abas button", { hasText: "Lugares" }).click();
+  await selecionarAbaCampanha(page, "Lugares");
   await page.getByRole("heading", { name: "Lugares físicos", exact: true }).waitFor({ timeout: 10000 });
 }
 

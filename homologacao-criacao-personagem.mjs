@@ -8,7 +8,7 @@ import crypto from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, encerrarServidor, abrirDb, req } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, encerrarServidor, abrirDb, req, selecionarAbaCampanha } from "./teste-base.mjs";
 
 const DIR = mkdtempSync(join(tmpdir(), "mrpg-hom-criacao-"));
 const BANCO = join(DIR, "mestre-rpg.db");
@@ -49,7 +49,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: "Campanha Criacao P1" }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /Personag/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(900);
   }
 

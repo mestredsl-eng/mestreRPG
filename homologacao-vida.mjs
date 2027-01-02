@@ -1,3 +1,4 @@
+import { selecionarAbaCampanha } from "./teste-base.mjs";
 // Homologação: Pontos de Vida (HP) e Vitalidade.
 // Cobre cálculo de HP máximo por atributo, dano/recuperação/ajuste,
 // limites, histórico, permissões, escala de vitalidade, penalidade de
@@ -196,7 +197,7 @@ ok("HP atual preservado em 100 (não cura)", v?.hp?.atual === 100, `atual=${v?.h
   await p.waitForTimeout(900);
   await p.locator(".cartao-campanha", { hasText: "teste-mestree" }).first().click();
   await p.waitForTimeout(1200);
-  await p.getByRole("tab", { name: /Personagens/ }).click();
+  await selecionarAbaCampanha(p, "Personagens");
   await p.waitForTimeout(800);
   await p.locator("tr", { hasText: "PJ Vida" }).first().click();
   await p.waitForTimeout(1500);
@@ -221,7 +222,7 @@ ok("HP atual preservado em 100 (não cura)", v?.hp?.atual === 100, `atual=${v?.h
   await p3.waitForTimeout(700);
   await p3.locator(".cartao-campanha", { hasText: "teste-mestree" }).first().click();
   await p3.waitForTimeout(1000);
-  await p3.getByRole("tab", { name: /Personagens/ }).click();
+  await selecionarAbaCampanha(p3, "Personagens");
   await p3.waitForTimeout(800);
   await p3.locator("tr", { hasText: "PJ Vida" }).first().click();
   await p3.waitForTimeout(1500);

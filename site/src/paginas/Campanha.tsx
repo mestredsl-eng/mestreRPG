@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api, type CampanhaResumo, type Convite, type Membro, type PermissoesMembro } from "../api";
 import { getSocket } from "../socket";
 import { IndicadorConexao } from "../ConexaoSocket";
@@ -111,18 +111,18 @@ export default function Campanha({ id, aoVoltar, aoAtualizarNavegacao }: {
       : []),
   ], [vePersonagens, souMestre]);
 
-  useEffect(() => {
+  // Publica a lista autorizada na fase de layout: ao mudar o papel em tempo
+  // real, o Shell não pode pintar um frame com seções que o novo papel não vê.
+  useLayoutEffect(() => {
     if (!campanha) {
       aoAtualizarNavegacao(null);
       return;
     }
-    if (!abasVisiveis.some((item) => item.id === aba)) {
-      setAba("info");
-      return;
-    }
+    const abaPublicada = abasVisiveis.some((item) => item.id === aba) ? aba : "info";
+    if (abaPublicada !== aba) setAba(abaPublicada);
     aoAtualizarNavegacao({
       abas: abasVisiveis,
-      ativa: aba,
+      ativa: abaPublicada,
       selecionar: (id) => {
         if (abasVisiveis.some((item) => item.id === id)) setAba(id as Aba);
       },
