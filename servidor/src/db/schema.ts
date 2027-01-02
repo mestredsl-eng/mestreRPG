@@ -913,6 +913,22 @@ export const companies = sqliteTable("companies", {
   updatedAt: updatedAt(),
 }, (t) => [index("companies_campaign_idx").on(t.campaignId)]);
 
+// Relação explícita entre órgão público e sua representação empresarial
+// financeira. A empresa continua usando financial_accounts/money_transactions;
+// esta tabela apenas registra a titularidade institucional (sem carteira paralela).
+export const publicOrganCompanies = sqliteTable("public_organ_companies", {
+  id: id(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  organId: text("organ_id").notNull().references(() => publicOrgans.id, { onDelete: "cascade" }),
+  companyId: text("company_id").notNull().references(() => companies.id, { onDelete: "cascade" }),
+  createdBy: text("created_by").references(() => users.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+}, (t) => [
+  uniqueIndex("public_organ_companies_organ_unique").on(t.organId),
+  uniqueIndex("public_organ_companies_company_unique").on(t.companyId),
+  index("public_organ_companies_campaign_idx").on(t.campaignId, t.createdAt, t.id),
+]);
+
 // Vínculo empregatício (1.1.3 F6b, #411 — contrato TG 7293371618):
 // molde org_members, domínio PRIVADO — zero civil_registry_events,
 // trilha só em audit_logs. membershipId NULL = funcionário NPC

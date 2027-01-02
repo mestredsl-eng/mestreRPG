@@ -989,3 +989,96 @@ test("comando de integridade de migrations está disponível na raiz", () => {
   assert.equal(raiz.scripts["test:db-migrations"], "npm run test:db-migrations -w servidor");
   assert.equal(typeof servidor.scripts["test:db-migrations"], "string");
 });
+
+
+test("migration 0116 vincula um órgão a uma única empresa financeira sem cruzar titulares", (t) => {
+  const db = new Database(":memory:");
+  t.after(() => db.close());
+  db.pragma("foreign_keys = ON");
+  db.exec(`
+    CREATE TABLE campaigns (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE users (id TEXT PRIMARY KEY NOT NULL);
+    CREATE TABLE public_organs (id TEXT PRIMARY KEY NOT NULL, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE);
+    CREATE TABLE companies (id TEXT PRIMARY KEY NOT NULL, campaign_id TEXT NOT NULL REFERENCES campaigns(id) ON DELETE CASCADE);
+    INSERT INTO campaigns (id) VALUES ('campaign-a'), ('campaign-b');
+    INSERT INTO users (id) VALUES ('master-a');
+    INSERT INTO public_organs (id, campaign_id) VALUES ('organ-a', 'campaign-a'), ('organ-b', 'campaign-a');
+    INSERT INTO companies (id, campaign_id) VALUES ('company-a', 'campaign-a'), ('company-b', 'campaign-a'), ('company-c', 'campaign-b');
+  `);
+  const sql = fs.readFileSync(
+    new URL("../migrations/0116_banco_central_vinculo_orgao_empresa.sql", import.meta.url), "utf8",
+  );
+  db.exec(sql);
+  const inserir = db.prepare(`
+    INSERT INTO public_organ_companies (id, campaign_id, organ_id, company_id, created_by, created_at)
+    VALUES (@id, @campaign, @organ, @company, @actor, @createdAt)
+  `);
+  inserir.run({ id: "link-a", campaign: "campaign-a", organ: "organ-a", company: "company-a", actor: "master-a", createdAt: 100 });
+  assert.throws(
+    () => inserir.run({ id: "link-a-2", campaign: "campaign-a", organ: "organ-a", company: "company-b", actor: "master-a", createdAt: 200 }),
+    /UNIQUE constraint failed/,
+    "um órgão não pode possuir duas empresas financeiras",
+  );
+  assert.throws(
+    () => inserir.run({ id: "link-a-3", campaign: "campaign-a", organ: "organ-b", company: "company-a", actor: "master-a", createdAt: 200 }),
+    /UNIQUE constraint failed/,
+    "uma empresa não pode representar dois órgãos",
+  );
+  assert.throws(
+    () => inserir.run({ id: "link-cross-campaign", campaign: "campaign-a", organ: "organ-b", company: "company-c", actor: "master-a", createdAt: 200 }),
+    /public_organ_companies_campaign_mismatch/,
+    "empresa e órgão precisam pertencer à campanha declarada",
+  );
+  assert.throws(
+    () => inserir.run({ id: "link-no-organ", campaign: "campaign-a", organ: "organ-missing", company: "company-b", actor: "master-a", createdAt: 200 }),
+    /FOREIGN KEY constraint failed/,
+    "órgão precisa existir",
+  );
+  assert.throws(
+    () => inserir.run({ id: "link-no-company", campaign: "campaign-a", organ: "organ-b", company: "company-missing", actor: "master-a", createdAt: 200 }),
+    /FOREIGN KEY constraint failed/,
+    "empresa precisa existir",
+  );
+  assert.throws(
+    () => inserir.run({ id: "link-no-campaign", campaign: "campaign-missing", organ: "organ-b", company: "company-b", actor: "master-a", createdAt: 200 }),
+    /FOREIGN KEY constraint failed/,
+    "campanha precisa existir",
+  );
+  const atualizarEmpresa = db.prepare(
+    "UPDATE public_organ_companies SET company_id = @company WHERE id = 'link-a'",
+  );
+  atualizarEmpresa.run({ company: "company-b" });
+  assert.equal(
+    db.prepare("SELECT company_id FROM public_organ_companies WHERE id = 'link-a'").get().company_id,
+    "company-b",
+    "um vínculo pode ser atualizado para outra empresa da mesma campanha",
+  );
+  assert.throws(
+    () => atualizarEmpresa.run({ company: "company-c" }),
+    /public_organ_companies_campaign_mismatch/,
+    "UPDATE também bloqueia empresa pertencente a outra campanha",
+  );
+  assert.throws(
+    () => db.prepare("UPDATE public_organ_companies SET organ_id = 'organ-missing' WHERE id = 'link-a'").run(),
+    /FOREIGN KEY constraint failed/,
+    "UPDATE preserva a validação de FK para órgão inexistente",
+  );
+  assert.throws(
+    () => atualizarEmpresa.run({ company: "company-missing" }),
+    /FOREIGN KEY constraint failed/,
+    "UPDATE preserva a validação de FK para empresa inexistente",
+  );
+  assert.throws(
+    () => db.prepare("UPDATE public_organ_companies SET campaign_id = 'campaign-missing' WHERE id = 'link-a'").run(),
+    /FOREIGN KEY constraint failed/,
+    "UPDATE preserva a validação de FK para campanha inexistente",
+  );
+  assert.equal(
+    db.prepare("SELECT company_id FROM public_organ_companies WHERE id = 'link-a'").get().company_id,
+    "company-b",
+    "tentativas inválidas de UPDATE não alteram o vínculo existente",
+  );
+  const fks = db.pragma("foreign_key_list(public_organ_companies)");
+  assert.equal(fks.length, 4);
+  assert.equal(db.pragma("foreign_key_check").length, 0);
+});
