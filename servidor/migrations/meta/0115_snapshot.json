@@ -21414,6 +21414,20 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_payload_hash": {
+          "name": "request_payload_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -21425,6 +21439,15 @@
             "status"
           ],
           "isUnique": false
+        },
+        "public_organ_shifts_request_unique_idx": {
+          "name": "public_organ_shifts_request_unique_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "request_id"
+          ],
+          "isUnique": true
         }
       },
       "foreignKeys": {

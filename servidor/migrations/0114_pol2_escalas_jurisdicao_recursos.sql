@@ -25,10 +25,14 @@ CREATE TABLE public_organ_shifts (
   status TEXT NOT NULL DEFAULT 'ativo',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
+  request_id TEXT NOT NULL,
+  request_payload_hash TEXT NOT NULL,
   CHECK (inicio_minuto != fim_minuto)
 );
 --> statement-breakpoint
 CREATE INDEX public_organ_shifts_active_idx ON public_organ_shifts(campaign_id, organ_id, status);
+--> statement-breakpoint
+CREATE UNIQUE INDEX public_organ_shifts_request_unique_idx ON public_organ_shifts(campaign_id, organ_id, request_id);
 --> statement-breakpoint
 
 CREATE TABLE public_organ_shift_members (

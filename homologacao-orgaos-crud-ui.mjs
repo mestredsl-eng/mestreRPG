@@ -200,6 +200,9 @@ try {
       const p = await ctx.newPage();
       const erros = [];
       p.on("pageerror", (e) => erros.push(String(e)));
+      let tentativasEscala = 0;
+      let payloadEscalaInicial = null;
+      let payloadEscalaConfirmada = null;
       await abrirAbaOrgaos(p);
       const item = p.locator(".orgao-item", { hasText: "Delegacia E2E" });
       await item.waitFor({ state: "visible", timeout: 5000 });
@@ -214,15 +217,78 @@ try {
       await jurisdicaoForm.getByRole("button", { name: "Adicionar território" }).click();
       await painel.getByText("Centro Administrativo E2E · ativo").waitFor({ timeout: 5000 });
       t("POL-2A: Mestre cadastra jurisdição explícita", true);
+      const jurisdicoesAntes = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const jurisdicaoId = jurisdicoesAntes.json?.jurisdicoes?.find((j) => j.territoryId === sede)?.id;
+      const reenvioJurisdicao = await req(BASE, "POST", `/campaigns/${CID}/orgaos/${organId}/policia/jurisdicoes`, {
+        cookie: M, body: { territoryId: sede },
+      });
+      const jurisdicoesDepois = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      t("POL-2A: repetir jurisdição reutiliza o vínculo sem duplicar",
+        reenvioJurisdicao.status === 201
+          && reenvioJurisdicao.json?.id === jurisdicaoId
+          && jurisdicoesDepois.json?.jurisdicoes?.filter((j) => j.territoryId === sede).length === 1);
   
       const escalaForm = painel.locator("form.formulario").nth(1);
       await escalaForm.locator("input").first().fill("Plantão E2E");
       await escalaForm.locator('select[multiple]').selectOption(memberId);
       await escalaForm.locator('label').filter({ hasText: "Início" }).locator("input").fill("22:00");
       await escalaForm.locator('label').filter({ hasText: "Fim" }).locator("input").fill("06:00");
+      await p.route("**/policia/escalas", async (route) => {
+        tentativasEscala += 1;
+        const payload = route.request().postDataJSON();
+        if (tentativasEscala === 1) {
+          payloadEscalaInicial = payload;
+          await route.fulfill({
+            status: 503,
+            contentType: "application/json",
+            body: JSON.stringify({ erro: "falha_simulada_escala" }),
+          });
+          return;
+        }
+        payloadEscalaConfirmada = payload;
+        await route.continue();
+      });
+      await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
+      await painel.getByRole("alert").filter({ hasText: "falha_simulada_escala" }).waitFor({ timeout: 5000 });
+      t("POL-2A: primeira falha preserva a tentativa de escala", !!payloadEscalaInicial?.requestId);
       await escalaForm.getByRole("button", { name: "Criar plantão" }).click();
       await painel.getByText(/Plantão E2E.*Policial NPC E2E/).waitFor({ timeout: 5000 });
+      await p.unroute("**/policia/escalas");
+      t("POL-2A: retry da mesma escala reutiliza requestId",
+        !!payloadEscalaConfirmada?.requestId && payloadEscalaConfirmada.requestId === payloadEscalaInicial?.requestId);
       t("POL-2A: Mestre cadastra plantão noturno e designa NPC", true);
+
+      const configEscalaCriada = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const escalaCriada = configEscalaCriada.json?.escalas?.find((x) => x.nome === "Plantão E2E");
+      const endpointEscala = `/campaigns/${CID}/orgaos/${organId}/policia/escalas`;
+      const repeticaoEscala = await req(BASE, "POST", endpointEscala, { cookie: M, body: payloadEscalaConfirmada });
+      const payloadDivergente = { ...payloadEscalaConfirmada, nome: "Plantão E2E divergente" };
+      const chaveReutilizada = await req(BASE, "POST", endpointEscala, { cookie: M, body: payloadDivergente });
+      const configEscalaRepetida = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      const bancoEscala = abrirDb(BANCO);
+      let escalasPersistidas = 0;
+      let auditoriasEscala = 0;
+      try {
+        escalasPersistidas = bancoEscala.prepare(
+          "select count(*) as total from public_organ_shifts where campaign_id = ? and organ_id = ? and request_id = ?",
+        ).get(CID, organId, payloadEscalaConfirmada.requestId).total;
+        auditoriasEscala = bancoEscala.prepare(
+          "select count(*) as total from audit_logs where campaign_id = ? and action = ?",
+        ).get(CID, "policia.escala_criar").total;
+      } finally { bancoEscala.close(); }
+      t("POL-2A: retry HTTP retorna a mesma escala sem nova auditoria",
+        repeticaoEscala.status === 200 && repeticaoEscala.json?.id === escalaCriada?.id
+          && configEscalaRepetida.json?.escalas?.filter((x) => x.nome === "Plantão E2E").length === 1
+          && escalasPersistidas === 1 && auditoriasEscala === 1);
+      t("POL-2A: chave igual com payload diferente é rejeitada",
+        chaveReutilizada.status === 409 && configEscalaRepetida.json?.escalas?.length === configEscalaCriada.json?.escalas?.length);
+      const listaPlantoes = painel.locator(".lista-eventos").filter({ hasText: "Plantões cadastrados" });
+      await listaPlantoes.getByRole("button", { name: "Pausar" }).click();
+      await listaPlantoes.getByText(/Plantão E2E.*pausado/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre pausa plantão sem apagar a escala", true);
+      await listaPlantoes.getByRole("button", { name: "Ativar" }).click();
+      await listaPlantoes.getByText(/Plantão E2E.*ativo/).waitFor({ timeout: 5000 });
+      t("POL-2A: Mestre reativa plantão pausado", true);
   
       const regraForm = painel.locator("form.formulario").nth(2);
       await regraForm.locator('label').filter({ hasText: "Missão" }).locator("input").fill("patrulha_local");
@@ -255,13 +321,36 @@ try {
       await recursoForm.getByRole("button", { name: "Associar recurso" }).click();
       await painel.getByText(new RegExp("veiculo · " + vehicleId)).waitFor({ timeout: 5000 });
       t("POL-2A: Mestre associa viatura existente e responsável real", true);
+      const statusViatura = painel.getByLabel("Disponibilidade do recurso " + vehicleId);
+      await statusViatura.selectOption("indisponivel");
+      await painel.getByText(new RegExp("veiculo · " + vehicleId + " · indisponivel")).waitFor({ timeout: 5000 });
+      const configViaturaIndisponivel = await req(BASE, "GET", `/campaigns/${CID}/orgaos/${organId}/policia`, { cookie: M });
+      t("POL-2A: viatura indisponível permanece registrada com status persistido",
+        configViaturaIndisponivel.json?.recursos?.find((r) => r.resourceId === vehicleId)?.status === "indisponivel");
+      await statusViatura.selectOption("disponivel");
+      await painel.getByText(new RegExp("veiculo · " + vehicleId + " · disponivel")).waitFor({ timeout: 5000 });
   
       const afastamentoForm = painel.locator("form.formulario").nth(4);
       await afastamentoForm.locator("select").first().selectOption(memberId);
       await afastamentoForm.locator('label').filter({ hasText: "Duração (horas do mundo)" }).locator("input").fill("8");
+      const motivoInput = afastamentoForm.locator('label').filter({ hasText: "Motivo (opcional)" }).locator("input");
+      await motivoInput.fill("Motivo deve sobreviver a uma falha de gravação");
+      await p.route("**/policia/afastamentos", async (route) => {
+        await route.fulfill({
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({ erro: "falha_simulada_motivo" }),
+        });
+      });
+      await afastamentoForm.getByRole("button", { name: "Registrar exceção" }).click();
+      await painel.getByRole("alert").filter({ hasText: "falha_simulada_motivo" }).waitFor({ timeout: 5000 });
+      t("POL-2A: formulário preserva o motivo quando a API falha",
+        await motivoInput.inputValue() === "Motivo deve sobreviver a uma falha de gravação");
+      await p.unroute("**/policia/afastamentos");
       await afastamentoForm.getByRole("button", { name: "Registrar exceção" }).click();
       await painel.getByText(/afastamento ·/).waitFor({ timeout: 5000 });
       t("POL-2A: Mestre agenda afastamento pelo relógio do mundo", true);
+      t("POL-2A: motivo só é limpo após gravação confirmada", await motivoInput.inputValue() === "");
       await painel.getByRole("button", { name: "Cancelar", exact: true }).last().click();
       await painel.getByText("Nenhuma exceção ativa.").waitFor({ timeout: 5000 });
       t("POL-2A: Mestre cancela afastamento sem apagar histórico", true);

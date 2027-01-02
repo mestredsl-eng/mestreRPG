@@ -47,6 +47,13 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
   assert.equal(prioridadeGravidadeRelatada("extrema"), 0,
     "gravidade desconhecida não pode receber prioridade inventada");
 
+  // Contrato do calendário: mundoMs=0 é domingo 00:00; domingo=0 e segunda=1.
+  assert.equal(escalaCobreInstante([0], 0, 60, 0), true,
+    "o instante zero pertence ao domingo do calendário da campanha");
+  assert.equal(escalaCobreInstante([1], 0, 60, DIA), true,
+    "o primeiro dia após o instante zero é segunda-feira");
+  assert.equal(escalaCobreInstante([0], 0, 60, DIA), false,
+    "o domingo não se repete no segundo dia do calendário");
   // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
   assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
     "domingo 23h está no plantão que atravessa a meia-noite");
@@ -178,8 +185,27 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
     )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
     "afastamento ativo prevalece sobre escala recorrente");
 
+    db.insert(schema.publicOrganShiftExceptions).values({
+      id: "indisponibilidade-plantao", campaignId: "camp-pol2", organId: "policia-a",
+      orgMemberId: "orgm-plantao", inicioMundoMs: mundoDomingo23 - HORA,
+      fimMundoMs: mundoDomingo23 + HORA, tipo: "indisponivel", motivo: "recurso indisponível",
+      status: "ativo", createdAt: now, updatedAt: now,
+    }).run();
+    assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
+      tx, "camp-pol2", "policia-a", mundoDomingo23,
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
+    "afastamento e indisponibilidade sobrepostos continuam bloqueando o agente");
+
     db.update(schema.publicOrganShiftExceptions).set({ status: "cancelado", updatedAt: now })
       .where(eq(schema.publicOrganShiftExceptions.id, "afastamento-plantao")).run();
+    assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
+      tx, "camp-pol2", "policia-a", mundoDomingo23,
+    )).map((m) => m.characterId), ["npc-membro", "npc-plantao-2"],
+    "cancelar um afastamento não remove outra indisponibilidade sobreposta");
+
+    db.update(schema.publicOrganShiftExceptions).set({ status: "cancelado", updatedAt: now })
+      .where(eq(schema.publicOrganShiftExceptions.id, "indisponibilidade-plantao")).run();
+
     db.update(schema.memberships).set({ status: "removido", updatedAt: now })
       .where(eq(schema.memberships.id, "membership-mestre")).run();
     assert.deepEqual(db.transaction((tx) => membrosPoliciaisDePlantaoNaTx(
