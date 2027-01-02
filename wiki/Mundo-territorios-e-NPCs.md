@@ -1,32 +1,32 @@
 # Mundo, territórios e NPCs
 
-O changelog registra uma camada de simulação civil e territorial que evoluiu em várias etapas. Os recursos disponíveis dependem da versão instalada e dos módulos efetivamente integrados.
+O mundo da campanha reúne territórios, lugares, deslocamentos e domínios civis/econômicos. A disponibilidade depende da versão instalada e das fatias integradas; a presença de uma tabela ou contrato não significa, por si só, que todo o ciclo tenha interface completa.
 
-## Domínios documentados
+## O que está descrito na versão 1.1.3
 
-O histórico da versão 1.1.3 descreve, entre outros, lugares tipados, deslocamentos, condução de veículos, empresas, empregos, folha privada, imóveis, fiscal público, utilidades, reservas, produção, corridas por aplicativo, emergências, saúde, justiça, transparência do Estado, licenças, bancos, eleições, educação, segurança, defesa civil, transporte de cargas e sistema prisional.
+O changelog da versão 1.1.3 registra mandatos de órgãos, diretório de territórios e lugares tipados, deslocamentos e condução, empresas, empregos e folha privada, erário e tributos, imóveis e locação manual, compra de insumos por empresas, utilidades, reservas, produção, veículos e locações, corridas, emergências, prontuários, justiça, transparência do Estado, licenças, empréstimos bancários, eleições, cursos, segurança pública, defesa civil, fretes e sistema prisional.
 
-Consulte os guias especializados:
+Esses domínios são conectados por registros financeiros e pelo relógio de mundo. O ciclo de tempo materializa obrigações e transições; o ledger preserva as movimentações financeiras; os eventos civis mantêm a trilha de fatos públicos ou restritos conforme a classificação.
 
-- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]] — processamento temporal e obrigações.
-- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]] — diretório territorial e viagens.
-- [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]] — empresas, empregos e pagamentos.
-- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] — economia, erário e empréstimos.
-- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]] — propriedades e atividade territorial.
-- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]] — atendimento e ocorrências.
-- [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]] — instituições e serviços.
-- [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]] — veículos e logística.
+## Como navegar pelos módulos
 
-## Relógio de mundo
-
-Vários ciclos são processados pelo relógio de mundo, incluindo vencimentos, mandatos, folhas, reservas, produção, empréstimos, eleições, cursos e eventos civis. Os tempos são tempos do mundo da campanha e não devem ser confundidos automaticamente com o horário real do computador.
+- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]] — leitura e avanço temporal.
+- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]] — árvore territorial, lugares, caminhos e residência.
+- [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]] — vagas, candidatura, vínculo de emprego e folha.
+- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] — erário, cobranças, despesas e empréstimos.
+- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]] — titularidade, moradia, locação e gates territoriais.
+- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]] — agendamentos, prontuário e chamados.
+- [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]] — processos, instituições, votação e cursos.
+- [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]] — veículos, corridas e logística.
 
 ## NPCs
 
-NPCs podem participar de sistemas civis e econômicos conforme os fluxos implementados. Não presuma que toda população, serviço ou rota esteja completamente simulada em qualquer campanha: a cobertura varia por fatia funcional e configuração.
+NPCs aparecem em domínios diferentes: podem ser trabalhadores de empresas, motoristas, atendentes ou agentes de resposta a emergências conforme o fluxo implementado. A elegibilidade costuma depender de emprego, local, status e disponibilidade. Não presuma que todo NPC da população possua rotina autônoma completa nem que execute qualquer função sem vínculo ou registro correspondente.
 
-## Estado e fontes
+## Limite de versão: trabalho em andamento
 
-Esta página é um mapa geral de domínios, não uma garantia de que todo o escopo de uma simulação esteja ativo em cada instalação. Consulte o changelog da versão efetivamente instalada e a documentação específica da campanha.
+O repositório contém contratos e documentos de execução para a versão 1.1.4, incluindo evolução de rotinas de NPC, economia autônoma e sistemas sociais. Esses documentos descrevem fatias de implementação e critérios de trabalho; não são, isoladamente, prova de que toda a funcionalidade foi publicada. Os manifests consultados na branch `main` ainda indicam 1.1.3; consulte [[Histórico de versões|Historico-de-versoes]] e o changelog antes de anunciar um recurso como disponível.
+
+## Fonte
 
 [Changelog](https://github.com/mestredsl-eng/mestreRPG/blob/main/CHANGELOG.md)
