@@ -31,7 +31,13 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       escalaCobreInstante, jurisdicaoPolicialAbrangeNaTx,
       membrosPoliciaisDePlantaoNaTx, validarRegraDespachoPolicial,
     } = await import("../src/lib/pol2-escala.js");
-    // Calendário lógico: epoch 0 = domingo 00:00; nenhuma dependência de fuso.
+    // Contrato do calendário: mundoMs=0 é domingo 00:00; domingo=0 e segunda=1.
+    assert.equal(escalaCobreInstante([0], 0, 60, 0), true,
+      "o instante zero pertence ao domingo do calendário da campanha");
+    assert.equal(escalaCobreInstante([1], 0, 60, DIA), true,
+      "o primeiro dia após o instante zero é segunda-feira");
+    assert.equal(escalaCobreInstante([0], 0, 60, DIA), false,
+      "o domingo não se repete no segundo dia do calendário");
     assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, 23 * HORA), true,
       "domingo 23h está no plantão que atravessa a meia-noite");
     assert.equal(escalaCobreInstante([0], 22 * 60, 6 * 60, DIA + 5 * HORA + 59 * 60_000), true,

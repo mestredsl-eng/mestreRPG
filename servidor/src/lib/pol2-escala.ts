@@ -37,8 +37,9 @@ export interface MembroPolicialDePlantao {
   currentPlaceId: string | null;
 }
 
-/** Calendário de sete dias do mundo: epoch 0 começa no domingo.
- * Não usa fuso local, Date.now() nem wall-clock. */
+/** Calendário canônico de sete dias da campanha: mundoMs=0 é domingo às 00:00;
+ * domingo=0, segunda=1, ... sábado=6. Essa referência é do relógio lógico
+ * da campanha, não do epoch UTC nem do fuso/relógio da máquina. */
 export function diaSemanaMundo(mundoMs: number): number | null {
   if (!Number.isSafeInteger(mundoMs) || mundoMs < 0) return null;
   return Math.floor(mundoMs / DIA_MUNDO_MS) % 7;

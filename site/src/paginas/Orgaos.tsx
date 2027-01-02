@@ -607,10 +607,13 @@ function ConfiguracaoPolicial({ campaignId, orgaoId, territorios, membros }: {
         }
         const inicioMundoMs = mundoAgora + diasDepois * 24 * 60 * 60 * 1000;
         const fimMundoMs = inicioMundoMs + horasDuracao * 60 * 60 * 1000;
-        void executar(() => api.orgaoPoliciaAfastamentoCriar(campaignId,orgaoId,{
-          orgMemberId:membroExcecao,inicioMundoMs,fimMundoMs,tipo:tipoExcecao,motivo:motivoExcecao.trim() || undefined,
-        }));
-        setMotivoExcecao("");
+        void executar(async () => {
+          await api.orgaoPoliciaAfastamentoCriar(campaignId,orgaoId,{
+            orgMemberId:membroExcecao,inicioMundoMs,fimMundoMs,tipo:tipoExcecao,motivo:motivoExcecao.trim() || undefined,
+          });
+          // Não descarte o motivo antes de a API confirmar a gravação.
+          setMotivoExcecao("");
+        });
       }}>
         <strong>Registrar afastamento ou indisponibilidade</strong>
         <div className="grade-form">

@@ -4,8 +4,8 @@ on:
   pull_request:
     branches:
       - main
-      - feat/610-pol2a-sync-0114 # base POL-2A
-      - feat/611-pol2b-sync-0115 # base empilhada da POL-2B
+      - feat/610-pol2a-sync-0114 # base da POL-2B (#649)
+      - feat/611-pol2b-sync-0115 # base de etapas posteriores da POL-2B
       - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
       - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
@@ -139,7 +139,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: npm
@@ -520,7 +520,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: npm ci
@@ -554,7 +554,7 @@ jobs:
         run: |
           node teste-bat-adocao-legado-boot.mjs
 
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 20
       - name: Rebuild do addon nativo para Node 20 (ABI 115)
@@ -638,7 +638,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: npm
@@ -814,7 +814,7 @@ jobs:
           SHA_ESPERADO: ${{ steps.alvo.outputs.sha }}
         run: test "$(git rev-parse HEAD)" = "$SHA_ESPERADO"
 
-      - uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 26
           cache: npm

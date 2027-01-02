@@ -259,9 +259,24 @@ try {
       const afastamentoForm = painel.locator("form.formulario").nth(4);
       await afastamentoForm.locator("select").first().selectOption(memberId);
       await afastamentoForm.locator('label').filter({ hasText: "Duração (horas do mundo)" }).locator("input").fill("8");
+      const motivoInput = afastamentoForm.locator('label').filter({ hasText: "Motivo (opcional)" }).locator("input");
+      await motivoInput.fill("Motivo deve sobreviver a uma falha de gravação");
+      await p.route("**/policia/afastamentos", async (route) => {
+        await route.fulfill({
+          status: 422,
+          contentType: "application/json",
+          body: JSON.stringify({ erro: "falha_simulada_motivo" }),
+        });
+      });
+      await afastamentoForm.getByRole("button", { name: "Registrar exceção" }).click();
+      await painel.getByRole("alert").filter({ hasText: "falha_simulada_motivo" }).waitFor({ timeout: 5000 });
+      t("POL-2A: formulário preserva o motivo quando a API falha",
+        await motivoInput.inputValue() === "Motivo deve sobreviver a uma falha de gravação");
+      await p.unroute("**/policia/afastamentos");
       await afastamentoForm.getByRole("button", { name: "Registrar exceção" }).click();
       await painel.getByText(/afastamento ·/).waitFor({ timeout: 5000 });
       t("POL-2A: Mestre agenda afastamento pelo relógio do mundo", true);
+      t("POL-2A: motivo só é limpo após gravação confirmada", await motivoInput.inputValue() === "");
       await painel.getByRole("button", { name: "Cancelar", exact: true }).last().click();
       await painel.getByText("Nenhuma exceção ativa.").waitFor({ timeout: 5000 });
       t("POL-2A: Mestre cancela afastamento sem apagar histórico", true);
