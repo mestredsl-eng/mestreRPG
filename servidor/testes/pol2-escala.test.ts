@@ -124,9 +124,10 @@ test("POL-2A resolve escalas, plantão, jurisdição e regras sem presumir servi
       { id: "orgm-membro", campaignId: "camp-pol2", organId: "policia-a", characterId: "npc-membro", membershipId: "membership-mestre", cargo: "investigador", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
       { id: "orgm-jogador", campaignId: "camp-pol2", organId: "policia-a", characterId: "pc-jogador", membershipId: null, cargo: "civil", inicio: now, status: "ativo", createdAt: now, updatedAt: now },
     ]).run();
-    db.insert(schema.publicOrganShifts).values({
+db.insert(schema.publicOrganShifts).values({
       id: "shift-noturno", campaignId: "camp-pol2", organId: "policia-a", nome: "Noturno",
       diasSemana: [0], inicioMinuto: 22 * 60, fimMinuto: 6 * 60, status: "ativo", createdAt: now, updatedAt: now,
+      requestId: "req-test", requestPayloadHash: "hash-test",
     }).run();
     db.insert(schema.publicOrganShiftMembers).values([
       { id: "shift-npc", campaignId: "camp-pol2", shiftId: "shift-noturno", orgMemberId: "orgm-plantao", status: "ativo", createdAt: now, updatedAt: now },
