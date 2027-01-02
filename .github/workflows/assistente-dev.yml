@@ -28,7 +28,7 @@ jobs:
       - name: Baixar repositório
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
       - name: Preparar Node.js
-        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 24
           cache: npm
@@ -45,7 +45,7 @@ jobs:
         run: node scripts/assistente-dev.mjs
       - name: Publicar relatório como artefato
         if: always()
-        uses: actions/upload-artifact@b4b15b8c7c6ac21ea08fcf65892d2ee8f75cf882
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: mestre-rpg-assistente-dev-${{ github.run_number }}
           path: |
