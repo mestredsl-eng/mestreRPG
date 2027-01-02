@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - feat/610-pol2a-sync-0114 # base da POL-2B (#649)
+      - feat/611-pol2b-sync-0115 # base de etapas posteriores da POL-2B
       - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
       - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
@@ -85,7 +87,7 @@ jobs:
   servidor:
     name: Servidor — typecheck, build e suítes sem navegador
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -127,7 +129,7 @@ jobs:
           echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
           echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref }}
       - name: Confirmar revisão testada
@@ -137,7 +139,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: npm
@@ -323,6 +325,8 @@ jobs:
           fi
       - name: Testes de ACL por observador de facções (SOC-1)
         run: npm run test:faccoes --workspace servidor
+      - name: Testes de escala, despacho e reservas policiais (POL-2A/POL-2B)
+        run: npx tsx --test servidor/testes/pol2-escala.test.ts
       - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
         run: node teste-522-soc1-http.mjs
       - name: Testes de exportação e restauração das facções (SOC-1)
@@ -384,7 +388,7 @@ jobs:
               exit 1
             fi
             echo "===== $s ====="
-            if ! node "$s"; then
+            if ! timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
@@ -505,7 +509,7 @@ jobs:
           echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
           echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref }}
       - name: Confirmar revisão testada
@@ -516,7 +520,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
       - run: npm ci
@@ -550,7 +554,7 @@ jobs:
         run: |
           node teste-bat-adocao-legado-boot.mjs
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 20
       - name: Rebuild do addon nativo para Node 20 (ABI 115)
@@ -582,7 +586,7 @@ jobs:
   navegador:
     name: Navegador — homologações Playwright
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -624,7 +628,7 @@ jobs:
           echo "ref=refs/pull/$PR_NUMBER/merge" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
           echo "Homologando PR #$PR_NUMBER — merge ref $merge_sha"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref }}
       - name: Confirmar revisão testada
@@ -634,7 +638,7 @@ jobs:
             test "$(git rev-parse HEAD)" = "${{ steps.alvo.outputs.sha }}" \
               || { echo "::error::checkout diverge do merge ref esperado"; exit 1; }
           fi
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 22
           cache: npm
@@ -654,6 +658,8 @@ jobs:
         run: node -e "import('playwright').then(async ({ chromium }) => { const b = await chromium.launch(); await b.close(); console.log('chromium launch ok'); })"
       - name: Regressão responsiva do cabeçalho (#509)
         run: node teste-shell-overflow-509.mjs
+      - name: Navegação categorizada da campanha (permissões, ARIA e teclado)
+        run: npm run test:nav-categorias
       - name: Suítes obrigatórias v1.0.8 — Navegador
         shell: bash
         run: |
@@ -704,7 +710,7 @@ jobs:
               continue
             fi
             echo "===== INÍCIO $s ====="
-            if node "$s"; then
+            if timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               echo "===== FIM OK $s ====="
             else
               falhas+=("$s")
@@ -799,7 +805,7 @@ jobs:
           echo "ref=$ref" >> "$GITHUB_OUTPUT"
           echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
       - name: Checkout da PR
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           ref: ${{ steps.alvo.outputs.ref || steps.alvo.outputs.sha }}
           fetch-depth: 0
@@ -808,7 +814,7 @@ jobs:
           SHA_ESPERADO: ${{ steps.alvo.outputs.sha }}
         run: test "$(git rev-parse HEAD)" = "$SHA_ESPERADO"
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: 26
           cache: npm

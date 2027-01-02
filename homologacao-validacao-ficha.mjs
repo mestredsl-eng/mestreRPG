@@ -6,7 +6,7 @@ import { chromium } from "playwright";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, limparDir } from "./teste-base.mjs";
+import { prepararBanco, portaLivre, subirServidor, esperarSaudavel, criarCenario, req, encerrarServidor, limparDir, selecionarAbaCampanha } from "./teste-base.mjs";
 
 let DIR;
 let proc;
@@ -108,7 +108,7 @@ try {
     await p.waitForTimeout(700);
     await p.locator(".cartao-campanha", { hasText: "Campanha Validação Ficha" }).first().click();
     await p.waitForTimeout(1000);
-    await p.getByRole("tab", { name: /Personagens/ }).click();
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForTimeout(800);
     await p.locator("tr", { hasText: nomePersonagem }).first().click();
     await p.waitForTimeout(1200);

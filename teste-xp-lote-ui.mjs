@@ -8,6 +8,8 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   abrirDb, sessao, criarCenario, req, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
+  contarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("xp-lote-ui");
@@ -120,7 +122,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha XP Lote UI" }).click();
-    await page.getByRole("tab", { name: "Personagens", exact: true }).click();
+    await selecionarAbaCampanha(page, "Personagens");
     await page.waitForSelector("text=Herói A", { timeout: 15000 });
   };
 
@@ -146,7 +148,7 @@ try {
     await p.goto(BASE, { waitUntil: "networkidle" });
     await p.getByRole("button", { name: "Campanhas" }).first().click();
     await p.locator(".cartao-campanha", { hasText: "Campanha XP Lote UI" }).click();
-    ok("UI. espectador não tem aba Personagens", await p.getByRole("tab", { name: "Personagens", exact: true }).count() === 0);
+    ok("UI. espectador não recebe categoria Personagens", await contarAbaCampanha(p, "Personagens") === 0);
     await cE.close();
   }
 
@@ -396,7 +398,7 @@ try {
       // "Voltar às campanhas" do cabeçalho contextual do Shell.
       await p.getByRole("button", { name: "Voltar às campanhas", exact: true }).click();
       await p.locator(".cartao-campanha", { hasText: nomeCampanha }).click();
-      await p.getByRole("tab", { name: "Personagens", exact: true }).click();
+      await selecionarAbaCampanha(p, "Personagens");
       await p.waitForSelector(`text=${nomePersonagem}`, { timeout: 15000 });
     };
 
@@ -411,8 +413,8 @@ try {
     await p.waitForSelector(".modal-fundo", { state: "detached", timeout: 5000 });
 
     // Personagens desmonta ao trocar para Diário; o cache do módulo permanece.
-    await p.getByRole("tab", { name: "Diário", exact: true }).click();
-    await p.getByRole("tab", { name: "Personagens", exact: true }).click();
+    await selecionarAbaCampanha(p, "Diário");
+    await selecionarAbaCampanha(p, "Personagens");
     await p.waitForSelector("text=Mestre Personagem", { timeout: 15000 });
 
     // B: outra campanha do mesmo mestre, payload independente e ACK positivo.

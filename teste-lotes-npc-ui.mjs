@@ -7,6 +7,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, comDb,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("lotes-npc-ui");
@@ -46,7 +47,7 @@ try {
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Lotes UI" }).first().click();
     await page.locator(".abas").waitFor({ timeout: 15000 });
-    await page.getByRole("tab", { name: "Personagens" }).click();
+    await selecionarAbaCampanha(page, "Personagens");
     await page.waitForTimeout(800);
   };
 

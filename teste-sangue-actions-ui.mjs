@@ -15,6 +15,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir, req, sessao,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("sangue-actions-ui");
@@ -303,7 +304,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue Ações UI" }).click();
-    await page.getByRole("tab", { name: "Personagens", exact: true }).click();
+    await selecionarAbaCampanha(page, "Personagens");
     await page.locator("tr.clicavel", { hasText: nome }).first().click();
     await page.waitForSelector(".painel-sangue-leitura", { timeout: 15000 });
     await page.waitForFunction(() => {
@@ -740,7 +741,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue Ações UI" }).click();
-    await page.getByRole("tab", { name: "Mesa", exact: true }).click();
+    await selecionarAbaCampanha(page, "Mesa");
     await page.waitForTimeout(800);
     const sessaoRow = page.locator("table.tabela tbody tr.clicavel", { hasText: "Sessão Posse" }).first();
     t("UI. corrida: sessão encontrada", (await sessaoRow.count()) === 1);
@@ -781,7 +782,7 @@ try {
     await page.goto(BASE, { waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Campanhas" }).first().click();
     await page.locator(".cartao-campanha", { hasText: "Campanha Sangue Ações UI" }).click();
-    await page.getByRole("tab", { name: "Mesa", exact: true }).click();
+    await selecionarAbaCampanha(page, "Mesa");
     await page.waitForTimeout(800);
     const sessaoRow = page.locator("table.tabela tbody tr.clicavel", { hasText: "Sessão Posse" }).first();
     t("UI. fail-closed: sessão encontrada", (await sessaoRow.count()) === 1);

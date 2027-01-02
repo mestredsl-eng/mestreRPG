@@ -991,7 +991,7 @@ test("comando de integridade de migrations está disponível na raiz", () => {
 });
 
 
-test("migration 0114 vincula um órgão a uma única empresa financeira sem cruzar titulares", (t) => {
+test("migration 0116 vincula um órgão a uma única empresa financeira sem cruzar titulares", (t) => {
   const db = new Database(":memory:");
   t.after(() => db.close());
   db.pragma("foreign_keys = ON");
@@ -1006,7 +1006,7 @@ test("migration 0114 vincula um órgão a uma única empresa financeira sem cruz
     INSERT INTO companies (id, campaign_id) VALUES ('company-a', 'campaign-a'), ('company-b', 'campaign-a'), ('company-c', 'campaign-b');
   `);
   const sql = fs.readFileSync(
-    new URL("../migrations/0114_banco_central_vinculo_orgao_empresa.sql", import.meta.url), "utf8",
+    new URL("../migrations/0116_banco_central_vinculo_orgao_empresa.sql", import.meta.url), "utf8",
   );
   db.exec(sql);
   const inserir = db.prepare(`

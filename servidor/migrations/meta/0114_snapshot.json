@@ -1,7 +1,7 @@
 {
   "version": "7",
   "dialect": "sqlite",
-  "id": "e110b9f8-1c10-4d7b-9d10-011400000114",
+  "id": "f114b7a2-3c41-4e8a-9a14-011400000114",
   "prevId": "e110b9f8-1c10-4d7b-9d10-011300000113",
   "tables": {
     "admin_principal": {
@@ -21221,8 +21221,8 @@
         }
       }
     },
-    "public_organ_companies": {
-      "name": "public_organ_companies",
+    "public_organ_jurisdictions": {
+      "name": "public_organ_jurisdictions",
       "columns": {
         "id": {
           "name": "id",
@@ -21245,19 +21245,20 @@
           "notNull": true,
           "autoincrement": false
         },
-        "company_id": {
-          "name": "company_id",
+        "territory_id": {
+          "name": "territory_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "created_by": {
-          "name": "created_by",
+        "status": {
+          "name": "status",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ativo'"
         },
         "created_at": {
           "name": "created_at",
@@ -21265,37 +21266,39 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         }
       },
       "indexes": {
-        "public_organ_companies_organ_unique": {
-          "name": "public_organ_companies_organ_unique",
-          "columns": [
-            "organ_id"
-          ],
-          "isUnique": true
-        },
-        "public_organ_companies_company_unique": {
-          "name": "public_organ_companies_company_unique",
-          "columns": [
-            "company_id"
-          ],
-          "isUnique": true
-        },
-        "public_organ_companies_campaign_idx": {
-          "name": "public_organ_companies_campaign_idx",
+        "public_organ_jurisdiction_unique_idx": {
+          "name": "public_organ_jurisdiction_unique_idx",
           "columns": [
             "campaign_id",
-            "created_at",
-            "id"
+            "organ_id",
+            "territory_id"
+          ],
+          "isUnique": true
+        },
+        "public_organ_jurisdiction_territory_idx": {
+          "name": "public_organ_jurisdiction_territory_idx",
+          "columns": [
+            "campaign_id",
+            "territory_id",
+            "status"
           ],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "public_organ_companies_campaign_id_campaigns_id_fk": {
-          "name": "public_organ_companies_campaign_id_campaigns_id_fk",
-          "tableFrom": "public_organ_companies",
+        "public_organ_jurisdictions_campaign_id_campaigns_id_fk": {
+          "name": "public_organ_jurisdictions_campaign_id_campaigns_id_fk",
+          "tableFrom": "public_organ_jurisdictions",
           "tableTo": "campaigns",
           "columnsFrom": [
             "campaign_id"
@@ -21306,9 +21309,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "public_organ_companies_organ_id_public_organs_id_fk": {
-          "name": "public_organ_companies_organ_id_public_organs_id_fk",
-          "tableFrom": "public_organ_companies",
+        "public_organ_jurisdictions_organ_id_public_organs_id_fk": {
+          "name": "public_organ_jurisdictions_organ_id_public_organs_id_fk",
+          "tableFrom": "public_organ_jurisdictions",
           "tableTo": "public_organs",
           "columnsFrom": [
             "organ_id"
@@ -21319,12 +21322,141 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "public_organ_companies_company_id_companies_id_fk": {
-          "name": "public_organ_companies_company_id_companies_id_fk",
-          "tableFrom": "public_organ_companies",
-          "tableTo": "companies",
+        "public_organ_jurisdictions_territory_id_territories_id_fk": {
+          "name": "public_organ_jurisdictions_territory_id_territories_id_fk",
+          "tableFrom": "public_organ_jurisdictions",
+          "tableTo": "territories",
           "columnsFrom": [
-            "company_id"
+            "territory_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "public_organ_shifts": {
+      "name": "public_organ_shifts",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organ_id": {
+          "name": "organ_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "nome": {
+          "name": "nome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "dias_semana": {
+          "name": "dias_semana",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "inicio_minuto": {
+          "name": "inicio_minuto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fim_minuto": {
+          "name": "fim_minuto",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ativo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_id": {
+          "name": "request_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "request_payload_hash": {
+          "name": "request_payload_hash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "public_organ_shifts_active_idx": {
+          "name": "public_organ_shifts_active_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "status"
+          ],
+          "isUnique": false
+        },
+        "public_organ_shifts_request_unique_idx": {
+          "name": "public_organ_shifts_request_unique_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "request_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "public_organ_shifts_campaign_id_campaigns_id_fk": {
+          "name": "public_organ_shifts_campaign_id_campaigns_id_fk",
+          "tableFrom": "public_organ_shifts",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
           ],
           "columnsTo": [
             "id"
@@ -21332,12 +21464,438 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "public_organ_companies_created_by_users_id_fk": {
-          "name": "public_organ_companies_created_by_users_id_fk",
-          "tableFrom": "public_organ_companies",
-          "tableTo": "users",
+        "public_organ_shifts_organ_id_public_organs_id_fk": {
+          "name": "public_organ_shifts_organ_id_public_organs_id_fk",
+          "tableFrom": "public_organ_shifts",
+          "tableTo": "public_organs",
           "columnsFrom": [
-            "created_by"
+            "organ_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "public_organ_shift_start_minute_check": {
+          "name": "public_organ_shift_start_minute_check",
+          "value": "inicio_minuto >= 0 AND inicio_minuto < 1440"
+        },
+        "public_organ_shift_end_minute_check": {
+          "name": "public_organ_shift_end_minute_check",
+          "value": "fim_minuto >= 0 AND fim_minuto < 1440"
+        },
+        "public_organ_shift_not_empty_check": {
+          "name": "public_organ_shift_not_empty_check",
+          "value": "inicio_minuto != fim_minuto"
+        }
+      }
+    },
+    "public_organ_shift_members": {
+      "name": "public_organ_shift_members",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "shift_id": {
+          "name": "shift_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_member_id": {
+          "name": "org_member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ativo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "public_organ_shift_member_unique_idx": {
+          "name": "public_organ_shift_member_unique_idx",
+          "columns": [
+            "campaign_id",
+            "shift_id",
+            "org_member_id"
+          ],
+          "isUnique": true
+        },
+        "public_organ_shift_member_active_idx": {
+          "name": "public_organ_shift_member_active_idx",
+          "columns": [
+            "campaign_id",
+            "org_member_id",
+            "status"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "public_organ_shift_members_campaign_id_campaigns_id_fk": {
+          "name": "public_organ_shift_members_campaign_id_campaigns_id_fk",
+          "tableFrom": "public_organ_shift_members",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_shift_members_shift_id_public_organ_shifts_id_fk": {
+          "name": "public_organ_shift_members_shift_id_public_organ_shifts_id_fk",
+          "tableFrom": "public_organ_shift_members",
+          "tableTo": "public_organ_shifts",
+          "columnsFrom": [
+            "shift_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_shift_members_org_member_id_org_members_id_fk": {
+          "name": "public_organ_shift_members_org_member_id_org_members_id_fk",
+          "tableFrom": "public_organ_shift_members",
+          "tableTo": "org_members",
+          "columnsFrom": [
+            "org_member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "public_organ_dispatch_rules": {
+      "name": "public_organ_dispatch_rules",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organ_id": {
+          "name": "organ_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "occurrence_type": {
+          "name": "occurrence_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mission": {
+          "name": "mission",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'resposta_inicial'"
+        },
+        "required_cargos": {
+          "name": "required_cargos",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "required_vehicle_kinds": {
+          "name": "required_vehicle_kinds",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "required_equipment_kinds": {
+          "name": "required_equipment_kinds",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "allowed_transport_modes": {
+          "name": "allowed_transport_modes",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "priority_base": {
+          "name": "priority_base",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 50
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ativo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "public_organ_dispatch_rule_unique_idx": {
+          "name": "public_organ_dispatch_rule_unique_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "occurrence_type",
+            "mission"
+          ],
+          "isUnique": true
+        },
+        "public_organ_dispatch_rule_active_idx": {
+          "name": "public_organ_dispatch_rule_active_idx",
+          "columns": [
+            "campaign_id",
+            "occurrence_type",
+            "status"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "public_organ_dispatch_rules_campaign_id_campaigns_id_fk": {
+          "name": "public_organ_dispatch_rules_campaign_id_campaigns_id_fk",
+          "tableFrom": "public_organ_dispatch_rules",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_dispatch_rules_organ_id_public_organs_id_fk": {
+          "name": "public_organ_dispatch_rules_organ_id_public_organs_id_fk",
+          "tableFrom": "public_organ_dispatch_rules",
+          "tableTo": "public_organs",
+          "columnsFrom": [
+            "organ_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "public_organ_dispatch_rule_priority_check": {
+          "name": "public_organ_dispatch_rule_priority_check",
+          "value": "priority_base >= 1 AND priority_base <= 100"
+        }
+      }
+    },
+    "public_organ_resources": {
+      "name": "public_organ_resources",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organ_id": {
+          "name": "organ_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resource_type": {
+          "name": "resource_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "resource_id": {
+          "name": "resource_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "assigned_org_member_id": {
+          "name": "assigned_org_member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'disponivel'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "public_organ_resource_unique_idx": {
+          "name": "public_organ_resource_unique_idx",
+          "columns": [
+            "campaign_id",
+            "resource_type",
+            "resource_id"
+          ],
+          "isUnique": true
+        },
+        "public_organ_resource_available_idx": {
+          "name": "public_organ_resource_available_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "status",
+            "resource_type"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "public_organ_resources_campaign_id_campaigns_id_fk": {
+          "name": "public_organ_resources_campaign_id_campaigns_id_fk",
+          "tableFrom": "public_organ_resources",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_resources_organ_id_public_organs_id_fk": {
+          "name": "public_organ_resources_organ_id_public_organs_id_fk",
+          "tableFrom": "public_organ_resources",
+          "tableTo": "public_organs",
+          "columnsFrom": [
+            "organ_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_resources_assigned_org_member_id_org_members_id_fk": {
+          "name": "public_organ_resources_assigned_org_member_id_org_members_id_fk",
+          "tableFrom": "public_organ_resources",
+          "tableTo": "org_members",
+          "columnsFrom": [
+            "assigned_org_member_id"
           ],
           "columnsTo": [
             "id"
@@ -21348,7 +21906,173 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "public_organ_resource_type_check": {
+          "name": "public_organ_resource_type_check",
+          "value": "resource_type IN ('veiculo','equipamento','inventario')"
+        }
+      }
+    },
+    "public_organ_shift_exceptions": {
+      "name": "public_organ_shift_exceptions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "campaign_id": {
+          "name": "campaign_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "organ_id": {
+          "name": "organ_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "org_member_id": {
+          "name": "org_member_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "inicio_mundo_ms": {
+          "name": "inicio_mundo_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "fim_mundo_ms": {
+          "name": "fim_mundo_ms",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "tipo": {
+          "name": "tipo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "motivo": {
+          "name": "motivo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'ativo'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "public_organ_shift_exception_member_idx": {
+          "name": "public_organ_shift_exception_member_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "org_member_id",
+            "status",
+            "inicio_mundo_ms",
+            "fim_mundo_ms"
+          ],
+          "isUnique": false
+        },
+        "public_organ_shift_exception_range_idx": {
+          "name": "public_organ_shift_exception_range_idx",
+          "columns": [
+            "campaign_id",
+            "organ_id",
+            "status",
+            "inicio_mundo_ms",
+            "fim_mundo_ms"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "public_organ_shift_exceptions_campaign_id_campaigns_id_fk": {
+          "name": "public_organ_shift_exceptions_campaign_id_campaigns_id_fk",
+          "tableFrom": "public_organ_shift_exceptions",
+          "tableTo": "campaigns",
+          "columnsFrom": [
+            "campaign_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_shift_exceptions_organ_id_public_organs_id_fk": {
+          "name": "public_organ_shift_exceptions_organ_id_public_organs_id_fk",
+          "tableFrom": "public_organ_shift_exceptions",
+          "tableTo": "public_organs",
+          "columnsFrom": [
+            "organ_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "public_organ_shift_exceptions_org_member_id_org_members_id_fk": {
+          "name": "public_organ_shift_exceptions_org_member_id_org_members_id_fk",
+          "tableFrom": "public_organ_shift_exceptions",
+          "tableTo": "org_members",
+          "columnsFrom": [
+            "org_member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "public_organ_shift_exception_range_check": {
+          "name": "public_organ_shift_exception_range_check",
+          "value": "inicio_mundo_ms < fim_mundo_ms"
+        },
+        "public_organ_shift_exception_type_check": {
+          "name": "public_organ_shift_exception_type_check",
+          "value": "tipo IN ('afastamento','indisponivel')"
+        }
+      }
     }
   },
   "views": {},

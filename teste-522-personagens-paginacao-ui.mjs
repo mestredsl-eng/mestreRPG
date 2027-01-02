@@ -5,6 +5,7 @@ import { chromium } from "playwright";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, abrirDb, encerrarServidor, limparDir,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 
 const DIR = dirTeste("522-personagens-paginacao-ui");
@@ -63,7 +64,7 @@ try {
   await page.getByRole("button", { name: "Campanhas" }).first().click();
   await page.locator(".cartao-campanha", { hasText: "Campanha Personagens Paginação" }).first().click();
   await page.locator(".abas").waitFor({ timeout: 15000 });
-  await page.getByRole("tab", { name: "Personagens" }).click();
+  await selecionarAbaCampanha(page, "Personagens");
 
   const linhas = page.locator("table.tabela tbody tr");
   await linhas.first().waitFor({ timeout: 15000 });

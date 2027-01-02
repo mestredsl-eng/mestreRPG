@@ -2,6 +2,17 @@
 
 Plataforma de RPG hospedada no PC do mestre para criar campanhas online, personalizar fichas e regras e conduzir uma mesa sincronizada em tempo real. Mestres, jogadores e espectadores acessam pelo navegador, sem precisar instalar um cliente.
 
+
+## Documentação oficial
+
+Consulte a **[Wiki do Mestre RPG](https://github.com/mestredsl-eng/mestreRPG/wiki)** para encontrar os manuais do Mestre, Jogador e Espectador, guias dos sistemas de campanha, instruções de instalação e operação e documentação técnica.
+
+- [Começar pela visão geral](https://github.com/mestredsl-eng/mestreRPG/wiki/Visao-geral)
+- [Instalação e primeiro acesso](https://github.com/mestredsl-eng/mestreRPG/wiki/Instalacao-e-primeiro-acesso)
+- [Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre)
+
+As páginas-fonte ficam em `wiki/` neste repositório. Para corrigir ou ampliar a documentação, altere esses arquivos e envie uma Pull Request. A Wiki publicada é sincronizada a partir da branch `main`; não mantenha uma cópia divergente editando páginas diretamente no GitHub Wiki.
+
 ## Stack
 
 - **Backend:** Node.js + TypeScript (Express + Socket.IO + SQLite/Drizzle)

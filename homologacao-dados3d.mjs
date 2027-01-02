@@ -8,6 +8,7 @@ import { join } from "node:path";
 import {
   dirTeste, prepararBanco, portaLivre, subirServidor, esperarSaudavel,
   criarCenario, encerrarServidor, limparDir, req, abrirDb, sessao,
+  selecionarAbaCampanha,
 } from "./teste-base.mjs";
 import { hashSenha } from "./servidor/dist/lib/password.js";
 
@@ -86,7 +87,7 @@ async function irCampanha(page) {
   await page.getByText(CAMPANHA, { exact: true }).first().click();
 }
 async function aba(page, nome) {
-  await page.locator(".abas button", { hasText: nome }).first().click();
+  await selecionarAbaCampanha(page, nome);
 }
 async function entrarNaMesa(page) {
   await aba(page, "Mesa");
