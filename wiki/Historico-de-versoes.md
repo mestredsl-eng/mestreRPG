@@ -37,7 +37,7 @@ Quando uma frente da 1.1.4 for concluída, atualize a Wiki somente depois de con
 
 Para cada versão, registrar data e identificador, novidades para Mestre/Jogador/Espectador, mudanças técnicas e migrações, requisitos de atualização, limitações conhecidas, validações executadas, compatibilidade e recuperação.
 
-Páginas relacionadas: [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]], [[Testes-e-validacao|Testes e validação]], [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]] e [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]].
+Páginas relacionadas: [Backup, restauração e atualização](https://github.com/mestredsl-eng/mestreRPG/wiki/Backup-restauracao-e-atualizacao), [Testes e validação](https://github.com/mestredsl-eng/mestreRPG/wiki/Testes-e-validacao), [Mundo, territórios e NPCs](https://github.com/mestredsl-eng/mestreRPG/wiki/Mundo-territorios-e-NPCs) e [Utilidades, reservas e produção](https://github.com/mestredsl-eng/mestreRPG/wiki/Utilidades-reservas-e-producao).
 
 ## Fonte primária
 

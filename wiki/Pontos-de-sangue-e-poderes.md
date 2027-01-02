@@ -55,11 +55,11 @@ O Mestre ativo pode realizar ajuste manual de saldo com justificativa e reconcil
 
 ## Páginas relacionadas
 
-- [[Regras-atributos-e-testes|Regras, atributos e testes]]
-- [[Personagens-e-fichas|Personagens e fichas]]
-- [[Combate-vida-e-condicoes|Combate, vida e condições]]
-- [[Experiencia-e-progressao|Experiência e progressão]]
-- [[Acervo-e-conteudo|Acervo e conteúdo]]
+- [Regras, atributos e testes](https://github.com/mestredsl-eng/mestreRPG/wiki/Regras-atributos-e-testes)
+- [Personagens e fichas](https://github.com/mestredsl-eng/mestreRPG/wiki/Personagens-e-fichas)
+- [Combate, vida e condições](https://github.com/mestredsl-eng/mestreRPG/wiki/Combate-vida-e-condicoes)
+- [Experiência e progressão](https://github.com/mestredsl-eng/mestreRPG/wiki/Experiencia-e-progressao)
+- [Acervo e conteúdo](https://github.com/mestredsl-eng/mestreRPG/wiki/Acervo-e-conteudo)
 
 ## Fontes
 

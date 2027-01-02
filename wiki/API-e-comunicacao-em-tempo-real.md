@@ -30,7 +30,7 @@ Socket.IO informa mudanças para participantes autorizados e deve ser tratado co
 
 Operações que podem ser repetidas usam identificadores de requisição e hash de payload em domínios que exigem idempotência. Repetir a mesma solicitação pode devolver o resultado anterior; reutilizar o identificador com dados divergentes deve resultar em conflito. Erros 400/422 indicam entrada ou regra inválida, 403 indica falta de autorização e 404 indica recurso ausente ou fora do escopo. A semântica exata varia por rota.
 
-Para conferir a regra de cada domínio, consulte [[Seguranca-e-privacidade|Segurança e privacidade]], [[Banco-de-dados-e-migracoes|Banco de dados e migrações]] e os artigos do sistema correspondente.
+Para conferir a regra de cada domínio, consulte [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade), [Banco de dados e migrações](https://github.com/mestredsl-eng/mestreRPG/wiki/Banco-de-dados-e-migracoes) e os artigos do sistema correspondente.
 
 ## Fonte
 

@@ -35,9 +35,9 @@ Revise as permissões de cada espectador em **Participantes**. Libere apenas as 
 
 ## Páginas relacionadas
 
-- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
-- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
-- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
+- [Campanhas, participantes e convites](https://github.com/mestredsl-eng/mestreRPG/wiki/Campanhas-participantes-e-convites)
+- [Mesa virtual e mapas](https://github.com/mestredsl-eng/mestreRPG/wiki/Mesa-virtual-e-mapas)
+- [Contas, papéis e permissões](https://github.com/mestredsl-eng/mestreRPG/wiki/Contas-papeis-e-permissoes)
 
 ## Como interpretar os limites de acesso
 
@@ -57,7 +57,7 @@ O chat público e as rolagens públicas podem ser acompanhados. A permissão par
 
 ### Se algo não aparecer
 
-Peça ao Mestre que confira a permissão individual de mensagem, biblioteca ou histórico e a configuração geral da campanha. Consulte também [[Contas-papeis-e-permissoes|Contas, papéis e permissões]], [[Mesa-virtual-e-mapas|Mesa virtual e mapas]] e [[Seguranca-e-privacidade|Segurança e privacidade]].
+Peça ao Mestre que confira a permissão individual de mensagem, biblioteca ou histórico e a configuração geral da campanha. Consulte também [Contas, papéis e permissões](https://github.com/mestredsl-eng/mestreRPG/wiki/Contas-papeis-e-permissoes), [Mesa virtual e mapas](https://github.com/mestredsl-eng/mestreRPG/wiki/Mesa-virtual-e-mapas) e [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade).
 
 ## Fonte
 

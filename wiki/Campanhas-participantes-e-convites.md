@@ -36,7 +36,7 @@ Se um convite não for encontrado, confira se o código foi copiado integralment
 
 ## Conferência de participantes
 
-Na área **Participantes**, revise status dos vínculos, aprovação, bloqueios e permissões individuais de espectadores. Remover ou bloquear alguém não deve ser substituído por simplesmente compartilhar outro link: o estado do membership é a referência de autorização. Consulte [[Contas-papeis-e-permissoes|Contas, papéis e permissões]], [[Manual-do-Mestre|Manual do Mestre]] e [[Seguranca-e-privacidade|Segurança e privacidade]].
+Na área **Participantes**, revise status dos vínculos, aprovação, bloqueios e permissões individuais de espectadores. Remover ou bloquear alguém não deve ser substituído por simplesmente compartilhar outro link: o estado do membership é a referência de autorização. Consulte [Contas, papéis e permissões](https://github.com/mestredsl-eng/mestreRPG/wiki/Contas-papeis-e-permissoes), [Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre) e [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade).
 
 ## Fonte
 

@@ -54,10 +54,10 @@ Não altere diretamente o banco de dados nem tente contornar as validações do 
 
 ## Páginas relacionadas
 
-- [[Personagens-e-fichas|Personagens e fichas]]
-- [[Regras-atributos-e-testes|Regras, atributos e testes]]
-- [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]]
-- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
+- [Personagens e fichas](https://github.com/mestredsl-eng/mestreRPG/wiki/Personagens-e-fichas)
+- [Regras, atributos e testes](https://github.com/mestredsl-eng/mestreRPG/wiki/Regras-atributos-e-testes)
+- [Patrimônio, inventário e equipamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Patrimonio-inventario-e-equipamentos)
+- [Mesa virtual e mapas](https://github.com/mestredsl-eng/mestreRPG/wiki/Mesa-virtual-e-mapas)
 
 
 ## Fluxo detalhado do jogador
@@ -76,7 +76,7 @@ Na ficha do personagem, o índice pode levar às áreas **Ficha**, **Módulos**,
 
 ### Itens e compras
 
-No **Patrimônio**, consulte inventário, quantidade, categoria, peso e localização quando esses dados estiverem cadastrados. Equipar, transferir, vender ou remover itens depende das permissões configuradas pelo Mestre. Compras em lojas da Internet diegética geram operações e recibos internos da campanha, não pagamentos reais. Veja [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]] e [[Internet-diegetica|Internet diegética]].
+No **Patrimônio**, consulte inventário, quantidade, categoria, peso e localização quando esses dados estiverem cadastrados. Equipar, transferir, vender ou remover itens depende das permissões configuradas pelo Mestre. Compras em lojas da Internet diegética geram operações e recibos internos da campanha, não pagamentos reais. Veja [Patrimônio, inventário e equipamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Patrimonio-inventario-e-equipamentos) e [Internet diegética](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-diegetica).
 
 ### Se a ação for recusada
 

@@ -66,7 +66,7 @@ A restauração exige confirmação administrativa e validação do conteúdo. O
 
 ## Integridade e cuidados
 
-O manifesto SHA-256 ajuda a detectar arquivo ausente ou alterado. Não apague `banco/`, `arquivos/`, `backups/`, `configuracao/` ou `logs/` ao atualizar o código. Para recuperação de uma campanha individual, use [[Diario-arquivos-e-historico|Diário, arquivos e histórico]]; para a configuração de acesso externo, consulte [[Configuracao-do-servidor|Configuração do servidor]].
+O manifesto SHA-256 ajuda a detectar arquivo ausente ou alterado. Não apague `banco/`, `arquivos/`, `backups/`, `configuracao/` ou `logs/` ao atualizar o código. Para recuperação de uma campanha individual, use [Diário, arquivos e histórico](https://github.com/mestredsl-eng/mestreRPG/wiki/Diario-arquivos-e-historico); para a configuração de acesso externo, consulte [Configuração do servidor](https://github.com/mestredsl-eng/mestreRPG/wiki/Configuracao-do-servidor).
 
 ## Fonte
 

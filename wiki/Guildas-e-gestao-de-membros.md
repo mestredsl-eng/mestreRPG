@@ -64,10 +64,10 @@ Um GM autorizado pode arquivar a guilda e reativá-la pela tela de detalhes. O e
 
 ## Páginas relacionadas
 
-- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
-- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
-- [[Manual-do-Mestre|Manual do Mestre]]
-- [[Seguranca-e-privacidade|Segurança e privacidade]]
+- [Contas, papéis e permissões](https://github.com/mestredsl-eng/mestreRPG/wiki/Contas-papeis-e-permissoes)
+- [Campanhas, participantes e convites](https://github.com/mestredsl-eng/mestreRPG/wiki/Campanhas-participantes-e-convites)
+- [Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre)
+- [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade)
 
 ## Fonte normativa
 

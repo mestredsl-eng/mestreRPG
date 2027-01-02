@@ -16,7 +16,7 @@ O diretório de sites é somente leitura para exploração; a publicação e edi
 
 A Internet do personagem também possui conta privada, contatos, conversas diretas e em grupo, convites e bloqueios. Esse sistema foi lançado na versão 1.1.1 e é separado da camada pública.
 
-Consulte [[Internet-privada-e-comunicacao|Internet privada e comunicação]] para os requisitos da conta, pedidos de contato, histórico de mensagens, grupos, bloqueios, transferência de personagem e limitações atuais da interface.
+Consulte [Internet privada e comunicação](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-privada-e-comunicacao) para os requisitos da conta, pedidos de contato, histórico de mensagens, grupos, bloqueios, transferência de personagem e limitações atuais da interface.
 
 ## Operações de lojas
 
@@ -42,7 +42,7 @@ Quando o personagem possui o dispositivo e atende ao gate, a interface pode apre
 - **Saldo ou conta incompatível:** selecione uma conta válida e confira lançamentos no Patrimônio.
 - **Conteúdo não aparece:** confira a audiência, a elegibilidade do leitor e a autorização da conta.
 
-Compras e transferências são fictícias e não conectam com meios de pagamento reais. Consulte [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]], [[Acervo-e-conteudo|Acervo e conteúdo]], [[Internet-privada-e-comunicacao|Internet privada e comunicação]] e [[Transportes-veiculos-corridas-e-fretes|Transportes, veículos, corridas e fretes]].
+Compras e transferências são fictícias e não conectam com meios de pagamento reais. Consulte [Patrimônio, inventário e equipamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Patrimonio-inventario-e-equipamentos), [Acervo e conteúdo](https://github.com/mestredsl-eng/mestreRPG/wiki/Acervo-e-conteudo), [Internet privada e comunicação](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-privada-e-comunicacao) e [Transportes, veículos, corridas e fretes](https://github.com/mestredsl-eng/mestreRPG/wiki/Transportes-veiculos-corridas-e-fretes).
 
 ## Fontes
 

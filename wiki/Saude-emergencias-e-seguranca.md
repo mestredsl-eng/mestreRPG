@@ -27,7 +27,7 @@ O domínio de ocorrências (`incidents`) registra gravidade, despacho de guarda 
 
 Não copie prontuários, informações de vítimas, descrições restritas ou custos privados para comunicados públicos.
 
-Páginas relacionadas: [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]], [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]] e [[Financas-tributos-e-bancos|Finanças, tributos e bancos]].
+Páginas relacionadas: [Lugares, territórios e deslocamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Lugares-territorios-e-deslocamentos), [Empresas, trabalho e folha](https://github.com/mestredsl-eng/mestreRPG/wiki/Empresas-trabalho-e-folha) e [Finanças, tributos e bancos](https://github.com/mestredsl-eng/mestreRPG/wiki/Financas-tributos-e-bancos).
 
 ## Fonte
 

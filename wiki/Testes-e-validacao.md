@@ -35,4 +35,4 @@ A disponibilidade de cada script depende do `package.json` da versão consultada
 
 ## Páginas relacionadas
 
-[[Contribuicao-e-Pull-Requests|Contribuição e Pull Requests]], [[Arquitetura-tecnica|Arquitetura técnica]], [[Banco-de-dados-e-migracoes|Banco de dados e migrações]] e [[Seguranca-e-privacidade|Segurança e privacidade]].
+[Contribuição e Pull Requests](https://github.com/mestredsl-eng/mestreRPG/wiki/Contribuicao-e-Pull-Requests), [Arquitetura técnica](https://github.com/mestredsl-eng/mestreRPG/wiki/Arquitetura-tecnica), [Banco de dados e migrações](https://github.com/mestredsl-eng/mestreRPG/wiki/Banco-de-dados-e-migracoes) e [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade).

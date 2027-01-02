@@ -57,11 +57,11 @@ A versão 1.1.3 registra unidades prisionais, ocupação, entrada/saída de deti
 
 ## Páginas relacionadas
 
-- [[Justica-estado-eleicoes-e-educacao|Justiça, Estado, eleições e educação]]
-- [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]]
-- [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]]
-- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
-- [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]]
+- [Justiça, Estado, eleições e educação](https://github.com/mestredsl-eng/mestreRPG/wiki/Justica-estado-eleicoes-e-educacao)
+- [Saúde, emergências e segurança](https://github.com/mestredsl-eng/mestreRPG/wiki/Saude-emergencias-e-seguranca)
+- [Relógio de mundo e ciclos](https://github.com/mestredsl-eng/mestreRPG/wiki/Relogio-de-mundo-e-ciclos)
+- [Lugares, territórios e deslocamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Lugares-territorios-e-deslocamentos)
+- [Mundo, territórios e NPCs](https://github.com/mestredsl-eng/mestreRPG/wiki/Mundo-territorios-e-NPCs)
 
 ## Fontes
 

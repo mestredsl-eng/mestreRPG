@@ -29,7 +29,7 @@ A gestão de guilda pertence ao escopo da guilda. GM administra somente as guild
 
 Convites internos de guilda concedem somente o papel de membro, nunca GM ou ADMIN. A remoção ou o rebaixamento do último GM ativo é bloqueada até que haja sucessão. A transferência do responsável administrativo é uma operação distinta e não rebaixa o responsável anterior.
 
-Para procedimentos de criação, membros, convites, responsabilidade e vínculo de campanhas, consulte [[Guildas-e-gestao-de-membros|Guildas e gestão de membros]].
+Para procedimentos de criação, membros, convites, responsabilidade e vínculo de campanhas, consulte [Guildas e gestão de membros](https://github.com/mestredsl-eng/mestreRPG/wiki/Guildas-e-gestao-de-membros).
 
 ## Como verificar um bloqueio
 
@@ -47,12 +47,12 @@ A documentação registra proteções no banco por triggers, validação na API,
 
 ## Páginas relacionadas
 
-- [[Guildas-e-gestao-de-membros|Guildas e gestão de membros]]
-- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
-- [[Manual-do-Mestre|Manual do Mestre]]
-- [[Manual-do-Jogador|Manual do Jogador]]
-- [[Manual-do-Espectador|Manual do Espectador]]
-- [[Seguranca-e-privacidade|Segurança e privacidade]]
+- [Guildas e gestão de membros](https://github.com/mestredsl-eng/mestreRPG/wiki/Guildas-e-gestao-de-membros)
+- [Campanhas, participantes e convites](https://github.com/mestredsl-eng/mestreRPG/wiki/Campanhas-participantes-e-convites)
+- [Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre)
+- [Manual do Jogador](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Jogador)
+- [Manual do Espectador](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Espectador)
+- [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade)
 
 ## Fonte normativa
 

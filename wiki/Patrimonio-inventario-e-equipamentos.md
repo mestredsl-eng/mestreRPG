@@ -36,7 +36,7 @@ Para transferir um item, abra **Transferir**, busque o personagem de destino e c
 
 ## Contas e valores
 
-O financeiro do personagem registra saldo inicial, entradas e saídas; o saldo atual é calculado a partir desses lançamentos. Transferências e PIX são fictícios e não movimentam dinheiro real. Se uma ação não aparecer, confira as permissões granulares configuradas em **Regras**. Consulte [[Internet-diegetica|Internet diegética]], [[Financas-tributos-e-bancos|Finanças, tributos e bancos]] e [[Regras-atributos-e-testes|Regras, atributos e testes]].
+O financeiro do personagem registra saldo inicial, entradas e saídas; o saldo atual é calculado a partir desses lançamentos. Transferências e PIX são fictícios e não movimentam dinheiro real. Se uma ação não aparecer, confira as permissões granulares configuradas em **Regras**. Consulte [Internet diegética](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-diegetica), [Finanças, tributos e bancos](https://github.com/mestredsl-eng/mestreRPG/wiki/Financas-tributos-e-bancos) e [Regras, atributos e testes](https://github.com/mestredsl-eng/mestreRPG/wiki/Regras-atributos-e-testes).
 
 ## Fontes
 

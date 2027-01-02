@@ -37,7 +37,7 @@ Uma mudança persistente deve ter migração versionada em `servidor/migrations/
 4. Valide upgrade a partir de uma cópia representativa e confira constraints, índices e integridade.
 5. Teste backup/restore do estado com a nova estrutura.
 
-Nunca execute testes destrutivos contra o banco de uma campanha real. O banco local não é fonte para inventar estado de domínio: utilize as rotas da aplicação e os fluxos suportados. Consulte [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]], [[Arquitetura-tecnica|Arquitetura técnica]] e [[Testes-e-validacao|Testes e validação]].
+Nunca execute testes destrutivos contra o banco de uma campanha real. O banco local não é fonte para inventar estado de domínio: utilize as rotas da aplicação e os fluxos suportados. Consulte [Backup, restauração e atualização](https://github.com/mestredsl-eng/mestreRPG/wiki/Backup-restauracao-e-atualizacao), [Arquitetura técnica](https://github.com/mestredsl-eng/mestreRPG/wiki/Arquitetura-tecnica) e [Testes e validação](https://github.com/mestredsl-eng/mestreRPG/wiki/Testes-e-validacao).
 
 ## Fontes
 

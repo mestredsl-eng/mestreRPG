@@ -35,7 +35,7 @@ Na área **Regras**, as abas disponíveis incluem **Biblioteca**, **Pontuação*
 
 A Mesa permite rolagens de dados e testes de habilidade. O projeto documenta testes D10 calculados no servidor; não trate o valor mostrado apenas pelo navegador como autoridade para mutar o estado. As fórmulas, dificuldades, cancelamentos e efeitos exatos dependem da regra configurada pela campanha. Não use uma fórmula genérica como substituta da configuração oficial.
 
-Para as consequências em ficha, consulte [[Combate-vida-e-condicoes|Combate, vida e condições]]. Para elementos reutilizáveis, consulte [[Acervo-e-conteudo|Acervo e conteúdo]].
+Para as consequências em ficha, consulte [Combate, vida e condições](https://github.com/mestredsl-eng/mestreRPG/wiki/Combate-vida-e-condicoes). Para elementos reutilizáveis, consulte [Acervo e conteúdo](https://github.com/mestredsl-eng/mestreRPG/wiki/Acervo-e-conteudo).
 
 ## Fontes
 

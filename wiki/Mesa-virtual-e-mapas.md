@@ -61,14 +61,14 @@ A bandeja é uma camada visual compartilhada. A configuração de ocultar a band
 4. Confira o valor oficial exibido no histórico/resultado da Mesa.
 5. Em falha de WebGL, use o resultado textual e o fallback Canvas; não repita a rolagem só porque o efeito visual não carregou.
 
-Para regras de teste e consequências, consulte [[Regras-atributos-e-testes|Regras, atributos e testes]] e [[Combate-vida-e-condicoes|Combate, vida e condições]]. Para conversas privadas entre personagens, consulte [[Internet-privada-e-comunicacao|Internet privada e comunicação]].
+Para regras de teste e consequências, consulte [Regras, atributos e testes](https://github.com/mestredsl-eng/mestreRPG/wiki/Regras-atributos-e-testes) e [Combate, vida e condições](https://github.com/mestredsl-eng/mestreRPG/wiki/Combate-vida-e-condicoes). Para conversas privadas entre personagens, consulte [Internet privada e comunicação](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-privada-e-comunicacao).
 
 ## Páginas relacionadas
 
-- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
-- [[Combate-vida-e-condicoes|Combate, vida e condições]]
-- [[Diario-arquivos-e-historico|Diário, arquivos e histórico]]
-- [[Internet-privada-e-comunicacao|Internet privada e comunicação]]
+- [Lugares, territórios e deslocamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Lugares-territorios-e-deslocamentos)
+- [Combate, vida e condições](https://github.com/mestredsl-eng/mestreRPG/wiki/Combate-vida-e-condicoes)
+- [Diário, arquivos e histórico](https://github.com/mestredsl-eng/mestreRPG/wiki/Diario-arquivos-e-historico)
+- [Internet privada e comunicação](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-privada-e-comunicacao)
 
 ## Fontes
 

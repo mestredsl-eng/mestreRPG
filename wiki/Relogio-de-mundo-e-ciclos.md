@@ -40,7 +40,7 @@ No avanço do mundo, o backend materializa ciclos temporais de vários domínios
 4. Avance em períodos menores quando quiser observar efeitos intermediários.
 5. Após o avanço, confira os módulos que receberam transições.
 
-Nem todos os tempos de cada domínio são iguais: períodos de folha podem ser de 7, 15 ou 30 dias de mundo; a duração de cursos, reservas, corridas e empréstimos vem da configuração ou do registro específico. Consulte [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]], [[Financas-tributos-e-bancos|Finanças, tributos e bancos]] e [[Diario-arquivos-e-historico|Diário, arquivos e histórico]].
+Nem todos os tempos de cada domínio são iguais: períodos de folha podem ser de 7, 15 ou 30 dias de mundo; a duração de cursos, reservas, corridas e empréstimos vem da configuração ou do registro específico. Consulte [Empresas, trabalho e folha](https://github.com/mestredsl-eng/mestreRPG/wiki/Empresas-trabalho-e-folha), [Finanças, tributos e bancos](https://github.com/mestredsl-eng/mestreRPG/wiki/Financas-tributos-e-bancos) e [Diário, arquivos e histórico](https://github.com/mestredsl-eng/mestreRPG/wiki/Diario-arquivos-e-historico).
 
 ## Fonte
 

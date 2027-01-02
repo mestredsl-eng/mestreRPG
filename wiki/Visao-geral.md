@@ -21,15 +21,15 @@ O Mestre RPG é uma plataforma para criar campanhas online, personalizar fichas 
 
 ## Como os dados ficam organizados
 
-O banco SQLite guarda os dados estruturados. Arquivos de campanha ficam no diretório de arquivos. Backups e configurações operacionais ficam em diretórios separados do código. Consulte [[Configuracao-do-servidor|Configuração do servidor]] e [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]].
+O banco SQLite guarda os dados estruturados. Arquivos de campanha ficam no diretório de arquivos. Backups e configurações operacionais ficam em diretórios separados do código. Consulte [Configuração do servidor](https://github.com/mestredsl-eng/mestreRPG/wiki/Configuracao-do-servidor) e [Backup, restauração e atualização](https://github.com/mestredsl-eng/mestreRPG/wiki/Backup-restauracao-e-atualizacao).
 
 ## Próximas leituras por tarefa
 
-- **Instalar ou atualizar:** [[Instalacao-e-primeiro-acesso|Instalação e primeiro acesso]] e [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]].
-- **Preparar a campanha:** [[Primeira-campanha-e-sessao|Primeira campanha e sessão]], [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]] e [[Personagens-e-fichas|Personagens e fichas]].
-- **Conduzir a mesa:** [[Manual-do-Mestre|Manual do Mestre]], [[Mesa-virtual-e-mapas|Mesa virtual e mapas]] e [[Diario-arquivos-e-historico|Diário, arquivos e histórico]].
-- **Entender o mundo simulado:** [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]], [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]] e [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]].
-- **Consultar regras e economia:** [[Regras-atributos-e-testes|Regras, atributos e testes]], [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]] e [[Financas-tributos-e-bancos|Finanças, tributos e bancos]].
+- **Instalar ou atualizar:** [Instalação e primeiro acesso](https://github.com/mestredsl-eng/mestreRPG/wiki/Instalacao-e-primeiro-acesso) e [Backup, restauração e atualização](https://github.com/mestredsl-eng/mestreRPG/wiki/Backup-restauracao-e-atualizacao).
+- **Preparar a campanha:** [Primeira campanha e sessão](https://github.com/mestredsl-eng/mestreRPG/wiki/Primeira-campanha-e-sessao), [Campanhas, participantes e convites](https://github.com/mestredsl-eng/mestreRPG/wiki/Campanhas-participantes-e-convites) e [Personagens e fichas](https://github.com/mestredsl-eng/mestreRPG/wiki/Personagens-e-fichas).
+- **Conduzir a mesa:** [Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre), [Mesa virtual e mapas](https://github.com/mestredsl-eng/mestreRPG/wiki/Mesa-virtual-e-mapas) e [Diário, arquivos e histórico](https://github.com/mestredsl-eng/mestreRPG/wiki/Diario-arquivos-e-historico).
+- **Entender o mundo simulado:** [Mundo, territórios e NPCs](https://github.com/mestredsl-eng/mestreRPG/wiki/Mundo-territorios-e-NPCs), [Relógio de mundo e ciclos](https://github.com/mestredsl-eng/mestreRPG/wiki/Relogio-de-mundo-e-ciclos) e [Lugares, territórios e deslocamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Lugares-territorios-e-deslocamentos).
+- **Consultar regras e economia:** [Regras, atributos e testes](https://github.com/mestredsl-eng/mestreRPG/wiki/Regras-atributos-e-testes), [Patrimônio, inventário e equipamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Patrimonio-inventario-e-equipamentos) e [Finanças, tributos e bancos](https://github.com/mestredsl-eng/mestreRPG/wiki/Financas-tributos-e-bancos).
 
 A Wiki documenta o comportamento confirmado na versão consultada. O changelog e o código da release instalada prevalecem quando houver divergência.
 

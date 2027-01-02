@@ -29,43 +29,50 @@ for (const name of pageNames) {
 }
 
 const linksByPage = new Map();
+let totalWikiLinks = 0;
 
 for (const fileName of markdownFiles) {
   const pageName = fileName.slice(0, -3);
   const content = await readFile(resolve(wikiDir, fileName), "utf8");
 
   if (!content.trim()) {
-    errors.push(`Página vazia: ${fileName}`);
+    errors.push("Página vazia: " + fileName);
     continue;
   }
 
-  const openingLinkCount = (content.match(/\[\[/g) ?? []).length;
-  const closingLinkCount = (content.match(/\]\]/g) ?? []).length;
-  if (openingLinkCount !== closingLinkCount) {
-    errors.push(`Delimitadores de link interno desbalanceados em ${fileName}: ${openingLinkCount} abertura(s), ${closingLinkCount} fechamento(s).`);
+  // As páginas são Markdown; [[Página|Texto]] é sintaxe MediaWiki e não é aceita aqui.
+  if (content.includes("[[") || content.includes("]]")) {
+    errors.push("Sintaxe de link não suportada em " + fileName + "; use [Texto](URL-completo-da-Wiki).");
   }
 
   const links = [];
-  const openLinks = content.split("[[").slice(1);
-  for (const token of openLinks) {
-    const closingIndex = token.indexOf("]]");
-    if (closingIndex < 0) continue;
+  const markdownWikiLink = /\[([^\]]+)\]\(https:\/\/github\.com\/mestredsl-eng\/mestreRPG\/wiki\/([A-Za-z0-9._~-]+)(?:#[^)]+)?\)/g;
 
-    const expression = token.slice(0, closingIndex);
-    const parts = expression.split("|");
-    // GitHub Wiki usa [[Destino-da-pagina|Texto exibido]]: o destino é sempre o primeiro campo.
-    let target = (parts[0] ?? "").trim();
+  for (const match of content.matchAll(markdownWikiLink)) {
+    const label = match[1].trim();
+    let target = match[2].trim();
 
-    if (target.startsWith("./")) target = target.slice(2);
+    if (!label) {
+      errors.push("Texto de link vazio em " + fileName + ": " + match[0]);
+    }
+
+    try {
+      target = decodeURIComponent(target);
+    } catch {
+      errors.push("Destino de link com codificação inválida em " + fileName + ": " + match[0]);
+      continue;
+    }
+
     if (target.toLowerCase().endsWith(".md")) target = target.slice(0, -3);
-    target = target.split("#", 1)[0];
 
     if (!target || !pageNames.has(target)) {
-      errors.push(`Link interno inválido em ${fileName}: [[${expression}]]`);
+      errors.push("Link interno inválido em " + fileName + ": " + match[0]);
     } else {
       links.push(target);
+      totalWikiLinks += 1;
     }
   }
+
   linksByPage.set(pageName, new Set(links));
 }
 
@@ -92,5 +99,5 @@ if (errors.length) {
   process.exitCode = 1;
 } else {
   const articleCount = markdownFiles.length - 2;
-  console.log(`Wiki validada: ${articleCount} artigos, Home e barra lateral; nenhum link interno quebrado.`);
+  console.log("Wiki validada: " + articleCount + " artigos, Home e barra lateral; " + totalWikiLinks + " links Markdown internos sem destino quebrado.");
 }

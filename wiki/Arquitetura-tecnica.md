@@ -48,7 +48,7 @@ O backend combina operações em transações quando mais de um registro precisa
 
 ## Ao alterar um domínio
 
-Localize a tela, a rota, as regras compartilhadas, a migração e os testes do fluxo. Verifique tanto o caminho permitido quanto recusas de autorização, repetição de requisição, concorrência, restauração e eventos em tempo real. Consulte [[API-e-comunicacao-em-tempo-real|API e comunicação em tempo real]], [[Banco-de-dados-e-migracoes|Banco de dados e migrações]] e [[Testes-e-validacao|Testes e validação]].
+Localize a tela, a rota, as regras compartilhadas, a migração e os testes do fluxo. Verifique tanto o caminho permitido quanto recusas de autorização, repetição de requisição, concorrência, restauração e eventos em tempo real. Consulte [API e comunicação em tempo real](https://github.com/mestredsl-eng/mestreRPG/wiki/API-e-comunicacao-em-tempo-real), [Banco de dados e migrações](https://github.com/mestredsl-eng/mestreRPG/wiki/Banco-de-dados-e-migracoes) e [Testes e validação](https://github.com/mestredsl-eng/mestreRPG/wiki/Testes-e-validacao).
 
 ## Fonte
 

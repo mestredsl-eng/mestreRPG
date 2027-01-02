@@ -6,59 +6,59 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 
 ## Comece por aqui
 
-- [[Visao-geral|Visão geral]] — propósito, conceitos e componentes.
-- [[Instalacao-e-primeiro-acesso|Instalação e primeiro acesso]] — requisitos e inicialização.
-- [[Primeira-campanha-e-sessao|Primeira campanha e sessão]] — roteiro inicial.
-- [[Manual-do-Mestre|Manual do Mestre]] — administração da campanha e condução da mesa.
-- [[Manual-do-Jogador|Manual do Jogador]] — personagem, ficha e participação.
-- [[Manual-do-Espectador|Manual do Espectador]] — acompanhamento e limites de acesso.
+- [Visão geral](https://github.com/mestredsl-eng/mestreRPG/wiki/Visao-geral) — propósito, conceitos e componentes.
+- [Instalação e primeiro acesso](https://github.com/mestredsl-eng/mestreRPG/wiki/Instalacao-e-primeiro-acesso) — requisitos e inicialização.
+- [Primeira campanha e sessão](https://github.com/mestredsl-eng/mestreRPG/wiki/Primeira-campanha-e-sessao) — roteiro inicial.
+- [Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre) — administração da campanha e condução da mesa.
+- [Manual do Jogador](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Jogador) — personagem, ficha e participação.
+- [Manual do Espectador](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Espectador) — acompanhamento e limites de acesso.
 
 ## Sistemas de jogo
 
-- [[Campanhas-participantes-e-convites|Campanhas, participantes e convites]]
-- [[Personagens-e-fichas|Personagens e fichas]]
-- [[Regras-atributos-e-testes|Regras, atributos e testes]]
-- [[Pontos-de-sangue-e-poderes|Pontos de Sangue e Poderes]]
-- [[Combate-vida-e-condicoes|Combate, vida e condições]]
-- [[Experiencia-e-progressao|Experiência e progressão]]
-- [[Patrimonio-inventario-e-equipamentos|Patrimônio, inventário e equipamentos]]
-- [[Mesa-virtual-e-mapas|Mesa virtual e mapas]]
-- [[Diario-arquivos-e-historico|Diário, arquivos e histórico]]
-- [[Acervo-e-conteudo|Acervo e conteúdo]]
-- [[Internet-diegetica|Internet diegética]]
-- [[Internet-privada-e-comunicacao|Internet privada e comunicação]]
+- [Campanhas, participantes e convites](https://github.com/mestredsl-eng/mestreRPG/wiki/Campanhas-participantes-e-convites)
+- [Personagens e fichas](https://github.com/mestredsl-eng/mestreRPG/wiki/Personagens-e-fichas)
+- [Regras, atributos e testes](https://github.com/mestredsl-eng/mestreRPG/wiki/Regras-atributos-e-testes)
+- [Pontos de Sangue e Poderes](https://github.com/mestredsl-eng/mestreRPG/wiki/Pontos-de-sangue-e-poderes)
+- [Combate, vida e condições](https://github.com/mestredsl-eng/mestreRPG/wiki/Combate-vida-e-condicoes)
+- [Experiência e progressão](https://github.com/mestredsl-eng/mestreRPG/wiki/Experiencia-e-progressao)
+- [Patrimônio, inventário e equipamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Patrimonio-inventario-e-equipamentos)
+- [Mesa virtual e mapas](https://github.com/mestredsl-eng/mestreRPG/wiki/Mesa-virtual-e-mapas)
+- [Diário, arquivos e histórico](https://github.com/mestredsl-eng/mestreRPG/wiki/Diario-arquivos-e-historico)
+- [Acervo e conteúdo](https://github.com/mestredsl-eng/mestreRPG/wiki/Acervo-e-conteudo)
+- [Internet diegética](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-diegetica)
+- [Internet privada e comunicação](https://github.com/mestredsl-eng/mestreRPG/wiki/Internet-privada-e-comunicacao)
 
 ## Mundo e simulação da campanha
 
-- [[Mundo-territorios-e-NPCs|Mundo, territórios e NPCs]]
-- [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]]
-- [[Lugares-territorios-e-deslocamentos|Lugares, territórios e deslocamentos]]
-- [[Empresas-trabalho-e-folha|Empresas, trabalho e folha]]
-- [[Utilidades-reservas-e-producao|Utilidades, reservas e produção]]
-- [[Financas-tributos-e-bancos|Finanças, tributos e bancos]]
-- [[Imoveis-zoneamento-e-licencas|Imóveis, zoneamento e licenças]]
-- [[Saude-emergencias-e-seguranca|Saúde, emergências e segurança]]
-- [[Justica-estado-eleicoes-e-educacao|Justiça, Estado, eleições e educação]]
-- [[Prisao-e-custodia|Prisão e custódia]]
-- [[Transportes-veiculos-corridas-e-fretes|Transportes, veículos, corridas e fretes]]
+- [Mundo, territórios e NPCs](https://github.com/mestredsl-eng/mestreRPG/wiki/Mundo-territorios-e-NPCs)
+- [Relógio de mundo e ciclos](https://github.com/mestredsl-eng/mestreRPG/wiki/Relogio-de-mundo-e-ciclos)
+- [Lugares, territórios e deslocamentos](https://github.com/mestredsl-eng/mestreRPG/wiki/Lugares-territorios-e-deslocamentos)
+- [Empresas, trabalho e folha](https://github.com/mestredsl-eng/mestreRPG/wiki/Empresas-trabalho-e-folha)
+- [Utilidades, reservas e produção](https://github.com/mestredsl-eng/mestreRPG/wiki/Utilidades-reservas-e-producao)
+- [Finanças, tributos e bancos](https://github.com/mestredsl-eng/mestreRPG/wiki/Financas-tributos-e-bancos)
+- [Imóveis, zoneamento e licenças](https://github.com/mestredsl-eng/mestreRPG/wiki/Imoveis-zoneamento-e-licencas)
+- [Saúde, emergências e segurança](https://github.com/mestredsl-eng/mestreRPG/wiki/Saude-emergencias-e-seguranca)
+- [Justiça, Estado, eleições e educação](https://github.com/mestredsl-eng/mestreRPG/wiki/Justica-estado-eleicoes-e-educacao)
+- [Prisão e custódia](https://github.com/mestredsl-eng/mestreRPG/wiki/Prisao-e-custodia)
+- [Transportes, veículos, corridas e fretes](https://github.com/mestredsl-eng/mestreRPG/wiki/Transportes-veiculos-corridas-e-fretes)
 
 ## Operação e administração
 
-- [[Configuracao-do-servidor|Configuração do servidor]]
-- [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]]
-- [[Contas-papeis-e-permissoes|Contas, papéis e permissões]]
-- [[Guildas-e-gestao-de-membros|Guildas e gestão de membros]]
-- [[Seguranca-e-privacidade|Segurança e privacidade]]
-- [[Solucao-de-problemas|Solução de problemas]]
+- [Configuração do servidor](https://github.com/mestredsl-eng/mestreRPG/wiki/Configuracao-do-servidor)
+- [Backup, restauração e atualização](https://github.com/mestredsl-eng/mestreRPG/wiki/Backup-restauracao-e-atualizacao)
+- [Contas, papéis e permissões](https://github.com/mestredsl-eng/mestreRPG/wiki/Contas-papeis-e-permissoes)
+- [Guildas e gestão de membros](https://github.com/mestredsl-eng/mestreRPG/wiki/Guildas-e-gestao-de-membros)
+- [Segurança e privacidade](https://github.com/mestredsl-eng/mestreRPG/wiki/Seguranca-e-privacidade)
+- [Solução de problemas](https://github.com/mestredsl-eng/mestreRPG/wiki/Solucao-de-problemas)
 
 ## Desenvolvimento e manutenção
 
-- [[Arquitetura-tecnica|Arquitetura técnica]]
-- [[Banco-de-dados-e-migracoes|Banco de dados e migrações]]
-- [[API-e-comunicacao-em-tempo-real|API e comunicação em tempo real]]
-- [[Testes-e-validacao|Testes e validação]]
-- [[Contribuicao-e-Pull-Requests|Contribuição e Pull Requests]]
-- [[Historico-de-versoes|Histórico de versões]]
+- [Arquitetura técnica](https://github.com/mestredsl-eng/mestreRPG/wiki/Arquitetura-tecnica)
+- [Banco de dados e migrações](https://github.com/mestredsl-eng/mestreRPG/wiki/Banco-de-dados-e-migracoes)
+- [API e comunicação em tempo real](https://github.com/mestredsl-eng/mestreRPG/wiki/API-e-comunicacao-em-tempo-real)
+- [Testes e validação](https://github.com/mestredsl-eng/mestreRPG/wiki/Testes-e-validacao)
+- [Contribuição e Pull Requests](https://github.com/mestredsl-eng/mestreRPG/wiki/Contribuicao-e-Pull-Requests)
+- [Histórico de versões](https://github.com/mestredsl-eng/mestreRPG/wiki/Historico-de-versoes)
 
 ## Estados usados nesta documentação
 

@@ -57,7 +57,7 @@ O modelo versionado serve de referência; credenciais e segredos locais não dev
 
 ## Diagnóstico mínimo
 
-Confirme versão do Node, porta, logs e `GET /api/health`. O health reporta backend, banco, diretório de arquivos, disco e backups. Para os procedimentos de instalação, atualização e recuperação, consulte [[Instalacao-e-primeiro-acesso|Instalação e primeiro acesso]], [[Backup-restauracao-e-atualizacao|Backup, restauração e atualização]] e [[Solucao-de-problemas|Solução de problemas]].
+Confirme versão do Node, porta, logs e `GET /api/health`. O health reporta backend, banco, diretório de arquivos, disco e backups. Para os procedimentos de instalação, atualização e recuperação, consulte [Instalação e primeiro acesso](https://github.com/mestredsl-eng/mestreRPG/wiki/Instalacao-e-primeiro-acesso), [Backup, restauração e atualização](https://github.com/mestredsl-eng/mestreRPG/wiki/Backup-restauracao-e-atualizacao) e [Solução de problemas](https://github.com/mestredsl-eng/mestreRPG/wiki/Solucao-de-problemas).
 
 ## Fonte
 

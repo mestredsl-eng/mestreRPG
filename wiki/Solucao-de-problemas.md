@@ -19,11 +19,11 @@ Confira se a conta está ativa e se o link/código do convite foi copiado integr
 
 ## Um botão ou dado não aparece
 
-Confira campanha, membership ativo, papel, status do personagem e permissão específica. Jogadores podem ter edição própria limitada; espectadores dependem da configuração geral e das permissões individuais. Dados como prontuário, folha, mensagens privadas e fichas de NPC têm projeções restritas. Veja [[Contas-papeis-e-permissoes|Contas, papéis e permissões]].
+Confira campanha, membership ativo, papel, status do personagem e permissão específica. Jogadores podem ter edição própria limitada; espectadores dependem da configuração geral e das permissões individuais. Dados como prontuário, folha, mensagens privadas e fichas de NPC têm projeções restritas. Veja [Contas, papéis e permissões](https://github.com/mestredsl-eng/mestreRPG/wiki/Contas-papeis-e-permissoes).
 
 ## Relógio, folha ou ciclo não avançou
 
-Confirme se houve avanço real do relógio do mundo e se o período está dentro do limite permitido. Alguns processos são materializados no avanço, não apenas ao abrir a tela. Confira o status do domínio e seus registros antes de repetir uma operação. Consulte [[Relogio-de-mundo-e-ciclos|Relógio de mundo e ciclos]].
+Confirme se houve avanço real do relógio do mundo e se o período está dentro do limite permitido. Alguns processos são materializados no avanço, não apenas ao abrir a tela. Confira o status do domínio e seus registros antes de repetir uma operação. Consulte [Relógio de mundo e ciclos](https://github.com/mestredsl-eng/mestreRPG/wiki/Relogio-de-mundo-e-ciclos).
 
 ## Backup ou restauração falha
 
