@@ -28,13 +28,11 @@ for (const name of pageNames) {
   }
 }
 
-const contents = new Map();
 const linksByPage = new Map();
 
 for (const fileName of markdownFiles) {
   const pageName = fileName.slice(0, -3);
   const content = await readFile(resolve(wikiDir, fileName), "utf8");
-  contents.set(pageName, content);
 
   if (!content.trim()) {
     errors.push(`Página vazia: ${fileName}`);
@@ -42,16 +40,21 @@ for (const fileName of markdownFiles) {
   }
 
   const links = [];
-  for (const match of content.matchAll(/\\[\\[([^\\]]+)\\]\\]/g)) {
-    const parts = match[1].split("|");
-    const target = (parts.length > 1 ? parts.at(-1) : parts[0])
-      .trim()
-      .replace(/^\\.\\//, "")
-      .replace(/\\.md$/i, "")
-      .split("#", 1)[0];
+  const openLinks = content.split("[[").slice(1);
+  for (const token of openLinks) {
+    const closingIndex = token.indexOf("]]");
+    if (closingIndex < 0) continue;
+
+    const expression = token.slice(0, closingIndex);
+    const parts = expression.split("|");
+    let target = (parts.length > 1 ? parts.at(-1) : parts[0]).trim();
+
+    if (target.startsWith("./")) target = target.slice(2);
+    if (target.toLowerCase().endsWith(".md")) target = target.slice(0, -3);
+    target = target.split("#", 1)[0];
 
     if (!target || !pageNames.has(target)) {
-      errors.push(`Link interno inválido em ${fileName}: [[${match[1]}]]`);
+      errors.push(`Link interno inválido em ${fileName}: [[${expression}]]`);
     } else {
       links.push(target);
     }
