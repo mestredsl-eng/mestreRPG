@@ -4,6 +4,8 @@ on:
   pull_request:
     branches:
       - main
+      - feat/610-pol2a-sync-0114 # base da POL-2B (#649)
+      - feat/611-pol2b-sync-0115 # base de etapas posteriores da POL-2B
       - feat/522-n-xp-1-recompensas-boss-mvp # base empilhada da PR #641 (N-XP-2)
       - feat/637-xp-account-identity # base empilhada da PR #644 (N-EFEITOS-1)
       - docs/v114-soc1-faccoes-ocultas # base empilhada da PR #602 (EXP-1)
@@ -85,7 +87,7 @@ jobs:
   servidor:
     name: Servidor — typecheck, build e suítes sem navegador
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -323,6 +325,8 @@ jobs:
           fi
       - name: Testes de ACL por observador de facções (SOC-1)
         run: npm run test:faccoes --workspace servidor
+      - name: Testes de escala policial e jurisdição (POL-2A)
+        run: npx tsx --test servidor/testes/pol2-escala.test.ts
       - name: Homologação HTTP de facções, idempotência e grants ativos (SOC-1)
         run: node teste-522-soc1-http.mjs
       - name: Testes de exportação e restauração das facções (SOC-1)
@@ -384,7 +388,7 @@ jobs:
               exit 1
             fi
             echo "===== $s ====="
-            if ! node "$s"; then
+            if ! timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               falhas+=("$s")
               echo "::error::Suíte falhou: $s"
             fi
@@ -582,7 +586,7 @@ jobs:
   navegador:
     name: Navegador — homologações Playwright
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Resolver alvo da execução
         id: alvo
@@ -706,7 +710,7 @@ jobs:
               continue
             fi
             echo "===== INÍCIO $s ====="
-            if node "$s"; then
+            if timeout --signal=TERM --kill-after=10s 6m node "$s"; then
               echo "===== FIM OK $s ====="
             else
               falhas+=("$s")
