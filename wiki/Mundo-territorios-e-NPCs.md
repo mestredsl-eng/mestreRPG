@@ -2,9 +2,20 @@
 
 O changelog registra uma camada de simulação civil e territorial que evoluiu em várias etapas. Os recursos disponíveis dependem da versão instalada e dos módulos efetivamente integrados.
 
-## Domínios documentados no changelog
+## Domínios documentados
 
 O histórico da versão 1.1.3 descreve, entre outros, lugares tipados, deslocamentos, condução de veículos, empresas, empregos, folha privada, imóveis, fiscal público, utilidades, reservas, produção, corridas por aplicativo, emergências, saúde, justiça, transparência do Estado, licenças, bancos, eleições, educação, segurança, defesa civil, transporte de cargas e sistema prisional.
+
+Consulte os guias especializados:
+
+- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]] — processamento temporal e obrigações.
+- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]] — diretório territorial e viagens.
+- [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]] — empresas, empregos e pagamentos.
+- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] — economia, erário e empréstimos.
+- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]] — propriedades e atividade territorial.
+- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]] — atendimento e ocorrências.
+- [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]] — instituições e serviços.
+- [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]] — veículos e logística.
 
 ## Relógio de mundo
 
