@@ -21,6 +21,12 @@ Contribuições devem preservar dados existentes, respeitar os limites de autori
 
 Verifique o diff completo, as permissões no backend, cenários negativos, concorrência, acessibilidade e efeitos colaterais. Não faça merge apenas porque a CI passou; a revisão do código e dos requisitos é etapa própria.
 
+## Links entre páginas da Wiki
+
+As páginas-fonte são arquivos Markdown. Para apontar para outra página da Wiki, use um link Markdown com o endereço completo e o slug do arquivo, sem a extensão `.md`, por exemplo: `[Manual do Mestre](https://github.com/mestredsl-eng/mestreRPG/wiki/Manual-do-Mestre)`.
+
+Não use `[[Nome-da-página|Texto]]`: essa é a sintaxe MediaWiki, não a sintaxe Markdown adotada pelas páginas deste projeto. O validador verifica os destinos dos links internos e a presença de todos os artigos na Home e na barra lateral.
+
 ## Publicação da Wiki
 
 As páginas versionadas em `wiki/` são sincronizadas para a Wiki do GitHub somente após a incorporação em `main` ou por execução manual do workflow **Publish GitHub Wiki** na branch `main`.
