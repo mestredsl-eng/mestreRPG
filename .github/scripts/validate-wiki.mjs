@@ -42,8 +42,8 @@ for (const fileName of markdownFiles) {
 
   // Ignore fenced and inline code: examples are not rendered navigation links.
   const contentForLinks = content
-    .replace(/```[\\s\\S]*?```|~~~[\\s\\S]*?~~~/g, "")
-    .replace(/`+[^`\\n]*`+/g, "");
+    .replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, "")
+    .replace(/`+[^`\n]*`+/g, "");
 
   // As páginas são Markdown; [[Página|Texto]] é sintaxe MediaWiki e não é aceita aqui.
   if (contentForLinks.includes("[[") || contentForLinks.includes("]]")) {
