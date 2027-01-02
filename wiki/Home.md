@@ -13,7 +13,7 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Manual do Jogador|Manual-do-Jogador]] — personagem, ficha e participação.
 - [[Manual do Espectador|Manual-do-Espectador]] — acompanhamento e limites de acesso.
 
-## Sistemas do jogo
+## Sistemas de jogo
 
 - [[Campanhas, participantes e convites|Campanhas-participantes-e-convites]]
 - [[Personagens e fichas|Personagens-e-fichas]]
@@ -24,8 +24,19 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Mesa virtual e mapas|Mesa-virtual-e-mapas]]
 - [[Diário, arquivos e histórico|Diario-arquivos-e-historico]]
 - [[Acervo e conteúdo|Acervo-e-conteudo]]
-- [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]]
 - [[Internet diegética|Internet-diegetica]]
+
+## Mundo e simulação da campanha
+
+- [[Mundo, territórios e NPCs|Mundo-territorios-e-NPCs]]
+- [[Relógio de mundo e ciclos|Relogio-de-mundo-e-ciclos]]
+- [[Lugares, territórios e deslocamentos|Lugares-territorios-e-deslocamentos]]
+- [[Empresas, trabalho e folha|Empresas-trabalho-e-folha]]
+- [[Finanças, tributos e bancos|Financas-tributos-e-bancos]]
+- [[Imóveis, zoneamento e licenças|Imoveis-zoneamento-e-licencas]]
+- [[Saúde, emergências e segurança|Saude-emergencias-e-seguranca]]
+- [[Justiça, Estado, eleições e educação|Justica-estado-eleicoes-e-educacao]]
+- [[Transportes, veículos, corridas e fretes|Transportes-veiculos-corridas-e-fretes]]
 
 ## Operação e administração
 
@@ -35,7 +46,7 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 - [[Segurança e privacidade|Seguranca-e-privacidade]]
 - [[Solução de problemas|Solucao-de-problemas]]
 
-## Desenvolvimento
+## Desenvolvimento e manutenção
 
 - [[Arquitetura técnica|Arquitetura-tecnica]]
 - [[Banco de dados e migrações|Banco-de-dados-e-migracoes]]
@@ -56,6 +67,10 @@ Bem-vindo à documentação oficial do **Mestre RPG**, uma plataforma de RPG hos
 ## Observação de versão
 
 O fluxo de trabalho do projeto está voltado à versão **1.1.4**, mas os manifests consultados na branch `main` ainda declaram `1.1.3`. Portanto, esta Wiki não deve anunciar a 1.1.4 como lançamento publicado até que o versionamento e o processo oficial de release sejam atualizados.
+
+## Como esta Wiki é mantida
+
+As páginas-fonte ficam na pasta `wiki/` do repositório principal. Alterações incorporadas em `main` são sincronizadas com a Wiki pelo workflow **Publish GitHub Wiki**. Para editar ou acrescentar artigos, faça a alteração na pasta-fonte e abra uma Pull Request; evite manter versões divergentes editando diretamente a Wiki.
 
 ## Fontes oficiais
 
