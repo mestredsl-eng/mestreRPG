@@ -1034,6 +1034,16 @@ test("migration 0114 vincula um órgão a uma única empresa financeira sem cruz
     /FOREIGN KEY constraint failed/,
     "órgão precisa existir",
   );
+  assert.throws(
+    () => inserir.run({ id: "link-no-company", campaign: "campaign-a", organ: "organ-a", company: "company-missing", actor: "master-a", createdAt: 200 }),
+    /FOREIGN KEY constraint failed/,
+    "empresa precisa existir",
+  );
+  assert.throws(
+    () => inserir.run({ id: "link-no-campaign", campaign: "campaign-missing", organ: "organ-a", company: "company-b", actor: "master-a", createdAt: 200 }),
+    /FOREIGN KEY constraint failed/,
+    "campanha precisa existir",
+  );
   const fks = db.pragma("foreign_key_list(public_organ_companies)");
   assert.equal(fks.length, 4);
   assert.equal(db.pragma("foreign_key_check").length, 0);
