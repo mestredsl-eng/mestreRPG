@@ -1,0 +1,63 @@
+name: Publish GitHub Wiki
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "wiki/**"
+      - ".github/workflows/publish-wiki.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-github-wiki
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Publish Markdown pages to the GitHub Wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPOSITORY: ${{ github.repository }}
+          GH_SHA: ${{ github.sha }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          test -s wiki/Home.md
+          test -s wiki/_Sidebar.md
+
+          auth="$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            clone --depth=1 "https://github.com/${GH_REPOSITORY}.wiki.git" "$RUNNER_TEMP/wiki"
+
+          # Source files update matching pages without deleting existing wiki
+          # attachments or pages that were created outside this repository.
+          rsync -a --exclude='.git/' "$GITHUB_WORKSPACE/wiki/" "$RUNNER_TEMP/wiki/"
+
+          cd "$RUNNER_TEMP/wiki"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add --all
+
+          if git diff --cached --quiet; then
+            echo "Wiki already synchronized."
+            exit 0
+          fi
+
+          git commit -m "docs(wiki): sync from ${GH_SHA}"
+          wiki_branch="$(git branch --show-current)"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${auth}" \
+            push origin "HEAD:${wiki_branch}"
