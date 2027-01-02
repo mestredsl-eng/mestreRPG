@@ -24,6 +24,20 @@ O projeto documenta lojas por campanha, ofertas, estoque, caixas e gestores. Com
 - Não confunda dinheiro fictício com transação financeira real.
 - Não invente peso, preço ou efeito mecânico quando o item não tiver esses dados cadastrados.
 
+## Operações do inventário
+
+Na área **Patrimônio**, as listas podem ser pesquisadas e filtradas por categoria. O cadastro de item permite escolher uma referência do Acervo ou usar **Cadastro livre** quando não houver uma referência canônica disponível. Antes de adicionar um item vinculado ao Acervo, a tela verifica disponibilidade e requisitos.
+
+A lista mostra quantidade, categoria, peso e local quando esses dados existem. As ações disponíveis dependem das permissões da campanha: adicionar, editar quantidade, equipar, transferir, vender, estornar uma compra ou remover. O backend revalida cada operação; não confunda botão oculto com segurança suficiente.
+
+## Transferir, comprar e vender
+
+Para transferir um item, abra **Transferir**, busque o personagem de destino e confirme. Para compra/venda em loja, a operação financeira é interna à campanha e depende de saldo, preço, quantidade, estoque, estado do item e permissões. Um item equipado pode ser bloqueado para venda; item sem valor cadastrado não pode receber cotação automática pela loja. Os recibos pertencem ao histórico da operação.
+
+## Contas e valores
+
+O financeiro do personagem registra saldo inicial, entradas e saídas; o saldo atual é calculado a partir desses lançamentos. Transferências e PIX são fictícios e não movimentam dinheiro real. Se uma ação não aparecer, confira as permissões granulares configuradas em **Regras**. Consulte [[Internet diegética|Internet-diegetica]], [[Finanças, tributos e bancos|Financas-tributos-e-bancos]] e [[Regras, atributos e testes|Regras-atributos-e-testes]].
+
 ## Fontes
 
 - [README](https://github.com/mestredsl-eng/mestreRPG/blob/main/README.md)
